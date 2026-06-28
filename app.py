@@ -1,60 +1,87 @@
 from flask import Flask, request
 import requests
 import os
+import json
 
 app = Flask(__name__)
 
-# Токены из Environment Variables
 TG_BOT_TOKEN = os.getenv('TG_BOT_TOKEN')
 TG_CHANNEL_ID = os.getenv('TG_CHANNEL_ID')
 VK_CONFIRMATION_TOKEN = os.getenv('VK_CONFIRMATION_TOKEN')
 VK_SECRET = os.getenv('VK_SECRET')
 
-def send_to_tg(text, photo_url=None):
-    if photo_url:
-        url = f"https://api.telegram.org/bot{TG_BOT_TOKEN}/sendPhoto"
-        data = {
-            'chat_id': TG_CHANNEL_ID,
-            'photo': photo_url,
-            'caption': text[:1024] if text else ''
-        }
-    else:
-        url = f"https://api.telegram.org/bot{TG_BOT_TOKEN}/sendMessage"
-        data = {
-            'chat_id': TG_CHANNEL_ID,
-            'text': text[:4096] if text else 'Новый пост',
-            'parse_mode': 'HTML'
-        }
-    requests.post(url, data=data)
+
+def send_to_tg(post):
+    text = post.get('text', '')
+    attachments = post.get('attachments', [])
+    
+    photos = []
+    for att in attachments:
+        if att.get('type') == 'photo':
+            sizes = att.get('photo', {}).get('sizes', [])
+            if sizes:
+                # Берём самое большое фото
+                photo_url = sizes[-1]['url']
+                photos.append(photo_url)
+    
+    try:
+        if photos:
+            # Формируем альбом (до 10 фото)
+            media = []
+            for i, photo_url in enumerate(photos[:10]):
+                media.append({
+                    "type": "photo",
+                    "media": photo_url,
+                    "caption": text if i == 0 else ""
+                })
+            
+            url = f"https://api.telegram.org/bot{TG_BOT_TOKEN}/sendMediaGroup"
+            payload = {
+                'chat_id': TG_CHANNEL_ID,
+                'media': json.dumps(media)
+            }
+            
+            response = requests.post(url, data=payload)
+            print("sendMediaGroup status:", response.status_code)
+            print("sendMediaGroup response:", response.text)
+            
+        else:
+            # Только текст
+            url = f"https://api.telegram.org/bot{TG_BOT_TOKEN}/sendMessage"
+            payload = {
+                'chat_id': TG_CHANNEL_ID,
+                'text': text[:4096] if text else 'Новый пост в ВК',
+                'parse_mode': 'HTML'
+            }
+            response = requests.post(url, data=payload)
+            print("sendMessage status:", response.status_code)
+            print("sendMessage response:", response.text)
+            
+    except Exception as e:
+        print(f"Ошибка при отправке в Telegram: {e}")
+
 
 @app.route('/', methods=['POST'])
 def callback():
     data = request.get_json(silent=True)
     if not data:
         return 'ok'
-
-    # Подтверждение сервера
+    
+    # Подтверждение сервера ВК
     if data.get('type') == 'confirmation':
         return VK_CONFIRMATION_TOKEN
-
-    # Проверка секрета
+    
+    # Проверка секретного ключа
     if data.get('secret') != VK_SECRET:
         return 'invalid'
-
-    # Новый пост на стене
+    
+    # Обработка нового поста
     if data.get('type') == 'wall_post_new':
         post = data.get('object', {})
-        text = post.get('text', '')
-        
-        attachments = post.get('attachments', [])
-        photo_url = None
-        if attachments and attachments[0].get('type') == 'photo':
-            photo_url = attachments[0]['photo']['sizes'][-1]['url']
-        
-        send_to_tg(text, photo_url)
-        print("Пост отправлен в Telegram")
-
+        send_to_tg(post)
+    
     return 'ok'
+
 
 if __name__ == '__main__':
     port = int(os.environ.get('PORT', 5000))
