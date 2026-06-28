@@ -2,6 +2,7 @@ from flask import Flask, request
 import requests
 import os
 import json
+import re
 
 app = Flask(__name__)
 
@@ -12,12 +13,10 @@ PINNED_MESSAGE_ID = os.getenv('PINNED_MESSAGE_ID')
 VK_CONFIRMATION_TOKEN = os.getenv('VK_CONFIRMATION_TOKEN')
 VK_SECRET = os.getenv('VK_SECRET')
 
-
-# 🧠 защита от дублей (VK иногда шлёт повторно)
+# 🧠 защита от дублей VK
 PROCESSED_POSTS = set()
 
-
-# 📞 контакты (витрина в Telegram)
+# 📞 контакты (витрина)
 FOOTER = """
 
 📞 Контакты:
@@ -26,8 +25,32 @@ VK: https://vk.com/id89740500
 """
 
 
+# 🧹 ОЧИСТКА ТЕКСТА VK
+def clean_text(text):
+    if not text:
+        return ""
+
+    # убираем [id123|Имя]
+    text = re.sub(r'\[id\d+\|.*?\]', '', text)
+
+    # убираем @id123456
+    text = re.sub(r'@id\d+', '', text)
+
+    # убираем любые остаточные VK ссылки
+    text = re.sub(r'https?://vk\.com/\S+', '', text)
+
+    # убираем лишние пробелы и переносы
+    text = re.sub(r'\s+', ' ', text).strip()
+
+    return text
+
+
 def send_to_tg(post):
-    text = (post.get('text', '') + FOOTER).strip()
+    raw_text = post.get('text', '')
+
+    # 🧼 чистим текст
+    text = clean_text(raw_text) + FOOTER
+
     attachments = post.get('attachments', [])
 
     photos = []
@@ -39,7 +62,7 @@ def send_to_tg(post):
                 photos.append(photo_url)
 
     try:
-        # 📸 если есть фото
+        # 📸 фото пост
         if photos:
             media = []
             for i, photo_url in enumerate(photos[:10]):
@@ -57,10 +80,10 @@ def send_to_tg(post):
                 'allow_sending_without_reply': True
             }
 
-            response = requests.post(url, data=payload)
-            print("sendMediaGroup:", response.status_code, response.text)
+            r = requests.post(url, data=payload)
+            print("sendMediaGroup:", r.status_code, r.text)
 
-        # 📝 если только текст
+        # 📝 текстовый пост
         else:
             url = f"https://api.telegram.org/bot{TG_BOT_TOKEN}/sendMessage"
             payload = {
@@ -71,11 +94,11 @@ def send_to_tg(post):
                 'allow_sending_without_reply': True
             }
 
-            response = requests.post(url, data=payload)
-            print("sendMessage:", response.status_code, response.text)
+            r = requests.post(url, data=payload)
+            print("sendMessage:", r.status_code, r.text)
 
     except Exception as e:
-        print("Ошибка Telegram:", e)
+        print("Ошибка TG:", e)
 
 
 @app.route('/', methods=['POST'])
@@ -84,15 +107,15 @@ def vk_callback():
     if not data:
         return 'ok'
 
-    # 🔐 VK confirmation
+    # VK confirmation
     if data.get('type') == 'confirmation':
         return VK_CONFIRMATION_TOKEN
 
-    # 🔐 защита webhook
+    # security check
     if data.get('secret') != VK_SECRET:
         return 'invalid'
 
-    # 📦 новый пост
+    # new post
     if data.get('type') == 'wall_post_new':
         post = data.get('object', {})
         post_id = post.get('id')
