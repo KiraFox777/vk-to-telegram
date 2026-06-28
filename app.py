@@ -7,6 +7,8 @@ app = Flask(__name__)
 
 TG_BOT_TOKEN = os.getenv('TG_BOT_TOKEN')
 TG_CHANNEL_ID = os.getenv('TG_CHANNEL_ID')
+PINNED_MESSAGE_ID = os.getenv('PINNED_MESSAGE_ID')  # ← Новый токен
+
 VK_CONFIRMATION_TOKEN = os.getenv('VK_CONFIRMATION_TOKEN')
 VK_SECRET = os.getenv('VK_SECRET')
 
@@ -20,13 +22,11 @@ def send_to_tg(post):
         if att.get('type') == 'photo':
             sizes = att.get('photo', {}).get('sizes', [])
             if sizes:
-                # Берём самое большое фото
                 photo_url = sizes[-1]['url']
                 photos.append(photo_url)
     
     try:
         if photos:
-            # Формируем альбом (до 10 фото)
             media = []
             for i, photo_url in enumerate(photos[:10]):
                 media.append({
@@ -38,12 +38,14 @@ def send_to_tg(post):
             url = f"https://api.telegram.org/bot{TG_BOT_TOKEN}/sendMediaGroup"
             payload = {
                 'chat_id': TG_CHANNEL_ID,
-                'media': json.dumps(media)
+                'media': json.dumps(media),
+                'reply_to_message_id': PINNED_MESSAGE_ID,   # ← Добавили
+                'allow_sending_without_reply': True
             }
             
             response = requests.post(url, data=payload)
             print("sendMediaGroup status:", response.status_code)
-            print("sendMediaGroup response:", response.text)
+            print("Response:", response.text)
             
         else:
             # Только текст
@@ -51,14 +53,15 @@ def send_to_tg(post):
             payload = {
                 'chat_id': TG_CHANNEL_ID,
                 'text': text[:4096] if text else 'Новый пост в ВК',
-                'parse_mode': 'HTML'
+                'parse_mode': 'HTML',
+                'reply_to_message_id': PINNED_MESSAGE_ID,   # ← Добавили
+                'allow_sending_without_reply': True
             }
             response = requests.post(url, data=payload)
             print("sendMessage status:", response.status_code)
-            print("sendMessage response:", response.text)
             
     except Exception as e:
-        print(f"Ошибка при отправке в Telegram: {e}")
+        print(f"Ошибка: {e}")
 
 
 @app.route('/', methods=['POST'])
@@ -67,15 +70,12 @@ def callback():
     if not data:
         return 'ok'
     
-    # Подтверждение сервера ВК
     if data.get('type') == 'confirmation':
         return VK_CONFIRMATION_TOKEN
     
-    # Проверка секретного ключа
     if data.get('secret') != VK_SECRET:
         return 'invalid'
     
-    # Обработка нового поста
     if data.get('type') == 'wall_post_new':
         post = data.get('object', {})
         send_to_tg(post)
