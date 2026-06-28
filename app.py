@@ -13,7 +13,11 @@ VK_CONFIRMATION_TOKEN = os.getenv('VK_CONFIRMATION_TOKEN')
 VK_SECRET = os.getenv('VK_SECRET')
 
 
-# 📞 КОНТАКТЫ (витрина в Telegram)
+# 🧠 защита от дублей (VK иногда шлёт повторно)
+PROCESSED_POSTS = set()
+
+
+# 📞 контакты (витрина в Telegram)
 FOOTER = """
 
 📞 Контакты:
@@ -23,7 +27,7 @@ VK: https://vk.com/id89740500
 
 
 def send_to_tg(post):
-    text = post.get('text', '') + FOOTER
+    text = (post.get('text', '') + FOOTER).strip()
     attachments = post.get('attachments', [])
 
     photos = []
@@ -35,6 +39,7 @@ def send_to_tg(post):
                 photos.append(photo_url)
 
     try:
+        # 📸 если есть фото
         if photos:
             media = []
             for i, photo_url in enumerate(photos[:10]):
@@ -53,9 +58,9 @@ def send_to_tg(post):
             }
 
             response = requests.post(url, data=payload)
-            print("sendMediaGroup status:", response.status_code)
-            print("Response:", response.text)
+            print("sendMediaGroup:", response.status_code, response.text)
 
+        # 📝 если только текст
         else:
             url = f"https://api.telegram.org/bot{TG_BOT_TOKEN}/sendMessage"
             payload = {
@@ -67,30 +72,37 @@ def send_to_tg(post):
             }
 
             response = requests.post(url, data=payload)
-            print("sendMessage status:", response.status_code)
-            print("Response:", response.text)
+            print("sendMessage:", response.status_code, response.text)
 
     except Exception as e:
-        print(f"Ошибка: {e}")
+        print("Ошибка Telegram:", e)
 
 
 @app.route('/', methods=['POST'])
-def callback():
+def vk_callback():
     data = request.get_json(silent=True)
     if not data:
         return 'ok'
 
-    # VK confirmation
+    # 🔐 VK confirmation
     if data.get('type') == 'confirmation':
         return VK_CONFIRMATION_TOKEN
 
-    # VK security check
+    # 🔐 защита webhook
     if data.get('secret') != VK_SECRET:
         return 'invalid'
 
-    # VK new post
+    # 📦 новый пост
     if data.get('type') == 'wall_post_new':
         post = data.get('object', {})
+        post_id = post.get('id')
+
+        # 🧠 антидубль
+        if post_id in PROCESSED_POSTS:
+            return 'ok'
+
+        PROCESSED_POSTS.add(post_id)
+
         send_to_tg(post)
 
     return 'ok'
