@@ -13,10 +13,10 @@ PINNED_MESSAGE_ID = os.getenv('PINNED_MESSAGE_ID')
 VK_CONFIRMATION_TOKEN = os.getenv('VK_CONFIRMATION_TOKEN')
 VK_SECRET = os.getenv('VK_SECRET')
 
-# 🧠 защита от дублей VK
+# Защита от дублей
 PROCESSED_POSTS = set()
 
-# 📞 контакты
+# Контакты
 FOOTER = """
 
 📞 Контакты:
@@ -107,21 +107,36 @@ def vk_callback():
     if not data:
         return "ok"
 
+    # Подтверждение Callback API
     if data.get("type") == "confirmation":
         return VK_CONFIRMATION_TOKEN
 
+    # Проверка секретного ключа
     if data.get("secret") != VK_SECRET:
         return "invalid"
 
+    # Обработка новых записей
     if data.get("type") == "wall_post_new":
 
         post = data.get("object", {})
+
+        print("post_type =", post.get("post_type"))
+
+        # Пропускаем предложенные записи
+        if post.get("post_type") != "post":
+            print(f"⛔ Пропускаем запись. post_type={post.get('post_type')}")
+            return "ok"
+
         post_id = post.get("id")
 
+        # Защита от дублей
         if post_id in PROCESSED_POSTS:
+            print(f"⚠️ Дубликат записи {post_id}, пропускаем")
             return "ok"
 
         PROCESSED_POSTS.add(post_id)
+
+        print(f"✅ Отправляем опубликованную запись {post_id} в Telegram")
 
         send_to_tg(post)
 
