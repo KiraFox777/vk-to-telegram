@@ -16,7 +16,7 @@ VK_SECRET = os.getenv('VK_SECRET')
 # 🧠 защита от дублей VK
 PROCESSED_POSTS = set()
 
-# 📞 контакты (витрина)
+# 📞 контакты
 FOOTER = """
 
 📞 Контакты:
@@ -25,21 +25,13 @@ VK: https://vk.com/id89740500
 """
 
 
-# 🧹 ОЧИСТКА ТЕКСТА VK
 def clean_text(text):
     if not text:
         return ""
 
-    # убираем [id123|Имя]
     text = re.sub(r'\[id\d+\|.*?\]', '', text)
-
-    # убираем @id123456
     text = re.sub(r'@id\d+', '', text)
-
-    # убираем любые остаточные VK ссылки
     text = re.sub(r'https?://vk\.com/\S+', '', text)
-
-    # убираем лишние пробелы и переносы
     text = re.sub(r'\s+', ' ', text).strip()
 
     return text
@@ -47,8 +39,6 @@ def clean_text(text):
 
 def send_to_tg(post):
     raw_text = post.get('text', '')
-
-    # 🧼 чистим текст
     text = clean_text(raw_text) + FOOTER
 
     attachments = post.get('attachments', [])
@@ -58,44 +48,46 @@ def send_to_tg(post):
         if att.get('type') == 'photo':
             sizes = att.get('photo', {}).get('sizes', [])
             if sizes:
-                photo_url = sizes[-1]['url']
-                photos.append(photo_url)
+                photos.append(sizes[-1]['url'])
 
     try:
-        # 📸 фото пост
         if photos:
             media = []
+
             for i, photo_url in enumerate(photos[:10]):
                 media.append({
                     "type": "photo",
                     "media": photo_url,
-                    "caption": (text if i == 0 else "")
+                    "caption": text if i == 0 else ""
                 })
 
             url = f"https://api.telegram.org/bot{TG_BOT_TOKEN}/sendMediaGroup"
+
             payload = {
-                'chat_id': TG_CHANNEL_ID,
-                'media': json.dumps(media),
-                'reply_to_message_id': PINNED_MESSAGE_ID,
-                'allow_sending_without_reply': True
+                "chat_id": TG_CHANNEL_ID,
+                "media": json.dumps(media),
+                "reply_to_message_id": PINNED_MESSAGE_ID,
+                "allow_sending_without_reply": True
             }
 
             r = requests.post(url, data=payload)
-            print("sendMediaGroup:", r.status_code, r.text)
+            print("sendMediaGroup:", r.status_code)
+            print(r.text)
 
-        # 📝 текстовый пост
         else:
             url = f"https://api.telegram.org/bot{TG_BOT_TOKEN}/sendMessage"
+
             payload = {
-                'chat_id': TG_CHANNEL_ID,
-                'text': text[:4096] if text else 'Новый пост в ВК',
-                'parse_mode': 'HTML',
-                'reply_to_message_id': PINNED_MESSAGE_ID,
-                'allow_sending_without_reply': True
+                "chat_id": TG_CHANNEL_ID,
+                "text": text[:4096],
+                "parse_mode": "HTML",
+                "reply_to_message_id": PINNED_MESSAGE_ID,
+                "allow_sending_without_reply": True
             }
 
             r = requests.post(url, data=payload)
-            print("sendMessage:", r.status_code, r.text)
+            print("sendMessage:", r.status_code)
+            print(r.text)
 
     except Exception as e:
         print("Ошибка TG:", e)
@@ -103,34 +95,39 @@ def send_to_tg(post):
 
 @app.route('/', methods=['POST'])
 def vk_callback():
-    data = request.get_json(silent=True)
-    if not data:
-        return 'ok'
 
-    # VK confirmation
-    if data.get('type') == 'confirmation':
+    data = request.get_json(silent=True)
+
+    print("\n====================")
+    print("НОВОЕ СОБЫТИЕ ОТ VK")
+    print("====================")
+    print(json.dumps(data, ensure_ascii=False, indent=2))
+    print("====================\n")
+
+    if not data:
+        return "ok"
+
+    if data.get("type") == "confirmation":
         return VK_CONFIRMATION_TOKEN
 
-    # security check
-    if data.get('secret') != VK_SECRET:
-        return 'invalid'
+    if data.get("secret") != VK_SECRET:
+        return "invalid"
 
-    # new post
-    if data.get('type') == 'wall_post_new':
-        post = data.get('object', {})
-        post_id = post.get('id')
+    if data.get("type") == "wall_post_new":
 
-        # 🧠 антидубль
+        post = data.get("object", {})
+        post_id = post.get("id")
+
         if post_id in PROCESSED_POSTS:
-            return 'ok'
+            return "ok"
 
         PROCESSED_POSTS.add(post_id)
 
         send_to_tg(post)
 
-    return 'ok'
+    return "ok"
 
 
-if __name__ == '__main__':
-    port = int(os.environ.get('PORT', 5000))
-    app.run(host='0.0.0.0', port=port)
+if __name__ == "__main__":
+    port = int(os.environ.get("PORT", 5000))
+    app.run(host="0.0.0.0", port=port)
