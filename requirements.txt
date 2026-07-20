@@ -2,4 +2,4 @@ flask==3.0.3
 gunicorn==23.0.0
 requests==2.32.3
 python-dotenv==1.0.1
-beautifulsoup4
+beautifulsoup4==4.12.3
