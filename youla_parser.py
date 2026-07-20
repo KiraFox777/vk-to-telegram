@@ -1,5 +1,6 @@
 import requests
 from bs4 import BeautifulSoup
+import re
 
 
 def parse_youla(url):
@@ -28,17 +29,21 @@ def parse_youla(url):
         title = "Название не найдено"
         price = "Цена не найдена"
 
-        # пробуем найти заголовок
+        # Заголовок страницы
         if soup.title:
             title = soup.title.text.strip()
 
-        # ищем текст с рублями
+        # Весь текст страницы
         text = soup.get_text(" ", strip=True)
 
-        for word in text.split():
-            if "₽" in word:
-                price = word
-                break
+        # Ищем цену: 17 000 руб. или 17000 ₽
+        price_match = re.search(
+            r'\d[\d\s]*\s?(?:руб\.?|₽)',
+            text
+        )
+
+        if price_match:
+            price = price_match.group(0)
 
         result = f"""
 🏠 Youla объявление
