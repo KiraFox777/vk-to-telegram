@@ -157,20 +157,20 @@ def telegram_webhook():
     if not data:
         return jsonify({"ok": True})
 
-    message = data.get("message")
+        message = data.get("message")
 
     if message:
         chat_id = message["chat"]["id"]
         text = message.get("text", "")
 
         if text == "/start":
-    answer = "Привет! Бот работает ✅"
+            answer = "Привет! Бот работает ✅"
 
-elif "youla.ru" in text:
-    answer = parse_youla(text)
+        elif "youla.ru" in text:
+            answer = parse_youla(text)
 
-else:
-    answer = f"Получил сообщение:\n\n{text}"
+        else:
+            answer = f"Получил сообщение:\n\n{text}"
 
         r = requests.post(
             f"https://api.telegram.org/bot{TG_BOT_TOKEN}/sendMessage",
