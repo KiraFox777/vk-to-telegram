@@ -38,9 +38,10 @@ def parse_youla(url):
 
         # Ищем цену: 17 000 руб. или 17000 ₽
         price_match = re.search(
-            r'\d[\d\s]*\s?(?:руб\.?|₽)',
-            text
-        )
+            r'(\d[\d\s]*)\s?(?:руб\.?|₽)',
+            text + " " + title,
+            re.IGNORECASE
+     )
 
         if price_match:
             price = price_match.group(0)
