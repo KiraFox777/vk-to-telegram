@@ -166,13 +166,16 @@ def telegram_webhook():
         else:
             answer = f"Получил сообщение:\n\n{text}"
 
-        requests.post(
-            f"https://api.telegram.org/bot{TG_BOT_TOKEN}/sendMessage",
-            json={
-                "chat_id": chat_id,
-                "text": answer
-            }
-        )
+        r = requests.post(
+    f"https://api.telegram.org/bot{TG_BOT_TOKEN}/sendMessage",
+    json={
+        "chat_id": chat_id,
+        "text": answer
+    }
+)
+
+print("ОТВЕТ TELEGRAM:", r.status_code)
+print(r.text)
 
     return jsonify({"ok": True})
 
