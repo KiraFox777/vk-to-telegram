@@ -4,6 +4,8 @@ import os
 import json
 import re
 
+from youla_parser import parse_youla
+
 app = Flask(__name__)
 
 TG_BOT_TOKEN = os.getenv('TG_BOT_TOKEN')
@@ -162,9 +164,13 @@ def telegram_webhook():
         text = message.get("text", "")
 
         if text == "/start":
-            answer = "Привет! Бот работает ✅"
-        else:
-            answer = f"Получил сообщение:\n\n{text}"
+    answer = "Привет! Бот работает ✅"
+
+elif "youla.ru" in text:
+    answer = parse_youla(text)
+
+else:
+    answer = f"Получил сообщение:\n\n{text}"
 
         r = requests.post(
             f"https://api.telegram.org/bot{TG_BOT_TOKEN}/sendMessage",
