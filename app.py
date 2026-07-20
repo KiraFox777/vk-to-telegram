@@ -1,4 +1,4 @@
-from flask import Flask, request
+from flask import Flask, request, jsonify
 import requests
 import os
 import json
@@ -140,7 +140,41 @@ def vk_callback():
 
         send_to_tg(post)
 
-    return "ok"
+        return "ok"
+
+
+@app.route("/telegram", methods=["POST"])
+def telegram_webhook():
+
+    data = request.get_json(silent=True)
+
+    print("========== TELEGRAM ==========")
+    print(json.dumps(data, ensure_ascii=False, indent=2))
+    print("==============================")
+
+    if not data:
+        return jsonify({"ok": True})
+
+    message = data.get("message")
+
+    if message:
+        chat_id = message["chat"]["id"]
+        text = message.get("text", "")
+
+        if text == "/start":
+            answer = "Привет! Бот работает ✅"
+        else:
+            answer = f"Получил сообщение:\n\n{text}"
+
+        requests.post(
+            f"https://api.telegram.org/bot{TG_BOT_TOKEN}/sendMessage",
+            json={
+                "chat_id": chat_id,
+                "text": answer
+            }
+        )
+
+    return jsonify({"ok": True})
 
 
 if __name__ == "__main__":
