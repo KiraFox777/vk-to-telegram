@@ -157,7 +157,7 @@ def telegram_webhook():
     if not data:
         return jsonify({"ok": True})
 
-        message = data.get("message")
+    message = data.get("message")
 
     if message:
         chat_id = message["chat"]["id"]
@@ -184,8 +184,7 @@ def telegram_webhook():
         print(r.text)
 
     return jsonify({"ok": True})
-
-
+    
 if __name__ == "__main__":
     port = int(os.environ.get("PORT", 5000))
     app.run(host="0.0.0.0", port=port)
