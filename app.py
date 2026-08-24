@@ -167,7 +167,8 @@ def telegram_webhook():
             answer = "Привет! Бот работает ✅"
 
         elif "youla.ru" in text:
-            answer = parse_youla(text)
+            youla_data = parse_youla(text)
+            answer = format_youla_text(youla_data)
 
         else:
             answer = f"Получил сообщение:\n\n{text}"
