@@ -4,7 +4,7 @@ import os
 import json
 import re
 
-from youla_parser import parse_youla
+from youla_parser import parse_youla, format_youla_text
 
 app = Flask(__name__)
 
