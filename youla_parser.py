@@ -13,7 +13,6 @@ def extract_youla_state(soup: BeautifulSoup) -> dict[str, Any]:
     """
     Извлекает JSON из window.__YOULA_STATE__.
     """
-
     for script in soup.find_all("script"):
         script_text = script.string or script.get_text()
 
@@ -26,7 +25,6 @@ def extract_youla_state(soup: BeautifulSoup) -> dict[str, Any]:
             continue
 
         start += len(YOULA_MARKER)
-
         json_text = script_text[start:].lstrip()
 
         decoder = json.JSONDecoder()
@@ -47,7 +45,6 @@ def extract_youla_state(soup: BeautifulSoup) -> dict[str, Any]:
         except json.JSONDecodeError as e:
             print("YOULA STATE JSON ERROR:", e)
 
-            # Запасной вариант
             last_brace = json_text.rfind("}")
 
             if last_brace != -1:
@@ -74,8 +71,7 @@ def find_all_strings(obj: Any) -> list[str]:
     """
     Рекурсивно собирает все строки из JSON.
     """
-
-    result = []
+    result: list[str] = []
 
     if isinstance(obj, dict):
         for value in obj.values():
@@ -91,19 +87,33 @@ def find_all_strings(obj: Any) -> list[str]:
     return result
 
 
+def is_youla_photo(url: str) -> bool:
+    """
+    Проверяет, является ли URL оригинальной фотографией Youla.
+    """
+    return bool(
+        re.search(
+            r"https?://cdn\d+\.youla\.io/files/images/orig/[^\"'\s]+\.jpg",
+            url,
+            re.IGNORECASE,
+        )
+    )
+
+
 def extract_photos_from_state(state: dict[str, Any]) -> list[str]:
     """
-    Достаёт фотографии из YOULA_STATE.
+    Достаёт оригинальные JPG из YOULA_STATE.
 
-    Берём только оригинальные JPG:
-    /files/images/orig/...
+    Важно:
+    YOULA_STATE содержит не только фотографии объявления,
+    но и фотографии профиля автора.
 
-    Не берём:
-    - 160_160
-    - 780_780
-    - png
-    - gif
-    - иконки
+    Поэтому здесь:
+    1. собираем только оригинальные JPG;
+    2. удаляем дубли;
+    3. отбрасываем очевидные изображения интерфейса;
+    4. стараемся определить фотографии, которые находятся
+       рядом с сущностями объявления.
     """
 
     all_strings = find_all_strings(state)
@@ -115,25 +125,111 @@ def extract_photos_from_state(state: dict[str, Any]) -> list[str]:
         re.IGNORECASE,
     )
 
-    photos = []
+    photos: list[str] = []
 
     for value in all_strings:
-
         value = value.replace("\\/", "/")
 
         matches = photo_pattern.findall(value)
 
         for photo in matches:
-
             photo = photo.strip()
 
-            if "icon-" in photo.lower():
+            lower_photo = photo.lower()
+
+            # Явно отбрасываем интерфейсные изображения.
+            if "icon-" in lower_photo:
+                continue
+
+            if "avatar" in lower_photo:
+                continue
+
+            if "default" in lower_photo:
                 continue
 
             if photo not in photos:
                 photos.append(photo)
 
     return photos
+
+
+def find_advertisement_photo_urls(
+    state: dict[str, Any],
+) -> list[str]:
+    """
+    Ищет фотографии объявления внутри YOULA_STATE.
+
+    Берём только оригинальные JPG из CDN Youla.
+    Дополнительно отбрасываем изображения, которые явно
+    похожи на аватарки или интерфейсные изображения.
+    """
+
+    result: list[str] = []
+
+    photo_pattern = re.compile(
+        r"https?://cdn\d+\.youla\.io/"
+        r"files/images/orig/"
+        r"[^\"'\s]+?\.jpg",
+        re.IGNORECASE,
+    )
+
+    def walk(obj: Any) -> None:
+
+        if isinstance(obj, dict):
+
+            for key, value in obj.items():
+
+                key_lower = str(key).lower()
+
+                photo_context = any(
+                    word in key_lower
+                    for word in (
+                        "photo",
+                        "photos",
+                        "images",
+                        "image",
+                        "gallery",
+                        "media",
+                    )
+                )
+
+                if photo_context:
+
+                    strings = find_all_strings(value)
+
+                    for string in strings:
+
+                        string = string.replace("\\/", "/")
+
+                        matches = photo_pattern.findall(string)
+
+                        for photo in matches:
+
+                            photo = photo.strip()
+                            lower_photo = photo.lower()
+
+                            if "icon-" in lower_photo:
+                                continue
+
+                            if "avatar" in lower_photo:
+                                continue
+
+                            if "default" in lower_photo:
+                                continue
+
+                            if photo not in result:
+                                result.append(photo)
+
+                walk(value)
+
+        elif isinstance(obj, list):
+
+            for value in obj:
+                walk(value)
+
+    walk(state)
+
+    return result
 
 
 def extract_meta(soup: BeautifulSoup):
@@ -183,7 +279,6 @@ def extract_price(
 ) -> str:
     """
     Ищет цену:
-
     20 000 руб.
     20000 руб.
     20 000 ₽
@@ -230,6 +325,40 @@ def clean_text(text: str) -> str:
     return text.strip()
 
 
+def parse_Youla_photos(
+    state: dict[str, Any],
+) -> list[str]:
+    """
+    Определяет фотографии объявления.
+    """
+
+    photos = extract_photos_from_state(state)
+
+    if not photos:
+        return []
+
+    groups: dict[str, list[str]] = {}
+
+    for photo in photos:
+        match = re.search(
+            r"/files/images/orig/([^/]+/[^/]+)/",
+            photo,
+            re.IGNORECASE,
+        )
+
+        if match:
+            group = match.group(1)
+            groups.setdefault(group, []).append(photo)
+
+    if groups:
+        best_group = max(
+            groups,
+            key=lambda group: len(groups[group]),
+        )
+        photos = groups[best_group]
+
+    return photos
+
 def parse_youla(url: str) -> dict[str, Any]:
     """
     Основной Youla parser.
@@ -258,7 +387,9 @@ def parse_youla(url: str) -> dict[str, Any]:
             "image/avif,image/webp,"
             "image/apng,*/*;q=0.8"
         ),
-        "Accept-Language": "ru-RU,ru;q=0.9,en;q=0.8",
+        "Accept-Language": (
+            "ru-RU,ru;q=0.9,en;q=0.8"
+        ),
         "Referer": "https://youla.ru/",
     }
 
@@ -268,7 +399,10 @@ def parse_youla(url: str) -> dict[str, Any]:
         timeout=20,
     )
 
-    print("YOULA STATUS:", response.status_code)
+    print(
+        "YOULA STATUS:",
+        response.status_code,
+    )
 
     if response.status_code != 200:
         raise RuntimeError(
@@ -282,8 +416,15 @@ def parse_youla(url: str) -> dict[str, Any]:
 
     scripts = soup.find_all("script")
 
-    print("SCRIPTS:", len(scripts))
-    print("HTML LENGTH:", len(response.text))
+    print(
+        "SCRIPTS:",
+        len(scripts),
+    )
+
+    print(
+        "HTML LENGTH:",
+        len(response.text),
+    )
 
     # -------------------------------------------------
     # YOULA STATE
@@ -295,9 +436,11 @@ def parse_youla(url: str) -> dict[str, Any]:
     # META
     # -------------------------------------------------
 
-    meta_title, meta_description, meta_image = extract_meta(
-        soup
-    )
+    (
+        meta_title,
+        meta_description,
+        meta_image,
+    ) = extract_meta(soup)
 
     # -------------------------------------------------
     # TITLE
@@ -345,34 +488,36 @@ def parse_youla(url: str) -> dict[str, Any]:
     # PHOTOS
     # -------------------------------------------------
 
-    photos = extract_photos_from_state(
+    photos = parse_Youla_photos(
         state
     )
-
-    # ВАЖНО:
-    # og:image здесь НЕ добавляем автоматически.
-    #
-    # Потому что она уже есть в YOULA_STATE.
-    #
-    # Иначе получалась лишняя 780_780 фотография.
 
     # -------------------------------------------------
     # FINAL UNIQUE
     # -------------------------------------------------
 
-    unique_photos = []
+    unique_photos: list[str] = []
 
     for photo in photos:
+
+        if not is_youla_photo(photo):
+            continue
 
         if photo not in unique_photos:
             unique_photos.append(photo)
 
     photos = unique_photos
 
-    print("YOULA PHOTOS:", len(photos))
+    print(
+        "YOULA PHOTOS:",
+        len(photos),
+    )
 
     for photo in photos:
-        print("YOULA PHOTO:", photo)
+        print(
+            "YOULA PHOTO:",
+            photo,
+        )
 
     # -------------------------------------------------
     # RESULT
@@ -389,7 +534,9 @@ def parse_youla(url: str) -> dict[str, Any]:
     return result
 
 
-def format_youla_text(data: dict[str, Any]) -> str:
+def format_youla_text(
+    data: dict[str, Any],
+) -> str:
     """
     Формирует текст объявления для Telegram.
     """
@@ -465,3 +612,4 @@ if __name__ == "__main__":
             "Ошибка парсера Youla:",
             e,
         )
+
