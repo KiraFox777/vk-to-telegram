@@ -4,7 +4,6 @@ import requests
 import os
 import json
 import re
-import html
 
 from youla_parser import parse_youla, format_youla_text
 
@@ -20,21 +19,29 @@ VK_CONFIRMATION_TOKEN = os.getenv("VK_CONFIRMATION_TOKEN")
 VK_SECRET = os.getenv("VK_SECRET")
 
 
+# ============================================================
 # Защита от дублей
+# ============================================================
+
 PROCESSED_POSTS = set()
 
 
+# ============================================================
 # Контакты
-FOOTER = """
+# ============================================================
 
+FOOTER = """
 📞 Контакты:
 
 VK: https://vk.com/id89740500
 
 Телефон: 89631004508
-
 """
 
+
+# ============================================================
+# Очистка текста VK
+# ============================================================
 
 def clean_text(text):
     if not text:
@@ -71,6 +78,10 @@ def clean_text(text):
     return text
 
 
+# ============================================================
+# Раскрытие редиректной ссылки
+# ============================================================
+
 def resolve_url(url):
     """
     Раскрывает редиректные ссылки.
@@ -79,8 +90,7 @@ def resolve_url(url):
 
     https://trk.mail.ru/c/...
 
-    превращается в конечный URL,
-    например:
+    превращается в конечный URL:
 
     https://youla.ru/...
     """
@@ -120,7 +130,127 @@ def resolve_url(url):
         return url
 
 
+# ============================================================
+# Рекурсивно собираем все строки из JSON
+# ============================================================
+
+def find_all_strings(obj):
+    """
+    Рекурсивно собирает все строки из JSON.
+
+    Эта функция нужна для поиска телефона
+    внутри распарсенных данных Youla.
+    """
+
+    result = []
+
+    if isinstance(obj, dict):
+        for value in obj.values():
+            result.extend(
+                find_all_strings(value)
+            )
+
+    elif isinstance(obj, list):
+        for value in obj:
+            result.extend(
+                find_all_strings(value)
+            )
+
+    elif isinstance(obj, str):
+        result.append(obj)
+
+    return result
+
+
+# ============================================================
+# Поиск телефона внутри данных Youla
+# ============================================================
+
+def find_phone_number(obj):
+    """
+    Ищет номер телефона внутри распарсенных данных Youla.
+
+    Поддерживает варианты:
+
+    89631004508
+    +79631004508
+    +7 963 100-45-08
+    8 (963) 100-45-08
+    +7(963)1004508
+
+    Возвращает нормализованный номер
+    или None, если номер не найден.
+    """
+
+    strings = find_all_strings(obj)
+
+    phone_pattern = re.compile(
+        r"(?<!\d)"
+        r"(?:"
+        r"\+7[\s\-\(\)]*\d{3}[\s\-\(\)]*\d{3}[\s\-]*\d{2}[\s\-]*\d{2}"
+        r"|"
+        r"8[\s\-\(\)]*\d{3}[\s\-\(\)]*\d{3}[\s\-]*\d{2}[\s\-]*\d{2}"
+        r")"
+        r"(?!\d)"
+    )
+
+    for value in strings:
+
+        matches = phone_pattern.findall(value)
+
+        if not matches:
+            continue
+
+        phone = matches[0]
+
+        digits = re.sub(
+            r"\D",
+            "",
+            phone
+        )
+
+        if digits.startswith("8") and len(digits) == 11:
+            normalized = "+7" + digits[1:]
+
+        elif digits.startswith("7") and len(digits) == 11:
+            normalized = "+" + digits
+
+        else:
+            normalized = phone
+
+        print(
+            "========== PHONE FOUND =========="
+        )
+
+        print(
+            "ORIGINAL PHONE:",
+            phone
+        )
+
+        print(
+            "NORMALIZED PHONE:",
+            normalized
+        )
+
+        print(
+            "================================="
+        )
+
+        return normalized
+
+    print(
+        "========== PHONE NOT FOUND =========="
+    )
+
+    return None
+
+
+# ============================================================
+# Отправка поста VK в Telegram
+# ============================================================
+
 def send_to_tg(post):
+
     raw_text = post.get(
         "text",
         ""
@@ -139,20 +269,21 @@ def send_to_tg(post):
 
     for att in attachments:
 
-        if att.get("type") == "photo":
+        if att.get("type") != "photo":
+            continue
 
-            sizes = att.get(
-                "photo",
-                {}
-            ).get(
-                "sizes",
-                []
+        sizes = att.get(
+            "photo",
+            {}
+        ).get(
+            "sizes",
+            []
+        )
+
+        if sizes:
+            photos.append(
+                sizes[-1]["url"]
             )
-
-            if sizes:
-                photos.append(
-                    sizes[-1]["url"]
-                )
 
     print(
         "VK PHOTOS:",
@@ -176,7 +307,6 @@ def send_to_tg(post):
 
                 # Подпись только к первой фотографии
                 if i == 0:
-
                     item["caption"] = text[:1024]
                     item["parse_mode"] = "HTML"
 
@@ -243,6 +373,10 @@ def send_to_tg(post):
         )
 
 
+# ============================================================
+# VK Callback
+# ============================================================
+
 @app.route(
     "/",
     methods=["POST"]
@@ -282,12 +416,10 @@ def vk_callback():
 
     # Подтверждение Callback API
     if data.get("type") == "confirmation":
-
         return VK_CONFIRMATION_TOKEN
 
     # Проверка секретного ключа
     if data.get("secret") != VK_SECRET:
-
         return "invalid"
 
     # Обработка новых записей
@@ -345,6 +477,10 @@ def vk_callback():
     return "ok"
 
 
+# ============================================================
+# Telegram Webhook
+# ============================================================
+
 @app.route(
     "/telegram",
     methods=["POST"]
@@ -390,9 +526,9 @@ def telegram_webhook():
             ""
         ).strip()
 
-        # -------------------------------------------------
+        # ==================================================
         # /start
-        # -------------------------------------------------
+        # ==================================================
 
         if text == "/start":
 
@@ -401,20 +537,23 @@ def telegram_webhook():
             )
 
             r = requests.post(
+
                 f"https://api.telegram.org/"
                 f"bot{TG_BOT_TOKEN}/sendMessage",
+
                 json={
                     "chat_id": chat_id,
                     "text": answer
                 },
+
                 timeout=60
             )
 
         else:
 
-            # -------------------------------------------------
+            # ==================================================
             # ИЩЕМ URL В СООБЩЕНИИ
-            # -------------------------------------------------
+            # ==================================================
 
             url_match = re.search(
                 r"https?://[^\s]+",
@@ -439,9 +578,9 @@ def telegram_webhook():
                     original_url
                 )
 
-            # -------------------------------------------------
+            # ==================================================
             # YOULA
-            # -------------------------------------------------
+            # ==================================================
 
             if (
                 resolved_url
@@ -470,6 +609,10 @@ def telegram_webhook():
 
                 try:
 
+                    # -------------------------------------------------
+                    # Парсим Youla
+                    # -------------------------------------------------
+
                     youla_data = parse_youla(
                         resolved_url
                     )
@@ -484,18 +627,56 @@ def telegram_webhook():
                         )
                     )
 
+                    # =================================================
+                    # ИЩЕМ ТЕЛЕФОН
+                    # =================================================
+
+                    owner_phone = find_phone_number(
+                        youla_data
+                    )
+
+                    if owner_phone:
+
+                        print(
+                            "📞 ТЕЛЕФОН НАЙДЕН:",
+                            owner_phone
+                        )
+
+                    else:
+
+                        print(
+                            "📞 ТЕЛЕФОН НЕ НАЙДЕН"
+                        )
+
+                    # -------------------------------------------------
+                    # Формируем текст объявления
+                    # -------------------------------------------------
+
                     answer = format_youla_text(
                         youla_data
                     )
+
+                    # -------------------------------------------------
+                    # Если телефон найден,
+                    # добавляем его в сообщение
+                    # -------------------------------------------------
+
+                    if owner_phone:
+
+                        answer += (
+                            "\n\n"
+                            "📞 Телефон собственника: "
+                            f"{owner_phone}"
+                        )
 
                     photos = youla_data.get(
                         "photos",
                         []
                     )
 
-                    # -------------------------------------------------
+                    # =================================================
                     # ЕСТЬ ФОТОГРАФИИ
-                    # -------------------------------------------------
+                    # =================================================
 
                     if photos:
 
@@ -512,6 +693,7 @@ def telegram_webhook():
 
                             # Текст объявления
                             # только к первой фотографии
+
                             if i == 0:
 
                                 item["caption"] = (
@@ -527,14 +709,18 @@ def telegram_webhook():
                             )
 
                         r = requests.post(
+
                             f"https://api.telegram.org/"
                             f"bot{TG_BOT_TOKEN}/sendMediaGroup",
+
                             data={
                                 "chat_id": chat_id,
+
                                 "media": json.dumps(
                                     media
                                 )
                             },
+
                             timeout=60
                         )
 
@@ -547,20 +733,25 @@ def telegram_webhook():
                             r.text
                         )
 
-                    # -------------------------------------------------
+                    # =================================================
                     # НЕТ ФОТОГРАФИЙ
-                    # -------------------------------------------------
+                    # =================================================
 
                     else:
 
                         r = requests.post(
+
                             f"https://api.telegram.org/"
                             f"bot{TG_BOT_TOKEN}/sendMessage",
+
                             json={
                                 "chat_id": chat_id,
+
                                 "text": answer[:4096],
+
                                 "parse_mode": "HTML"
                             },
+
                             timeout=60
                         )
 
@@ -581,21 +772,25 @@ def telegram_webhook():
                     )
 
                     r = requests.post(
+
                         f"https://api.telegram.org/"
                         f"bot{TG_BOT_TOKEN}/sendMessage",
+
                         json={
                             "chat_id": chat_id,
+
                             "text": (
                                 "Не удалось обработать "
                                 "объявление Youla."
                             )
                         },
+
                         timeout=60
                     )
 
-            # -------------------------------------------------
+            # ==================================================
             # ОБЫЧНОЕ СООБЩЕНИЕ
-            # -------------------------------------------------
+            # ==================================================
 
             else:
 
@@ -605,12 +800,15 @@ def telegram_webhook():
                 )
 
                 r = requests.post(
+
                     f"https://api.telegram.org/"
                     f"bot{TG_BOT_TOKEN}/sendMessage",
+
                     json={
                         "chat_id": chat_id,
                         "text": answer
                     },
+
                     timeout=60
                 )
 
@@ -627,6 +825,10 @@ def telegram_webhook():
         "ok": True
     })
 
+
+# ============================================================
+# Запуск
+# ============================================================
 
 if __name__ == "__main__":
 
