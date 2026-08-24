@@ -1,4 +1,5 @@
 from flask import Flask, request, jsonify
+
 import requests
 import os
 import json
@@ -7,7 +8,9 @@ import html
 
 from youla_parser import parse_youla, format_youla_text
 
+
 app = Flask(__name__)
+
 
 TG_BOT_TOKEN = os.getenv("TG_BOT_TOKEN")
 TG_CHANNEL_ID = os.getenv("TG_CHANNEL_ID")
@@ -16,8 +19,10 @@ PINNED_MESSAGE_ID = os.getenv("PINNED_MESSAGE_ID")
 VK_CONFIRMATION_TOKEN = os.getenv("VK_CONFIRMATION_TOKEN")
 VK_SECRET = os.getenv("VK_SECRET")
 
+
 # Защита от дублей
 PROCESSED_POSTS = set()
+
 
 # Контакты
 FOOTER = """
@@ -27,6 +32,7 @@ FOOTER = """
 VK: https://vk.com/id89740500
 
 Телефон: 89631004508
+
 """
 
 
@@ -35,42 +41,134 @@ def clean_text(text):
         return ""
 
     # Удаляем конструкции вида [id123|Имя]
-    text = re.sub(r"\[id\d+\|.*?\]", "", text)
+    text = re.sub(
+        r"\[id\d+\|.*?\]",
+        "",
+        text
+    )
 
     # Удаляем @id123
-    text = re.sub(r"@id\d+", "", text)
+    text = re.sub(
+        r"@id\d+",
+        "",
+        text
+    )
 
     # Удаляем ссылки VK
-    text = re.sub(r"https?://vk\.com/\S+", "", text)
+    text = re.sub(
+        r"https?://vk\.com/\S+",
+        "",
+        text
+    )
 
     # Убираем лишние пробелы
-    text = re.sub(r"\s+", " ", text).strip()
+    text = re.sub(
+        r"\s+",
+        " ",
+        text
+    ).strip()
 
     return text
 
 
-def send_to_tg(post):
-    raw_text = post.get("text", "")
-    text = clean_text(raw_text) + FOOTER
+def resolve_url(url):
+    """
+    Раскрывает редиректные ссылки.
 
-    attachments = post.get("attachments", [])
+    Например:
+
+    https://trk.mail.ru/c/...
+
+    превращается в конечный URL,
+    например:
+
+    https://youla.ru/...
+    """
+
+    try:
+        print("========== URL RESOLVE ==========")
+        print("ORIGINAL URL:", url)
+
+        response = requests.get(
+            url,
+            allow_redirects=True,
+            timeout=20,
+            headers={
+                "User-Agent": (
+                    "Mozilla/5.0 "
+                    "(Windows NT 10.0; Win64; x64) "
+                    "AppleWebKit/537.36 "
+                    "(KHTML, like Gecko) "
+                    "Chrome/120.0.0.0 Safari/537.36"
+                )
+            }
+        )
+
+        resolved_url = response.url
+
+        print("RESOLVED URL:", resolved_url)
+        print("=================================")
+
+        return resolved_url
+
+    except Exception as e:
+        print(
+            "URL RESOLVE ERROR:",
+            repr(e)
+        )
+
+        return url
+
+
+def send_to_tg(post):
+    raw_text = post.get(
+        "text",
+        ""
+    )
+
+    text = clean_text(
+        raw_text
+    ) + FOOTER
+
+    attachments = post.get(
+        "attachments",
+        []
+    )
 
     photos = []
 
     for att in attachments:
+
         if att.get("type") == "photo":
-            sizes = att.get("photo", {}).get("sizes", [])
+
+            sizes = att.get(
+                "photo",
+                {}
+            ).get(
+                "sizes",
+                []
+            )
 
             if sizes:
-                photos.append(sizes[-1]["url"])
+                photos.append(
+                    sizes[-1]["url"]
+                )
 
-    print("VK PHOTOS:", len(photos))
+    print(
+        "VK PHOTOS:",
+        len(photos)
+    )
 
     try:
+
         if photos:
+
             media = []
 
-            for i, photo_url in enumerate(photos[:10]):
+            for i, photo_url in enumerate(
+                photos[:10]
+            ):
+
                 item = {
                     "type": "photo",
                     "media": photo_url
@@ -78,6 +176,7 @@ def send_to_tg(post):
 
                 # Подпись только к первой фотографии
                 if i == 0:
+
                     item["caption"] = text[:1024]
                     item["parse_mode"] = "HTML"
 
@@ -101,10 +200,15 @@ def send_to_tg(post):
                 timeout=60
             )
 
-            print("sendMediaGroup:", r.status_code)
+            print(
+                "sendMediaGroup:",
+                r.status_code
+            )
+
             print(r.text)
 
         else:
+
             url = (
                 f"https://api.telegram.org/"
                 f"bot{TG_BOT_TOKEN}/sendMessage"
@@ -124,20 +228,42 @@ def send_to_tg(post):
                 timeout=60
             )
 
-            print("sendMessage:", r.status_code)
+            print(
+                "sendMessage:",
+                r.status_code
+            )
+
             print(r.text)
 
     except Exception as e:
-        print("Ошибка TG:", e)
+
+        print(
+            "Ошибка TG:",
+            repr(e)
+        )
 
 
-@app.route("/", methods=["POST"])
+@app.route(
+    "/",
+    methods=["POST"]
+)
 def vk_callback():
-    data = request.get_json(silent=True)
 
-    print("\n====================")
-    print("НОВОЕ СОБЫТИЕ ОТ VK")
-    print("====================")
+    data = request.get_json(
+        silent=True
+    )
+
+    print(
+        "\n===================="
+    )
+
+    print(
+        "НОВОЕ СОБЫТИЕ ОТ VK"
+    )
+
+    print(
+        "===================="
+    )
 
     print(
         json.dumps(
@@ -147,23 +273,30 @@ def vk_callback():
         )
     )
 
-    print("====================\n")
+    print(
+        "====================\n"
+    )
 
     if not data:
         return "ok"
 
     # Подтверждение Callback API
     if data.get("type") == "confirmation":
+
         return VK_CONFIRMATION_TOKEN
 
     # Проверка секретного ключа
     if data.get("secret") != VK_SECRET:
+
         return "invalid"
 
     # Обработка новых записей
     if data.get("type") == "wall_post_new":
 
-        post = data.get("object", {})
+        post = data.get(
+            "object",
+            {}
+        )
 
         print(
             "post_type =",
@@ -172,41 +305,59 @@ def vk_callback():
 
         # Пропускаем предложенные записи
         if post.get("post_type") != "post":
+
             print(
                 f"⛔ Пропускаем запись. "
                 f"post_type={post.get('post_type')}"
             )
+
             return "ok"
 
-        post_id = post.get("id")
+        post_id = post.get(
+            "id"
+        )
 
         # Защита от дублей
         if post_id in PROCESSED_POSTS:
+
             print(
-                f"⚠️ Дубликат записи {post_id}, пропускаем"
+                f"⚠️ Дубликат записи "
+                f"{post_id}, пропускаем"
             )
+
             return "ok"
 
-        PROCESSED_POSTS.add(post_id)
+        PROCESSED_POSTS.add(
+            post_id
+        )
 
         print(
             f"✅ Отправляем опубликованную "
             f"запись {post_id} в Telegram"
         )
 
-        send_to_tg(post)
+        send_to_tg(
+            post
+        )
 
         return "ok"
 
     return "ok"
 
 
-@app.route("/telegram", methods=["POST"])
+@app.route(
+    "/telegram",
+    methods=["POST"]
+)
 def telegram_webhook():
 
-    data = request.get_json(silent=True)
+    data = request.get_json(
+        silent=True
+    )
 
-    print("========== TELEGRAM ==========")
+    print(
+        "========== TELEGRAM =========="
+    )
 
     print(
         json.dumps(
@@ -216,22 +367,38 @@ def telegram_webhook():
         )
     )
 
-    print("==============================")
+    print(
+        "=============================="
+    )
 
     if not data:
-        return jsonify({"ok": True})
 
-    message = data.get("message")
+        return jsonify({
+            "ok": True
+        })
+
+    message = data.get(
+        "message"
+    )
 
     if message:
 
         chat_id = message["chat"]["id"]
-        text = message.get("text", "")
 
+        text = message.get(
+            "text",
+            ""
+        ).strip()
+
+        # -------------------------------------------------
         # /start
+        # -------------------------------------------------
+
         if text == "/start":
 
-            answer = "Привет! Бот работает ✅"
+            answer = (
+                "Привет! Бот работает ✅"
+            )
 
             r = requests.post(
                 f"https://api.telegram.org/"
@@ -243,109 +410,222 @@ def telegram_webhook():
                 timeout=60
             )
 
-        # Youla
-        elif "youla.ru" in text.lower():
+        else:
 
-            print("========== YOULA ==========")
-            print("YOULA URL:", text)
-            print("============================")
+            # -------------------------------------------------
+            # ИЩЕМ URL В СООБЩЕНИИ
+            # -------------------------------------------------
 
-            youla_data = parse_youla(text)
-
-            print(
-                "YOULA PHOTOS:",
-                len(youla_data.get("photos", []))
+            url_match = re.search(
+                r"https?://[^\s]+",
+                text,
+                re.IGNORECASE
             )
 
-            answer = format_youla_text(youla_data)
+            original_url = None
+            resolved_url = None
 
-            photos = youla_data.get("photos", [])
+            if url_match:
 
-            # Если фотографии есть —
-            # отправляем альбом
-            if photos:
+                original_url = (
+                    url_match
+                    .group(0)
+                    .rstrip(
+                        ".,!?)]}>"
+                    )
+                )
 
-                media = []
+                resolved_url = resolve_url(
+                    original_url
+                )
 
-                for i, photo_url in enumerate(photos[:10]):
+            # -------------------------------------------------
+            # YOULA
+            # -------------------------------------------------
 
-                    item = {
-                        "type": "photo",
-                        "media": photo_url
-                    }
+            if (
+                resolved_url
+                and
+                "youla.ru"
+                in resolved_url.lower()
+            ):
 
-                    # Текст объявления прикрепляем
-                    # только к первой фотографии
-                    if i == 0:
-                        item["caption"] = answer[:1024]
-                        item["parse_mode"] = "HTML"
-
-                    media.append(item)
-
-                r = requests.post(
-                    f"https://api.telegram.org/"
-                    f"bot{TG_BOT_TOKEN}/sendMediaGroup",
-                    data={
-                        "chat_id": chat_id,
-                        "media": json.dumps(media)
-                    },
-                    timeout=60
+                print(
+                    "========== YOULA =========="
                 )
 
                 print(
-                    "YOULA SEND MEDIA:",
-                    r.status_code
+                    "ORIGINAL URL:",
+                    original_url
                 )
 
-                print(r.text)
+                print(
+                    "YOULA URL:",
+                    resolved_url
+                )
 
-            # Если фотографий нет —
-            # отправляем только текст
+                print(
+                    "============================"
+                )
+
+                try:
+
+                    youla_data = parse_youla(
+                        resolved_url
+                    )
+
+                    print(
+                        "YOULA PHOTOS:",
+                        len(
+                            youla_data.get(
+                                "photos",
+                                []
+                            )
+                        )
+                    )
+
+                    answer = format_youla_text(
+                        youla_data
+                    )
+
+                    photos = youla_data.get(
+                        "photos",
+                        []
+                    )
+
+                    # -------------------------------------------------
+                    # ЕСТЬ ФОТОГРАФИИ
+                    # -------------------------------------------------
+
+                    if photos:
+
+                        media = []
+
+                        for i, photo_url in enumerate(
+                            photos[:10]
+                        ):
+
+                            item = {
+                                "type": "photo",
+                                "media": photo_url
+                            }
+
+                            # Текст объявления
+                            # только к первой фотографии
+                            if i == 0:
+
+                                item["caption"] = (
+                                    answer[:1024]
+                                )
+
+                                item["parse_mode"] = (
+                                    "HTML"
+                                )
+
+                            media.append(
+                                item
+                            )
+
+                        r = requests.post(
+                            f"https://api.telegram.org/"
+                            f"bot{TG_BOT_TOKEN}/sendMediaGroup",
+                            data={
+                                "chat_id": chat_id,
+                                "media": json.dumps(
+                                    media
+                                )
+                            },
+                            timeout=60
+                        )
+
+                        print(
+                            "YOULA SEND MEDIA:",
+                            r.status_code
+                        )
+
+                        print(
+                            r.text
+                        )
+
+                    # -------------------------------------------------
+                    # НЕТ ФОТОГРАФИЙ
+                    # -------------------------------------------------
+
+                    else:
+
+                        r = requests.post(
+                            f"https://api.telegram.org/"
+                            f"bot{TG_BOT_TOKEN}/sendMessage",
+                            json={
+                                "chat_id": chat_id,
+                                "text": answer[:4096],
+                                "parse_mode": "HTML"
+                            },
+                            timeout=60
+                        )
+
+                        print(
+                            "YOULA SEND TEXT:",
+                            r.status_code
+                        )
+
+                        print(
+                            r.text
+                        )
+
+                except Exception as e:
+
+                    print(
+                        "YOULA ERROR:",
+                        repr(e)
+                    )
+
+                    r = requests.post(
+                        f"https://api.telegram.org/"
+                        f"bot{TG_BOT_TOKEN}/sendMessage",
+                        json={
+                            "chat_id": chat_id,
+                            "text": (
+                                "Не удалось обработать "
+                                "объявление Youla."
+                            )
+                        },
+                        timeout=60
+                    )
+
+            # -------------------------------------------------
+            # ОБЫЧНОЕ СООБЩЕНИЕ
+            # -------------------------------------------------
+
             else:
+
+                answer = (
+                    "Получил сообщение:\n\n"
+                    f"{text}"
+                )
 
                 r = requests.post(
                     f"https://api.telegram.org/"
                     f"bot{TG_BOT_TOKEN}/sendMessage",
                     json={
                         "chat_id": chat_id,
-                        "text": answer[:4096],
-                        "parse_mode": "HTML"
+                        "text": answer
                     },
                     timeout=60
                 )
-
-                print(
-                    "YOULA SEND TEXT:",
-                    r.status_code
-                )
-
-                print(r.text)
-
-        # Обычное сообщение
-        else:
-
-            answer = (
-                f"Получил сообщение:\n\n{text}"
-            )
-
-            r = requests.post(
-                f"https://api.telegram.org/"
-                f"bot{TG_BOT_TOKEN}/sendMessage",
-                json={
-                    "chat_id": chat_id,
-                    "text": answer
-                },
-                timeout=60
-            )
 
         print(
             "TELEGRAM SEND:",
             r.status_code
         )
 
-        print(r.text)
+        print(
+            r.text
+        )
 
-    return jsonify({"ok": True})
+    return jsonify({
+        "ok": True
+    })
 
 
 if __name__ == "__main__":
