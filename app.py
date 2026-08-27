@@ -295,17 +295,43 @@ def send_to_tg(post):
         if photos:
 
             media = []
+            files = []
+
+            selected_photos = photos[:10]
 
             for i, photo_url in enumerate(
-                photos[:10]
+                selected_photos
             ):
+
+                print(
+                    f"Скачиваем фото {i + 1}/{len(selected_photos)}"
+                )
+
+                photo_response = requests.get(
+                    photo_url,
+                    timeout=60
+                )
+
+                photo_response.raise_for_status()
+
+                file_name = f"photo{i}.jpg"
+
+                files.append(
+                    (
+                        f"photo{i}",
+                        (
+                            file_name,
+                            photo_response.content,
+                            "image/jpeg"
+                        )
+                    )
+                )
 
                 item = {
                     "type": "photo",
-                    "media": photo_url
+                    "media": f"attach://photo{i}"
                 }
 
-                # Подпись только к первой фотографии
                 if i == 0:
                     item["caption"] = text[:1024]
                     item["parse_mode"] = "HTML"
@@ -327,7 +353,8 @@ def send_to_tg(post):
             r = requests.post(
                 url,
                 data=payload,
-                timeout=60
+                files=files,
+                timeout=120
             )
 
             print(
@@ -371,7 +398,6 @@ def send_to_tg(post):
             "Ошибка TG:",
             repr(e)
         )
-
 
 # ============================================================
 # VK Callback
