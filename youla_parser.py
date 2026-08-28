@@ -23,13 +23,32 @@ with ADDRESS_DISTRICTS_PATH.open(
 
 def get_district_by_address(address: str) -> str:
     """
-    Определяет район по адресу из словаря.
+    Определяет район по адресу.
+
+    Приоритет:
+    1. Точный адрес.
+    2. Правило по улице.
+    3. Пустой результат, если ничего не найдено.
+
+    Адрес перед поиском нормализуется:
+    - приводится к нижнему регистру;
+    - убирается "Пенза";
+    - убираются служебные слова "улица", "ул.", "проспект" и т.д.;
+    - учитывается вариант "Одесская улица, 2";
+    - учитываются составные адреса вроде
+      "Засечное, Светлая улица, 4".
     """
 
     if not address:
         return ""
 
-    address = address.strip().lower()
+    original_address = address
+
+    # -------------------------------------------------
+    # НОРМАЛИЗАЦИЯ
+    # -------------------------------------------------
+
+    address = str(address).strip().lower()
 
     # Убираем город.
     address = re.sub(
@@ -39,12 +58,10 @@ def get_district_by_address(address: str) -> str:
         flags=re.IGNORECASE,
     )
 
-    # -------------------------------------------------
-    # НОРМАЛИЗУЕМ АДРЕС
-    # -------------------------------------------------
-
+    # Запятые превращаем в пробелы.
     address = address.replace(",", " ")
 
+    # Убираем лишние пробелы.
     address = re.sub(
         r"\s+",
         " ",
@@ -52,33 +69,121 @@ def get_district_by_address(address: str) -> str:
     ).strip()
 
     # -------------------------------------------------
-    # ИЩЕМ НАЗВАНИЕ УЛИЦЫ
+    # НОРМАЛИЗАЦИЯ НАЗВАНИЙ УЛИЦ
+    # -------------------------------------------------
+
+    def normalize_street_name(name: str) -> str:
+        name = str(name).strip().lower()
+
+        name = re.sub(
+            r"^(улица|ул\.|проспект|пр-т|пр|шоссе|площадь|пл)\s+",
+            "",
+            name,
+            flags=re.IGNORECASE,
+        )
+
+        name = re.sub(
+            r"\s+(улица|ул\.|проспект|пр-т|пр|шоссе|площадь|пл)$",
+            "",
+            name,
+            flags=re.IGNORECASE,
+        )
+
+        name = re.sub(
+            r"\s+",
+            " ",
+            name,
+        ).strip()
+
+        return name
+
+       # -------------------------------------------------
+    # ИЩЕМ УЛИЦУ
+    # -------------------------------------------------
+    #
+    # Поддерживаем оба варианта:
+    #
+    # "улица Яшиной, 20"
+    # "Яшиной улица, 20"
+    # "Одесская улица, 2"
+    # "Светлая улица, 4"
     # -------------------------------------------------
 
     street_match = re.search(
-        r"(?:улица|ул\.|проспект|пр|шоссе|площадь|пл)\s+"
-        r"([а-яё0-9\-]+)",
+        r"(?:^|[\s])"
+        r"(?:улица|ул\.|проспект|пр-т|шоссе|площадь|пл)"
+        r"\s+([а-яё\-]+)"
+        r"(?:\s|$)",
         address,
         flags=re.IGNORECASE,
     )
 
+    # Если служебного слова перед улицей нет,
+    # пробуем конструкцию "Одесская улица".
     if not street_match:
-        return ""
 
-    street_name = street_match.group(1).strip()
+        street_match = re.search(
+            r"(?:^|[\s])"
+            r"([а-яё\-]+)"
+            r"\s+"
+            r"(?:улица|ул\.|проспект|пр-т|шоссе|площадь|пл)"
+            r"(?:\s|$)",
+            address,
+            flags=re.IGNORECASE,
+        )
+
+        if street_match:
+            street_name = normalize_street_name(
+                street_match.group(1)
+            )
+        else:
+            return ""
+
+    else:
+
+        street_name = normalize_street_name(
+            street_match.group(1)
+        )
 
     # -------------------------------------------------
-    # СНАЧАЛА ПРОБУЕМ ТОЧНЫЙ АДРЕС
+    # ИЩЕМ НОМЕР ДОМА
     # -------------------------------------------------
 
     house_match = re.search(
-        rf"{re.escape(street_name)}\s+(\d+[а-яё]?)",
+        rf"\b{re.escape(street_name)}(?:\s+улица)?\s+(\d+[а-яё]?)\b",
         address,
         flags=re.IGNORECASE,
     )
 
+    house = None
+
     if house_match:
         house = house_match.group(1).strip()
+
+
+    # -------------------------------------------------
+    # НОРМАЛИЗАЦИЯ КЛЮЧЕЙ JSON
+    # -------------------------------------------------
+
+    def normalize_key(key: str) -> str:
+
+        key = str(key).strip().lower()
+
+        key = key.replace(",", " ")
+
+        key = re.sub(
+            r"\s+",
+            " ",
+            key,
+        ).strip()
+
+        return key
+
+    # -------------------------------------------------
+    # 1. ТОЧНЫЙ АДРЕС
+    # -------------------------------------------------
+
+    if house:
 
         exact_target = (
             f"{street_name} {house}"
@@ -86,17 +191,20 @@ def get_district_by_address(address: str) -> str:
 
         for key, value in ADDRESS_DISTRICTS.items():
 
-            key_normalized = str(key).strip().lower()
+            key_normalized = normalize_key(key)
 
-            key_normalized = key_normalized.replace(
-                ",",
-                " ",
+            key_normalized = re.sub(
+                r"^(улица|ул\.|проспект|пр-т|пр)\s+",
+                "",
+                key_normalized,
+                flags=re.IGNORECASE,
             )
 
             key_normalized = re.sub(
-                r"^(улица|ул\.|проспект|пр)\s+",
+                r"\s+(улица|ул\.|проспект|пр-т|пр)$",
                 "",
                 key_normalized,
+                flags=re.IGNORECASE,
             )
 
             key_normalized = re.sub(
@@ -116,23 +224,25 @@ def get_district_by_address(address: str) -> str:
                 return str(value)
 
     # -------------------------------------------------
-    # FALLBACK:
-    # ИЩЕМ УЛИЦУ БЕЗ НОМЕРА ДОМА
+    # 2. FALLBACK ПО УЛИЦЕ
     # -------------------------------------------------
 
     for key, value in ADDRESS_DISTRICTS.items():
 
-        key_normalized = str(key).strip().lower()
+        key_normalized = normalize_key(key)
 
         key_normalized = re.sub(
-            r"^(улица|ул\.|проспект|пр)\s+",
+            r"^(улица|ул\.|проспект|пр-т|пр)\s+",
             "",
             key_normalized,
+            flags=re.IGNORECASE,
         )
 
-        key_normalized = key_normalized.replace(
-            ",",
-            " ",
+        key_normalized = re.sub(
+            r"\s+(улица|ул\.|проспект|пр-т|пр)$",
+            "",
+            key_normalized,
+            flags=re.IGNORECASE,
         )
 
         key_normalized = re.sub(
@@ -150,6 +260,21 @@ def get_district_by_address(address: str) -> str:
                 )
 
             return str(value)
+
+    # -------------------------------------------------
+    # 3. НИЧЕГО НЕ НАШЛИ
+    # -------------------------------------------------
+
+    print(
+        "⚠️ Район не определён:",
+        original_address,
+        "| нормализовано:",
+        address,
+        "| улица:",
+        street_name,
+        "| дом:",
+        house,
+    )
 
     return ""
     
