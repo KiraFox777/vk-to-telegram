@@ -25,50 +25,133 @@ def get_district_by_address(address: str) -> str:
     """
     Определяет район по адресу из словаря.
     """
+
     if not address:
         return ""
 
     address = address.strip().lower()
 
-    # Убираем город из начала адреса.
+    # Убираем город.
     address = re.sub(
         r"^пенза\s*,?\s*",
         "",
         address,
+        flags=re.IGNORECASE,
     )
 
-    # Убираем слово "улица" и сокращение "ул."
-    address = re.sub(
-        r"^улица\s+",
-        "",
-        address,
-    )
+    # -------------------------------------------------
+    # НОРМАЛИЗУЕМ АДРЕС
+    # -------------------------------------------------
 
-    address = re.sub(
-        r"^ул\.\s*",
-        "",
-        address,
-    )
-
-    # Убираем запятые и приводим пробелы к одному.
     address = address.replace(",", " ")
-    address = re.sub(r"\s+", " ", address).strip()
 
-    # Формат ключа словаря: "улица + дом"
-    # Например:
-    # "Яшиной, 20" -> "яшиной 20"
-    districts = ADDRESS_DISTRICTS.get(address)
+    address = re.sub(
+        r"\s+",
+        " ",
+        address,
+    ).strip()
 
-    if not districts:
+    # -------------------------------------------------
+    # ИЩЕМ НАЗВАНИЕ УЛИЦЫ
+    # -------------------------------------------------
+
+    street_match = re.search(
+        r"(?:улица|ул\.|проспект|пр|шоссе|площадь|пл)\s+"
+        r"([а-яё0-9\-]+)",
+        address,
+        flags=re.IGNORECASE,
+    )
+
+    if not street_match:
         return ""
 
-    if isinstance(districts, list):
-        return ", ".join(
-            str(item)
-            for item in districts
+    street_name = street_match.group(1).strip()
+
+    # -------------------------------------------------
+    # СНАЧАЛА ПРОБУЕМ ТОЧНЫЙ АДРЕС
+    # -------------------------------------------------
+
+    house_match = re.search(
+        rf"{re.escape(street_name)}\s+(\d+[а-яё]?)",
+        address,
+        flags=re.IGNORECASE,
+    )
+
+    if house_match:
+        house = house_match.group(1).strip()
+
+        exact_target = (
+            f"{street_name} {house}"
         )
 
-    return str(districts)
+        for key, value in ADDRESS_DISTRICTS.items():
+
+            key_normalized = str(key).strip().lower()
+
+            key_normalized = key_normalized.replace(
+                ",",
+                " ",
+            )
+
+            key_normalized = re.sub(
+                r"^(улица|ул\.|проспект|пр)\s+",
+                "",
+                key_normalized,
+            )
+
+            key_normalized = re.sub(
+                r"\s+",
+                " ",
+                key_normalized,
+            ).strip()
+
+            if key_normalized == exact_target:
+
+                if isinstance(value, list):
+                    return ", ".join(
+                        str(item)
+                        for item in value
+                    )
+
+                return str(value)
+
+    # -------------------------------------------------
+    # FALLBACK:
+    # ИЩЕМ УЛИЦУ БЕЗ НОМЕРА ДОМА
+    # -------------------------------------------------
+
+    for key, value in ADDRESS_DISTRICTS.items():
+
+        key_normalized = str(key).strip().lower()
+
+        key_normalized = re.sub(
+            r"^(улица|ул\.|проспект|пр)\s+",
+            "",
+            key_normalized,
+        )
+
+        key_normalized = key_normalized.replace(
+            ",",
+            " ",
+        )
+
+        key_normalized = re.sub(
+            r"\s+",
+            " ",
+            key_normalized,
+        ).strip()
+
+        if key_normalized == street_name:
+
+            if isinstance(value, list):
+                return ", ".join(
+                    str(item)
+                    for item in value
+                )
+
+            return str(value)
+
+    return ""
     
 
 def extract_youla_state(soup: BeautifulSoup) -> dict[str, Any]:
@@ -432,7 +515,10 @@ def parse_youla(url: str) -> dict[str, Any]:
         "price": "...",
         "description": "...",
         "photos": [...],
-        "url": "..."
+        "url": "...",
+        "address": "...",
+        "district": "...",
+        "state": {...}
     }
     """
 
@@ -582,7 +668,7 @@ def parse_youla(url: str) -> dict[str, Any]:
         )
 
     # -------------------------------------------------
-    # RESULT
+    # ADDRESS
     # -------------------------------------------------
 
     product = state["entities"]["products"][0]
@@ -594,16 +680,77 @@ def parse_youla(url: str) -> dict[str, Any]:
         "",
     )
 
-    district = get_district_by_address(
-        address
+    address = address.strip()
+
+    print(
+        "YOULA ADDRESS RAW:",
+        address,
+    )
+
+    # -------------------------------------------------
+    # ОЧИЩАЕМ АДРЕС
+    # -------------------------------------------------
+
+    street = re.sub(
+        r"^Пензенская область\s*,\s*",
+        "",
+        address,
+        flags=re.IGNORECASE,
     )
 
     street = re.sub(
-        r"^пенза\s*,?\s*",
+        r"^Пензенский район\s*,\s*",
         "",
-        address.strip(),
+        street,
         flags=re.IGNORECASE,
     )
+
+    street = re.sub(
+        r"^городской округ Пенза\s*,\s*",
+        "",
+        street,
+        flags=re.IGNORECASE,
+    )
+
+    street = re.sub(
+        r"^Пенза\s*,\s*",
+        "",
+        street,
+        flags=re.IGNORECASE,
+    )
+
+    street = re.sub(
+        r"^(?:Октябрьский|Железнодорожный|Ленинский|Первомайский)\s+район\s*,\s*",
+        "",
+        street,
+        flags=re.IGNORECASE,
+    )
+
+    street = street.strip(
+        " ,"
+    )
+
+    print(
+        "YOULA STREET:",
+        street,
+    )
+
+    # -------------------------------------------------
+    # DISTRICT
+    # -------------------------------------------------
+
+    district = get_district_by_address(
+        street
+    )
+
+    print(
+        "YOULA DISTRICT:",
+        district,
+    )
+
+    # -------------------------------------------------
+    # RESULT
+    # -------------------------------------------------
 
     result = {
         "title": title,
