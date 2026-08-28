@@ -658,7 +658,7 @@ def telegram_webhook():
                     # =================================================
 
                     owner_phone = find_phone_number(
-                        youla_data
+                        youla_data.get("state", {})
                     )
 
                     if owner_phone:

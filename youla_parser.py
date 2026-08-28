@@ -1,13 +1,75 @@
 import json
 import re
 from typing import Any
+from pathlib import Path
 
 import requests
 from bs4 import BeautifulSoup
 
 
+
 YOULA_MARKER = "window.__YOULA_STATE__ = "
 
+ADDRESS_DISTRICTS_PATH = (
+    Path(__file__).resolve().parent
+    / "address_districts_final.json"
+)
+
+with ADDRESS_DISTRICTS_PATH.open(
+    "r",
+    encoding="utf-8",
+) as f:
+    ADDRESS_DISTRICTS = json.load(f)
+
+def get_district_by_address(address: str) -> str:
+    """
+    Определяет район по адресу из словаря.
+    """
+    if not address:
+        return ""
+
+    address = address.strip().lower()
+
+    # Убираем город из начала адреса.
+    address = re.sub(
+        r"^пенза\s*,?\s*",
+        "",
+        address,
+    )
+
+    # Убираем слово "улица" и сокращение "ул."
+    address = re.sub(
+        r"^улица\s+",
+        "",
+        address,
+    )
+
+    address = re.sub(
+        r"^ул\.\s*",
+        "",
+        address,
+    )
+
+    # Убираем запятые и приводим пробелы к одному.
+    address = address.replace(",", " ")
+    address = re.sub(r"\s+", " ", address).strip()
+
+    # Формат ключа словаря: "улица + дом"
+    # Например:
+    # "Яшиной, 20" -> "яшиной 20"
+    districts = ADDRESS_DISTRICTS.get(address)
+
+    if not districts:
+        return ""
+
+    if isinstance(districts, list):
+        return ", ".join(
+            str(item)
+            for item in districts
+        )
+
+    return str(districts)
+    
 
 def extract_youla_state(soup: BeautifulSoup) -> dict[str, Any]:
     """
@@ -523,12 +585,35 @@ def parse_youla(url: str) -> dict[str, Any]:
     # RESULT
     # -------------------------------------------------
 
+    product = state["entities"]["products"][0]
+
+    location = product.get("location") or {}
+
+    address = location.get(
+        "description",
+        "",
+    )
+
+    district = get_district_by_address(
+        address
+    )
+
+    street = re.sub(
+        r"^пенза\s*,?\s*",
+        "",
+        address.strip(),
+        flags=re.IGNORECASE,
+    )
+
     result = {
         "title": title,
         "price": price,
         "description": description,
         "photos": photos,
         "url": url,
+        "address": street,
+        "district": district,
+        "state": state,
     }
 
     return result
@@ -561,10 +646,22 @@ def format_youla_text(
         "",
     )
 
+    street = data.get(
+        "address",
+        "",
+    )
+
+    district = data.get(
+        "district",
+        "",
+    )
+
     return (
         "🏠 <b>Youla объявление</b>\n\n"
         f"📌 <b>{title}</b>\n\n"
         f"💰 {price}\n\n"
+        f"📍 <b>Улица:</b> {street}\n"
+        f"🏙 <b>Район:</b> {district}\n\n"
         f"📝 {description}\n\n"
         f"🔗 <b>Ссылка:</b>\n"
         f"{url}"
