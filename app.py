@@ -32,7 +32,7 @@ PROCESSED_POSTS = set()
 FOOTER = """
 📞 <b>Контакты:</b>
 
-VK: <a href="https://vk.com/id89740500">VK</a>
+VK: https://vk.com/id89740500
 Телефон: 89631004508
 """
 
