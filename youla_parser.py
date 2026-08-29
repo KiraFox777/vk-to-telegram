@@ -490,6 +490,21 @@ def get_district_by_address(address: str) -> str:
     # 14. НЕ НАШЛИ
     # -------------------------------------------------
 
+    # -------------------------------------------------
+    # FALLBACK: РАЙОН ПО УЛИЦЕ ИЗ ОСНОВНОЙ БАЗЫ
+    # -------------------------------------------------
+
+    street_only = ADDRESS_DISTRICTS.get(street_name)
+
+    if street_only:
+        if isinstance(street_only, list):
+            return ", ".join(
+                str(item)
+                for item in street_only
+            )
+
+        return str(street_only)
+
     print(
         "⚠️ Район не определён:",
         original_address,
@@ -1083,6 +1098,24 @@ def parse_youla(url: str) -> dict[str, Any]:
     )
 
     # -------------------------------------------------
+
+    # Убираем населённый пункт "Засечное" из отображаемого адреса.
+    # Youla может отдавать его как первым, так и последним элементом.
+    street = re.sub(
+        r"^\s*Засечное\s*,\s*",
+        "",
+        street,
+        flags=re.IGNORECASE,
+    )
+
+    street = re.sub(
+        r"\s*,\s*Засечное\s*$",
+        "",
+        street,
+        flags=re.IGNORECASE,
+    )
+
+    street = street.strip(" ,")
     # DISTRICT
     # -------------------------------------------------
 
@@ -1203,5 +1236,9 @@ if __name__ == "__main__":
             "Ошибка парсера Youla:",
             e,
         )
+
+
+
+
 
 
