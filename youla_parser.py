@@ -5,6 +5,7 @@ from pathlib import Path
 
 import requests
 from bs4 import BeautifulSoup
+from district_house_rules import get_street_house_rule
 
 
 
@@ -434,7 +435,16 @@ def get_district_by_address(address: str) -> str:
         return key
 
     # -------------------------------------------------
-    # 12. ТОЧНЫЙ АДРЕС
+    # 12. СПЕЦИАЛЬНОЕ ПРАВИЛО: УЛИЦА + НОМЕР ДОМА
+    # -------------------------------------------------
+
+    if house:
+        house_rule = get_street_house_rule(street_name, house)
+        if house_rule:
+            return house_rule
+
+    # -------------------------------------------------
+    # 13. ТОЧНЫЙ АДРЕС
     # -------------------------------------------------
 
     if house:
@@ -458,8 +468,7 @@ def get_district_by_address(address: str) -> str:
 
                 return str(value)
 
-    # -------------------------------------------------
-    # 13. РАЙОН ПО УЛИЦЕ
+    # 14. РАЙОН ПО УЛИЦЕ
     # -------------------------------------------------
 
     for key, value in STREET_DISTRICTS.items():
