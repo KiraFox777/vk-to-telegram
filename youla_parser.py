@@ -1,4 +1,4 @@
-import json
+﻿import json
 import re
 from typing import Any
 from pathlib import Path
@@ -73,7 +73,8 @@ def get_district_by_address(address: str) -> str:
     )
 
     # Запятые превращаем в пробелы.
-    address = address.replace(",", " ")
+    address = re.sub(r"\s*,\s*", " ", address)
+    address = re.sub(r"\s+пенза\s*$", "", address, flags=re.IGNORECASE)
 
     # Убираем лишние пробелы.
     address = re.sub(
@@ -158,12 +159,29 @@ def get_district_by_address(address: str) -> str:
             prefix_match.group(1)
         )
 
-    # Если не нашли — пробуем:
-    #
-    # Соборная улица
-    # Фонтанная улица
-    # Генерала Глазунова улица
-    #
+    # Если перед названием улицы указан населённый пункт,
+    # берём часть после последней запятой.
+    if not street_name and "," in original_address:
+        address_parts = [
+            part.strip()
+            for part in original_address.split(",")
+            if part.strip()
+        ]
+
+        if len(address_parts) >= 2:
+            address = address_parts[-2].strip().lower()
+            address = address.replace("ё", "е")
+
+            house_part = re.search(
+                r"\s+\d+[а-я]?(?:/\d+[а-я]?)?\s*$",
+                address,
+                flags=re.IGNORECASE,
+            )
+
+            if house_part:
+                address = address[:house_part.start()].strip()
+
+            street_name = normalize_street_name_local(address)
     if not street_name:
 
         suffix_match = re.search(
@@ -995,4 +1013,5 @@ if __name__ == "__main__":
             "Ошибка парсера Youla:",
             e,
         )
+
 
