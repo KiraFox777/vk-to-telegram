@@ -1,4 +1,4 @@
-﻿import json
+import json
 import re
 from typing import Any
 from pathlib import Path
@@ -1138,7 +1138,15 @@ def parse_youla(url: str) -> dict[str, Any]:
         "description": description,
         "photos": photos,
         "url": url,
-        "address": street,
+        "address": re.sub(
+            r"\s{2,}",
+            " ",
+            re.sub(
+                r"(?i)(?<!\w)(\u0443\u043b\u0438\u0446\u0430|\u0443\u043b\.)(?=\s+)",
+                "",
+                street,
+            ),
+        ).strip(" ,"),
         "district": district,
         "state": state,
     }
@@ -1187,7 +1195,7 @@ def format_youla_text(
         "🏠 <b>Youla объявление</b>\n\n"
         f"📌 <b>{title}</b>\n\n"
         f"💰 {price}\n\n"
-        f"📍 <b>Улица:</b> {street}\n"
+        f"📍 <b>Адрес:</b> {street}\n"
         f"🏙 <b>Район:</b> {district}\n\n"
         f"📝 {description}\n\n"
         f"🔗 <b>Ссылка:</b>\n"
