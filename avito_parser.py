@@ -1,0 +1,482 @@
+import re
+import requests
+from PIL import Image
+from io import BytesIO
+from html import unescape
+
+from bs4 import BeautifulSoup
+
+from avito_parser_playwright import fetch_avito_page
+
+
+# ============================================================
+# НАСТРОЙКИ
+# ============================================================
+
+AVITO_CROP_PERCENT = 10
+
+
+# ============================================================
+# ВСПОМОГАТЕЛЬНЫЕ ФУНКЦИИ
+# ============================================================
+
+def clean_text(text):
+    if not text:
+        return ""
+
+    text = unescape(text)
+    text = text.replace("\xa0", " ")
+    text = re.sub(r"\s+", " ", text)
+
+    return text.strip()
+
+
+def decode_avito_string(text):
+    """
+    Декодируем строки, которые могли прийти
+    в JSON-формате с экранированием.
+    """
+
+    if not text:
+        return ""
+
+    try:
+        text = bytes(
+            text,
+            "utf-8"
+        ).decode(
+            "unicode_escape",
+            errors="ignore"
+        )
+    except Exception:
+        pass
+
+    return clean_text(text)
+
+
+def extract_first(pattern, text, flags=0):
+    match = re.search(pattern, text, flags)
+
+    if match:
+        return match.group(1)
+
+    return ""
+
+
+# ============================================================
+# ФОТО
+# ============================================================
+
+def extract_avito_photos(html):
+    """
+    Ищем оригинальные фотографии Avito.
+    """
+
+    urls = re.findall(
+        r'1280x960\\":\\"(https://[^\\"]+)',
+        html
+    )
+
+    urls = list(dict.fromkeys(urls))
+
+    return urls
+
+
+# ============================================================
+# ЦЕНА
+# ============================================================
+
+def extract_price(html):
+    """
+    Цена из meta product:price:amount.
+    """
+
+    price = extract_first(
+        r'<meta[^>]+property="product:price:amount"[^>]+content="([^"]+)"',
+        html,
+        re.IGNORECASE
+    )
+
+    if not price:
+        price = extract_first(
+            r'"price"\s*:\s*\{.*?"value"\s*:\s*(\d+)',
+            html,
+            re.DOTALL
+        )
+
+    if not price:
+        price = extract_first(
+            r'"price"\s*:\s*"?(\\?\d+)',
+            html
+        )
+
+    return clean_text(price)
+
+
+# ============================================================
+# ОПИСАНИЕ
+# ============================================================
+
+def extract_description(html):
+    """
+    Основной способ:
+    HTML-блок Avito с id="bx_item-description".
+
+    Запасной способ:
+    meta description.
+    """
+
+    soup = BeautifulSoup(
+        html,
+        "html.parser"
+    )
+
+    # --------------------------------------------------------
+    # Основной вариант
+    # --------------------------------------------------------
+
+    description_block = soup.select_one(
+        '[data-marker="item-view/item-description"]'
+    )
+
+    if description_block:
+
+        description = description_block.get_text(
+            " ",
+            strip=True
+        )
+
+        if description:
+            return clean_text(description)
+
+    # --------------------------------------------------------
+    # Запасной вариант: meta description
+    # --------------------------------------------------------
+
+    meta = soup.find(
+        "meta",
+        attrs={
+            "name": "description"
+        }
+    )
+
+    if meta:
+
+        description = meta.get(
+            "content",
+            ""
+        )
+
+        if description:
+
+            # Убираем служебную первую часть:
+            # "1-к. квартира... сдаётся..."
+            # Но если не получится — оставляем всё.
+            return clean_text(description)
+
+    # --------------------------------------------------------
+    # Ещё один запасной вариант
+    # --------------------------------------------------------
+
+    description = extract_first(
+        r'"description":"((?:\\.|[^"\\])*)"',
+        html
+    )
+
+    if description:
+        return decode_avito_string(
+            description
+        )
+
+    return ""
+
+
+# ============================================================
+# АДРЕС
+# ============================================================
+
+def extract_address(html):
+    """
+    Адрес берём из блока Расположение.
+    Запасной вариант — JSON item.address / geo.address.
+    """
+
+    soup = BeautifulSoup(
+        html,
+        "html.parser"
+    )
+
+    # --------------------------------------------------------
+    # Основной вариант: блок Расположение
+    # --------------------------------------------------------
+
+    address_block = soup.select_one(
+        "#item-view-address"
+    )
+
+    if address_block:
+
+        # Берём span с адресом.
+        span = address_block.find(
+            "span"
+        )
+
+        if span:
+
+            address = span.get_text(
+                " ",
+                strip=True
+            )
+
+            if address:
+                return clean_text(address)
+
+        # Если структура немного изменилась
+        address = address_block.get_text(
+            " ",
+            strip=True
+        )
+
+        if address:
+
+            address = re.sub(
+                r"^Расположение\s*",
+                "",
+                address
+            )
+
+            return clean_text(address)
+
+    # --------------------------------------------------------
+    # JSON item.address
+    # --------------------------------------------------------
+
+    address = extract_first(
+        r'"item"\s*:\s*\{.*?"address"\s*:\s*"((?:\\.|[^"\\])*)"',
+        html,
+        re.DOTALL
+    )
+
+    if address:
+        return decode_avito_string(
+            address
+        )
+
+    # --------------------------------------------------------
+    # JSON geo.address
+    # --------------------------------------------------------
+
+    address = extract_first(
+        r'"geo"\s*:\s*\{.*?"address"\s*:\s*"((?:\\.|[^"\\])*)"',
+        html,
+        re.DOTALL
+    )
+
+    if address:
+        return decode_avito_string(
+            address
+        )
+
+    return ""
+
+
+# ============================================================
+# КООРДИНАТЫ
+# ============================================================
+
+def extract_coordinates(html):
+    """
+    Координаты объявления из data-атрибутов карты Avito.
+    """
+
+    lat = extract_first(
+        r'data-map-lat="(-?\d+(?:\.\d+)?)"',
+        html
+    )
+
+    lng = extract_first(
+        r'data-map-lon="(-?\d+(?:\.\d+)?)"',
+        html
+    )
+
+    return lat, lng
+
+
+# ============================================================
+# ОБРЕЗКА ФОТО
+# ============================================================
+
+def crop_avito_photo(image_bytes):
+    """
+    Отрезаем нижние 10% фотографии.
+    """
+
+    image = Image.open(
+        BytesIO(image_bytes)
+    )
+
+    crop_pixels = int(
+        image.height * AVITO_CROP_PERCENT / 100
+    )
+
+    cropped = image.crop(
+        (
+            0,
+            0,
+            image.width,
+            image.height - crop_pixels
+        )
+    )
+
+    output = BytesIO()
+
+    # На случай PNG/WebP переводим в RGB
+    if cropped.mode != "RGB":
+        cropped = cropped.convert("RGB")
+
+    cropped.save(
+        output,
+        format="JPEG",
+        quality=95
+    )
+
+    output.seek(0)
+
+    return output
+
+
+# ============================================================
+# ОСНОВНОЙ ПАРСЕР
+# ============================================================
+
+def parse_avito(url):
+    """
+    Парсит объявление Avito.
+
+    Возвращает:
+
+        title
+        price
+        description
+        address
+        latitude
+        longitude
+        photos
+        url
+    """
+
+    print()
+    print("=" * 60)
+    print("AVITO PARSER")
+    print("=" * 60)
+
+    print("URL:", url)
+
+    # --------------------------------------------------------
+    # Получаем страницу через Playwright
+    # --------------------------------------------------------
+
+    html, title, final_url = fetch_avito_page(
+        url
+    )
+
+    print()
+    print("TITLE:", title)
+    print("HTML:", len(html))
+
+    # --------------------------------------------------------
+    # Фотографии
+    # --------------------------------------------------------
+
+    photo_urls = extract_avito_photos(
+        html
+    )
+
+    print(
+        "ФОТО:",
+        len(photo_urls)
+    )
+
+    # --------------------------------------------------------
+    # Данные
+    # --------------------------------------------------------
+
+    price = extract_price(
+        html
+    )
+
+    description = extract_description(
+        html
+    )
+
+    address = extract_address(
+        html
+    )
+
+    latitude, longitude = extract_coordinates(
+        html
+    )
+
+    # --------------------------------------------------------
+    # Скачиваем фотографии
+    # и обрезаем нижние 10%
+    # --------------------------------------------------------
+
+    photos = []
+
+    for index, photo_url in enumerate(
+        photo_urls
+    ):
+
+        try:
+
+            response = requests.get(
+                photo_url,
+                headers={
+                    "User-Agent": "Mozilla/5.0"
+                },
+                timeout=30
+            )
+
+            if response.status_code != 200:
+
+                print(
+                    f"Фото {index + 1}: "
+                    f"STATUS {response.status_code}"
+                )
+
+                continue
+
+            cropped = crop_avito_photo(
+                response.content
+            )
+
+            photos.append(
+                cropped
+            )
+
+            print(
+                f"Фото {index + 1}: OK"
+            )
+
+        except Exception as e:
+
+            print(
+                f"Фото {index + 1}: "
+                f"ОШИБКА {e}"
+            )
+
+    # --------------------------------------------------------
+    # Результат
+    # --------------------------------------------------------
+
+    return {
+        "title": clean_text(title),
+        "price": price,
+        "description": description,
+        "address": address,
+        "latitude": latitude,
+        "longitude": longitude,
+        "photos": photos,
+        "url": final_url,
+    }

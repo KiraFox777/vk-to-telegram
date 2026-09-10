@@ -6,7 +6,9 @@ import json
 import re
 
 from youla_parser import parse_youla, format_youla_text
+from avito_parser import parse_avito
 from address_utils import normalize_street_name
+
 
 app = Flask(__name__)
 
@@ -14,6 +16,7 @@ app = Flask(__name__)
 TG_BOT_TOKEN = os.getenv("TG_BOT_TOKEN")
 TG_CHANNEL_ID = os.getenv("TG_CHANNEL_ID")
 PINNED_MESSAGE_ID = os.getenv("PINNED_MESSAGE_ID")
+
 VK_CONFIRMATION_TOKEN = os.getenv("VK_CONFIRMATION_TOKEN")
 VK_SECRET = os.getenv("VK_SECRET")
 
@@ -33,6 +36,7 @@ FOOTER = """
 📞 <b>Контакты:</b>
 
 VK: https://vk.com/id89740500
+
 Телефон: 89631004508
 """
 
@@ -43,23 +47,17 @@ VK: https://vk.com/id89740500
 
 def normalize_street_data(obj):
     """
-    Рекурсивно проходит структуру Youla и нормализует строки.
-
-    Это позволяет не зависеть от того, в каком именно поле
-    парсер Youla положил адрес.
+    Рекурсивно проходит структуру Youla
+    и нормализует строки адреса.
     """
 
     if isinstance(obj, dict):
-
         result = {}
 
         for key, value in obj.items():
 
-            # Само значение адреса нормализуем как строку.
             if isinstance(value, str):
 
-                # Для полей, которые явно относятся к адресу,
-                # нормализацию применяем обязательно.
                 key_lower = str(key).lower()
 
                 address_keys = (
@@ -87,7 +85,6 @@ def normalize_street_data(obj):
         return result
 
     if isinstance(obj, list):
-
         return [
             normalize_street_data(item)
             for item in obj
@@ -142,15 +139,6 @@ def clean_text(text):
 
 def resolve_url(url):
 
-    """
-    Раскрывает редиректные ссылки.
-
-    Например:
-    https://trk.mail.ru/c/...
-    превращается в конечный URL:
-    https://youla.ru/...
-    """
-
     try:
 
         print("========== URL RESOLVE ==========")
@@ -200,19 +188,11 @@ def resolve_url(url):
 
 def find_all_strings(obj):
 
-    """
-    Рекурсивно собирает все строки из JSON.
-
-    Эта функция нужна для поиска телефона
-    внутри распарсенных данных Youla.
-    """
-
     result = []
 
     if isinstance(obj, dict):
 
         for value in obj.values():
-
             result.extend(
                 find_all_strings(value)
             )
@@ -220,7 +200,6 @@ def find_all_strings(obj):
     elif isinstance(obj, list):
 
         for value in obj:
-
             result.extend(
                 find_all_strings(value)
             )
@@ -237,21 +216,6 @@ def find_all_strings(obj):
 # ============================================================
 
 def find_phone_number(obj):
-
-    """
-    Ищет номер телефона внутри распарсенных данных Youla.
-
-    Поддерживает варианты:
-
-    89631004508
-    +79631004508
-    +7 963 100-45-08
-    8 (963) 100-45-08
-    +7(963)1004508
-
-    Возвращает нормализованный номер
-    или None, если номер не найден.
-    """
 
     strings = find_all_strings(obj)
 
@@ -284,7 +248,6 @@ def find_phone_number(obj):
             digits.startswith("8")
             and len(digits) == 11
         ):
-
             normalized = (
                 "+7"
                 + digits[1:]
@@ -294,11 +257,9 @@ def find_phone_number(obj):
             digits.startswith("7")
             and len(digits) == 11
         ):
-
             normalized = "+" + digits
 
         else:
-
             normalized = phone
 
         print(
@@ -367,7 +328,6 @@ def send_to_tg(post):
         )
 
         if sizes:
-
             photos.append(
                 sizes[-1]["url"]
             )
@@ -539,7 +499,6 @@ def vk_callback():
     # --------------------------------------------------------
 
     if data.get("type") == "confirmation":
-
         return VK_CONFIRMATION_TOKEN
 
     # --------------------------------------------------------
@@ -547,7 +506,6 @@ def vk_callback():
     # --------------------------------------------------------
 
     if data.get("secret") != VK_SECRET:
-
         return "invalid"
 
     # --------------------------------------------------------
@@ -639,7 +597,6 @@ def telegram_webhook():
     )
 
     if not data:
-
         return jsonify({
             "ok": True
         })
@@ -805,11 +762,6 @@ def telegram_webhook():
 
                     # -------------------------------------------------
                     # Дополнительная нормализация
-                    # текста уже после форматирования
-                    #
-                    # Это страховка на случай, если адрес
-                    # формируется внутри format_youla_text()
-                    # из нескольких полей.
                     # -------------------------------------------------
 
                     answer = normalize_street_name(
@@ -817,8 +769,7 @@ def telegram_webhook():
                     )
 
                     # -------------------------------------------------
-                    # Если телефон найден,
-                    # добавляем его в сообщение
+                    # Если телефон найден
                     # -------------------------------------------------
 
                     if owner_phone:
@@ -851,9 +802,6 @@ def telegram_webhook():
                                 "media": photo_url
                             }
 
-                            # Текст объявления
-                            # только к первой фотографии
-
                             if i == 0:
 
                                 item["caption"] = (
@@ -864,9 +812,7 @@ def telegram_webhook():
                                     "HTML"
                                 )
 
-                            media.append(
-                                item
-                            )
+                            media.append(item)
 
                         r = requests.post(
                             f"https://api.telegram.org/"
@@ -930,6 +876,259 @@ def telegram_webhook():
                             "text": (
                                 "Не удалось обработать "
                                 "объявление Youla."
+                            )
+                        },
+                        timeout=60
+                    )
+
+            # ==================================================
+            # AVITO
+            # ==================================================
+
+            elif (
+                resolved_url
+                and
+                "avito.ru"
+                in resolved_url.lower()
+            ):
+
+                print(
+                    "========== AVITO =========="
+                )
+
+                print(
+                    "ORIGINAL URL:",
+                    original_url
+                )
+
+                print(
+                    "AVITO URL:",
+                    resolved_url
+                )
+
+                print(
+                    "============================"
+                )
+
+                try:
+
+                    # -------------------------------------------------
+                    # Парсим Avito
+                    # -------------------------------------------------
+
+                    avito_data = parse_avito(
+                        resolved_url
+                    )
+
+                    print(
+                        "AVITO PHOTOS:",
+                        len(
+                            avito_data.get(
+                                "photos",
+                                []
+                            )
+                        )
+                    )
+
+                    # -------------------------------------------------
+                    # Формируем текст
+                    # -------------------------------------------------
+
+                    title = avito_data.get(
+                        "title",
+                        ""
+                    )
+
+                    price = avito_data.get(
+                        "price",
+                        ""
+                    )
+
+                    address = avito_data.get(
+                        "address",
+                        ""
+                    )
+
+                    description = avito_data.get(
+                        "description",
+                        ""
+                    )
+
+                    latitude = avito_data.get(
+                        "latitude",
+                        ""
+                    )
+
+                    longitude = avito_data.get(
+                        "longitude",
+                        ""
+                    )
+
+                    answer_parts = []
+
+                    if title:
+                        answer_parts.append(
+                            f"<b>{title}</b>"
+                        )
+
+                    if price:
+                        answer_parts.append(
+                            f"💰 Цена: {price} ₽"
+                        )
+
+                    if address:
+                        answer_parts.append(
+                            f"📍 Адрес: {address}"
+                        )
+
+                    if latitude and longitude:
+                        answer_parts.append(
+                            f"🌐 Координаты: "
+                            f"{latitude}, {longitude}"
+                        )
+
+                    if description:
+                        answer_parts.append(
+                            f"\n{description}"
+                        )
+
+                    answer_parts.append(
+                        f'\n🔗 <a href="{resolved_url}">'
+                        f"Открыть объявление на Авито"
+                        f"</a>"
+                    )
+
+                    answer = "\n".join(
+                        answer_parts
+                    )
+
+                    # -------------------------------------------------
+                    # Фотографии Avito
+                    #
+                    # parse_avito() уже скачал их,
+                    # обрезал снизу на 10%
+                    # и вернул BytesIO
+                    # -------------------------------------------------
+
+                    photos = avito_data.get(
+                        "photos",
+                        []
+                    )
+
+                    if photos:
+
+                        media = []
+                        files = []
+
+                        selected_photos = photos[:10]
+
+                        for i, photo_file in enumerate(
+                            selected_photos
+                        ):
+
+                            print(
+                                f"AVITO TG PHOTO "
+                                f"{i + 1}/{len(selected_photos)}"
+                            )
+
+                            # На всякий случай возвращаем
+                            # указатель файла в начало
+                            photo_file.seek(0)
+
+                            file_name = (
+                                f"avito_photo_{i}.jpg"
+                            )
+
+                            files.append(
+                                (
+                                    f"avito_photo_{i}",
+                                    (
+                                        file_name,
+                                        photo_file,
+                                        "image/jpeg"
+                                    )
+                                )
+                            )
+
+                            item = {
+                                "type": "photo",
+                                "media": (
+                                    f"attach://"
+                                    f"avito_photo_{i}"
+                                )
+                            }
+
+                            if i == 0:
+
+                                item["caption"] = (
+                                    answer[:1024]
+                                )
+
+                                item["parse_mode"] = (
+                                    "HTML"
+                                )
+
+                            media.append(item)
+
+                        r = requests.post(
+                            f"https://api.telegram.org/"
+                            f"bot{TG_BOT_TOKEN}/sendMediaGroup",
+                            data={
+                                "chat_id": chat_id,
+                                "media": json.dumps(
+                                    media
+                                )
+                            },
+                            files=files,
+                            timeout=120
+                        )
+
+                        print(
+                            "AVITO SEND MEDIA:",
+                            r.status_code
+                        )
+
+                        print(
+                            r.text
+                        )
+
+                    else:
+
+                        r = requests.post(
+                            f"https://api.telegram.org/"
+                            f"bot{TG_BOT_TOKEN}/sendMessage",
+                            json={
+                                "chat_id": chat_id,
+                                "text": answer[:4096],
+                                "parse_mode": "HTML"
+                            },
+                            timeout=60
+                        )
+
+                        print(
+                            "AVITO SEND TEXT:",
+                            r.status_code
+                        )
+
+                        print(
+                            r.text
+                        )
+
+                except Exception as e:
+
+                    print(
+                        "AVITO ERROR:",
+                        repr(e)
+                    )
+
+                    r = requests.post(
+                        f"https://api.telegram.org/"
+                        f"bot{TG_BOT_TOKEN}/sendMessage",
+                        json={
+                            "chat_id": chat_id,
+                            "text": (
+                                "Не удалось обработать "
+                                "объявление Avito."
                             )
                         },
                         timeout=60
