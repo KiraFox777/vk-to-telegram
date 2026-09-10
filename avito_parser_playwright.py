@@ -13,7 +13,7 @@ def fetch_avito_page(url):
         print("Открываем страницу...")
 
         browser = p.chromium.launch(
-            headless=False
+            headless=True,
         )
 
         context = browser.new_context(
