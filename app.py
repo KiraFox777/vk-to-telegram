@@ -948,7 +948,10 @@ def telegram_webhook():
                         "address",
                         ""
                     )
-
+                    district = avito_data.get(
+                        "district",
+                        ""
+                    )
                     description = avito_data.get(
                         "description",
                         ""
@@ -980,7 +983,10 @@ def telegram_webhook():
                         answer_parts.append(
                             f"📍 Адрес: {address}"
                         )
-
+                    if district:
+                        answer_parts.append(
+                            f"🏘 Район: {district}"
+                        )
                     if latitude and longitude:
                         answer_parts.append(
                             f"🌐 Координаты: "

@@ -7,7 +7,7 @@ from html import unescape
 from bs4 import BeautifulSoup
 
 from avito_parser_playwright import fetch_avito_page
-
+from youla_parser import get_district_by_address
 
 # ============================================================
 # НАСТРОЙКИ
@@ -412,7 +412,7 @@ def parse_avito(url):
     address = extract_address(
         html
     )
-
+    district = get_district_by_address(address) if address else ""
     latitude, longitude = extract_coordinates(
         html
     )
@@ -475,6 +475,7 @@ def parse_avito(url):
         "price": price,
         "description": description,
         "address": address,
+        "district": district,
         "latitude": latitude,
         "longitude": longitude,
         "photos": photos,
