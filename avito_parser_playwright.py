@@ -37,6 +37,10 @@ def fetch_avito_page(url):
             timeout=60000,
         )
 
+        if response is not None and response.status == 429:
+            browser.close()
+            raise RuntimeError("Avito returned HTTP 429: access temporarily restricted.")
+
         print(
             "Первичный STATUS:",
             response.status if response else None
