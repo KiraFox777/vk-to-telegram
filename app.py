@@ -355,18 +355,21 @@ def send_to_tg(post):
                     f"{i + 1}/{len(selected_photos)}"
                 )
 
-                photo_response = requests.get(
-                    photo_url,
-                    timeout=60
-                )
+                try:
+                    photo_response = requests.get(
+                        photo_url,
+                        timeout=60
+                    )
+                    photo_response.raise_for_status()
+                except Exception as photo_error:
+                    print("Photo download failed; skipping:", repr(photo_error))
+                    continue
 
-                photo_response.raise_for_status()
-
-                file_name = f"photo{i}.jpg"
+                file_name = f"photo{len(files)}.jpg"
 
                 files.append(
                     (
-                        f"photo{i}",
+                        f"photo{len(files)}",
                         (
                             file_name,
                             photo_response.content,
@@ -377,10 +380,10 @@ def send_to_tg(post):
 
                 item = {
                     "type": "photo",
-                    "media": f"attach://photo{i}"
+                    "media": f"attach://photo{len(files) - 1}"
                 }
 
-                if i == 0:
+                if not media:
 
                     item["caption"] = text[:1024]
                     item["parse_mode"] = "HTML"
