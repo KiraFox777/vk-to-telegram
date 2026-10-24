@@ -1,4 +1,4 @@
-﻿from flask import Flask, request, jsonify
+from flask import Flask, request, jsonify
 
 import requests
 import os
@@ -294,8 +294,7 @@ def find_phone_number(obj):
 # ============================================================
 
 def send_to_tg(post):
-    raw_text = post.get("text", "")
-    text = clean_text(raw_text) + FOOTER
+    text = clean_text(post.get("text", "")) + FOOTER
     attachments = post.get("attachments", [])
     photos = []
 
@@ -317,76 +316,59 @@ def send_to_tg(post):
 
     for photo_url in photos[:10]:
         try:
-            response = requests.get(photo_url, timeout=30)
+            response = requests.get(photo_url, timeout=60)
             response.raise_for_status()
             idx = len(files)
             filename = f"photo{idx}.jpg"
-            content = response.content
-            files.append((f"photo{idx}", (filename, content, "image/jpeg")))
+            files.append((f"photo{idx}", (filename, response.content, "image/jpeg")))
             item = {"type": "photo", "media": f"attach://photo{idx}"}
             if not media:
                 item["caption"] = text[:1024]
                 item["parse_mode"] = "HTML"
             media.append(item)
         except Exception as e:
-            print(f"???? ??????????, ??????????: {e}")
+            print("Photo download failed; skipping:", repr(e))
+
+    base_url = f"https://api.telegram.org/bot{TG_BOT_TOKEN}/"
+    common = {
+        "chat_id": TG_CHANNEL_ID,
+        "reply_to_message_id": PINNED_MESSAGE_ID,
+        "allow_sending_without_reply": True
+    }
 
     try:
-        base_url = f"https://api.telegram.org/bot{TG_BOT_TOKEN}/"
-        common = {
-            "chat_id": TG_CHANNEL_ID,
-            "reply_to_message_id": PINNED_MESSAGE_ID,
-            "allow_sending_without_reply": True
-        }
-
         if len(media) >= 2:
-            payload = {
-                **common,
-                "media": json.dumps(media)
-            }
             response = requests.post(
                 base_url + "sendMediaGroup",
-                data=payload,
+                data={**common, "media": json.dumps(media)},
                 files=files,
                 timeout=120
             )
             print("sendMediaGroup:", response.status_code, response.text)
             response.raise_for_status()
-
         elif len(media) == 1:
             filename, content, mime = files[0][1]
-            payload = {
-                **common,
-                "caption": text[:1024],
-                "parse_mode": "HTML"
-            }
             response = requests.post(
                 base_url + "sendPhoto",
-                data=payload,
+                data={**common, "caption": text[:1024], "parse_mode": "HTML"},
                 files={"photo": (filename, content, mime)},
                 timeout=60
             )
             print("sendPhoto:", response.status_code, response.text)
             response.raise_for_status()
-
         else:
-            payload = {
-                **common,
-                "text": text[:4096],
-                "parse_mode": "HTML"
-            }
             response = requests.post(
                 base_url + "sendMessage",
-                data=payload,
+                data={**common, "text": text[:4096], "parse_mode": "HTML"},
                 timeout=60
             )
             print("sendMessage:", response.status_code, response.text)
             response.raise_for_status()
-
     except Exception as e:
         print("?????? TG:", repr(e))
 
 
+# ============================================================
 # VK Callback
 # ============================================================
 
