@@ -362,25 +362,39 @@ def send_to_tg(post):
                     try:
                         response = requests.get(
                             photo_url,
-                            timeout=60
+                            timeout=(5, 10),
+                            headers={
+                                "User-Agent": "Mozilla/5.0"
+                            }
                         )
                         response.raise_for_status()
-                        photo_response = response
-                        break
-                    except Exception as photo_error:
-                        if attempt < 3:
-                            print(
-                                f"Photo attempt {attempt}/3 failed; retrying in {attempt}s:",
-                                repr(photo_error)
-                            )
-                            time.sleep(attempt)
-                        else:
-                            print(
-                                "Photo failed after 3 attempts; skipping:",
-                                repr(photo_error)
+
+                        content_type = response.headers.get(
+                            "Content-Type", ""
+                        ).lower()
+
+                        if not content_type.startswith("image/"):
+                            raise ValueError(
+                                f"URL returned non-image content: {content_type}"
                             )
 
+                        photo_response = response
+                        print(f"Фото {i + 1}: скачано успешно")
+                        break
+
+                    except Exception as photo_error:
+                        print(
+                            f"Фото {i + 1}, попытка {attempt}/3: "
+                            f"{repr(photo_error)}"
+                        )
+
+                        if attempt < 3:
+                            time.sleep(attempt)
+
                 if photo_response is None:
+                    print(
+                        f"Фото {i + 1}: пропускаем после 3 попыток"
+                    )
                     continue
 
                 file_name = f"photo{len(files)}.jpg"
