@@ -1,6 +1,7 @@
 ﻿from flask import Flask, request, jsonify
 
 import requests
+import time
 import os
 import json
 import re
@@ -355,14 +356,31 @@ def send_to_tg(post):
                     f"{i + 1}/{len(selected_photos)}"
                 )
 
-                try:
-                    photo_response = requests.get(
-                        photo_url,
-                        timeout=60
-                    )
-                    photo_response.raise_for_status()
-                except Exception as photo_error:
-                    print("Photo download failed; skipping:", repr(photo_error))
+                photo_response = None
+
+                for attempt in range(1, 4):
+                    try:
+                        response = requests.get(
+                            photo_url,
+                            timeout=60
+                        )
+                        response.raise_for_status()
+                        photo_response = response
+                        break
+                    except Exception as photo_error:
+                        if attempt < 3:
+                            print(
+                                f"Photo attempt {attempt}/3 failed; retrying in {attempt}s:",
+                                repr(photo_error)
+                            )
+                            time.sleep(attempt)
+                        else:
+                            print(
+                                "Photo failed after 3 attempts; skipping:",
+                                repr(photo_error)
+                            )
+
+                if photo_response is None:
                     continue
 
                 file_name = f"photo{len(files)}.jpg"
