@@ -294,166 +294,99 @@ def find_phone_number(obj):
 # ============================================================
 
 def send_to_tg(post):
-
-    raw_text = post.get(
-        "text",
-        ""
-    )
-
-    text = (
-        clean_text(raw_text)
-        + FOOTER
-    )
-
-    attachments = post.get(
-        "attachments",
-        []
-    )
-
+    raw_text = post.get("text", "")
+    text = clean_text(raw_text) + FOOTER
+    attachments = post.get("attachments", [])
     photos = []
 
     for att in attachments:
-
         if att.get("type") != "photo":
             continue
-
-        sizes = (
-            att.get(
-                "photo",
-                {}
-            ).get(
-                "sizes",
-                []
-            )
-        )
-
+        sizes = att.get("photo", {}).get("sizes", [])
         if sizes:
-            photos.append(
-                sizes[-1]["url"]
+            best = max(
+                sizes,
+                key=lambda s: s.get("width", 0) * s.get("height", 0)
             )
+            if best.get("url"):
+                photos.append(best["url"])
 
-    print(
-        "VK PHOTOS:",
-        len(photos)
-    )
+    print("VK PHOTOS:", len(photos))
+    media = []
+    files = []
+
+    for photo_url in photos[:10]:
+        try:
+            response = requests.get(photo_url, timeout=30)
+            response.raise_for_status()
+            idx = len(files)
+            filename = f"photo{idx}.jpg"
+            content = response.content
+            files.append((f"photo{idx}", (filename, content, "image/jpeg")))
+            item = {"type": "photo", "media": f"attach://photo{idx}"}
+            if not media:
+                item["caption"] = text[:1024]
+                item["parse_mode"] = "HTML"
+            media.append(item)
+        except Exception as e:
+            print(f"???? ??????????, ??????????: {e}")
 
     try:
+        base_url = f"https://api.telegram.org/bot{TG_BOT_TOKEN}/"
+        common = {
+            "chat_id": TG_CHANNEL_ID,
+            "reply_to_message_id": PINNED_MESSAGE_ID,
+            "allow_sending_without_reply": True
+        }
 
-        if photos:
-
-            media = []
-            files = []
-
-            selected_photos = photos[:10]
-
-            for i, photo_url in enumerate(
-                selected_photos
-            ):
-
-                print(
-                    f"Скачиваем фото "
-                    f"{i + 1}/{len(selected_photos)}"
-                )
-
-                photo_response = requests.get(
-                    photo_url,
-                    timeout=60
-                )
-
-                photo_response.raise_for_status()
-
-                file_name = f"photo{i}.jpg"
-
-                files.append(
-                    (
-                        f"photo{i}",
-                        (
-                            file_name,
-                            photo_response.content,
-                            "image/jpeg"
-                        )
-                    )
-                )
-
-                item = {
-                    "type": "photo",
-                    "media": f"attach://photo{i}"
-                }
-
-                if i == 0:
-
-                    item["caption"] = text[:1024]
-                    item["parse_mode"] = "HTML"
-
-                media.append(item)
-
-            url = (
-                f"https://api.telegram.org/"
-                f"bot{TG_BOT_TOKEN}/sendMediaGroup"
-            )
-
+        if len(media) >= 2:
             payload = {
-                "chat_id": TG_CHANNEL_ID,
-                "media": json.dumps(media),
-                "reply_to_message_id": PINNED_MESSAGE_ID,
-                "allow_sending_without_reply": True
+                **common,
+                "media": json.dumps(media)
             }
-
-            r = requests.post(
-                url,
+            response = requests.post(
+                base_url + "sendMediaGroup",
                 data=payload,
                 files=files,
                 timeout=120
             )
+            print("sendMediaGroup:", response.status_code, response.text)
+            response.raise_for_status()
 
-            print(
-                "sendMediaGroup:",
-                r.status_code
+        elif len(media) == 1:
+            filename, content, mime = files[0][1]
+            payload = {
+                **common,
+                "caption": text[:1024],
+                "parse_mode": "HTML"
+            }
+            response = requests.post(
+                base_url + "sendPhoto",
+                data=payload,
+                files={"photo": (filename, content, mime)},
+                timeout=60
             )
-
-            print(
-                r.text
-            )
+            print("sendPhoto:", response.status_code, response.text)
+            response.raise_for_status()
 
         else:
-
-            url = (
-                f"https://api.telegram.org/"
-                f"bot{TG_BOT_TOKEN}/sendMessage"
-            )
-
             payload = {
-                "chat_id": TG_CHANNEL_ID,
+                **common,
                 "text": text[:4096],
-                "parse_mode": "HTML",
-                "reply_to_message_id": PINNED_MESSAGE_ID,
-                "allow_sending_without_reply": True
+                "parse_mode": "HTML"
             }
-
-            r = requests.post(
-                url,
+            response = requests.post(
+                base_url + "sendMessage",
                 data=payload,
                 timeout=60
             )
-
-            print(
-                "sendMessage:",
-                r.status_code
-            )
-
-            print(
-                r.text
-            )
+            print("sendMessage:", response.status_code, response.text)
+            response.raise_for_status()
 
     except Exception as e:
-
-        print(
-            "Ошибка TG:",
-            repr(e)
-        )
+        print("?????? TG:", repr(e))
 
 
-# ============================================================
 # VK Callback
 # ============================================================
 
