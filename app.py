@@ -1062,19 +1062,19 @@ def worker_complete(job_id):
     if result.get("title"):
         parts.append(f"<b>{result['title']}</b>")
     if result.get("price"):
-        parts.append(f"?? ????: {result['price']} ?")
+        parts.append(f"💰 Цена: {result['price']} ₽")
     if result.get("address"):
-        parts.append(f"?? ?????: {result['address']}")
+        parts.append(f"📍 Адрес: {result['address']}")
     if result.get("district"):
-        parts.append(f"?? ?????: {result['district']}")
+        parts.append(f"🏘 Район: {result['district']}")
     if result.get("latitude") and result.get("longitude"):
-        parts.append(f"?? ??????????: {result['latitude']}, {result['longitude']}")
+        parts.append(f"🌐 Координаты: {result['latitude']}, {result['longitude']}")
     if result.get("description"):
-        parts.append("\\n" + result["description"])
+        parts.append("\n" + result["description"])
 
     url = result.get("url") or job["url"]
-    parts.append(f'\\n?? <a href="{url}">??????? ?????????? ?? ?????</a>')
-    answer = "\\n".join(parts)
+    parts.append(f'\n🔗 <a href="{url}">Открыть объявление на Авито</a>')
+    answer = "\n".join(parts)
     photos = result.get("photos") or []
 
     try:
