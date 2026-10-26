@@ -1,4 +1,4 @@
-﻿from flask import Flask, request, jsonify
+from flask import Flask, request, jsonify
 
 import requests
 import time
@@ -946,237 +946,29 @@ def telegram_webhook():
                 )
 
                 try:
-
-                    # -------------------------------------------------
-                    # Парсим Avito
-                    # -------------------------------------------------
-
-                    avito_data = parse_avito(
-                        resolved_url
-                    )
-
-                    print(
-                        "AVITO PHOTOS:",
-                        len(
-                            avito_data.get(
-                                "photos",
-                                []
-                            )
-                        )
-                    )
-
-                    # -------------------------------------------------
-                    # Формируем текст
-                    # -------------------------------------------------
-
-                    title = avito_data.get(
-                        "title",
-                        ""
-                    )
-
-                    price = avito_data.get(
-                        "price",
-                        ""
-                    )
-
-                    address = avito_data.get(
-                        "address",
-                        ""
-                    )
-                    district = avito_data.get(
-                        "district",
-                        ""
-                    )
-                    description = avito_data.get(
-                        "description",
-                        ""
-                    )
-
-                    latitude = avito_data.get(
-                        "latitude",
-                        ""
-                    )
-
-                    longitude = avito_data.get(
-                        "longitude",
-                        ""
-                    )
-
-                    answer_parts = []
-
-                    if title:
-                        answer_parts.append(
-                            f"<b>{title}</b>"
-                        )
-
-                    if price:
-                        answer_parts.append(
-                            f"💰 Цена: {price} ₽"
-                        )
-
-                    if address:
-                        answer_parts.append(
-                            f"📍 Адрес: {address}"
-                        )
-                    if district:
-                        answer_parts.append(
-                            f"🏘 Район: {district}"
-                        )
-                    if latitude and longitude:
-                        answer_parts.append(
-                            f"🌐 Координаты: "
-                            f"{latitude}, {longitude}"
-                        )
-
-                    if description:
-                        answer_parts.append(
-                            f"\n{description}"
-                        )
-
-                    answer_parts.append(
-                        f'\n🔗 <a href="{resolved_url}">'
-                        f"Открыть объявление на Авито"
-                        f"</a>"
-                    )
-
-                    answer = "\n".join(
-                        answer_parts
-                    )
-
-                    # -------------------------------------------------
-                    # Фотографии Avito
-                    #
-                    # parse_avito() уже скачал их,
-                    # обрезал снизу на 10%
-                    # и вернул BytesIO
-                    # -------------------------------------------------
-
-                    photos = avito_data.get(
-                        "photos",
-                        []
-                    )
-
-                    if photos:
-
-                        media = []
-                        files = []
-
-                        selected_photos = photos[:10]
-
-                        for i, photo_file in enumerate(
-                            selected_photos
-                        ):
-
-                            print(
-                                f"AVITO TG PHOTO "
-                                f"{i + 1}/{len(selected_photos)}"
-                            )
-
-                            # На всякий случай возвращаем
-                            # указатель файла в начало
-                            photo_file.seek(0)
-
-                            file_name = (
-                                f"avito_photo_{i}.jpg"
-                            )
-
-                            files.append(
-                                (
-                                    f"avito_photo_{i}",
-                                    (
-                                        file_name,
-                                        photo_file,
-                                        "image/jpeg"
-                                    )
-                                )
-                            )
-
-                            item = {
-                                "type": "photo",
-                                "media": (
-                                    f"attach://"
-                                    f"avito_photo_{i}"
-                                )
-                            }
-
-                            if i == 0:
-
-                                item["caption"] = (
-                                    answer[:1024]
-                                )
-
-                                item["parse_mode"] = (
-                                    "HTML"
-                                )
-
-                            media.append(item)
-
-                        r = requests.post(
-                            f"https://api.telegram.org/"
-                            f"bot{TG_BOT_TOKEN}/sendMediaGroup",
-                            data={
-                                "chat_id": chat_id,
-                                "media": json.dumps(
-                                    media
-                                )
-                            },
-                            files=files,
-                            timeout=120
-                        )
-
-                        print(
-                            "AVITO SEND MEDIA:",
-                            r.status_code
-                        )
-
-                        print(
-                            r.text
-                        )
-
-                    else:
-
-                        r = requests.post(
-                            f"https://api.telegram.org/"
-                            f"bot{TG_BOT_TOKEN}/sendMessage",
-                            json={
-                                "chat_id": chat_id,
-                                "text": answer[:4096],
-                                "parse_mode": "HTML"
-                            },
-                            timeout=60
-                        )
-
-                        print(
-                            "AVITO SEND TEXT:",
-                            r.status_code
-                        )
-
-                        print(
-                            r.text
-                        )
-
-                except Exception as e:
-
-                    print(
-                        "AVITO ERROR:",
-                        repr(e)
-                    )
-
+                    job_id = enqueue(resolved_url, chat_id)
                     r = requests.post(
-                        f"https://api.telegram.org/"
-                        f"bot{TG_BOT_TOKEN}/sendMessage",
+                        f"https://api.telegram.org/bot{TG_BOT_TOKEN}/sendMessage",
                         json={
                             "chat_id": chat_id,
-                            "text": (
-                                "Не удалось обработать "
-                                "объявление Avito."
-                            )
+                            "text": "Объявление Avito принято в обработку."
                         },
-                        timeout=60
+                        timeout=30
+                    )
+                    print("AVITO QUEUED:", job_id, "TELEGRAM:", r.status_code)
+
+                except Exception as e:
+                    print("AVITO QUEUE ERROR:", repr(e))
+                    requests.post(
+                        f"https://api.telegram.org/bot{TG_BOT_TOKEN}/sendMessage",
+                        json={
+                            "chat_id": chat_id,
+                            "text": "Не удалось поставить объявление Avito в очередь."
+                        },
+                        timeout=30
                     )
 
-            # ==================================================
-            # ОБЫЧНОЕ СООБЩЕНИЕ
+
             # ==================================================
 
             else:
@@ -1227,3 +1019,124 @@ if __name__ == "__main__":
         host="0.0.0.0",
         port=port
     )
+
+# ============================================================
+# AVITO WORKER API
+# ============================================================
+from avito_queue import enqueue, claim, complete, fail, get_job
+from threading import Lock
+
+WORKER_SECRET = os.getenv("LOCAL_SERVER_SECRET", "").strip()
+
+@app.get("/health")
+def health():
+    return jsonify({"status": "ok", "server": "render"})
+
+def worker_authorized():
+    supplied = request.headers.get("X-Local-Secret", "")
+    return bool(WORKER_SECRET) and supplied == WORKER_SECRET
+
+@app.post("/worker/claim")
+def worker_claim():
+    if not worker_authorized():
+        return jsonify({"status": "error", "message": "Unauthorized"}), 401
+    job = claim()
+    return jsonify({"status": "ok", "job": job})
+
+@app.post("/worker/complete/<job_id>")
+def worker_complete(job_id):
+    import base64
+    from io import BytesIO
+
+    if not worker_authorized():
+        return jsonify({"status": "error", "message": "Unauthorized"}), 401
+
+    job = get_job(job_id)
+    if not job:
+        return jsonify({"status": "error", "message": "Not found"}), 404
+
+    payload = request.get_json(silent=True) or {}
+    result = payload.get("result") or {}
+
+    parts = []
+    if result.get("title"):
+        parts.append(f"<b>{result['title']}</b>")
+    if result.get("price"):
+        parts.append(f"?? ????: {result['price']} ?")
+    if result.get("address"):
+        parts.append(f"?? ?????: {result['address']}")
+    if result.get("district"):
+        parts.append(f"?? ?????: {result['district']}")
+    if result.get("latitude") and result.get("longitude"):
+        parts.append(f"?? ??????????: {result['latitude']}, {result['longitude']}")
+    if result.get("description"):
+        parts.append("\\n" + result["description"])
+
+    url = result.get("url") or job["url"]
+    parts.append(f'\\n?? <a href="{url}">??????? ?????????? ?? ?????</a>')
+    answer = "\\n".join(parts)
+    photos = result.get("photos") or []
+
+    try:
+        if photos:
+            media, files = [], []
+            for i, encoded in enumerate(photos[:10]):
+                photo = BytesIO(base64.b64decode(encoded))
+                photo.name = f"avito_photo_{i}.jpg"
+                files.append((f"photo{i}", (photo.name, photo, "image/jpeg")))
+                item = {"type": "photo", "media": f"attach://photo{i}"}
+                if i == 0:
+                    item["caption"] = answer[:1024]
+                    item["parse_mode"] = "HTML"
+                media.append(item)
+
+            response = requests.post(
+                f"https://api.telegram.org/bot{TG_BOT_TOKEN}/sendMediaGroup",
+                data={"chat_id": job["chat_id"], "media": json.dumps(media)},
+                files=files,
+                timeout=120,
+            )
+        else:
+            response = requests.post(
+                f"https://api.telegram.org/bot{TG_BOT_TOKEN}/sendMessage",
+                json={"chat_id": job["chat_id"], "text": answer[:4096], "parse_mode": "HTML"},
+                timeout=60,
+            )
+
+        if not response.ok:
+            return jsonify({"status": "error", "message": "Telegram send failed"}), 502
+
+        complete(job_id, {"sent": True})
+        return jsonify({"status": "ok"})
+    except Exception as exc:
+        app.logger.exception("Worker completion failed")
+        return jsonify({"status": "error", "message": str(exc)[:500]}), 500
+
+@app.post("/worker/fail/<job_id>")
+def worker_fail(job_id):
+    if not worker_authorized():
+        return jsonify({"status": "error", "message": "Unauthorized"}), 401
+    payload = request.get_json(silent=True) or {}
+    fail(job_id, payload.get("error", "Unknown error"))
+    return jsonify({"status": "ok"})
+
+@app.get("/worker/status/<job_id>")
+def worker_status(job_id):
+    if not worker_authorized():
+        return jsonify({"status": "error", "message": "Unauthorized"}), 401
+    job = get_job(job_id)
+    if not job:
+        return jsonify({"status": "error", "message": "Not found"}), 404
+    return jsonify({"status": "ok", "job": job})
+
+@app.post("/worker/enqueue")
+def worker_enqueue():
+    if not worker_authorized():
+        return jsonify({"status": "error", "message": "Unauthorized"}), 401
+    payload = request.get_json(silent=True) or {}
+    url = str(payload.get("url", "")).strip()
+    chat_id = payload.get("chat_id")
+    if not url.startswith(("https://www.avito.ru/", "https://avito.ru/")) or not chat_id:
+        return jsonify({"status": "error", "message": "Invalid url or chat_id"}), 400
+    job_id = enqueue(url, chat_id)
+    return jsonify({"status": "ok", "job_id": job_id}), 202
