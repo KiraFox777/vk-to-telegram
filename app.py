@@ -1104,6 +1104,7 @@ def worker_complete(job_id):
             )
 
         if not response.ok:
+            app.logger.error("Telegram send failed: HTTP %s; response=%s", response.status_code, response.text[:1000])
             return jsonify({"status": "error", "message": "Telegram send failed"}), 502
 
         complete(job_id, {"sent": True})
