@@ -5,6 +5,7 @@ import time
 import os
 import json
 import re
+import html
 
 from youla_parser import parse_youla, format_youla_text
 from avito_parser import parse_avito
@@ -1060,20 +1061,20 @@ def worker_complete(job_id):
 
     parts = []
     if result.get("title"):
-        parts.append(f"<b>{result['title']}</b>")
+        parts.append("<b>" + html.escape(str(result['title'])) + "</b>")
     if result.get("price"):
-        parts.append(f"💰 Цена: {result['price']} ₽")
+        parts.append(f"💰 Цена: {html.escape(str(result['price']))} ₽")
     if result.get("address"):
-        parts.append(f"📍 Адрес: {result['address']}")
+        parts.append(f"📍 Адрес: {html.escape(str(result['address']))}")
     if result.get("district"):
-        parts.append(f"🏘 Район: {result['district']}")
+        parts.append(f"🏘 Район: {html.escape(str(result['district']))}")
     if result.get("latitude") and result.get("longitude"):
-        parts.append(f"🌐 Координаты: {result['latitude']}, {result['longitude']}")
+        parts.append(f"🌐 Координаты: {html.escape(str(result['latitude']))}, {html.escape(str(result['longitude']))}")
     if result.get("description"):
-        parts.append("\n" + result["description"])
+        parts.append("\n" + html.escape(str(result["description"])))
 
     url = result.get("url") or job["url"]
-    parts.append(f'\n🔗 <a href="{url}">Открыть объявление на Авито</a>')
+    parts.append(f'\n🔗 <a href="{html.escape(str(url), quote=True)}">Открыть объявление на Авито</a>')
     answer = "\n".join(parts)
     photos = result.get("photos") or []
 
