@@ -1087,8 +1087,9 @@ def worker_complete(job_id):
                 files.append((f"photo{i}", (photo.name, photo, "image/jpeg")))
                 item = {"type": "photo", "media": f"attach://photo{i}"}
                 if i == 0:
-                    item["caption"] = answer[:1024]
-                    item["parse_mode"] = "HTML"
+                    caption = answer.replace("<b>", "").replace("</b>", "")
+                    caption = re.sub(r'<a href="([^"]*)">.*?</a>', r'\1', caption, flags=re.DOTALL)
+                    item["caption"] = html.unescape(caption)[:1024]
                 media.append(item)
 
             response = requests.post(
