@@ -1,6 +1,59 @@
-import re
+﻿import re
+import logging
+import time
+from pathlib import Path
 from bs4 import BeautifulSoup
 from playwright.sync_api import sync_playwright
+
+
+LOG_DIR = Path("logs")
+LOG_DIR.mkdir(parents=True, exist_ok=True)
+
+logger = logging.getLogger("avito_diagnostics")
+logger.setLevel(logging.INFO)
+logger.propagate = False
+
+if not logger.handlers:
+    handler = logging.FileHandler(
+        LOG_DIR / "avito_diagnostics.log",
+        encoding="utf-8",
+    )
+    handler.setFormatter(
+        logging.Formatter(
+            "%(asctime)s | %(levelname)s | %(message)s",
+            datefmt="%Y-%m-%d %H:%M:%S",
+        )
+    )
+    logger.addHandler(handler)
+
+
+def detect_captcha(page):
+    """Эвристическая проверка текста и заголовка на признаки CAPTCHA."""
+    try:
+        title = (page.title() or "").lower()
+    except Exception:
+        title = ""
+
+    try:
+        url = (page.url or "").lower()
+    except Exception:
+        url = ""
+
+    try:
+        body = page.locator("body").inner_text(timeout=3000).lower()
+    except Exception:
+        body = ""
+
+    markers = (
+        "captcha",
+        "капча",
+        "подтвердите, что вы не робот",
+        "я не робот",
+    )
+    return [
+        marker for marker in markers
+        if marker in title or marker in url or marker in body
+    ]
 
 
 def fetch_avito_page(url):
@@ -8,112 +61,98 @@ def fetch_avito_page(url):
     print("AVITO PLAYWRIGHT")
     print("=" * 60)
     print("URL:", url)
+    started_at = time.time()
+    logger.info("REQUEST_START url=%s", url)
 
     with sync_playwright() as p:
-        print("Открываем страницу...")
+        browser = p.chromium.launch(executable_path=r"C:\Program Files\Google\Chrome\Application\chrome.exe", headless=False)
+        page = browser.new_page(locale="ru-RU")
 
-        browser = p.chromium.launch(
-            headless=True,
-        )
-
-        context = browser.new_context(
-            locale="ru-RU",
-            viewport={
-                "width": 1365,
-                "height": 900,
-            },
-            user_agent=(
-                "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
-                "AppleWebKit/537.36 (KHTML, like Gecko) "
-                "Chrome/151.0.0.0 Safari/537.36"
-            ),
-        )
-
-        page = context.new_page()
-
-        response = page.goto(
-            url,
-            wait_until="domcontentloaded",
-            timeout=60000,
-        )
-
-        if response is not None and response.status == 429:
-            browser.close()
-            raise RuntimeError("Avito returned HTTP 429: access temporarily restricted.")
-
-        print(
-            "Первичный STATUS:",
-            response.status if response else None
-        )
-
-        print(
-            "Первичный TITLE:",
-            page.title()
-        )
-
-        print()
-        print("Ждём загрузку объявления...")
-
-        for i in range(12):
-            page.wait_for_timeout(1000)
-
-            title = page.title()
-
-            print(
-                f"{i + 1:02d} сек. | {title}"
+        try:
+            response = page.goto(
+                url,
+                wait_until="domcontentloaded",
+                timeout=100000,
             )
+            print("Начальный HTTP:", response.status if response else None)
+            logger.info("HTTP_STATUS status=%s", response.status if response else None)
 
-            if (
-                "Авито (" in title
-                or "Авито |" in title
-            ):
-                break
+            # Chrome остаётся видимым для ручного прохождения CAPTCHA.
+            # После появления заголовка объявления продолжаем автоматически.
+            loaded = False
+            for second in range(100):
+                page.wait_for_timeout(1000)
+                title = page.title()
 
-        page.wait_for_timeout(2000)
+                if second % 5 == 4:
+                    print(f"{second + 1} сек. | {title}")
 
-        html = page.content()
+                if "Авито" in title or "Avito" in title:
+                    print("Похоже, страница объявления загрузилась.")
+                    page.wait_for_timeout(3000)
+                    loaded = True
+                    break
 
-        final_title = page.title()
-        final_url = page.url
+            if not loaded:
+                logger.warning(
+                    "PAGE_TIMEOUT elapsed_sec=%.1f title=%r url=%s",
+                    time.time() - started_at,
+                    page.title(),
+                    page.url,
+                )
+                raise TimeoutError(
+                    "За 100 секунд заголовок объявления Avito не появился."
+                )
 
-        print()
-        print("TITLE:", final_title)
-        print("URL:", final_url)
-        print("HTML LENGTH:", len(html))
+            captcha_markers = detect_captcha(page)
+            if captcha_markers:
+                logger.warning(
+                    "CAPTCHA_DETECTED elapsed_sec=%.1f markers=%s url=%s",
+                    time.time() - started_at,
+                    ",".join(captcha_markers),
+                    page.url,
+                )
+            else:
+                logger.info("CAPTCHA_NOT_DETECTED elapsed_sec=%.1f", time.time() - started_at)
 
-        with open(
-            "avito_page.html",
-            "w",
-            encoding="utf-8",
-        ) as f:
-            f.write(html)
+            logger.info(
+                "PAGE_LOADED elapsed_sec=%.1f title=%r url=%s",
+                time.time() - started_at,
+                page.title(),
+                page.url,
+            )
+            final_title = page.title()
+            final_url = page.url
+            html = page.content()
 
-        print("HTML сохранён: avito_page.html")
+            print("Итоговый заголовок:", final_title)
+            print("TITLE:", final_title)
+            print("HTML:", len(html))
 
-        page.screenshot(
-            path="avito_page.png",
-            full_page=True,
-        )
+            with open("avito_page.html", "w", encoding="utf-8") as f:
+                f.write(html)
 
-        print("Скриншот сохранён: avito_page.png")
+            page.screenshot(path="avito_page.png", full_page=True)
+            return html, final_title, final_url
 
-        browser.close()
-
-    return html, final_title, final_url
+        except Exception:
+            logger.exception(
+                "REQUEST_ERROR elapsed_sec=%.1f",
+                time.time() - started_at,
+            )
+            raise
+        finally:
+            browser.close()
 
 
 def extract_geo(html):
-    """
-    Получаем адрес, район и координаты
-    из блока данных Avito.
-    """
+    """Получаем адрес, район и координаты из данных Avito."""
 
     print()
     print("=" * 60)
     print("ПОИСК GEO")
     print("=" * 60)
 
-    # Ищем адрес непосредственно по ключу "address"
     address_match = re.search(
         r'\\"geo\\":\{.*?\\"address\\":\\"(.*?)\\"',
         html,
@@ -121,19 +160,14 @@ def extract_geo(html):
     )
 
     if not address_match:
-        # Второй вариант — HTML может содержать обычные кавычки
         address_match = re.search(
             r'"geo"\s*:\s*\{.*?"address"\s*:\s*"([^"]+)"',
             html,
             re.DOTALL,
         )
 
-    if address_match:
-        address = address_match.group(1)
-    else:
-        address = ""
+    address = address_match.group(1) if address_match else ""
 
-    # Район
     district_match = re.search(
         r'\\"references\\":\[\{.*?\\"content\\":\\"(.*?)\\"',
         html,
@@ -147,12 +181,8 @@ def extract_geo(html):
             re.DOTALL,
         )
 
-    if district_match:
-        district = district_match.group(1)
-    else:
-        district = ""
+    district = district_match.group(1) if district_match else ""
 
-    # Координаты
     coords_match = re.search(
         r'\\"coords\\":\{.*?'
         r'\\"lat\\":([0-9.-]+).*?'
@@ -171,11 +201,9 @@ def extract_geo(html):
         )
 
     if coords_match:
-        lat = coords_match.group(1)
-        lng = coords_match.group(2)
+        lat, lng = coords_match.group(1), coords_match.group(2)
     else:
-        lat = ""
-        lng = ""
+        lat, lng = "", ""
 
     print("ADDRESS:", address)
     print("DISTRICT:", district)
@@ -191,17 +219,10 @@ def extract_geo(html):
 
 
 def extract_data(html, page_title):
-    soup = BeautifulSoup(
-        html,
-        "html.parser",
-    )
+    soup = BeautifulSoup(html, "html.parser")
 
-    # --------------------------------------------------
     # TITLE
-    # --------------------------------------------------
-
     title = ""
-
     og_title = soup.find(
         "meta",
         attrs={"property": "og:title"},
@@ -213,22 +234,15 @@ def extract_data(html, page_title):
     if not title:
         title = page_title
 
-    # --------------------------------------------------
     # DESCRIPTION
-    # --------------------------------------------------
-
     description = ""
-
     og_description = soup.find(
         "meta",
         attrs={"property": "og:description"},
     )
 
     if og_description:
-        description = og_description.get(
-            "content",
-            "",
-        ).strip()
+        description = og_description.get("content", "").strip()
 
     if not description:
         meta_description = soup.find(
@@ -237,19 +251,14 @@ def extract_data(html, page_title):
         )
 
         if meta_description:
-            description = meta_description.get(
-                "content",
-                "",
-            ).strip()
+            description = meta_description.get("content", "").strip()
 
-    # --------------------------------------------------
     # PRICE
-    # --------------------------------------------------
-
-        # ЦЕНА
     price = ""
-
-    price_meta = soup.find("meta", attrs={"property": "product:price:amount"})
+    price_meta = soup.find(
+        "meta",
+        attrs={"property": "product:price:amount"},
+    )
 
     if price_meta:
         raw_price = price_meta.get("content", "").strip()
@@ -261,39 +270,24 @@ def extract_data(html, page_title):
             except ValueError:
                 price = raw_price
 
-    # --------------------------------------------------
     # PHOTOS
-    # --------------------------------------------------
-
-        
     photos = []
 
     for img in soup.find_all("img"):
         for attr in ("src", "data-src"):
             src = img.get(attr)
 
-            if not src:
+            if not src or "img.avito.st" not in src:
                 continue
 
-            if "img.avito.st" not in src:
-                continue
+            src = src.replace("&quot;", "").replace(");", "").strip()
 
-            # Убираем HTML-экранирование
-            src = src.replace("&quot;", "")
-            src = src.replace(");", "")
-            src = src.strip()
-
-            # Только уникальные фотографии
             if src not in photos:
                 photos.append(src)
 
-    # На всякий случай ограничиваем количество
     photos = photos[:20]
 
-    # --------------------------------------------------
     # GEO
-    # --------------------------------------------------
-
     geo = extract_geo(html)
 
     return {
@@ -309,7 +303,6 @@ def extract_data(html, page_title):
 
 
 def main():
-
     print()
     print("=" * 60)
     print("AVITO PARSER")
@@ -323,76 +316,42 @@ def main():
         print("Ссылка не указана.")
         return
 
-    # --------------------------------------------------
-    # ЗАГРУЗКА СТРАНИЦЫ
-    # --------------------------------------------------
+    html, page_title, final_url = fetch_avito_page(url)
 
-    html, page_title, final_url = (
-        fetch_avito_page(url)
-    )
-
-    # --------------------------------------------------
-    # РАЗБОР
-    # --------------------------------------------------
-
-    data = extract_data(
-        html,
-        page_title,
-    )
-
-    # URL
+    data = extract_data(html, page_title)
     data["url"] = final_url
-
-    # --------------------------------------------------
-    # РЕЗУЛЬТАТ
-    # --------------------------------------------------
 
     print()
     print("=" * 60)
     print("РЕЗУЛЬТАТ")
     print("=" * 60)
 
-    print()
-    print("TITLE:")
+    print("\nTITLE:")
     print(data["title"])
 
-    print()
-    print("PRICE:")
+    print("\nPRICE:")
     print(data["price"])
 
-    print()
-    print("DESCRIPTION:")
+    print("\nDESCRIPTION:")
     print(data["description"])
 
-    print()
-    print("ADDRESS:")
+    print("\nADDRESS:")
     print(data["address"])
 
-    print()
-    print("DISTRICT:")
+    print("\nDISTRICT:")
     print(data["district"])
 
-    print()
-    print("COORDINATES:")
-    print(
-        data["lat"],
-        data["lng"],
-    )
+    print("\nCOORDINATES:")
+    print(data["lat"], data["lng"])
 
-    print()
-    print("IMAGES:", len(data["photos"]))
+    print("\nIMAGES:", len(data["photos"]))
 
-    for i, photo in enumerate(
-        data["photos"],
-        1,
-    ):
+    for i, photo in enumerate(data["photos"], 1):
         print(f"{i}. {photo}")
 
-    print()
-    print("URL:")
+    print("\nURL:")
     print(data["url"])
 
-    print()
     print("=" * 60)
     print("ГОТОВО")
     print("=" * 60)

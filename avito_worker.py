@@ -1,15 +1,32 @@
-﻿import os
+import os
+import sys
 import time
 import base64
 import requests
+import logging
+from pathlib import Path
 from dotenv import load_dotenv
 from avito_parser import parse_avito
 
 load_dotenv()
 
+sys.stdout.reconfigure(encoding='utf-8', errors='backslashreplace')
+sys.stderr.reconfigure(encoding='utf-8', errors='backslashreplace')
+
 RENDER_URL = os.getenv("RENDER_SERVICE_URL", "https://vk-to-telegram-1.onrender.com").rstrip("/")
 WORKER_SECRET = os.getenv("LOCAL_SERVER_SECRET", "").strip()
 POLL_SECONDS = int(os.getenv("AVITO_WORKER_POLL_SECONDS", "10"))
+
+
+LOG_DIR = Path(__file__).resolve().parent / "logs"
+LOG_DIR.mkdir(parents=True, exist_ok=True)
+transfer_logger = logging.getLogger("render_transfer")
+transfer_logger.setLevel(logging.INFO)
+transfer_logger.propagate = False
+if not transfer_logger.handlers:
+    handler = logging.FileHandler(LOG_DIR / "render_transfer.log", encoding="utf-8")
+    handler.setFormatter(logging.Formatter("%(asctime)s | %(levelname)s | %(message)s"))
+    transfer_logger.addHandler(handler)
 
 def post(path, payload=None):
     response = requests.post(
@@ -59,7 +76,17 @@ def main():
                     "photos": photos,
                 }
 
-                post(f"/worker/complete/{job_id}", {"result": result})
+                transfer_logger.info(
+                    "SEND_START job_id=%s url=%r title=%r price=%r photos=%d description_len=%d",
+                    job_id, result["url"], result["title"], result["price"],
+                    len(photos), len(result["description"])
+                )
+                try:
+                    post(f"/worker/complete/{job_id}", {"result": result})
+                    transfer_logger.info("SEND_OK job_id=%s", job_id)
+                except Exception:
+                    transfer_logger.exception("SEND_ERROR job_id=%s", job_id)
+                    raise
                 print("Completed:", job_id)
 
             except Exception as exc:
