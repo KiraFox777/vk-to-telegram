@@ -19,6 +19,58 @@ _FIELDS = {
 }
 
 
+def _normalize_street(value):
+    street = str(value or "").strip()
+
+    # Удаляем номер дома, корпус и строение в конце.
+    street = re.sub(
+        r"\s*,?\s*(?:(?:д(?:ом)?|корп(?:ус)?|стр(?:оение)?)\.?\s*)?"
+        r"\d+[А-Яа-яA-Za-z]?(?:/\d+[А-Яа-яA-Za-z]?)?$",
+        "",
+        street,
+        flags=re.IGNORECASE,
+    ).strip(" ,")
+
+    # Улица и её сокращения удаляются полностью.
+    street = re.sub(r"^(?:ул\.?|улица)\s*", "", street, flags=re.IGNORECASE)
+    street = re.sub(r"\s+(?:ул\.?|улица)$", "", street, flags=re.IGNORECASE)
+
+    # Остальные типы сохраняем в сокращённом виде.
+    types = [
+        (r"^(?:проспект|пр-т\.?)\s*", "пр-т "),
+        (r"^(?:переулок|пер\.?)\s*", "пер. "),
+        (r"^(?:шоссе|ш\.?)\s*", "ш. "),
+        (r"^(?:бульвар|б-р\.?)\s*", "б-р "),
+        (r"^(?:набережная|наб\.?)\s*", "наб. "),
+        (r"^(?:площадь|пл\.?)\s*", "пл. "),
+    ]
+
+    for pattern, replacement in types:
+        if re.search(pattern, street, re.IGNORECASE):
+            street = re.sub(
+                pattern, replacement, street, count=1, flags=re.IGNORECASE
+            )
+            break
+
+    # Если тип указан после названия, переносим его в начало.
+    suffix_types = [
+        (r"\s+(?:проспект|пр-т\.?)$", "пр-т "),
+        (r"\s+(?:переулок|пер\.?)$", "пер. "),
+        (r"\s+(?:шоссе|ш\.?)$", "ш. "),
+        (r"\s+(?:бульвар|б-р\.?)$", "б-р "),
+        (r"\s+(?:набережная|наб\.?)$", "наб. "),
+        (r"\s+(?:площадь|пл\.?)$", "пл. "),
+    ]
+
+    for pattern, replacement in suffix_types:
+        match = re.search(pattern, street, re.IGNORECASE)
+        if match:
+            street = replacement + street[:match.start()].strip()
+            break
+
+    # «Проезд» оставляем полностью.
+    return re.sub(r"\s+", " ", street).strip(" ,")
+
 def _send_message(token, chat_id, text, keyboard=None):
     payload = {"chat_id": chat_id, "text": text}
     if keyboard:
@@ -54,7 +106,7 @@ def create_draft(chat_id, result):
     if not street:
         address = str(result.get("address") or "").strip()
         street_match = re.search(
-            r"(?:^|,\s*)((?:ул\.|улица|пр-т|проспект|пер\.|переулок|ш\.|шоссе)\s*[^,]+)",
+            r"(?:^|,\s*)((?:ул\.|улица|пр-т|проспект|пер\.|переулок|ш\.|шоссе|проезд|бульвар|б-р|набережная|наб\.|площадь|пл\.)\s*[^,]+)",
             address,
             re.IGNORECASE,
         )
@@ -131,7 +183,7 @@ def render_vk_post(draft):
     lines = []
 
     district = draft.get("district", "").strip()
-    street = draft.get("street", "").strip()
+    street = _normalize_street(draft.get("street", ""))
     if district:
         lines.append(f"🔹 {district}")
     if street:
@@ -152,7 +204,7 @@ def render_vk_post(draft):
 
     lines.extend([
         "",
-        f"[id89740500|{VK_CONTACT}]",
+        f"🔷 [id89740500|{VK_CONTACT}]",
         f"📞 {VK_PHONE}",
     ])
     return "\n".join(lines)
@@ -344,7 +396,7 @@ def handle_vk_message(chat_id, text, tg_token):
     if field == "price" and not re.search(r"\d", value):
         return _send_message(tg_token, chat_id, "В цене должны быть цифры.")
 
-    draft[field] = value[:1000]
+    draft[field] = _normalize_street(value[:1000]) if field == "street" else value[:1000]
     draft["status"] = "editing"
     _PENDING_EDITS.pop(chat_id, None)
 
