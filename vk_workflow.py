@@ -135,6 +135,8 @@ def create_draft(chat_id, result):
         "extra": "",
         "status": "editing",
         "post_id": None,
+        "photos": list(result.get("photos") or [])[:10]
+        if isinstance(result.get("photos") or [], (list, tuple)) else [],
     }
     return draft_id
 
@@ -144,8 +146,13 @@ def send_prepare_message(token, chat_id, result):
     return _send_message(
         token,
         chat_id,
-        "Объявление обработано. Можно подготовить отдельный пост VK.",
-        [[_button("Подготовить пост VK", f"vk|open|{draft_id}")]],
+        "Объявление обработано. Выбери действие для VK.",
+        [
+            [
+                _button("✏️ Редактировать", f"vk|open|{draft_id}"),
+                _button("🚀 Опубликовать", f"vk|publish_now|{draft_id}"),
+            ]
+        ],
     )
 
 
@@ -218,24 +225,161 @@ def _preview_keyboard(draft_id):
     ]
 
 
-def _publish_to_vk(draft):
-    token = os.getenv("VK_ACCESS_TOKEN", "").strip()
-    group_id = os.getenv("VK_GROUP_ID", "19729510").strip()
+def _upload_photo_to_vk(token, group_id, photo, index):
+    """Загружает одну фотографию в альбом стены сообщества VK."""
+    import base64
 
-    if not token:
-        return None, "Не задан VK_ACCESS_TOKEN в переменных окружения."
-    if not group_id.isdigit() or int(group_id) <= 0:
-        return None, "VK_GROUP_ID должен быть положительным числом."
+    if not isinstance(photo, str) or not photo.strip():
+        raise ValueError("Пустые или некорректные данные фотографии.")
 
-    response = requests.post(
-        "https://api.vk.com/method/wall.post",
+    photo = photo.strip()
+
+    if photo.startswith(("https://", "http://")):
+        response = requests.get(
+            photo,
+            timeout=(10, 30),
+            headers={"User-Agent": "Mozilla/5.0"},
+        )
+        response.raise_for_status()
+        content_type = response.headers.get("Content-Type", "").split(";")[0].lower()
+        if not content_type.startswith("image/"):
+            raise ValueError("Источник вернул не изображение.")
+        image_data = response.content
+        extension = {
+            "image/png": "png",
+            "image/webp": "webp",
+            "image/gif": "gif",
+        }.get(content_type, "jpg")
+    else:
+        image_data = base64.b64decode(photo, validate=True)
+        content_type = "image/jpeg"
+        extension = "jpg"
+
+    if not image_data:
+        raise ValueError("Файл фотографии пуст.")
+
+    upload_response = requests.post(
+        "https://api.vk.com/method/photos.getWallUploadServer",
         data={
-            "owner_id": -int(group_id),
-            "from_group": 1,
-            "message": render_vk_post(draft),
+            "group_id": int(group_id),
             "access_token": token,
             "v": "5.199",
         },
+        timeout=30,
+    )
+    upload_response.raise_for_status()
+    upload_payload = upload_response.json()
+
+    if "error" in upload_payload:
+        error = upload_payload["error"]
+        raise ValueError(
+            f"photos.getWallUploadServer: "
+            f"{error.get('error_msg', 'ошибка VK API')}"
+        )
+
+    upload_url = upload_payload.get("response", {}).get("upload_url")
+    if not upload_url:
+        raise ValueError("VK не вернул адрес загрузки фотографии.")
+
+    file_response = requests.post(
+        upload_url,
+        files={
+            "photo": (
+                f"photo_{index}.{extension}",
+                image_data,
+                content_type,
+            )
+        },
+        timeout=60,
+    )
+    file_response.raise_for_status()
+    file_payload = file_response.json()
+
+    if file_payload.get("error"):
+        raise ValueError("Ошибка загрузки файла на сервер VK.")
+
+    if not all(key in file_payload for key in ("server", "photo", "hash")):
+        raise ValueError("Сервер VK вернул неполные данные фотографии.")
+
+    save_response = requests.post(
+        "https://api.vk.com/method/photos.saveWallPhoto",
+        data={
+            "group_id": int(group_id),
+            "server": file_payload["server"],
+            "photo": file_payload["photo"],
+            "hash": file_payload["hash"],
+            "access_token": token,
+            "v": "5.199",
+        },
+        timeout=30,
+    )
+    save_response.raise_for_status()
+    save_payload = save_response.json()
+
+    if "error" in save_payload:
+        error = save_payload["error"]
+        raise ValueError(
+            f"photos.saveWallPhoto: "
+            f"{error.get('error_msg', 'ошибка VK API')}"
+        )
+
+    saved_photos = save_payload.get("response") or []
+    if not saved_photos:
+        raise ValueError("VK не сохранил фотографию.")
+
+    saved = saved_photos[0]
+    owner_id = saved.get("owner_id")
+    photo_id = saved.get("id")
+
+    if owner_id is None or photo_id is None:
+        raise ValueError("VK вернул неполные данные сохранённой фотографии.")
+
+    return f"photo{owner_id}_{photo_id}"
+
+
+def _publish_to_vk(draft):
+    token = (
+        os.getenv("VK_TOKEN", "").strip()
+        or os.getenv("VK_ACCESS_TOKEN", "").strip()
+    )
+    group_id = os.getenv("VK_GROUP_ID", "19729510").strip()
+
+    if not token:
+        return None, "Не задан VK_TOKEN или VK_ACCESS_TOKEN в переменных окружения."
+    if not group_id.isdigit() or int(group_id) <= 0:
+        return None, "VK_GROUP_ID должен быть положительным числом."
+
+    photos = draft.get("photos") or []
+    attachments = []
+    failed_photos = 0
+
+    for index, photo in enumerate(photos[:10], start=1):
+        try:
+            attachment = _upload_photo_to_vk(
+                token, group_id, photo, index
+            )
+            attachments.append(attachment)
+        except Exception as exc:
+            failed_photos += 1
+            print(
+                f"VK PHOTO {index}: пропущено "
+                f"({type(exc).__name__}: {str(exc)[:200]})"
+            )
+
+    post_data = {
+        "owner_id": -int(group_id),
+        "from_group": 1,
+        "message": render_vk_post(draft),
+        "access_token": token,
+        "v": "5.199",
+    }
+
+    if attachments:
+        post_data["attachments"] = ",".join(attachments)
+
+    response = requests.post(
+        "https://api.vk.com/method/wall.post",
+        data=post_data,
         timeout=30,
     )
     response.raise_for_status()
@@ -255,7 +399,54 @@ def _publish_to_vk(draft):
         f"https://vk.ru/wall-{int(group_id)}_{post_id}",
         None,
         post_id,
+        len(attachments),
+        failed_photos,
     )
+
+
+def _publish_draft(tg_token, chat_id, draft_id, draft):
+    draft["status"] = "publishing"
+
+    try:
+        result = _publish_to_vk(draft)
+    except requests.RequestException as exc:
+        draft["status"] = "publish_unknown"
+        return _send_message(
+            tg_token, chat_id,
+            "Не удалось подтвердить результат запроса к VK. Пост мог успеть опубликоваться.\n"
+            "Проверь стену сообщества вручную перед повторной попыткой.\n"
+            f"Техническая ошибка: {type(exc).__name__}",
+        )
+    except (ValueError, TypeError) as exc:
+        draft["status"] = "preview_ready"
+        return _send_message(
+            tg_token, chat_id,
+            f"Не удалось обработать ответ VK: {type(exc).__name__}. Можно повторить попытку.",
+        )
+
+    if len(result) == 2:
+        post_url, error = result
+        if error:
+            draft["status"] = "preview_ready"
+            return _send_message(
+                tg_token, chat_id,
+                f"VK не опубликовал пост.\n{error}\n\n"
+                "Исправь настройки доступа или попробуй ещё раз.",
+                _preview_keyboard(draft_id),
+            )
+
+    post_url, _, post_id, uploaded, failed = result
+    draft["status"] = "published"
+    draft["post_id"] = post_id
+
+    message = f"Пост опубликован в VK:\n{post_url}"
+    if draft.get("photos"):
+        message += (
+            f"\n\nЗагружено фотографий: {uploaded} из {len(draft['photos'])}."
+            f" Не удалось загрузить: {failed}."
+        )
+
+    return _send_message(tg_token, chat_id, message)
 
 
 def handle_vk_callback(callback_query, tg_token):
@@ -317,49 +508,26 @@ def handle_vk_callback(callback_query, tg_token):
             _preview_keyboard(draft_id),
         )
 
-    if action == "publish":
-        if draft["status"] != "preview_ready":
+    if action in ("publish", "publish_now"):
+        if action == "publish" and draft["status"] != "preview_ready":
             return _send_message(
                 tg_token, chat_id,
                 "Публикация доступна только после предпросмотра. Открой черновик и проверь текст.",
             )
 
-        draft["status"] = "publishing"
-        try:
-            result = _publish_to_vk(draft)
-        except requests.RequestException as exc:
-            draft["status"] = "publish_unknown"
+        if action == "publish_now" and draft["status"] not in ("editing", "preview_ready"):
             return _send_message(
                 tg_token, chat_id,
-                "Не удалось подтвердить результат запроса к VK. Пост мог успеть опубликоваться.\n"
-                "Проверь стену сообщества вручную перед повторной попыткой.\n"
-                f"Техническая ошибка: {type(exc).__name__}",
+                "Этот черновик уже обрабатывается или опубликован.",
             )
-        except (ValueError, TypeError) as exc:
-            draft["status"] = "preview_ready"
+
+        if draft["status"] not in ("editing", "preview_ready"):
             return _send_message(
                 tg_token, chat_id,
-                f"Не удалось обработать ответ VK: {type(exc).__name__}. Можно повторить попытку.",
+                "Этот черновик уже обрабатывается или опубликован.",
             )
 
-        if len(result) == 2:
-            post_url, error = result
-            if error:
-                draft["status"] = "preview_ready"
-                return _send_message(
-                    tg_token, chat_id,
-                    f"VK не опубликовал пост.\n{error}\n\n"
-                    "Исправь настройки доступа или попробуй ещё раз.",
-                    _preview_keyboard(draft_id),
-                )
-
-        post_url, _, post_id = result
-        draft["status"] = "published"
-        draft["post_id"] = post_id
-        return _send_message(
-            tg_token, chat_id,
-            f"Пост опубликован в VK:\n{post_url}",
-        )
+        return _publish_draft(tg_token, chat_id, draft_id, draft)
 
     if action == "cancel":
         if draft["status"] in ("publishing", "published", "publish_unknown"):
