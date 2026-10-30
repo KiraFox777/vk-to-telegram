@@ -138,10 +138,8 @@ def render_vk_post(draft):
         lines.append(f"🔹 {street}")
 
     rooms = str(draft.get("rooms") or "").strip()
-    if rooms.lower() == "студия":
-        lines.append("🏠 Квартира-студия")
-    elif rooms.isdigit() and int(rooms) >= 1:
-        lines.append(f"🏠 {rooms}-комнатная квартира")
+    if rooms.isdigit() and int(rooms) >= 2:
+        lines.append(f"🏠 {rooms}х комнатная квартира")
 
     price = str(draft.get("price") or "").strip()
     price = re.sub(r"\s*(?:₽|руб\.?)\s*$", "", price, flags=re.IGNORECASE)
