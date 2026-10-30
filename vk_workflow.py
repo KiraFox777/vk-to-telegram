@@ -1,4 +1,4 @@
-﻿import os
+import os
 import re
 import uuid
 import requests
@@ -40,12 +40,15 @@ def create_draft(chat_id, result):
     price = re.sub(r"\s*(?:₽|руб\.?)\s*$", "", price, flags=re.IGNORECASE)
 
     title = str(result.get("title") or "").strip()
-    rooms_match = re.search(
-        r"\b(\d+)\s*[-‑–]?\s*к(?:\.|омнат)",
-        title,
-        re.IGNORECASE,
-    )
-    rooms = rooms_match.group(1) if rooms_match else ""
+    if re.search(r"\bстуди[яи]\b", title, re.IGNORECASE):
+        rooms = "Студия"
+    else:
+        rooms_match = re.search(
+            r"\b(\d+)\s*[-‑–]?\s*к(?:\.|омнат)",
+            title,
+            re.IGNORECASE,
+        )
+        rooms = rooms_match.group(1) if rooms_match else ""
 
     street = str(result.get("street") or "").strip()
     if not street:
@@ -57,6 +60,13 @@ def create_draft(chat_id, result):
         )
         if street_match:
             street = street_match.group(1).strip()
+        else:
+            bare_street_match = re.search(
+                r"(?:^|,\s*)([^,]+?)\s*,\s*(?:д\.?\s*)?\d+[А-Яа-яA-Za-z]?(?:/\d+[А-Яа-яA-Za-z]?)?$",
+                address,
+            )
+            if bare_street_match:
+                street = bare_street_match.group(1).strip()
     street = re.sub(
         r"(?:,\s*|\s+)(?:д\.?\s*)?\d+[А-Яа-яA-Za-z]?(?:/\d+[А-Яа-яA-Za-z]?)?$",
         "",
@@ -82,7 +92,7 @@ def send_prepare_message(token, chat_id, result):
     return _send_message(
         token,
         chat_id,
-        "Объявление Avito обработано. Можно подготовить отдельный пост VK.",
+        "Объявление обработано. Можно подготовить отдельный пост VK.",
         [[_button("Подготовить пост VK", f"vk|open|{draft_id}")]],
     )
 

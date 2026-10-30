@@ -910,6 +910,34 @@ def telegram_webhook():
                             r.text
                         )
 
+                    # Предлагаем подготовить VK-черновик только после успешной отправки Youla в Telegram.
+                    telegram_result = {}
+                    if r.ok:
+                        try:
+                            telegram_result = r.json()
+                        except ValueError:
+                            pass
+
+                    if r.ok and telegram_result.get("ok"):
+                        try:
+                            prepare_response = send_prepare_message(
+                                TG_BOT_TOKEN, chat_id, youla_data
+                            )
+                            if not prepare_response.ok:
+                                print(
+                                    "YOULA VK PREPARE FAILED:",
+                                    prepare_response.status_code,
+                                    prepare_response.text[:500],
+                                )
+                        except Exception as prepare_error:
+                            print("YOULA VK PREPARE ERROR:", repr(prepare_error))
+                    else:
+                        print(
+                            "YOULA TELEGRAM SEND FAILED; VK BUTTON NOT SENT:",
+                            r.status_code,
+                            r.text[:500],
+                        )
+
                 except Exception as e:
 
                     print(
