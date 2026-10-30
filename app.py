@@ -10,6 +10,7 @@ import html
 from youla_parser import parse_youla, format_youla_text
 from avito_parser import parse_avito
 from address_utils import normalize_street_name
+from vk_workflow import send_prepare_message, is_vk_callback, handle_vk_callback, handle_vk_message
 
 
 app = Flask(__name__)
@@ -637,6 +638,14 @@ def telegram_webhook():
             "ok": True
         })
 
+    callback_query = data.get("callback_query")
+    if callback_query and is_vk_callback(callback_query):
+        handle_vk_callback(callback_query, TG_BOT_TOKEN)
+        return jsonify({"ok": True})
+
+    if callback_query:
+        return jsonify({"ok": True})
+
     message = data.get(
         "message"
     )
@@ -649,6 +658,10 @@ def telegram_webhook():
             "text",
             ""
         ).strip()
+
+        vk_response = handle_vk_message(chat_id, text, TG_BOT_TOKEN)
+        if vk_response is not None:
+            return jsonify({"ok": True})
 
         # ==================================================
         # /start
@@ -897,6 +910,34 @@ def telegram_webhook():
                             r.text
                         )
 
+                    # Предлагаем подготовить VK-черновик только после успешной отправки Youla в Telegram.
+                    telegram_result = {}
+                    if r.ok:
+                        try:
+                            telegram_result = r.json()
+                        except ValueError:
+                            pass
+
+                    if r.ok and telegram_result.get("ok"):
+                        try:
+                            prepare_response = send_prepare_message(
+                                TG_BOT_TOKEN, chat_id, youla_data
+                            )
+                            if not prepare_response.ok:
+                                print(
+                                    "YOULA VK PREPARE FAILED:",
+                                    prepare_response.status_code,
+                                    prepare_response.text[:500],
+                                )
+                        except Exception as prepare_error:
+                            print("YOULA VK PREPARE ERROR:", repr(prepare_error))
+                    else:
+                        print(
+                            "YOULA TELEGRAM SEND FAILED; VK BUTTON NOT SENT:",
+                            r.status_code,
+                            r.text[:500],
+                        )
+
                 except Exception as e:
 
                     print(
@@ -1087,8 +1128,9 @@ def worker_complete(job_id):
                 files.append((f"photo{i}", (photo.name, photo, "image/jpeg")))
                 item = {"type": "photo", "media": f"attach://photo{i}"}
                 if i == 0:
-                    item["caption"] = answer[:1024]
-                    item["parse_mode"] = "HTML"
+                    caption = answer.replace("<b>", "").replace("</b>", "")
+                    caption = re.sub(r'<a href="([^"]*)">.*?</a>', r'\1', caption, flags=re.DOTALL)
+                    item["caption"] = html.unescape(caption)[:1024]
                 media.append(item)
 
             response = requests.post(
@@ -1109,6 +1151,19 @@ def worker_complete(job_id):
             return jsonify({"status": "error", "message": "Telegram send failed"}), 502
 
         complete(job_id, {"sent": True})
+        try:
+            prepare_response = send_prepare_message(
+                TG_BOT_TOKEN, job["chat_id"], result
+            )
+            if not prepare_response.ok:
+                app.logger.error(
+                    "VK preparation message failed: HTTP %s; response=%s",
+                    prepare_response.status_code,
+                    prepare_response.text[:500],
+                )
+        except Exception:
+            app.logger.exception("VK preparation message failed")
+
         return jsonify({"status": "ok"})
     except Exception as exc:
         app.logger.exception("Worker completion failed")
