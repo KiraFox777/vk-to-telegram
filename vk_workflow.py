@@ -233,6 +233,8 @@ def _upload_photo_to_vk(token, group_id, photo, index):
         raise ValueError("Пустые или некорректные данные фотографии.")
 
     photo = photo.strip()
+    photo_source = "URL" if photo.startswith(("https://", "http://")) else "Base64"
+    print(f"VK PHOTO {index}: START source={photo_source}")
 
     if photo.startswith(("https://", "http://")):
         response = requests.get(
@@ -242,6 +244,7 @@ def _upload_photo_to_vk(token, group_id, photo, index):
         )
         response.raise_for_status()
         content_type = response.headers.get("Content-Type", "").split(";")[0].lower()
+        print(f"VK PHOTO {index}: SOURCE HTTP {response.status_code}, type={content_type}, bytes={len(response.content)}")
         if not content_type.startswith("image/"):
             raise ValueError("Источник вернул не изображение.")
         image_data = response.content
@@ -252,12 +255,14 @@ def _upload_photo_to_vk(token, group_id, photo, index):
         }.get(content_type, "jpg")
     else:
         image_data = base64.b64decode(photo, validate=True)
+        print(f"VK PHOTO {index}: BASE64 decoded, bytes={len(image_data)}")
         content_type = "image/jpeg"
         extension = "jpg"
 
     if not image_data:
         raise ValueError("Файл фотографии пуст.")
 
+    print(f"VK PHOTO {index}: requesting photos.getWallUploadServer")
     upload_response = requests.post(
         "https://api.vk.com/method/photos.getWallUploadServer",
         data={
@@ -268,10 +273,12 @@ def _upload_photo_to_vk(token, group_id, photo, index):
         timeout=30,
     )
     upload_response.raise_for_status()
+    print(f"VK PHOTO {index}: getWallUploadServer HTTP {upload_response.status_code}")
     upload_payload = upload_response.json()
 
     if "error" in upload_payload:
         error = upload_payload["error"]
+        print(f"VK PHOTO {index}: getWallUploadServer VK ERROR code={error.get('error_code')} message={error.get('error_msg')}")
         raise ValueError(
             f"photos.getWallUploadServer: "
             f"{error.get('error_msg', 'ошибка VK API')}"
@@ -293,14 +300,17 @@ def _upload_photo_to_vk(token, group_id, photo, index):
         timeout=60,
     )
     file_response.raise_for_status()
+    print(f"VK PHOTO {index}: FILE UPLOAD HTTP {file_response.status_code}")
     file_payload = file_response.json()
 
     if file_payload.get("error"):
+        print(f"VK PHOTO {index}: FILE UPLOAD ERROR: {str(file_payload.get('error'))[:300]}")
         raise ValueError("Ошибка загрузки файла на сервер VK.")
 
     if not all(key in file_payload for key in ("server", "photo", "hash")):
         raise ValueError("Сервер VK вернул неполные данные фотографии.")
 
+    print(f"VK PHOTO {index}: requesting photos.saveWallPhoto")
     save_response = requests.post(
         "https://api.vk.com/method/photos.saveWallPhoto",
         data={
@@ -314,10 +324,12 @@ def _upload_photo_to_vk(token, group_id, photo, index):
         timeout=30,
     )
     save_response.raise_for_status()
+    print(f"VK PHOTO {index}: saveWallPhoto HTTP {save_response.status_code}")
     save_payload = save_response.json()
 
     if "error" in save_payload:
         error = save_payload["error"]
+        print(f"VK PHOTO {index}: saveWallPhoto VK ERROR code={error.get('error_code')} message={error.get('error_msg')}")
         raise ValueError(
             f"photos.saveWallPhoto: "
             f"{error.get('error_msg', 'ошибка VK API')}"
@@ -334,7 +346,9 @@ def _upload_photo_to_vk(token, group_id, photo, index):
     if owner_id is None or photo_id is None:
         raise ValueError("VK вернул неполные данные сохранённой фотографии.")
 
-    return f"photo{owner_id}_{photo_id}"
+    attachment = f"photo{owner_id}_{photo_id}"
+    print(f"VK PHOTO {index}: SUCCESS attachment={attachment}")
+    return attachment
 
 
 def _publish_to_vk(draft):
@@ -359,6 +373,7 @@ def _publish_to_vk(draft):
                 token, group_id, photo, index
             )
             attachments.append(attachment)
+            print(f"VK PHOTO {index}: UPLOAD COMPLETE")
         except Exception as exc:
             failed_photos += 1
             print(
@@ -377,18 +392,21 @@ def _publish_to_vk(draft):
     if attachments:
         post_data["attachments"] = ",".join(attachments)
 
+    print(f"VK WALL: posting with {len(attachments)} photos, failed={failed_photos}")
     response = requests.post(
         "https://api.vk.com/method/wall.post",
         data=post_data,
         timeout=30,
     )
     response.raise_for_status()
+    print(f"VK WALL: HTTP {response.status_code}")
     payload = response.json()
 
     if "error" in payload:
         error = payload["error"]
         code = error.get("error_code", "unknown")
         message = error.get("error_msg", "Неизвестная ошибка VK API")
+        print(f"VK WALL: VK ERROR code={code} message={message}")
         return None, f"VK API ({code}): {message}"
 
     post_id = payload.get("response", {}).get("post_id")
