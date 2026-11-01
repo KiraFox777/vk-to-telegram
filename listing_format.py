@@ -31,6 +31,43 @@ def filter_characteristics(items):
     return result
 
 
+
+def extract_rooms(value, *fallback_values):
+    """Извлекает число комнат из поля, заголовка или описания объявления."""
+    candidates = (value, *fallback_values)
+
+    room_patterns = (
+        r"\b(\d+)\s*[-‑–]?\s*к(?:\.|омнат|\b)",
+        r"\b(\d+)\s*[-‑–]?\s*[хx×]\s*(?:изолированн\w+\s+)?комнат",
+        r"\b(\d+)\s+комнат",
+    )
+
+    for candidate in candidates:
+        text = str(candidate or "").strip()
+        if not text:
+            continue
+
+        normalized = text.casefold().replace("ё", "е")
+        if re.search(r"\bстуди[яи]\b", normalized):
+            return "Студия"
+
+        numeric_match = re.fullmatch(r"(\d+)(?:[.,]0+)?", normalized)
+        if numeric_match:
+            count = int(numeric_match.group(1))
+            if count > 0:
+                return str(count)
+            continue
+
+        for pattern in room_patterns:
+            match = re.search(pattern, normalized, re.IGNORECASE)
+            if match:
+                count = int(match.group(1))
+                if count > 0:
+                    return str(count)
+
+    return ""
+
+
 def format_rooms(value):
     """Возвращает единый вид комнат: студия, 1-комнатная, 2х комнатная."""
     if isinstance(value, (list, tuple)):
