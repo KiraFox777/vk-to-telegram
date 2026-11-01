@@ -2,6 +2,7 @@ import os
 import re
 import uuid
 import requests
+from listing_format import extract_rooms
 
 VK_PROFILE = "https://vk.ru/id89740500"
 VK_CONTACT = "Ася Новикова"
@@ -92,18 +93,11 @@ def create_draft(chat_id, result):
     price = re.sub(r"\s*(?:₽|руб\.?)\s*$", "", price, flags=re.IGNORECASE)
 
     title = str(result.get("title") or "").strip()
-    rooms_source = str(result.get("rooms") or title).strip()
-    if re.search(r"\bстуди[яи]\b", rooms_source, re.IGNORECASE):
-        rooms = "Студия"
-    else:
-        rooms_match = re.fullmatch(r"\s*(\d+)(?:[.,]0+)?\s*", rooms_source)
-        if not rooms_match:
-            rooms_match = re.search(
-                r"\b(\d+)\s*[-‑–]?\s*к(?:\.|омнат)",
-                rooms_source,
-                re.IGNORECASE,
-            )
-        rooms = rooms_match.group(1) if rooms_match else ""
+    rooms = extract_rooms(
+        result.get("rooms"),
+        title,
+        result.get("description"),
+    )
 
     street = str(result.get("street") or "").strip()
     if not street:

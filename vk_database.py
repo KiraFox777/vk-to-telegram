@@ -9,7 +9,7 @@ import time
 from urllib.parse import urlsplit
 
 import requests
-from listing_format import filter_characteristics, format_rooms
+from listing_format import extract_rooms, filter_characteristics, format_rooms
 
 
 VK_DB_PEER_ID = int(os.getenv("VK_DB_PEER_ID", "2000000001"))
@@ -111,15 +111,21 @@ def _find_existing_database_draft(chat_id, result):
 def _create_database_draft(chat_id, result):
     draft_id = uuid.uuid4().hex
     characteristics = filter_characteristics(result.get("characteristics"))
+    title = str(result.get("title") or "").strip()
+    rooms = extract_rooms(
+        result.get("rooms"),
+        title,
+        result.get("description"),
+    )
 
     draft = {
         "chat_id": str(chat_id),
         "status": "editing",
-        "title": str(result.get("title") or "").strip(),
+        "title": title,
         "price": str(result.get("price") or "").strip(),
         "address": str(result.get("address") or "").strip(),
         "district": str(result.get("district") or "").strip(),
-        "rooms": str(result.get("rooms") or "").strip(),
+        "rooms": rooms,
         "area": str(result.get("area") or "").strip(),
         "floor": str(result.get("floor") or "").strip(),
         "total_floors": str(result.get("total_floors") or "").strip(),
