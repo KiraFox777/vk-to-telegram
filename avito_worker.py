@@ -74,6 +74,13 @@ def main():
                     "longitude": listing.get("longitude", ""),
                     "url": listing.get("url", job["url"]),
                     "photos": photos,
+                    "characteristics": listing.get("characteristics", []),
+                    "rooms": listing.get("rooms", ""),
+                    "area": listing.get("area", ""),
+                    "kitchen_area": listing.get("kitchen_area", ""),
+                    "living_area": listing.get("living_area", ""),
+                    "floor": listing.get("floor", ""),
+                    "total_floors": listing.get("total_floors", ""),
                 }
 
                 transfer_logger.info(

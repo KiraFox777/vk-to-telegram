@@ -1,0 +1,812 @@
+﻿import base64
+import ipaddress
+import os
+import re
+import socket
+import uuid
+import threading
+from urllib.parse import urlsplit
+
+import requests
+
+
+VK_DB_PEER_ID = int(os.getenv("VK_DB_PEER_ID", "2000000001"))
+VK_DB_GROUP_ID = os.getenv("VK_DB_GROUP_ID", "19729510").strip()
+VK_API_VERSION = "5.199"
+
+_DB_DRAFTS = {}
+_DB_PENDING_EDITS = {}
+_DB_SEND_LOCK = threading.Lock()
+
+
+class VKAPIError(RuntimeError):
+    """VK явно отклонил запрос и вернул API error."""
+
+
+class VKSendUnknown(RuntimeError):
+    """Результат отправки сообщения VK нельзя подтвердить."""
+
+_DB_FIELDS = {
+    "title": "Заголовок",
+    "price": "Цена",
+    "address": "Полный адрес",
+    "district": "Район",
+    "rooms": "Количество комнат",
+    "area": "Общая площадь",
+    "kitchen_area": "Площадь кухни",
+    "living_area": "Жилая площадь",
+    "floor": "Этаж",
+    "total_floors": "Этажность дома",
+    "description": "Описание",
+    "url": "Ссылка на объявление",
+    "owner_phone": "Телефон собственника",
+}
+
+
+def _token():
+    return (
+        os.getenv("VK_TOKEN", "").strip()
+        or os.getenv("VK_ACCESS_TOKEN", "").strip()
+    )
+
+
+def _telegram_send(token, chat_id, text, keyboard=None):
+    payload = {"chat_id": chat_id, "text": text}
+    if keyboard:
+        payload["reply_markup"] = {"inline_keyboard": keyboard}
+    return requests.post(
+        f"https://api.telegram.org/bot{token}/sendMessage",
+        json=payload,
+        timeout=30,
+    )
+
+
+def _button(text, data):
+    return {"text": text, "callback_data": data}
+
+
+def _photos_list(value):
+    if not isinstance(value, (list, tuple)):
+        return []
+    return [item for item in value if isinstance(item, str) and item.strip()][:10]
+
+
+
+def _normalize_listing_url(value):
+    from urllib.parse import urlsplit, urlunsplit
+
+    value = str(value or "").strip()
+    if not value:
+        return ""
+
+    parts = urlsplit(value)
+    if parts.scheme.lower() not in ("http", "https") or not parts.netloc:
+        return value.rstrip("/")
+
+    return urlunsplit((
+        parts.scheme.lower(),
+        parts.netloc.lower(),
+        parts.path.rstrip("/"),
+        parts.query,
+        "",
+    ))
+
+
+def _find_existing_database_draft(chat_id, result):
+    source_url = _normalize_listing_url(result.get("url"))
+    if not source_url:
+        return None
+
+    for draft_id, draft in _DB_DRAFTS.items():
+        if str(draft.get("chat_id")) != str(chat_id):
+            continue
+
+        existing_url = _normalize_listing_url(draft.get("url"))
+        if existing_url == source_url:
+            return draft_id, draft
+
+    return None
+
+def _create_database_draft(chat_id, result):
+    draft_id = uuid.uuid4().hex
+    characteristics = result.get("characteristics") or []
+    if not isinstance(characteristics, list):
+        characteristics = []
+
+    draft = {
+        "chat_id": str(chat_id),
+        "status": "editing",
+        "title": str(result.get("title") or "").strip(),
+        "price": str(result.get("price") or "").strip(),
+        "address": str(result.get("address") or "").strip(),
+        "district": str(result.get("district") or "").strip(),
+        "rooms": str(result.get("rooms") or "").strip(),
+        "area": str(result.get("area") or "").strip(),
+        "kitchen_area": str(result.get("kitchen_area") or "").strip(),
+        "living_area": str(result.get("living_area") or "").strip(),
+        "floor": str(result.get("floor") or "").strip(),
+        "total_floors": str(result.get("total_floors") or "").strip(),
+        "description": str(result.get("description") or "").strip(),
+        "url": str(result.get("url") or "").strip(),
+        "owner_phone": "",
+        "characteristics": characteristics,
+        "photos": _photos_list(result.get("photos")),
+        "source": str(result.get("source") or result.get("url") or "").strip(),
+    }
+    _DB_DRAFTS[draft_id] = draft
+    return draft_id
+
+
+def send_database_prepare_message(token, chat_id, result):
+    existing = _find_existing_database_draft(chat_id, result)
+
+    if existing:
+        draft_id, draft = existing
+        status = draft.get("status")
+
+        if status == "editing":
+            return _telegram_send(
+                token,
+                chat_id,
+                "Это объявление уже есть в черновиках базы. "
+                "Продолжаем работу с существующим черновиком.",
+                [
+                    [
+                        _button("✏️ Открыть черновик", f"vkdb|open|{draft_id}"),
+                        _button("📥 Добавить в БД", f"vkdb|send|{draft_id}"),
+                    ],
+                    [_button("Отмена", f"vkdb|cancel|{draft_id}")],
+                ],
+            )
+
+        if status == "sent":
+            return _telegram_send(
+                token,
+                chat_id,
+                "Это объявление уже отправлено в базу VK. "
+                "Повторный черновик не создан.",
+            )
+
+        if status == "sending":
+            return _telegram_send(
+                token,
+                chat_id,
+                "Это объявление уже отправляется в базу VK. "
+                "Новый черновик не создан.",
+            )
+
+        if status == "send_unknown":
+            return _telegram_send(
+                token,
+                chat_id,
+                "Результат отправки этого объявления в VK требует ручной проверки. "
+                "Новый черновик не создан, повторная отправка не запускается. "
+                "Проверь чат «Домики 3.0».",
+            )
+
+    draft_id = _create_database_draft(chat_id, result)
+    return _telegram_send(
+        token,
+        chat_id,
+        "Объявление обработано. Добавить его в базу VK?",
+        [
+            [
+                _button("📥 Добавить в БД", f"vkdb|send|{draft_id}"),
+                _button("✏️ Редактировать", f"vkdb|open|{draft_id}"),
+            ],
+            [_button("Отмена", f"vkdb|cancel|{draft_id}")],
+        ],
+    )
+
+def is_vkdb_callback(callback_query):
+    data = callback_query.get("data", "")
+    return isinstance(data, str) and data.startswith("vkdb|")
+
+
+def _editor_keyboard(draft_id, draft):
+    keyboard = []
+    fields = list(_DB_FIELDS.items())
+
+    for index in range(0, len(fields), 2):
+        row = []
+        for key, label in fields[index:index + 2]:
+            row.append(_button(label, f"vkdb|edit|{draft_id}|{key}"))
+        keyboard.append(row)
+
+    characteristics = draft.get("characteristics") or []
+    for index, item in enumerate(characteristics):
+        if not isinstance(item, dict):
+            continue
+        label = str(item.get("title") or item.get("slug") or f"Характеристика {index + 1}")
+        label = label[:28]
+        keyboard.append([
+            _button(f"Характеристика: {label}", f"vkdb|char|{draft_id}|{index}")
+        ])
+
+    keyboard.extend([
+        [
+            _button("➕ Добавить фото URL", f"vkdb|photo_add|{draft_id}"),
+            _button("➖ Удалить фото", f"vkdb|photo_remove|{draft_id}"),
+        ],
+        [_button("🗑 Очистить все фото", f"vkdb|photo_clear|{draft_id}")],
+        [
+            _button("📥 Добавить в БД", f"vkdb|send|{draft_id}"),
+            _button("Отмена", f"vkdb|cancel|{draft_id}"),
+        ],
+    ])
+    return keyboard
+
+
+def _editor_text(draft):
+    lines = ["Редактор объявления для базы VK:"]
+    for key, label in _DB_FIELDS.items():
+        value = str(draft.get(key) or "").strip()
+        lines.append(f"{label}: {value or '—'}")
+
+    lines.append("")
+    lines.append("Характеристики:")
+    characteristics = draft.get("characteristics") or []
+    if characteristics:
+        for item in characteristics:
+            if not isinstance(item, dict):
+                continue
+            label = item.get("title") or item.get("slug") or "Характеристика"
+            value = item.get("display_value")
+            if value in (None, ""):
+                value = item.get("value")
+            lines.append(f"{label}: {value if value not in (None, '') else '—'}")
+    else:
+        lines.append("—")
+
+    lines.extend([
+        "",
+        f"Фотографий: {len(draft.get('photos') or [])} из 10",
+        "Фотографии отправляются в исходном порядке.",
+    ])
+    return "\n".join(lines)
+
+
+def _render_database_listing(draft):
+    lines = []
+
+    for key, label in (
+        ("title", "Объявление"),
+        ("price", "Цена"),
+        ("address", "Адрес"),
+        ("district", "Район"),
+        ("rooms", "Комнаты"),
+        ("area", "Общая площадь"),
+        ("kitchen_area", "Площадь кухни"),
+        ("living_area", "Жилая площадь"),
+        ("floor", "Этаж"),
+        ("total_floors", "Этажность дома"),
+    ):
+        value = str(draft.get(key) or "").strip()
+        if value:
+            lines.append(f"{label}: {value}")
+
+    characteristics = draft.get("characteristics") or []
+    if characteristics:
+        lines.extend(["", "Характеристики:"])
+        for item in characteristics:
+            if not isinstance(item, dict):
+                continue
+            label = str(item.get("title") or item.get("slug") or "").strip()
+            value = item.get("display_value")
+            if value in (None, ""):
+                value = item.get("value")
+            if label and value not in (None, ""):
+                lines.append(f"• {label}: {value}")
+
+    description = str(draft.get("description") or "").strip()
+    if description:
+        lines.extend(["", "Описание:", description])
+
+    owner_phone = str(draft.get("owner_phone") or "").strip()
+    if owner_phone:
+        lines.extend(["", f"Телефон собственника: {owner_phone}"])
+
+    url = str(draft.get("url") or "").strip()
+    if url:
+        lines.extend(["", f"Ссылка: {url}"])
+
+    return "\n".join(lines).strip()
+
+
+def _split_text(text, limit=3500):
+    text = str(text or "").strip()
+    if not text:
+        return ["Объявление без текстовых данных."]
+
+    chunks = []
+    while len(text) > limit:
+        split_at = text.rfind("\n", 0, limit)
+        if split_at < limit // 2:
+            split_at = text.rfind(" ", 0, limit)
+        if split_at < limit // 2:
+            split_at = limit
+        chunks.append(text[:split_at].strip())
+        text = text[split_at:].strip()
+
+    if text:
+        chunks.append(text)
+    return chunks
+
+
+def _validate_public_photo_url(url):
+    parts = urlsplit(url)
+
+    if parts.scheme.lower() not in ("http", "https") or not parts.hostname:
+        raise ValueError("Допустимы только HTTP(S)-ссылки на фотографии.")
+
+    if parts.username or parts.password:
+        raise ValueError("Ссылки с логином или паролем запрещены.")
+
+    host = parts.hostname.lower().rstrip(".")
+    if host == "localhost" or host.endswith(".localhost") or host.endswith(".local"):
+        raise ValueError("Локальные адреса запрещены.")
+
+    try:
+        port = parts.port or (443 if parts.scheme.lower() == "https" else 80)
+        if port not in (80, 443):
+            raise ValueError("Нестандартные порты запрещены.")
+
+        records = socket.getaddrinfo(host, port, type=socket.SOCK_STREAM)
+        addresses = {
+            ipaddress.ip_address(record[4][0].split("%")[0])
+            for record in records
+        }
+    except ValueError:
+        raise
+    except OSError as exc:
+        raise ValueError("Не удалось проверить адрес фотографии.") from exc
+
+    if not addresses or any(not address.is_global for address in addresses):
+        raise ValueError("Адрес фотографии должен быть публичным.")
+
+
+def _upload_message_photo(token, photo, index):
+    if not isinstance(photo, str) or not photo.strip():
+        raise ValueError("Пустые данные фотографии.")
+
+    photo = photo.strip()
+    if photo.startswith(("https://", "http://")):
+        _validate_public_photo_url(photo)
+
+        with requests.get(
+            photo,
+            timeout=(10, 30),
+            headers={"User-Agent": "Mozilla/5.0"},
+            allow_redirects=False,
+            stream=True,
+        ) as response:
+            if 300 <= response.status_code < 400:
+                raise ValueError("Перенаправления при загрузке фотографий запрещены.")
+            response.raise_for_status()
+
+            content_type = response.headers.get(
+                "Content-Type", ""
+            ).split(";")[0].lower()
+
+            extensions = {
+                "image/jpeg": "jpg",
+                "image/jpg": "jpg",
+                "image/png": "png",
+                "image/webp": "webp",
+                "image/gif": "gif",
+            }
+            if content_type not in extensions:
+                raise ValueError("Допустимы только JPEG, PNG, WebP и GIF.")
+
+            max_photo_size = 15 * 1024 * 1024
+            content_length = response.headers.get("Content-Length")
+            if content_length and int(content_length) > max_photo_size:
+                raise ValueError("Фотография превышает лимит 15 МБ.")
+
+            chunks = []
+            total_size = 0
+            for chunk in response.iter_content(chunk_size=65536):
+                if not chunk:
+                    continue
+                total_size += len(chunk)
+                if total_size > max_photo_size:
+                    raise ValueError("Фотография превышает лимит 15 МБ.")
+                chunks.append(chunk)
+
+            image_data = b"".join(chunks)
+            extension = extensions[content_type]
+    else:
+        image_data = base64.b64decode(photo, validate=True)
+        content_type = "image/jpeg"
+        extension = "jpg"
+
+    if not image_data:
+        raise ValueError("Файл фотографии пуст.")
+
+    upload_response = requests.post(
+        "https://api.vk.com/method/photos.getMessagesUploadServer",
+        data={
+            "peer_id": VK_DB_PEER_ID,
+            "group_id": int(VK_DB_GROUP_ID),
+            "access_token": token,
+            "v": VK_API_VERSION,
+        },
+        timeout=30,
+    )
+    upload_response.raise_for_status()
+    upload_payload = upload_response.json()
+
+    if "error" in upload_payload:
+        error = upload_payload["error"]
+        raise ValueError(
+            f"photos.getMessagesUploadServer: {error.get('error_msg', 'ошибка VK API')}"
+        )
+
+    upload_url = upload_payload.get("response", {}).get("upload_url")
+    if not upload_url:
+        raise ValueError("VK не вернул адрес загрузки фотографии.")
+
+    file_response = requests.post(
+        upload_url,
+        files={
+            "photo": (
+                f"database_{index}.{extension}",
+                image_data,
+                content_type,
+            )
+        },
+        timeout=60,
+    )
+    file_response.raise_for_status()
+    file_payload = file_response.json()
+
+    if file_payload.get("error"):
+        raise ValueError("Ошибка загрузки файла на сервер VK.")
+
+    if not all(key in file_payload for key in ("server", "photo", "hash")):
+        raise ValueError("VK вернул неполные данные загруженной фотографии.")
+
+    save_response = requests.post(
+        "https://api.vk.com/method/photos.saveMessagesPhoto",
+        data={
+            "server": file_payload["server"],
+            "photo": file_payload["photo"],
+            "hash": file_payload["hash"],
+            "group_id": int(VK_DB_GROUP_ID),
+            "access_token": token,
+            "v": VK_API_VERSION,
+        },
+        timeout=30,
+    )
+    save_response.raise_for_status()
+    save_payload = save_response.json()
+
+    if "error" in save_payload:
+        error = save_payload["error"]
+        raise ValueError(
+            f"photos.saveMessagesPhoto: {error.get('error_msg', 'ошибка VK API')}"
+        )
+
+    saved_photos = save_payload.get("response") or []
+    if not saved_photos:
+        raise ValueError("VK не сохранил фотографию.")
+
+    saved = saved_photos[0]
+    owner_id = saved.get("owner_id")
+    photo_id = saved.get("id")
+    if owner_id is None or photo_id is None:
+        raise ValueError("VK вернул неполные данные сохранённой фотографии.")
+
+    return f"photo{owner_id}_{photo_id}"
+
+
+def _send_vk_message(token, text, attachments=None):
+    payload = {
+        "peer_id": VK_DB_PEER_ID,
+        "random_id": uuid.uuid4().int % 2147483647,
+        "message": text,
+        "access_token": token,
+        "v": VK_API_VERSION,
+        "group_id": int(VK_DB_GROUP_ID),
+    }
+    if attachments:
+        payload["attachment"] = ",".join(attachments)
+
+    response = requests.post(
+        "https://api.vk.com/method/messages.send",
+        data=payload,
+        timeout=30,
+    )
+    response.raise_for_status()
+
+    try:
+        result = response.json()
+    except ValueError as exc:
+        raise VKSendUnknown("VK вернул некорректный JSON после отправки.") from exc
+
+    if "error" in result:
+        error = result["error"]
+        raise VKAPIError(
+            f"VK API ({error.get('error_code', 'unknown')}): "
+            f"{error.get('error_msg', 'ошибка messages.send')}"
+        )
+
+    if not result.get("response"):
+        raise VKSendUnknown("VK не вернул ID отправленного сообщения.")
+
+    return result["response"]
+
+def _send_database_draft(tg_token, chat_id, draft_id, draft):
+    token = _token()
+    if not token:
+        return _telegram_send(
+            tg_token, chat_id,
+            "Не задан VK_TOKEN или VK_ACCESS_TOKEN. Объявление пока не отправлено.",
+        )
+
+    if not VK_DB_GROUP_ID.isdigit() or int(VK_DB_GROUP_ID) <= 0:
+        return _telegram_send(
+            tg_token, chat_id,
+            "Некорректный VK_DB_GROUP_ID. Объявление пока не отправлено.",
+        )
+
+    with _DB_SEND_LOCK:
+        if draft.get("status") != "editing":
+            return _telegram_send(
+                tg_token, chat_id,
+                "Отправка этого черновика уже запущена или завершена. "
+                "Повторная отправка заблокирована.",
+            )
+        draft["status"] = "sending"
+
+    attachments = []
+    failed_photos = 0
+    photos = draft.get("photos") or []
+
+    for index, photo in enumerate(photos[:10], start=1):
+        try:
+            attachments.append(_upload_message_photo(token, photo, index))
+        except Exception as exc:
+            failed_photos += 1
+            print(
+                f"VK DATABASE PHOTO {index} FAILED: "
+                f"{type(exc).__name__}: {str(exc)[:250]}"
+            )
+
+    chunks = _split_text(_render_database_listing(draft))
+    sent_count = 0
+
+    for index, chunk in enumerate(chunks):
+        try:
+            _send_vk_message(
+                token,
+                chunk,
+                attachments if index == 0 else None,
+            )
+            sent_count += 1
+        except VKAPIError as exc:
+            if sent_count:
+                draft["status"] = "send_unknown"
+                return _telegram_send(
+                    tg_token, chat_id,
+                    "Часть текста уже отправлена, а следующий фрагмент отклонён VK.\n"
+                    "Повторная отправка заблокирована. Проверь чат «Домики 3.0» вручную.\n"
+                    f"Ошибка: {str(exc)[:300]}",
+                )
+            draft["status"] = "editing"
+            return _telegram_send(
+                tg_token, chat_id,
+                f"VK явно отклонил отправку: {str(exc)[:400]}\n"
+                "Черновик сохранён, его можно исправить и отправить повторно.",
+                _editor_keyboard(draft_id, draft),
+            )
+        except Exception as exc:
+            draft["status"] = "send_unknown"
+            return _telegram_send(
+                tg_token, chat_id,
+                "Не удалось достоверно определить результат отправки в VK.\n"
+                "Повторная отправка заблокирована, чтобы не создать дубль. "
+                "Проверь чат «Домики 3.0» вручную.\n"
+                f"Ошибка: {type(exc).__name__}: {str(exc)[:250]}",
+            )
+    draft["status"] = "sent"
+    message = (
+        "Объявление отправлено в базу VK — чат «Домики 3.0».\n"
+        f"Текстовых сообщений: {sent_count}.\n"
+        f"Фотографий загружено: {len(attachments)} из {len(photos)}."
+    )
+    if failed_photos:
+        message += f"\nНе удалось загрузить фотографий: {failed_photos}."
+    return _telegram_send(tg_token, chat_id, message)
+
+
+def handle_vkdb_callback(callback_query, tg_token):
+    if not is_vkdb_callback(callback_query):
+        return None
+
+    callback_id = callback_query.get("id")
+    parts = callback_query["data"].split("|")
+    message = callback_query.get("message") or {}
+    chat_id = str((message.get("chat") or {}).get("id", ""))
+    action = parts[1] if len(parts) > 1 else ""
+    draft_id = parts[2] if len(parts) > 2 else ""
+
+    if callback_id:
+        try:
+            requests.post(
+                f"https://api.telegram.org/bot{tg_token}/answerCallbackQuery",
+                json={"callback_query_id": callback_id},
+                timeout=15,
+            )
+        except requests.RequestException:
+            pass
+
+    draft = _DB_DRAFTS.get(draft_id)
+    if not draft or draft["chat_id"] != chat_id:
+        return _telegram_send(
+            tg_token, chat_id,
+            "Черновик базы не найден. Возможно, бот был перезапущен.",
+        )
+
+    if action == "open":
+        _DB_PENDING_EDITS.pop(chat_id, None)
+        if draft["status"] != "editing":
+            return _telegram_send(tg_token, chat_id, "Этот черновик уже отправляется или отправлен.")
+        return _telegram_send(
+            tg_token, chat_id,
+            _editor_text(draft),
+            _editor_keyboard(draft_id, draft),
+        )
+
+    if action == "edit" and len(parts) == 4:
+        field = parts[3]
+        if field not in _DB_FIELDS:
+            return _telegram_send(tg_token, chat_id, "Неизвестное поле.")
+        if draft["status"] != "editing":
+            return _telegram_send(tg_token, chat_id, "Этот черновик сейчас нельзя редактировать.")
+        _DB_PENDING_EDITS[chat_id] = (draft_id, field)
+        return _telegram_send(
+            tg_token, chat_id,
+            f"Отправь новое значение поля «{_DB_FIELDS[field]}» одним сообщением.\n"
+            "Чтобы очистить поле, отправь символ —.",
+        )
+
+    if action == "char" and len(parts) == 4:
+        try:
+            index = int(parts[3])
+            item = draft["characteristics"][index]
+        except (ValueError, IndexError, TypeError):
+            return _telegram_send(tg_token, chat_id, "Характеристика не найдена.")
+        if draft["status"] != "editing":
+            return _telegram_send(tg_token, chat_id, "Этот черновик сейчас нельзя редактировать.")
+        label = item.get("title") or item.get("slug") or f"Характеристика {index + 1}"
+        _DB_PENDING_EDITS[chat_id] = (draft_id, f"char:{index}")
+        return _telegram_send(
+            tg_token, chat_id,
+            f"Отправь новое значение характеристики «{label}».\n"
+            "Чтобы очистить значение, отправь символ —.",
+        )
+
+    if action == "photo_add":
+        if draft["status"] != "editing":
+            return _telegram_send(tg_token, chat_id, "Этот черновик сейчас нельзя редактировать.")
+        _DB_PENDING_EDITS[chat_id] = (draft_id, "photo_add")
+        return _telegram_send(
+            tg_token, chat_id,
+            "Отправь прямую HTTP(S)-ссылку на фотографию. Максимум 10 фотографий.",
+        )
+
+    if action == "photo_remove":
+        if draft["status"] != "editing":
+            return _telegram_send(tg_token, chat_id, "Этот черновик сейчас нельзя редактировать.")
+        if not draft.get("photos"):
+            return _telegram_send(tg_token, chat_id, "В черновике нет фотографий.")
+        _DB_PENDING_EDITS[chat_id] = (draft_id, "photo_remove")
+        return _telegram_send(
+            tg_token, chat_id,
+            "Отправь номер фотографии, которую нужно удалить (начиная с 1).\n"
+            f"Сейчас фотографий: {len(draft['photos'])}.",
+        )
+
+    if action == "photo_clear":
+        _DB_PENDING_EDITS.pop(chat_id, None)
+        if draft["status"] != "editing":
+            return _telegram_send(tg_token, chat_id, "Этот черновик сейчас нельзя редактировать.")
+        draft["photos"] = []
+        return _telegram_send(
+            tg_token, chat_id,
+            "Все фотографии удалены из черновика.\n\n" + _editor_text(draft),
+            _editor_keyboard(draft_id, draft),
+        )
+
+    if action == "send":
+        if draft["status"] != "editing":
+            return _telegram_send(
+                tg_token, chat_id,
+                "Этот черновик уже отправляется, отправлен или ожидает проверки результата.",
+            )
+        _DB_PENDING_EDITS.pop(chat_id, None)
+        return _send_database_draft(tg_token, chat_id, draft_id, draft)
+
+    if action == "cancel":
+        if draft["status"] != "editing":
+            return _telegram_send(tg_token, chat_id, "Отменить этот черновик уже нельзя.")
+        _DB_DRAFTS.pop(draft_id, None)
+        _DB_PENDING_EDITS.pop(chat_id, None)
+        return _telegram_send(tg_token, chat_id, "Черновик базы отменён.")
+
+    return _telegram_send(tg_token, chat_id, "Неизвестная команда базы VK.")
+
+
+def handle_vkdb_message(chat_id, text, tg_token):
+    chat_id = str(chat_id)
+    pending = _DB_PENDING_EDITS.get(chat_id)
+    if not pending:
+        return None
+
+    draft_id, field = pending
+    draft = _DB_DRAFTS.get(draft_id)
+
+    if not draft:
+        _DB_PENDING_EDITS.pop(chat_id, None)
+        return _telegram_send(tg_token, chat_id, "Черновик базы не найден. Начни подготовку заново.")
+
+    if draft["status"] != "editing":
+        _DB_PENDING_EDITS.pop(chat_id, None)
+        return _telegram_send(tg_token, chat_id, "Этот черновик сейчас нельзя редактировать.")
+
+    value = str(text or "").strip()
+    if not value:
+        return _telegram_send(tg_token, chat_id, "Пустое значение. Отправь значение ещё раз.")
+
+    _DB_PENDING_EDITS.pop(chat_id, None)
+
+    if value == "—":
+        value = ""
+
+    if field == "photo_add":
+        if not value.startswith(("https://", "http://")):
+            _DB_PENDING_EDITS[chat_id] = (draft_id, field)
+            return _telegram_send(tg_token, chat_id, "Нужна прямая HTTP(S)-ссылка на фотографию.")
+        if len(draft["photos"]) >= 10:
+            return _telegram_send(
+                tg_token, chat_id,
+                "Уже добавлено 10 фотографий — это максимальное количество.\n\n"
+                + _editor_text(draft),
+                _editor_keyboard(draft_id, draft),
+            )
+        draft["photos"].append(value)
+
+    elif field == "photo_remove":
+        if not value.isdigit():
+            _DB_PENDING_EDITS[chat_id] = (draft_id, field)
+            return _telegram_send(tg_token, chat_id, "Отправь номер фотографии цифрами.")
+        index = int(value) - 1
+        if index < 0 or index >= len(draft["photos"]):
+            _DB_PENDING_EDITS[chat_id] = (draft_id, field)
+            return _telegram_send(
+                tg_token, chat_id,
+                f"Номер должен быть от 1 до {len(draft['photos'])}.",
+            )
+        draft["photos"].pop(index)
+
+    elif field.startswith("char:"):
+        try:
+            index = int(field.split(":", 1)[1])
+            item = draft["characteristics"][index]
+        except (ValueError, IndexError, TypeError):
+            return _telegram_send(tg_token, chat_id, "Характеристика не найдена.")
+        item["value"] = value
+        item["display_value"] = value
+
+    elif field in _DB_FIELDS:
+        draft[field] = value[:4000]
+
+    else:
+        return _telegram_send(tg_token, chat_id, "Неизвестное поле редактора.")
+
+    return _telegram_send(
+        tg_token, chat_id,
+        "Изменение сохранено в черновике.\n\n" + _editor_text(draft),
+        _editor_keyboard(draft_id, draft),
+    )

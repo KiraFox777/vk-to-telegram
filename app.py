@@ -11,6 +11,7 @@ from youla_parser import parse_youla, format_youla_text
 from avito_parser import parse_avito
 from address_utils import normalize_street_name
 from vk_workflow import send_prepare_message, is_vk_callback, handle_vk_callback, handle_vk_message
+from vk_database import send_database_prepare_message, is_vkdb_callback, handle_vkdb_callback, handle_vkdb_message
 
 
 app = Flask(__name__)
@@ -639,6 +640,10 @@ def telegram_webhook():
         })
 
     callback_query = data.get("callback_query")
+    if callback_query and is_vkdb_callback(callback_query):
+        handle_vkdb_callback(callback_query, TG_BOT_TOKEN)
+        return jsonify({"ok": True})
+
     if callback_query and is_vk_callback(callback_query):
         handle_vk_callback(callback_query, TG_BOT_TOKEN)
         return jsonify({"ok": True})
@@ -658,6 +663,10 @@ def telegram_webhook():
             "text",
             ""
         ).strip()
+
+        vkdb_response = handle_vkdb_message(chat_id, text, TG_BOT_TOKEN)
+        if vkdb_response is not None:
+            return jsonify({"ok": True})
 
         vk_response = handle_vk_message(chat_id, text, TG_BOT_TOKEN)
         if vk_response is not None:
@@ -931,6 +940,20 @@ def telegram_webhook():
                                 )
                         except Exception as prepare_error:
                             print("YOULA VK PREPARE ERROR:", repr(prepare_error))
+
+                        try:
+                            database_response = send_database_prepare_message(
+                                TG_BOT_TOKEN, chat_id, youla_data
+                            )
+                            if not database_response.ok:
+                                print(
+                                    "YOULA DATABASE PREPARE FAILED:",
+                                    database_response.status_code,
+                                    database_response.text[:500],
+                                )
+                        except Exception as database_error:
+                            print("YOULA DATABASE PREPARE ERROR:", repr(database_error))
+
                     else:
                         print(
                             "YOULA TELEGRAM SEND FAILED; VK BUTTON NOT SENT:",
@@ -1163,6 +1186,19 @@ def worker_complete(job_id):
                 )
         except Exception:
             app.logger.exception("VK preparation message failed")
+
+        try:
+            database_response = send_database_prepare_message(
+                TG_BOT_TOKEN, job["chat_id"], result
+            )
+            if not database_response.ok:
+                app.logger.error(
+                    "VK database preparation failed: HTTP %s; response=%s",
+                    database_response.status_code,
+                    database_response.text[:500],
+                )
+        except Exception:
+            app.logger.exception("VK database preparation failed")
 
         return jsonify({"status": "ok"})
     except Exception as exc:

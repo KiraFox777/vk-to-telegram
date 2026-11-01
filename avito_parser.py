@@ -195,6 +195,60 @@ def extract_description(html):
 # АДРЕС
 # ============================================================
 
+def extract_avito_characteristics(html):
+    """Извлекает характеристики квартиры и дома из HTML Avito."""
+
+    soup = BeautifulSoup(html, "html.parser")
+    characteristics = []
+
+    for heading in soup.find_all(["h2", "h3", "h4"]):
+        section = heading.get_text(" ", strip=True)
+
+        if section not in ("О квартире", "О доме"):
+            continue
+
+        ul = heading.find_next("ul")
+        if not ul:
+            continue
+
+        for li in ul.find_all("li", recursive=False):
+            parts = li.get_text(" ", strip=True).split(":", 1)
+            if len(parts) != 2:
+                continue
+
+            title = clean_text(parts[0]).strip()
+            value = clean_text(parts[1]).strip()
+
+            if title and value:
+                characteristics.append({
+                    "section": section,
+                    "title": title,
+                    "value": value,
+                })
+
+    values = {
+        item["title"]: item["value"]
+        for item in characteristics
+    }
+
+    floor = values.get("Этаж", "")
+    floor_match = re.search(r"(\d+)\s+из\s+(\d+)", floor, re.IGNORECASE)
+
+    return {
+        "characteristics": characteristics,
+        "rooms": values.get("Количество комнат", ""),
+        "area": values.get("Общая площадь", ""),
+        "kitchen_area": values.get("Площадь кухни", ""),
+        "living_area": values.get("Жилая площадь", ""),
+        "floor": floor_match.group(1) if floor_match else floor,
+        "total_floors": (
+            floor_match.group(2)
+            if floor_match
+            else values.get("Этажей в доме", "")
+        ),
+    }
+
+
 def extract_address(html):
     """
     Адрес берём из блока Расположение.
@@ -380,6 +434,8 @@ def parse_avito(url):
         url
     )
 
+    characteristics_data = extract_avito_characteristics(html)
+
     print()
     print("TITLE:", title)
     print("HTML:", len(html))
@@ -480,4 +536,11 @@ def parse_avito(url):
         "longitude": longitude,
         "photos": photos,
         "url": final_url,
+        "characteristics": characteristics_data["characteristics"],
+        "rooms": characteristics_data["rooms"],
+        "area": characteristics_data["area"],
+        "kitchen_area": characteristics_data["kitchen_area"],
+        "living_area": characteristics_data["living_area"],
+        "floor": characteristics_data["floor"],
+        "total_floors": characteristics_data["total_floors"],
     }
