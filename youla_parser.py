@@ -1,5 +1,6 @@
 import json
 import re
+from decimal import Decimal, InvalidOperation
 from typing import Any
 from pathlib import Path
 
@@ -8,8 +9,127 @@ from bs4 import BeautifulSoup
 from district_house_rules import get_street_house_rule
 
 
+def _flatten_youla_field_definitions(fields):
+    result = {}
+
+    def walk(items):
+        if not isinstance(items, list):
+            return
+
+        for item in items:
+            if not isinstance(item, dict):
+                continue
+
+            slug = item.get("slug")
+            if slug:
+                result[slug] = item
+
+            walk(item.get("subfields") or [])
+
+    walk(fields)
+    return result
+
+
+def _normalize_youla_number(value, factor=None):
+    try:
+        number = Decimal(str(value).strip().replace(",", "."))
+        if factor not in (None, "", 0, "0"):
+            number /= Decimal(str(factor))
+    except (InvalidOperation, ValueError, TypeError, ZeroDivisionError):
+        return value
+
+    if number == number.to_integral_value():
+        return int(number)
+
+    return float(number)
+
+
+def _extract_youla_characteristics(product, state):
+    entities = state.get("entities") or {}
+    definitions = _flatten_youla_field_definitions(
+        entities.get("fields") or []
+    )
+
+    excluded = {
+        "category",
+        "subcategory",
+        "realty_hidden_location",
+    }
+
+    result = []
+
+    for attribute in product.get("attributes") or []:
+        if not isinstance(attribute, dict):
+            continue
+
+        slug = attribute.get("slug")
+        if not slug or slug in excluded:
+            continue
+
+        definition = definitions.get(slug) or {}
+        params = definition.get("params") or {}
+        field_type = definition.get("type") or ""
+        unit = params.get("unit") or ""
+
+        raw_value = attribute.get("rawValue")
+        source_values = attribute.get("values") or []
+
+        values = []
+        for item in source_values:
+            if isinstance(item, dict):
+                value = item.get("value")
+            else:
+                value = item
+
+            if value is not None and str(value).strip():
+                values.append(str(value).strip())
+
+        if field_type in ("float", "int"):
+            source = raw_value
+            if source in (None, "") and values:
+                source = values[0]
+
+            if source in (None, ""):
+                continue
+
+            factor = params.get("floatFactor") if field_type == "float" else None
+            value = _normalize_youla_number(source, factor)
+
+        elif values:
+            value = values[0] if len(values) == 1 else values
+
+        elif raw_value not in (None, ""):
+            value = raw_value
+
+        else:
+            continue
+
+        if value in (None, "", []):
+            continue
+
+        if isinstance(value, list):
+            display_value = ", ".join(str(item) for item in value)
+        else:
+            display_value = str(value)
+
+        if unit:
+            display_value = "{} {}".format(display_value, unit)
+
+        result.append({
+            "slug": slug,
+            "title": definition.get("title") or slug,
+            "type": field_type,
+            "unit": unit,
+            "value": value,
+            "display_value": display_value,
+            "raw_value": raw_value,
+        })
+
+    return result
+
 
 YOULA_MARKER = "window.__YOULA_STATE__ = "
+
 
 ADDRESS_DISTRICTS_PATH = (
     Path(__file__).resolve().parent
@@ -942,6 +1062,23 @@ def parse_youla(url: str) -> dict[str, Any]:
 
     state = extract_youla_state(soup)
 
+    if not isinstance(state, dict):
+        raise ValueError("Youla не вернула данные объявления.")
+
+    entities = state.get("entities") or {}
+    products = entities.get("products") or []
+
+    if not products or not isinstance(products[0], dict):
+        raise ValueError(
+            "Объявление Youla недоступно или удалено: карточка товара не найдена."
+        )
+
+    product = products[0]
+    characteristics = _extract_youla_characteristics(product, state)
+    characteristic_values = {
+        item["slug"]: item["value"] for item in characteristics
+    }
+
     # -------------------------------------------------
     # META
     # -------------------------------------------------
@@ -970,14 +1107,11 @@ def parse_youla(url: str) -> dict[str, Any]:
     # DESCRIPTION
     # -------------------------------------------------
 
-    description = meta_description
+    # Полное авторское описание для базы VK.
+    description = clean_text(product.get("description") or "")
 
-    if not description:
-        description = "Описание не найдено"
-
-    description = clean_text(
-        description
-    )
+    # Старое описание из метатега оставляем для прежнего формата Telegram.
+    telegram_description = clean_text(meta_description or "")
 
     # -------------------------------------------------
     # PRICE
@@ -990,7 +1124,7 @@ def parse_youla(url: str) -> dict[str, Any]:
 
     price = extract_price(
         title=title,
-        description=description,
+        description=meta_description or "",
         text=page_text,
     )
 
@@ -1032,8 +1166,6 @@ def parse_youla(url: str) -> dict[str, Any]:
     # -------------------------------------------------
     # ADDRESS
     # -------------------------------------------------
-
-    product = state["entities"]["products"][0]
 
     location = product.get("location") or {}
 
@@ -1136,6 +1268,7 @@ def parse_youla(url: str) -> dict[str, Any]:
         "title": title,
         "price": price,
         "description": description,
+        "telegram_description": telegram_description,
         "photos": photos,
         "url": url,
         "address": re.sub(
@@ -1148,6 +1281,13 @@ def parse_youla(url: str) -> dict[str, Any]:
             ),
         ).strip(" ,"),
         "district": district,
+        "rooms": characteristic_values.get("komnat_v_kvartire", ""),
+        "area": characteristic_values.get("realty_obshaya_ploshad", ""),
+        "kitchen_area": characteristic_values.get("realty_ploshad_kuhni", ""),
+        "floor": characteristic_values.get("realty_etaj", ""),
+        "total_floors": characteristic_values.get("realty_etajnost_doma", ""),
+        "deposit": characteristic_values.get("realty_rent_deposit", ""),
+        "characteristics": characteristics,
         "state": state,
     }
 
@@ -1172,8 +1312,8 @@ def format_youla_text(
     )
 
     description = data.get(
-        "description",
-        "",
+        "telegram_description",
+        data.get("description", ""),
     )
 
     url = data.get(
