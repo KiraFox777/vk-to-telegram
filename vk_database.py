@@ -5,6 +5,7 @@ import re
 import socket
 import uuid
 import threading
+import time
 from urllib.parse import urlsplit
 
 import requests
@@ -361,7 +362,7 @@ def _validate_public_photo_url(url):
         raise ValueError("Адрес фотографии должен быть публичным.")
 
 
-def _upload_message_photo(token, photo, index):
+def _upload_message_photo_once(token, photo, index):
     if not isinstance(photo, str) or not photo.strip():
         raise ValueError("Пустые данные фотографии.")
 
@@ -494,6 +495,36 @@ def _upload_message_photo(token, photo, index):
         raise ValueError("VK вернул неполные данные сохранённой фотографии.")
 
     return f"photo{owner_id}_{photo_id}"
+
+
+def _upload_message_photo(token, photo, index):
+    last_error = None
+
+    for attempt in range(1, 4):
+        try:
+            attachment = _upload_message_photo_once(token, photo, index)
+
+            if attempt > 1:
+                print(
+                    f"VK DATABASE PHOTO {index}: "
+                    f"успешно загружено с попытки {attempt}/3"
+                )
+
+            return attachment
+
+        except Exception as exc:
+            last_error = exc
+            print(
+                f"VK DATABASE PHOTO {index}, попытка {attempt}/3: "
+                f"{type(exc).__name__}: {str(exc)[:200]}"
+            )
+
+            if attempt < 3:
+                time.sleep(attempt)
+
+    raise last_error
+
+
 
 
 def _send_vk_message(token, text, attachments=None):
