@@ -1112,6 +1112,7 @@ def worker_claim():
 def worker_complete(job_id):
     import base64
     from io import BytesIO
+    from listing_format import filter_characteristics, format_rooms
 
     if not worker_authorized():
         return jsonify({"status": "error", "message": "Unauthorized"}), 401
@@ -1125,20 +1126,54 @@ def worker_complete(job_id):
 
     parts = []
     if result.get("title"):
-        parts.append("<b>" + html.escape(str(result['title'])) + "</b>")
+        parts.append("<b>" + html.escape(str(result["title"])) + "</b>")
     if result.get("price"):
         parts.append(f"💰 Цена: {html.escape(str(result['price']))} ₽")
+
+    room_label = format_rooms(result.get("rooms") or result.get("title"))
+    if room_label:
+        parts.append(f"🏠 {html.escape(room_label)}")
+
     if result.get("address"):
         parts.append(f"📍 Адрес: {html.escape(str(result['address']))}")
     if result.get("district"):
         parts.append(f"🏘 Район: {html.escape(str(result['district']))}")
+
+    for key, label in (
+        ("area", "Общая площадь"),
+        ("floor", "Этаж"),
+        ("total_floors", "Этажность дома"),
+        ("deposit", "Предоплата"),
+    ):
+        value = str(result.get(key) or "").strip()
+        if value:
+            parts.append(f"{label}: {html.escape(value)}")
+
     if result.get("latitude") and result.get("longitude"):
-        parts.append(f"🌐 Координаты: {html.escape(str(result['latitude']))}, {html.escape(str(result['longitude']))}")
+        parts.append(
+            f"🌐 Координаты: {html.escape(str(result['latitude']))}, "
+            f"{html.escape(str(result['longitude']))}"
+        )
+
+    characteristics = filter_characteristics(result.get("characteristics"))
+    if characteristics:
+        parts.append("Характеристики:")
+        for item in characteristics:
+            value = item.get("display_value")
+            if value in (None, ""):
+                value = item.get("value")
+            if value not in (None, ""):
+                label = html.escape(str(item.get("title") or ""))
+                parts.append(f"• {label}: {html.escape(str(value))}")
+
     if result.get("description"):
         parts.append("\n" + html.escape(str(result["description"])))
 
     url = result.get("url") or job["url"]
-    parts.append(f'\n🔗 <a href="{html.escape(str(url), quote=True)}">Открыть объявление на Авито</a>')
+    parts.append(
+        f'\n🔗 <a href="{html.escape(str(url), quote=True)}">'
+        'Открыть объявление на Авито</a>'
+    )
     answer = "\n".join(parts)
     photos = result.get("photos") or []
 

@@ -92,14 +92,17 @@ def create_draft(chat_id, result):
     price = re.sub(r"\s*(?:₽|руб\.?)\s*$", "", price, flags=re.IGNORECASE)
 
     title = str(result.get("title") or "").strip()
-    if re.search(r"\bстуди[яи]\b", title, re.IGNORECASE):
+    rooms_source = str(result.get("rooms") or title).strip()
+    if re.search(r"\bстуди[яи]\b", rooms_source, re.IGNORECASE):
         rooms = "Студия"
     else:
-        rooms_match = re.search(
-            r"\b(\d+)\s*[-‑–]?\s*к(?:\.|омнат)",
-            title,
-            re.IGNORECASE,
-        )
+        rooms_match = re.fullmatch(r"\s*(\d+)(?:[.,]0+)?\s*", rooms_source)
+        if not rooms_match:
+            rooms_match = re.search(
+                r"\b(\d+)\s*[-‑–]?\s*к(?:\.|омнат)",
+                rooms_source,
+                re.IGNORECASE,
+            )
         rooms = rooms_match.group(1) if rooms_match else ""
 
     street = str(result.get("street") or "").strip()
@@ -187,6 +190,7 @@ def _editor_text(draft):
 
 
 def render_vk_post(draft):
+    from listing_format import format_rooms
     lines = []
 
     district = draft.get("district", "").strip()
@@ -197,8 +201,9 @@ def render_vk_post(draft):
         lines.append(f"🔹 {street}")
 
     rooms = str(draft.get("rooms") or "").strip()
-    if rooms.isdigit() and int(rooms) >= 2:
-        lines.append(f"🏠 {rooms}х комнатная квартира")
+    room_label = format_rooms(rooms)
+    if room_label:
+        lines.append(f"🏠 {room_label}")
 
     price = str(draft.get("price") or "").strip()
     price = re.sub(r"\s*(?:₽|руб\.?)\s*$", "", price, flags=re.IGNORECASE)
@@ -577,7 +582,7 @@ def handle_vk_message(chat_id, text, tg_token):
     if not value:
         return _send_message(tg_token, chat_id, "Значение пустое. Отправь новое значение.")
 
-    if field == "rooms" and not value.isdigit():
+    if field == "rooms" and not value.isdigit() and value.strip().casefold() != "студия":
         return _send_message(tg_token, chat_id, "Количество комнат укажи целым числом.")
     if field == "price" and not re.search(r"\d", value):
         return _send_message(tg_token, chat_id, "В цене должны быть цифры.")
