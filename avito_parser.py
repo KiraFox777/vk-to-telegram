@@ -8,6 +8,7 @@ from bs4 import BeautifulSoup
 
 from avito_parser_playwright import fetch_avito_page
 from youla_parser import get_district_by_address
+from listing_format import filter_characteristics
 
 # ============================================================
 # НАСТРОЙКИ
@@ -196,15 +197,21 @@ def extract_description(html):
 # ============================================================
 
 def extract_avito_characteristics(html):
-    """Извлекает характеристики квартиры и дома из HTML Avito."""
-
+    """Извлекает нужные характеристики квартиры и дома из HTML Avito."""
     soup = BeautifulSoup(html, "html.parser")
-    characteristics = []
+    all_characteristics = []
+
+    allowed_sections = {
+        "О квартире",
+        "О доме",
+        "Условия аренды",
+        "Условия сделки",
+        "Об условиях",
+    }
 
     for heading in soup.find_all(["h2", "h3", "h4"]):
         section = heading.get_text(" ", strip=True)
-
-        if section not in ("О квартире", "О доме"):
+        if section not in allowed_sections:
             continue
 
         ul = heading.find_next("ul")
@@ -220,7 +227,7 @@ def extract_avito_characteristics(html):
             value = clean_text(parts[1]).strip()
 
             if title and value:
-                characteristics.append({
+                all_characteristics.append({
                     "section": section,
                     "title": title,
                     "value": value,
@@ -228,26 +235,24 @@ def extract_avito_characteristics(html):
 
     values = {
         item["title"]: item["value"]
-        for item in characteristics
+        for item in all_characteristics
     }
 
     floor = values.get("Этаж", "")
     floor_match = re.search(r"(\d+)\s+из\s+(\d+)", floor, re.IGNORECASE)
 
     return {
-        "characteristics": characteristics,
+        "characteristics": filter_characteristics(all_characteristics),
         "rooms": values.get("Количество комнат", ""),
         "area": values.get("Общая площадь", ""),
-        "kitchen_area": values.get("Площадь кухни", ""),
-        "living_area": values.get("Жилая площадь", ""),
         "floor": floor_match.group(1) if floor_match else floor,
         "total_floors": (
             floor_match.group(2)
             if floor_match
-            else values.get("Этажей в доме", "")
+            else values.get("Этажность дома") or values.get("Этажей в доме", "")
         ),
+        "deposit": values.get("Предоплата", ""),
     }
-
 
 def extract_address(html):
     """
@@ -539,8 +544,7 @@ def parse_avito(url):
         "characteristics": characteristics_data["characteristics"],
         "rooms": characteristics_data["rooms"],
         "area": characteristics_data["area"],
-        "kitchen_area": characteristics_data["kitchen_area"],
-        "living_area": characteristics_data["living_area"],
+        "deposit": characteristics_data["deposit"],
         "floor": characteristics_data["floor"],
         "total_floors": characteristics_data["total_floors"],
     }

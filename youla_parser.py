@@ -7,6 +7,7 @@ from pathlib import Path
 import requests
 from bs4 import BeautifulSoup
 from district_house_rules import get_street_house_rule
+from listing_format import filter_characteristics, format_rooms
 
 
 def _flatten_youla_field_definitions(fields):
@@ -1283,65 +1284,75 @@ def parse_youla(url: str) -> dict[str, Any]:
         "district": district,
         "rooms": characteristic_values.get("komnat_v_kvartire", ""),
         "area": characteristic_values.get("realty_obshaya_ploshad", ""),
-        "kitchen_area": characteristic_values.get("realty_ploshad_kuhni", ""),
         "floor": characteristic_values.get("realty_etaj", ""),
         "total_floors": characteristic_values.get("realty_etajnost_doma", ""),
         "deposit": characteristic_values.get("realty_rent_deposit", ""),
-        "characteristics": characteristics,
+        "characteristics": filter_characteristics(characteristics),
         "state": state,
     }
 
     return result
 
 
-def format_youla_text(
-    data: dict[str, Any],
-) -> str:
-    """
-    Формирует текст объявления для Telegram.
-    """
+def format_youla_text(data: dict[str, Any]) -> str:
+    """Формирует компактный текст объявления для Telegram."""
+    from html import escape
 
-    title = data.get(
-        "title",
-        "Название не найдено",
-    )
-
-    price = data.get(
-        "price",
-        "Цена не найдена",
-    )
-
+    title = data.get("title") or "Название не найдено"
+    price = data.get("price") or "Цена не найдена"
     description = data.get(
         "telegram_description",
         data.get("description", ""),
     )
+    url = data.get("url", "")
+    street = data.get("address", "")
+    district = data.get("district", "")
 
-    url = data.get(
-        "url",
+    lines = [
+        "🏠 <b>Youla объявление</b>",
         "",
-    )
-
-    street = data.get(
-        "address",
+        f"📌 <b>{title}</b>",
         "",
-    )
+        f"💰 {price}",
+    ]
 
-    district = data.get(
-        "district",
-        "",
-    )
+    room_label = format_rooms(data.get("rooms") or title)
+    if room_label:
+        lines.append(f"🏠 {escape(room_label)}")
 
-    return (
-        "🏠 <b>Youla объявление</b>\n\n"
-        f"📌 <b>{title}</b>\n\n"
-        f"💰 {price}\n\n"
-        f"📍 <b>Адрес:</b> {street}\n"
-        f"🏙 <b>Район:</b> {district}\n\n"
-        f"📝 {description}\n\n"
-        f"🔗 <b>Ссылка:</b>\n"
-        f"{url}"
-    )
+    for key, label in (
+        ("area", "Общая площадь"),
+        ("floor", "Этаж"),
+        ("total_floors", "Этажность дома"),
+        ("deposit", "Предоплата"),
+    ):
+        value = str(data.get(key) or "").strip()
+        if value:
+            lines.append(f"{label}: {escape(value)}")
 
+    if street:
+        lines.append(f"📍 <b>Адрес:</b> {escape(str(street))}")
+    if district:
+        lines.append(f"🏙 <b>Район:</b> {escape(str(district))}")
+
+    characteristics = filter_characteristics(data.get("characteristics"))
+    if characteristics:
+        lines.extend(["", "<b>Характеристики:</b>"])
+        for item in characteristics:
+            value = item.get("display_value")
+            if value in (None, ""):
+                value = item.get("value")
+            if value not in (None, ""):
+                label = escape(str(item.get("title") or ""))
+                lines.append(f"• {label}: {escape(str(value))}")
+
+    if description:
+        lines.extend(["", f"📝 {description}"])
+
+    if url:
+        lines.extend(["", "🔗 <b>Ссылка:</b>", str(url)])
+
+    return "\n".join(lines)
 
 if __name__ == "__main__":
 

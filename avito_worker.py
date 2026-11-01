@@ -77,8 +77,7 @@ def main():
                     "characteristics": listing.get("characteristics", []),
                     "rooms": listing.get("rooms", ""),
                     "area": listing.get("area", ""),
-                    "kitchen_area": listing.get("kitchen_area", ""),
-                    "living_area": listing.get("living_area", ""),
+                    "deposit": listing.get("deposit", ""),
                     "floor": listing.get("floor", ""),
                     "total_floors": listing.get("total_floors", ""),
                 }

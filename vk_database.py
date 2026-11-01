@@ -1,4 +1,4 @@
-﻿import base64
+import base64
 import ipaddress
 import os
 import re
@@ -8,6 +8,7 @@ import threading
 from urllib.parse import urlsplit
 
 import requests
+from listing_format import filter_characteristics, format_rooms
 
 
 VK_DB_PEER_ID = int(os.getenv("VK_DB_PEER_ID", "2000000001"))
@@ -33,10 +34,9 @@ _DB_FIELDS = {
     "district": "Район",
     "rooms": "Количество комнат",
     "area": "Общая площадь",
-    "kitchen_area": "Площадь кухни",
-    "living_area": "Жилая площадь",
     "floor": "Этаж",
     "total_floors": "Этажность дома",
+    "deposit": "Предоплата",
     "description": "Описание",
     "url": "Ссылка на объявление",
     "owner_phone": "Телефон собственника",
@@ -109,9 +109,7 @@ def _find_existing_database_draft(chat_id, result):
 
 def _create_database_draft(chat_id, result):
     draft_id = uuid.uuid4().hex
-    characteristics = result.get("characteristics") or []
-    if not isinstance(characteristics, list):
-        characteristics = []
+    characteristics = filter_characteristics(result.get("characteristics"))
 
     draft = {
         "chat_id": str(chat_id),
@@ -122,10 +120,9 @@ def _create_database_draft(chat_id, result):
         "district": str(result.get("district") or "").strip(),
         "rooms": str(result.get("rooms") or "").strip(),
         "area": str(result.get("area") or "").strip(),
-        "kitchen_area": str(result.get("kitchen_area") or "").strip(),
-        "living_area": str(result.get("living_area") or "").strip(),
         "floor": str(result.get("floor") or "").strip(),
         "total_floors": str(result.get("total_floors") or "").strip(),
+        "deposit": str(result.get("deposit") or "").strip(),
         "description": str(result.get("description") or "").strip(),
         "url": str(result.get("url") or "").strip(),
         "owner_phone": "",
@@ -135,7 +132,6 @@ def _create_database_draft(chat_id, result):
     }
     _DB_DRAFTS[draft_id] = draft
     return draft_id
-
 
 def send_database_prepare_message(token, chat_id, result):
     existing = _find_existing_database_draft(chat_id, result)
@@ -213,7 +209,8 @@ def _editor_keyboard(draft_id, draft):
             row.append(_button(label, f"vkdb|edit|{draft_id}|{key}"))
         keyboard.append(row)
 
-    characteristics = draft.get("characteristics") or []
+    characteristics = filter_characteristics(draft.get("characteristics"))
+    draft["characteristics"] = characteristics
     for index, item in enumerate(characteristics):
         if not isinstance(item, dict):
             continue
@@ -241,15 +238,16 @@ def _editor_text(draft):
     lines = ["Редактор объявления для базы VK:"]
     for key, label in _DB_FIELDS.items():
         value = str(draft.get(key) or "").strip()
+        if key == "rooms":
+            value = format_rooms(value) or value
         lines.append(f"{label}: {value or '—'}")
 
     lines.append("")
     lines.append("Характеристики:")
-    characteristics = draft.get("characteristics") or []
+    characteristics = filter_characteristics(draft.get("characteristics"))
+    draft["characteristics"] = characteristics
     if characteristics:
         for item in characteristics:
-            if not isinstance(item, dict):
-                continue
             label = item.get("title") or item.get("slug") or "Характеристика"
             value = item.get("display_value")
             if value in (None, ""):
@@ -265,7 +263,6 @@ def _editor_text(draft):
     ])
     return "\n".join(lines)
 
-
 def _render_database_listing(draft):
     lines = []
 
@@ -276,21 +273,21 @@ def _render_database_listing(draft):
         ("district", "Район"),
         ("rooms", "Комнаты"),
         ("area", "Общая площадь"),
-        ("kitchen_area", "Площадь кухни"),
-        ("living_area", "Жилая площадь"),
         ("floor", "Этаж"),
         ("total_floors", "Этажность дома"),
+        ("deposit", "Предоплата"),
     ):
         value = str(draft.get(key) or "").strip()
+        if key == "rooms":
+            value = format_rooms(value) or value
         if value:
             lines.append(f"{label}: {value}")
 
-    characteristics = draft.get("characteristics") or []
+    characteristics = filter_characteristics(draft.get("characteristics"))
+    draft["characteristics"] = characteristics
     if characteristics:
         lines.extend(["", "Характеристики:"])
         for item in characteristics:
-            if not isinstance(item, dict):
-                continue
             label = str(item.get("title") or item.get("slug") or "").strip()
             value = item.get("display_value")
             if value in (None, ""):
@@ -311,7 +308,6 @@ def _render_database_listing(draft):
         lines.extend(["", f"Ссылка: {url}"])
 
     return "\n".join(lines).strip()
-
 
 def _split_text(text, limit=3500):
     text = str(text or "").strip()
