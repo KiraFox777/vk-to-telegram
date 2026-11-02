@@ -6,7 +6,7 @@ import socket
 import uuid
 import threading
 import time
-from urllib.parse import urlsplit
+from urllib.parse import urljoin, urlsplit
 
 import requests
 from listing_format import extract_rooms, filter_characteristics, format_rooms
@@ -382,6 +382,72 @@ def _validate_public_photo_url(url):
         raise ValueError("Адрес фотографии должен быть публичным.")
 
 
+def _safe_upload_url(value, base_url=None):
+    """Оставляет в URL только безопасные сведения о хосте и типе пути."""
+    if not isinstance(value, str) or not value.strip():
+        return "—"
+
+    try:
+        resolved = urljoin(base_url, value) if base_url else value
+        parts = urlsplit(resolved)
+        host = parts.hostname or "unknown-host"
+        try:
+            ipaddress.ip_address(host)
+            host = "<ip-host>"
+        except ValueError:
+            labels = host.lower().rstrip(".").split(".")
+            host = ".".join(labels[-2:]) if len(labels) > 1 else host
+
+        safe_segments = {
+            "api", "file", "files", "get", "index.php", "messages",
+            "method", "photos", "save", "server", "upload",
+            "upload.php", "upload_server", "v1", "v2",
+        }
+        path = "/".join(
+            segment if segment.lower() in safe_segments else "<segment>"
+            for segment in parts.path.split("/")
+            if segment
+        )
+        return f"{parts.scheme or '—'}://{host}/" + path
+    except (TypeError, ValueError):
+        return "<invalid-url>"
+
+
+def _upload_redirect_diagnostics(response):
+    """Показывает цепочку редиректов без query, секретов и произвольных path-сегментов."""
+    history = getattr(response, "history", None) or []
+    hops = []
+
+    for index, hop in enumerate(history):
+        request = getattr(hop, "request", None)
+        if index + 1 < len(history):
+            next_request = getattr(history[index + 1], "request", None)
+        else:
+            next_request = getattr(response, "request", None)
+
+        source_method = getattr(request, "method", "?")
+        next_method = getattr(next_request, "method", "?")
+        target = _safe_upload_url(
+            hop.headers.get("Location", ""),
+            getattr(hop, "url", None),
+        )
+        hops.append(
+            f"{hop.status_code} {source_method} -> {target} "
+            f"(next={next_method})"
+        )
+
+    final_request = getattr(response, "request", None)
+    final_method = getattr(final_request, "method", "?")
+    final_url = _safe_upload_url(
+        getattr(final_request, "url", None) or getattr(response, "url", None)
+    )
+    redirect_text = " | ".join(hops) if hops else "none"
+    return (
+        f"redirects=[{redirect_text}]; "
+        f"final_request={final_method} {final_url}"
+    )
+
+
 def _upload_response_diagnostics(response):
     """Возвращает безопасную краткую диагностику ответа upload-сервера."""
     content_type = response.headers.get("Content-Type", "—").split(";")[0][:100]
@@ -399,7 +465,7 @@ def _upload_response_diagnostics(response):
     body = re.sub(r"\s{2,}", " ", body).strip()[:400] or "—"
     return (
         f"HTTP {response.status_code}; Content-Type={content_type}; "
-        f"Allow={allow}; body={body}"
+        f"Allow={allow}; {_upload_redirect_diagnostics(response)}; body={body}"
     )
 
 
@@ -519,6 +585,11 @@ def _upload_message_photo_once(token, photo, index):
         },
         timeout=60,
     )
+    if getattr(file_response, "history", None):
+        print(
+            f"VK DATABASE PHOTO {index}: upload redirect diagnostics: "
+            f"{_upload_redirect_diagnostics(file_response)}"
+        )
     try:
         file_response.raise_for_status()
     except requests.HTTPError as exc:
