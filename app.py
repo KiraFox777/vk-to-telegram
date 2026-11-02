@@ -8,7 +8,6 @@ import re
 import html
 
 from youla_parser import parse_youla, format_youla_text
-from avito_parser import parse_avito
 from address_utils import normalize_street_name
 from vk_workflow import send_prepare_message, is_vk_callback, handle_vk_callback, handle_vk_message
 from vk_database import send_database_prepare_message, is_vkdb_callback, handle_vkdb_callback, handle_vkdb_message
