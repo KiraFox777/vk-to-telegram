@@ -72,6 +72,12 @@ def _photos_list(value):
     return [item for item in value if isinstance(item, str) and item.strip()][:10]
 
 
+def _normalize_price(value):
+    """Убирает разделители разрядов между цифрами, сохраняя валюту и остальной текст."""
+    value = str(value or "").strip()
+    return re.sub(r"(?<=\d)[\s\u00a0\u202f]+(?=\d)", "", value)
+
+
 
 def _normalize_listing_url(value):
     from urllib.parse import urlsplit, urlunsplit
@@ -122,7 +128,7 @@ def _create_database_draft(chat_id, result):
         "chat_id": str(chat_id),
         "status": "editing",
         "title": title,
-        "price": str(result.get("price") or "").strip(),
+        "price": _normalize_price(result.get("price")),
         "address": str(result.get("address") or "").strip(),
         "district": str(result.get("district") or "").strip(),
         "rooms": rooms,
@@ -244,7 +250,11 @@ def _editor_keyboard(draft_id, draft):
 def _editor_text(draft):
     lines = ["Редактор объявления для базы VK:"]
     for key, label in _DB_FIELDS.items():
-        value = str(draft.get(key) or "").strip()
+        if key == "price":
+            value = _normalize_price(draft.get(key))
+            draft[key] = value
+        else:
+            value = str(draft.get(key) or "").strip()
         if key == "rooms":
             value = format_rooms(value) or value
         lines.append(f"{label}: {value or '—'}")
@@ -284,7 +294,11 @@ def _render_database_listing(draft):
         ("total_floors", "Этажность дома"),
         ("deposit", "Предоплата"),
     ):
-        value = str(draft.get(key) or "").strip()
+        if key == "price":
+            value = _normalize_price(draft.get(key))
+            draft[key] = value
+        else:
+            value = str(draft.get(key) or "").strip()
         if key == "rooms":
             value = format_rooms(value) or value
         if value:
@@ -833,6 +847,8 @@ def handle_vkdb_message(chat_id, text, tg_token):
         item["display_value"] = value
 
     elif field in _DB_FIELDS:
+        if field == "price":
+            value = _normalize_price(value)
         draft[field] = value[:4000]
 
     else:
