@@ -391,13 +391,12 @@ def _safe_upload_url(value, base_url=None):
         resolved = urljoin(base_url, value) if base_url else value
         parts = urlsplit(resolved)
         host = parts.hostname or "unknown-host"
-        if ":" in host and not host.startswith("["):
-            host = f"[{host}]"
         try:
-            if parts.port:
-                host = f"{host}:{parts.port}"
+            ipaddress.ip_address(host)
+            host = "<ip-host>"
         except ValueError:
-            host = "unknown-host"
+            labels = host.lower().rstrip(".").split(".")
+            host = ".".join(labels[-2:]) if len(labels) > 1 else host
 
         safe_segments = {
             "api", "file", "files", "get", "index.php", "messages",
@@ -586,6 +585,11 @@ def _upload_message_photo_once(token, photo, index):
         },
         timeout=60,
     )
+    if getattr(file_response, "history", None):
+        print(
+            f"VK DATABASE PHOTO {index}: upload redirect diagnostics: "
+            f"{_upload_redirect_diagnostics(file_response)}"
+        )
     try:
         file_response.raise_for_status()
     except requests.HTTPError as exc:
