@@ -387,7 +387,7 @@ def _upload_response_diagnostics(response):
     content_type = response.headers.get("Content-Type", "—").split(";")[0][:100]
     allow = response.headers.get("Allow", "—")[:100]
     body = response.text[:1200]
-    body = re.sub(r"https?://\S+", "<url>", body)
+    body = re.sub(r"""https?://[^\s"'<>]+""", "<url>", body)
     body = re.sub(
         r"""(?i)(["']?(?:access_token|token|hash|secret|key|signature|photo|upload_url)["']?\s*[:=]\s*["']?)([^"'&,}\s]+)""",
         r"\1<redacted>",
