@@ -389,8 +389,8 @@ def _upload_response_diagnostics(response):
     body = response.text[:1200]
     body = re.sub(r"https?://\S+", "<url>", body)
     body = re.sub(
-        r"(?i)(access_token|token|hash|secret|key|signature)=([^&\s]+)",
-        r"\1=<redacted>",
+        r"""(?i)(["']?(?:access_token|token|hash|secret|key|signature|photo|upload_url)["']?\s*[:=]\s*["']?)([^"'&,}\s]+)""",
+        r"\1<redacted>",
         body,
     )
     body = re.sub(r"\b[A-Za-z0-9_+/=-]{80,}\b", "<redacted>", body)
