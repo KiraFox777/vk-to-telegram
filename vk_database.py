@@ -531,7 +531,6 @@ def _upload_message_photo_once(token, photo, index):
         "https://api.vk.com/method/photos.getMessagesUploadServer",
         data={
             "peer_id": VK_DB_PEER_ID,
-            "group_id": int(VK_DB_GROUP_ID),
             "access_token": token,
             "v": VK_API_VERSION,
         },
@@ -574,6 +573,10 @@ def _upload_message_photo_once(token, photo, index):
     if not isinstance(upload_url, str) or not upload_url.startswith("https://"):
         raise ValueError("VK не вернул корректный HTTPS-адрес загрузки фотографии.")
 
+    print(
+        f"VK DATABASE PHOTO {index}: uploading file "
+        f"size={len(image_data)} bytes; Content-Type={content_type}"
+    )
     file_response = requests.post(
         upload_url,
         files={
@@ -643,7 +646,6 @@ def _upload_message_photo_once(token, photo, index):
             "server": server_value,
             "photo": photo_value,
             "hash": hash_value,
-            "group_id": int(VK_DB_GROUP_ID),
             "access_token": token,
             "v": VK_API_VERSION,
         },
