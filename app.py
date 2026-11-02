@@ -8,6 +8,7 @@ import re
 import html
 
 from youla_parser import parse_youla, format_youla_text
+from cian_parser import probe_cian_listing
 from address_utils import normalize_street_name
 from vk_workflow import send_prepare_message, is_vk_callback, handle_vk_callback, handle_vk_message
 from vk_database import send_database_prepare_message, is_vkdb_callback, handle_vkdb_callback, handle_vkdb_message
@@ -978,6 +979,77 @@ def telegram_webhook():
                             )
                         },
                         timeout=60
+                    )
+
+            # ==================================================
+            # CIAN: минимальная проверка доступности из Render
+            # ==================================================
+
+            elif (
+                resolved_url
+                and
+                "cian.ru"
+                in resolved_url.lower()
+            ):
+
+                print("========== CIAN PROBE ==========")
+                print("CIAN URL:", resolved_url)
+
+                try:
+                    cian_data = probe_cian_listing(resolved_url)
+
+                    report_lines = [
+                        "<b>Тест доступа к Циан из Render</b>",
+                        "",
+                        f"HTTP: <b>{cian_data['status_code']}</b>",
+                        f"Результат: <b>{html.escape(cian_data['access'])}</b>",
+                        html.escape(cian_data["reason"]),
+                    ]
+
+                    if cian_data.get("title"):
+                        report_lines.extend([
+                            "",
+                            f"Заголовок: {html.escape(cian_data['title'][:300])}",
+                        ])
+                    if cian_data.get("price"):
+                        report_lines.append(
+                            f"Цена из метаданных: {html.escape(cian_data['price'][:100])}"
+                        )
+                    if cian_data.get("description"):
+                        report_lines.append(
+                            f"Описание: {html.escape(cian_data['description'][:500])}"
+                        )
+
+                    report_lines.extend([
+                        "",
+                        f"Размер HTML: {cian_data['html_bytes']} байт",
+                        f"Тип ответа: {html.escape(cian_data['content_type'][:100])}",
+                        f"Найдено изображений в OG: {cian_data['images_count']}",
+                        "",
+                        "Это диагностический тест: объявление не сохраняется и не публикуется.",
+                    ])
+
+                    requests.post(
+                        f"https://api.telegram.org/bot{TG_BOT_TOKEN}/sendMessage",
+                        json={
+                            "chat_id": chat_id,
+                            "text": "\\n".join(report_lines),
+                            "parse_mode": "HTML",
+                            "disable_web_page_preview": True,
+                        },
+                        timeout=30,
+                    )
+                    print("CIAN PROBE RESULT:", json.dumps(cian_data, ensure_ascii=False)[:2000])
+
+                except Exception as e:
+                    print("CIAN PROBE ERROR:", repr(e))
+                    requests.post(
+                        f"https://api.telegram.org/bot{TG_BOT_TOKEN}/sendMessage",
+                        json={
+                            "chat_id": chat_id,
+                            "text": "Не удалось выполнить тестовый запрос к Циан: " + str(e)[:500],
+                        },
+                        timeout=30,
                     )
 
             # ==================================================
