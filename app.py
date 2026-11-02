@@ -517,12 +517,20 @@ def vk_callback():
         "===================="
     )
 
+    callback_object = data.get("object") if isinstance(data, dict) else None
+    if not isinstance(callback_object, dict):
+        callback_object = {}
+
+    callback_diagnostics = {
+        "type": str(data.get("type") or "")[:40] if isinstance(data, dict) else "",
+        "group_id": str(data.get("group_id") or "")[:40] if isinstance(data, dict) else "",
+        "event_id": str(data.get("event_id") or "")[:80] if isinstance(data, dict) else "",
+        "object_id": str(callback_object.get("id") or "")[:40],
+        "post_type": str(callback_object.get("post_type") or "")[:40],
+    }
     print(
-        json.dumps(
-            data,
-            ensure_ascii=False,
-            indent=2
-        )
+        "VK CALLBACK:",
+        json.dumps(callback_diagnostics, ensure_ascii=False)
     )
 
     print(
@@ -997,7 +1005,6 @@ def telegram_webhook():
 
                 try:
                     cian_data = probe_cian_listing(resolved_url)
-
                     report_lines = [
                         "<b>Тест доступа к Циан из Render</b>",
                         "",

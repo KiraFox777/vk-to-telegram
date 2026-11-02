@@ -46,8 +46,8 @@ _DB_FIELDS = {
 
 def _token():
     return (
-        os.getenv("VK_TOKEN", "").strip()
-        or os.getenv("VK_ACCESS_TOKEN", "").strip()
+        os.getenv("VK_ACCESS_TOKEN", "").strip()
+        or os.getenv("VK_TOKEN", "").strip()
     )
 
 
@@ -397,7 +397,6 @@ def _safe_upload_url(value, base_url=None):
         except ValueError:
             labels = host.lower().rstrip(".").split(".")
             host = ".".join(labels[-2:]) if len(labels) > 1 else host
-
         safe_segments = {
             "api", "file", "files", "get", "index.php", "messages",
             "method", "photos", "save", "server", "upload",
