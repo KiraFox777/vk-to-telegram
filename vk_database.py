@@ -382,6 +382,27 @@ def _validate_public_photo_url(url):
         raise ValueError("Адрес фотографии должен быть публичным.")
 
 
+def _upload_response_diagnostics(response):
+    """Возвращает безопасную краткую диагностику ответа upload-сервера."""
+    content_type = response.headers.get("Content-Type", "—").split(";")[0][:100]
+    allow = response.headers.get("Allow", "—")[:100]
+    body = response.text[:1200]
+    body = re.sub(r"""https?://[^\s"'<>]+""", "<url>", body)
+    body = re.sub(
+        r"""(?i)(["']?(?:access_token|token|hash|secret|key|signature|photo|upload_url)["']?\s*[:=]\s*["']?)([^"'&,}\s]+)""",
+        r"\1<redacted>",
+        body,
+    )
+    body = re.sub(r"\b[A-Za-z0-9_+/=-]{80,}\b", "<redacted>", body)
+    body = re.sub(r"[\r\n\t]+", " ", body)
+    body = re.sub(r"[^\x20-\x7E\u0400-\u04FF]", " ", body)
+    body = re.sub(r"\s{2,}", " ", body).strip()[:400] or "—"
+    return (
+        f"HTTP {response.status_code}; Content-Type={content_type}; "
+        f"Allow={allow}; body={body}"
+    )
+
+
 def _upload_message_photo_once(token, photo, index):
     if not isinstance(photo, str) or not photo.strip():
         raise ValueError("Пустые данные фотографии.")
@@ -450,18 +471,42 @@ def _upload_message_photo_once(token, photo, index):
         },
         timeout=30,
     )
-    upload_response.raise_for_status()
-    upload_payload = upload_response.json()
+    try:
+        upload_response.raise_for_status()
+    except requests.HTTPError as exc:
+        print(
+            f"VK DATABASE PHOTO {index}: ошибка получения upload URL: "
+            f"{_upload_response_diagnostics(upload_response)}"
+        )
+        raise ValueError(
+            f"photos.getMessagesUploadServer вернул HTTP {upload_response.status_code}."
+        ) from exc
+
+    try:
+        upload_payload = upload_response.json()
+    except ValueError as exc:
+        print(
+            f"VK DATABASE PHOTO {index}: некорректный JSON upload API: "
+            f"{_upload_response_diagnostics(upload_response)}"
+        )
+        raise ValueError("VK вернул некорректный JSON при запросе upload URL.") from exc
+
+    if not isinstance(upload_payload, dict):
+        raise ValueError("VK вернул неожиданный формат ответа upload API.")
 
     if "error" in upload_payload:
         error = upload_payload["error"]
-        raise ValueError(
-            f"photos.getMessagesUploadServer: {error.get('error_msg', 'ошибка VK API')}"
-        )
+        if isinstance(error, dict):
+            raise ValueError(
+                f"photos.getMessagesUploadServer: "
+                f"{error.get('error_msg', 'ошибка VK API')}"
+            )
+        raise ValueError("photos.getMessagesUploadServer: некорректный объект ошибки VK.")
 
-    upload_url = upload_payload.get("response", {}).get("upload_url")
-    if not upload_url:
-        raise ValueError("VK не вернул адрес загрузки фотографии.")
+    upload_data = upload_payload.get("response")
+    upload_url = upload_data.get("upload_url") if isinstance(upload_data, dict) else None
+    if not isinstance(upload_url, str) or not upload_url.startswith("https://"):
+        raise ValueError("VK не вернул корректный HTTPS-адрес загрузки фотографии.")
 
     file_response = requests.post(
         upload_url,
@@ -474,21 +519,59 @@ def _upload_message_photo_once(token, photo, index):
         },
         timeout=60,
     )
-    file_response.raise_for_status()
-    file_payload = file_response.json()
+    try:
+        file_response.raise_for_status()
+    except requests.HTTPError as exc:
+        print(
+            f"VK DATABASE PHOTO {index}: upload endpoint отклонил файл: "
+            f"{_upload_response_diagnostics(file_response)}"
+        )
+        raise ValueError(
+            f"Сервер загрузки VK вернул HTTP {file_response.status_code}."
+        ) from exc
+
+    try:
+        file_payload = file_response.json()
+    except ValueError as exc:
+        print(
+            f"VK DATABASE PHOTO {index}: некорректный JSON upload endpoint: "
+            f"{_upload_response_diagnostics(file_response)}"
+        )
+        raise ValueError("Сервер загрузки VK вернул некорректный JSON.") from exc
+
+    if not isinstance(file_payload, dict):
+        raise ValueError("Сервер загрузки VK вернул неожиданный формат ответа.")
 
     if file_payload.get("error"):
         raise ValueError("Ошибка загрузки файла на сервер VK.")
 
-    if not all(key in file_payload for key in ("server", "photo", "hash")):
-        raise ValueError("VK вернул неполные данные загруженной фотографии.")
+    server_value = file_payload.get("server")
+    photo_value = file_payload.get("photo")
+    hash_value = file_payload.get("hash")
+    if (
+        isinstance(server_value, bool)
+        or not isinstance(server_value, (int, str))
+        or not str(server_value).strip()
+        or not isinstance(photo_value, str)
+        or not photo_value.strip()
+        or not isinstance(hash_value, str)
+        or not hash_value.strip()
+    ):
+        print(
+            f"VK DATABASE PHOTO {index}: неполный ответ upload endpoint: "
+            f"{_upload_response_diagnostics(file_response)}"
+        )
+        raise ValueError(
+            "VK вернул неполные или пустые данные фотографии "
+            "(server/photo/hash); вызов photos.saveMessagesPhoto отменён."
+        )
 
     save_response = requests.post(
         "https://api.vk.com/method/photos.saveMessagesPhoto",
         data={
-            "server": file_payload["server"],
-            "photo": file_payload["photo"],
-            "hash": file_payload["hash"],
+            "server": server_value,
+            "photo": photo_value,
+            "hash": hash_value,
             "group_id": int(VK_DB_GROUP_ID),
             "access_token": token,
             "v": VK_API_VERSION,
