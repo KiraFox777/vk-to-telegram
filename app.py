@@ -8,7 +8,7 @@ import re
 import html
 
 from youla_parser import parse_youla, format_youla_text
-from cian_parser import probe_cian_listing
+from cian_parser import probe_cian_listing, crop_cian_photo
 from address_utils import normalize_street_name
 from vk_workflow import send_prepare_message, is_vk_callback, handle_vk_callback, handle_vk_message
 from vk_database import send_database_prepare_message, is_vkdb_callback, handle_vkdb_callback, handle_vkdb_message
@@ -995,75 +995,155 @@ def telegram_webhook():
 
             elif (
                 resolved_url
-                and
-                "cian.ru"
-                in resolved_url.lower()
+                and re.search(
+                    r"^https://(?:[a-z0-9-]+\.)*cian\.ru(?:/|$)",
+                    resolved_url,
+                    re.IGNORECASE
+                )
             ):
 
-                print("========== CIAN PROBE ==========")
+                print("========== CIAN ==========")
+                print("ORIGINAL URL:", original_url)
                 print("CIAN URL:", resolved_url)
 
                 try:
-                    cian_data = probe_cian_listing(resolved_url)
+                    result = probe_cian_listing(resolved_url)
+
                     report_lines = [
-                        "<b>Тест доступа к Циан из Render</b>",
-                        "",
-                        f"HTTP: <b>{cian_data['status_code']}</b>",
-                        f"Результат: <b>{html.escape(cian_data['access'])}</b>",
-                        html.escape(cian_data["reason"]),
+                        "\u0414\u0438\u0430\u0433\u043d\u043e\u0441\u0442\u0438\u043a\u0430 \u043e\u0431\u044a\u044f\u0432\u043b\u0435\u043d\u0438\u044f \u0426\u0438\u0430\u043d",
+                        f"\u0414\u043e\u0441\u0442\u0443\u043f: {result.get('access', 'unknown')}",
+                        f"HTTP: {result.get('status_code', '')}",
+                        f"\u0417\u0430\u0433\u043e\u043b\u043e\u0432\u043e\u043a: {result.get('title') or '\u043d\u0435 \u043d\u0430\u0439\u0434\u0435\u043d'}",
+                        f"\u0426\u0435\u043d\u0430: {result.get('price') or '\u043d\u0435 \u043d\u0430\u0439\u0434\u0435\u043d\u0430'}",
+                        f"\u0410\u0434\u0440\u0435\u0441: {result.get('address') or '\u043d\u0435 \u043d\u0430\u0439\u0434\u0435\u043d'}",
+                        f"\u0424\u043e\u0442\u043e\u0433\u0440\u0430\u0444\u0438\u0439: {result.get('images_count', 0)}",
+                        f"\u041e\u043f\u0438\u0441\u0430\u043d\u0438\u0435: {result.get('description') or '\u043d\u0435 \u043d\u0430\u0439\u0434\u0435\u043d\u043e'}",
+                        f"\u041f\u0440\u0438\u0447\u0438\u043d\u0430: {result.get('reason') or '\u043d\u0435\u0442'}",
                     ]
 
-                    if cian_data.get("title"):
-                        report_lines.extend([
-                            "",
-                            f"Заголовок: {html.escape(cian_data['title'][:300])}",
-                        ])
-                    if cian_data.get("price"):
-                        report_lines.append(
-                            f"Цена из метаданных: {html.escape(cian_data['price'][:100])}"
-                        )
-                    if cian_data.get("description"):
-                        report_lines.append(
-                            f"Описание: {html.escape(cian_data['description'][:500])}"
-                        )
+                    report = "\n".join(report_lines)
 
-                    report_lines.extend([
-                        "",
-                        f"Размер HTML: {cian_data['html_bytes']} байт",
-                        f"Тип ответа: {html.escape(cian_data['content_type'][:100])}",
-                        f"Найдено изображений в OG: {cian_data['images_count']}",
-                        "",
-                        "Это диагностический тест: объявление не сохраняется и не публикуется.",
-                    ])
-
-                    requests.post(
+                    r = requests.post(
                         f"https://api.telegram.org/bot{TG_BOT_TOKEN}/sendMessage",
                         json={
                             "chat_id": chat_id,
-                            "text": "\\n".join(report_lines),
-                            "parse_mode": "HTML",
-                            "disable_web_page_preview": True,
+                            "text": report[:4096]
                         },
-                        timeout=30,
+                        timeout=30
                     )
-                    print("CIAN PROBE RESULT:", json.dumps(cian_data, ensure_ascii=False)[:2000])
+
+                    print("CIAN RESULT:", result)
+                    print("CIAN TELEGRAM:", r.status_code)
+                    # Download, crop and send Cian photos.
+                    image_urls = result.get("image_urls") or []
+                    cropped_photos = []
+
+                    for photo_index, photo_url in enumerate(image_urls):
+                        try:
+                            photo_response = requests.get(
+                                photo_url,
+                                timeout=(5, 20),
+                                headers={"User-Agent": "Mozilla/5.0"}
+                            )
+                            photo_response.raise_for_status()
+
+                            content_type = photo_response.headers.get(
+                                "Content-Type", ""
+                            ).lower()
+
+                            if not content_type.startswith("image/"):
+                                raise ValueError(
+                                    f"URL returned non-image content: {content_type}"
+                                )
+
+                            cropped_bytes = crop_cian_photo(
+                                photo_response.content
+                            )
+                            cropped_photos.append(cropped_bytes)
+
+                            print(
+                                f"CIAN PHOTO {photo_index + 1}: "
+                                f"downloaded and cropped"
+                            )
+
+                        except Exception as photo_error:
+                            print(
+                                f"CIAN PHOTO {photo_index + 1} ERROR:",
+                                repr(photo_error)
+                            )
+
+                    for batch_start in range(0, len(cropped_photos), 10):
+                        photo_batch = cropped_photos[batch_start:batch_start + 10]
+
+                        try:
+                            if len(photo_batch) == 1:
+                                photo_result = requests.post(
+                                    f"https://api.telegram.org/bot{TG_BOT_TOKEN}/sendPhoto",
+                                    data={"chat_id": chat_id},
+                                    files={
+                                        "photo": (
+                                            f"cian_photo_{batch_start + 1}.jpg",
+                                            photo_batch[0],
+                                            "image/jpeg"
+                                        )
+                                    },
+                                    timeout=120
+                                )
+                            else:
+                                media = []
+                                files = []
+
+                                for batch_index, photo_bytes in enumerate(photo_batch):
+                                    attach_name = f"photo{batch_index}"
+
+                                    media.append({
+                                        "type": "photo",
+                                        "media": f"attach://{attach_name}"
+                                    })
+
+                                    files.append((
+                                        attach_name,
+                                        (
+                                            f"cian_photo_{batch_start + batch_index + 1}.jpg",
+                                            photo_bytes,
+                                            "image/jpeg"
+                                        )
+                                    ))
+
+                                photo_result = requests.post(
+                                    f"https://api.telegram.org/bot{TG_BOT_TOKEN}/sendMediaGroup",
+                                    data={
+                                        "chat_id": chat_id,
+                                        "media": json.dumps(media)
+                                    },
+                                    files=files,
+                                    timeout=120
+                                )
+
+                            print(
+                                "CIAN PHOTO SEND:",
+                                photo_result.status_code,
+                                photo_result.text[:500]
+                            )
+
+                        except Exception as send_error:
+                            print("CIAN PHOTO SEND ERROR:", repr(send_error))
 
                 except Exception as e:
-                    print("CIAN PROBE ERROR:", repr(e))
-                    requests.post(
+                    print("CIAN ERROR:", repr(e))
+
+                    r = requests.post(
                         f"https://api.telegram.org/bot{TG_BOT_TOKEN}/sendMessage",
                         json={
                             "chat_id": chat_id,
-                            "text": "Не удалось выполнить тестовый запрос к Циан: " + str(e)[:500],
+                            "text": f"Cian check failed: {str(e)[:500]}"
                         },
-                        timeout=30,
+                        timeout=30
                     )
 
-                # Подтверждаем Telegram update, чтобы он не присылал
-                # одно и то же сообщение повторно при ошибке в webhook.
+                # ???????????? ????????? Telegram update.
                 return jsonify({"ok": True})
 
-            # ==================================================
             # AVITO
             # ==================================================
 
