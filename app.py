@@ -1256,7 +1256,25 @@ def cian_worker_fail(job_id):
     if not worker_authorized():
         return jsonify({"status": "error", "message": "Unauthorized"}), 401
     payload = request.get_json(silent=True) or {}
-    fail_cian(job_id, payload.get("error", "Unknown error"))
+    error = str(payload.get("error", "Unknown error"))[:1000]
+    job = get_cian_job(job_id)
+    fail_cian(job_id, error)
+    if job:
+        try:
+            requests.post(
+                f"https://api.telegram.org/bot{TG_BOT_TOKEN}/sendMessage",
+                json={
+                    "chat_id": job["chat_id"],
+                    "text": (
+                        "Не удалось обработать объявление Циан локальным парсером. "
+                        "Проверь окно Chrome и журнал cian_worker.log.\n"
+                        f"Причина: {error[:700]}"
+                    ),
+                },
+                timeout=30,
+            )
+        except Exception:
+            app.logger.exception("Failed to notify Telegram about Cian worker error")
     return jsonify({"status": "ok"})
 
 
