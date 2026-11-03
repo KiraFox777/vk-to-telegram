@@ -21,11 +21,12 @@ try:
 except (AttributeError, OSError):
     pass
 
-# ВАЖНО: очередь находится в основном web-сервисе, поэтому Worker опрашивает
-# основной URL, а не отдельный Render worker-service с другой памятью процесса.
+# ВАЖНО: по логам Telegram webhook и /worker/claim работают на
+# vk-to-telegram-1.onrender.com. Worker должен обращаться к тому же
+# экземпляру приложения, где webhook помещает задания в очередь.
 RENDER_URL = os.getenv(
     "CIAN_RENDER_SERVICE_URL",
-    "https://vk-to-telegram.onrender.com",
+    "https://vk-to-telegram-1.onrender.com",
 ).rstrip("/")
 WORKER_SECRET = os.getenv("LOCAL_SERVER_SECRET", "").strip()
 POLL_SECONDS = int(os.getenv("CIAN_WORKER_POLL_SECONDS", "10"))
