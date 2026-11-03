@@ -728,7 +728,7 @@ def telegram_webhook():
                 # Cian URL is deliberately NOT resolved from Render:
                 # even a redirect-following GET can trigger Cian anti-bot checks.
                 parsed_original = re.match(
-                    r"^https://(?:[a-z0-9-]+\\.)*cian\\.ru(?:/|$)",
+                    r"^https://(?:[a-z0-9-]+\.)*cian\.ru(?:/|$)",
                     original_url,
                     re.IGNORECASE,
                 )
@@ -1003,7 +1003,7 @@ def telegram_webhook():
             elif (
                 resolved_url
                 and re.search(
-                    r"^https://(?:[a-z0-9-]+\\.)*cian\\.ru(?:/|$)",
+                    r"^https://(?:[a-z0-9-]+\.)*cian\.ru(?:/|$)",
                     resolved_url,
                     re.IGNORECASE,
                 )
@@ -1206,31 +1206,43 @@ def cian_worker_complete(job_id):
 
         for batch_start in range(0, len(photos), 10):
             batch = photos[batch_start:batch_start + 10]
-            media = []
-            files = []
-            for index, encoded in enumerate(batch):
-                file_key = f"cian_photo_{index}"
-                photo = BytesIO(base64.b64decode(encoded))
-                photo.name = f"cian_photo_{batch_start + index + 1}.jpg"
-                files.append((file_key, (photo.name, photo, "image/jpeg")))
-                media.append({"type": "photo", "media": f"attach://{file_key}"})
 
-            photo_response = requests.post(
-                f"https://api.telegram.org/bot{TG_BOT_TOKEN}/sendMediaGroup",
-                data={
-                    "chat_id": job["chat_id"],
-                    "media": json.dumps(media),
-                },
-                files=files,
-                timeout=120,
-            )
+            if len(batch) == 1:
+                photo = BytesIO(base64.b64decode(batch[0]))
+                photo.name = f"cian_photo_{batch_start + 1}.jpg"
+                photo_response = requests.post(
+                    f"https://api.telegram.org/bot{TG_BOT_TOKEN}/sendPhoto",
+                    data={"chat_id": job["chat_id"]},
+                    files={"photo": (photo.name, photo, "image/jpeg")},
+                    timeout=120,
+                )
+            else:
+                media = []
+                files = []
+                for index, encoded in enumerate(batch):
+                    file_key = f"cian_photo_{index}"
+                    photo = BytesIO(base64.b64decode(encoded))
+                    photo.name = f"cian_photo_{batch_start + index + 1}.jpg"
+                    files.append((file_key, (photo.name, photo, "image/jpeg")))
+                    media.append({"type": "photo", "media": f"attach://{file_key}"})
+
+                photo_response = requests.post(
+                    f"https://api.telegram.org/bot{TG_BOT_TOKEN}/sendMediaGroup",
+                    data={
+                        "chat_id": job["chat_id"],
+                        "media": json.dumps(media),
+                    },
+                    files=files,
+                    timeout=120,
+                )
+
             if not photo_response.ok:
                 app.logger.error(
-                    "Cian Telegram photo album failed: HTTP %s; response=%s",
+                    "Cian Telegram photo upload failed: HTTP %s; response=%s",
                     photo_response.status_code,
                     photo_response.text[:1000],
                 )
-                return jsonify({"status": "error", "message": "Telegram photo album failed"}), 502
+                return jsonify({"status": "error", "message": "Telegram photo upload failed"}), 502
 
         complete_cian(job_id, {"sent": True, "photos": len(photos)})
         return jsonify({"status": "ok"})
