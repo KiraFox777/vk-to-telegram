@@ -1,9 +1,12 @@
-﻿"""Минимальная диагностика доступности публичной страницы объявления Циан.
+"""Минимальная диагностика доступности публичной страницы объявления Циан.
 
 Этот модуль делает один обычный HTTP GET без cookies, прокси, браузерной
 эмуляции и обхода CAPTCHA. Он нужен только для теста доступности из Render.
 """
 from __future__ import annotations
+import re
+
+from types import SimpleNamespace
 
 import json
 from io import BytesIO
@@ -14,6 +17,7 @@ from urllib.parse import urljoin, urlparse
 
 import requests
 from bs4 import BeautifulSoup
+from youla_parser import get_district_by_address
 
 
 CIAN_HOSTS = {"cian.ru", "www.cian.ru"}
@@ -76,12 +80,34 @@ def _walk_jsonld(value: Any, found: dict[str, str]) -> None:
     for key, target in (
         ("name", "title"),
         ("description", "description"),
-        ("price", "price"),
     ):
         item = value.get(key)
         if item not in (None, "") and not found.get(target):
             if isinstance(item, (str, int, float)):
                 found[target] = str(item).strip()
+
+    def extract_offer_price(offer: Any) -> str:
+        if isinstance(offer, list):
+            for item in offer:
+                price = extract_offer_price(item)
+                if price:
+                    return price
+            return ""
+
+        if not isinstance(offer, dict):
+            return ""
+
+        for key in ("price", "lowPrice", "highPrice"):
+            item = offer.get(key)
+            if item not in (None, "") and isinstance(item, (str, int, float)):
+                return str(item).strip()
+
+        return extract_offer_price(offer.get("offers"))
+
+    if not found.get("price"):
+        price = extract_offer_price(value.get("offers"))
+        if price:
+            found["price"] = price
 
     address = value.get("address")
     if isinstance(address, str) and address and not found.get("address"):
@@ -106,7 +132,6 @@ def _walk_jsonld(value: Any, found: dict[str, str]) -> None:
         else:
             found["image_count"] = "1"
 
-    _walk_jsonld(value.get("offers"), found)
     _walk_jsonld(value.get("@graph"), found)
     _walk_jsonld(value.get("item"), found)
 
@@ -275,6 +300,32 @@ def probe_cian_listing(url: str) -> dict[str, Any]:
         allow_redirects=True,
     )
 
+    return _parse_cian_response(url, response)
+
+
+def parse_cian_html(
+    html: str | bytes,
+    url: str,
+    status_code: int = 200,
+    content_type: str = "text/html; charset=utf-8",
+) -> dict[str, Any]:
+    """Разбирает готовый HTML, полученный непосредственно через Playwright."""
+    url = str(url or "").strip()
+    if not _is_cian_url(url):
+        raise ValueError("Нужна HTTPS-ссылка на cian.ru")
+
+    raw_html = html.encode("utf-8") if isinstance(html, str) else bytes(html)
+    response = SimpleNamespace(
+        url=url,
+        status_code=int(status_code),
+        headers={"Content-Type": content_type},
+        content=raw_html,
+        text=raw_html.decode("utf-8", errors="replace"),
+    )
+    return _parse_cian_response(url, response)
+
+
+def _parse_cian_response(url: str, response) -> dict[str, Any]:
     content_type = response.headers.get("Content-Type", "")
     result: dict[str, Any] = {
         "source": "cian",
@@ -287,6 +338,15 @@ def probe_cian_listing(url: str) -> dict[str, Any]:
         "description": "",
         "price": "",
         "address": "",
+        "district": "",
+        "phone": "",
+        "rooms": "",
+        "area": "",
+        "floor": "",
+        "floors": "",
+        "deposit": "",
+        "prepayment": "",
+        "utilities": "",
         "images_count": 0,
         "image_urls": [],
         "access": "http_error",
@@ -298,6 +358,80 @@ def probe_cian_listing(url: str) -> dict[str, Any]:
         return result
 
     soup = BeautifulSoup(response.text, "html.parser")
+
+    page_text = soup.get_text(" ", strip=True)
+
+    financial_labels = {
+        "utilities": "\u041e\u043f\u043b\u0430\u0442\u0430 \u0416\u041a\u0425",
+        "deposit": "\u0417\u0430\u043b\u043e\u0433",
+        "prepayment": "\u041f\u0440\u0435\u0434\u043e\u043f\u043b\u0430\u0442\u0430",
+    }
+    for field, label in financial_labels.items():
+        label_node = soup.find(string=lambda value: value and value.strip() == label)
+        if not label_node or not label_node.parent.parent:
+            continue
+        block_text = label_node.parent.parent.get_text(" ", strip=True)
+        if block_text.startswith(label):
+            result[field] = block_text[len(label):].strip()
+
+
+    rooms_match = re.search(
+        r"(\d+)\s*[-\u2011]?\s*\u043a\u043e\u043c\u043d(?:\.|\u0430\u0442\u043d)",
+        page_text,
+        re.IGNORECASE,
+    )
+    if rooms_match:
+        result["rooms"] = rooms_match.group(1)
+
+    area_match = re.search(
+        r"\u041e\u0431\u0449\u0430\u044f \u043f\u043b\u043e\u0449\u0430\u0434\u044c\s*([\d.,]+)\s*(?:\u043c\u00b2|\u043c2)",
+        page_text,
+        re.IGNORECASE,
+    )
+    if area_match:
+        result["area"] = area_match.group(1).replace(",", ".")
+
+    floor_match = re.search(
+        r"\u042d\u0442\u0430\u0436\s*(\d+)\s*\u0438\u0437\s*(\d+)",
+        page_text,
+        re.IGNORECASE,
+    )
+    if floor_match:
+        result["floor"] = floor_match.group(1)
+        result["floors"] = floor_match.group(2)
+
+    phone_match = re.search(
+        r'"offerPhone"\s*:\s*"(\+?[\d\s()-]{10,})"',
+        response.text,
+    )
+    if phone_match:
+        phone_digits = re.sub(r"\D", "", phone_match.group(1))
+        if len(phone_digits) == 11:
+            result["phone"] = "+" + phone_digits
+
+    if response.status_code == 200:
+        visible_text = soup.get_text(" ", strip=True).lower()
+        page_title = soup.title.get_text(" ", strip=True).lower() if soup.title else ""
+        challenge_text = visible_text + " " + page_title
+
+        challenge_markers = (
+            "captcha",
+            "\u043a\u0430\u043f\u0447\u0430",
+            "\u044f \u043d\u0435 \u0440\u043e\u0431\u043e\u0442",
+            "\u043d\u0435 \u0440\u043e\u0431\u043e\u0442",
+            "\u043f\u043e\u0434\u0442\u0432\u0435\u0440\u0434\u0438\u0442\u0435, \u0447\u0442\u043e \u0432\u044b \u043d\u0435 \u0440\u043e\u0431\u043e\u0442",
+            "\u043f\u0440\u043e\u0432\u0435\u0440\u043a\u0430 \u0431\u0435\u0437\u043e\u043f\u0430\u0441\u043d\u043e\u0441\u0442\u0438",
+            "\u0434\u043e\u0441\u0442\u0443\u043f \u043e\u0433\u0440\u0430\u043d\u0438\u0447\u0435\u043d",
+            "unusual traffic",
+            "checking your browser",
+            "verify you are human",
+        )
+
+        if any(marker in challenge_text for marker in challenge_markers):
+            result["access"] = "challenge"
+            result["reason"] = "CAPTCHA or access challenge detected"
+            return result
+
     result["title"] = (
         _first_meta(soup, ("property", "og:title"))
         or _first_meta(soup, ("name", "twitter:title"))
@@ -307,10 +441,27 @@ def probe_cian_listing(url: str) -> dict[str, Any]:
         _first_meta(soup, ("property", "og:description"))
         or _first_meta(soup, ("name", "description"))
     )
+    title_price_source = (
+        _first_meta(soup, ("property", "og:title"))
+        or _first_meta(soup, ("name", "twitter:title"))
+    )
+    title_price_match = re.search(
+        r"(\d[\d\s\u00a0\u202f]*)\s*(?:\u20bd|\u0440\u0443\u0431)",
+        title_price_source,
+        re.IGNORECASE,
+    )
+    title_has_currency = (
+        "\u20bd" in title_price_source
+        or "\u0440\u0443\u0431" in title_price_source.lower()
+    )
     result["price"] = (
-        _first_meta(soup, ("property", "product:price:amount"))
-        or _first_meta(soup, ("property", "og:price:amount"))
-        or _first_meta(soup, ("itemprop", "price"))
+        re.sub(r"\s+", "", title_price_match.group(1))
+        if title_price_match
+        else (
+            _first_meta(soup, ("property", "product:price:amount"))
+            or _first_meta(soup, ("property", "og:price:amount"))
+            or _first_meta(soup, ("itemprop", "price"))
+        )
     )
     result["images_count"] = len(
         soup.find_all("meta", attrs={"property": "og:image"})
@@ -338,6 +489,8 @@ def probe_cian_listing(url: str) -> dict[str, Any]:
     if not result["address"]:
         result["address"] = _address_from_text(result["description"])
 
+    result["district"] = get_district_by_address(result["address"])
+
     # Legacy comment replaced with ASCII text.
     # Legacy comment replaced with ASCII text.
     structured_count = int(structured.get("image_count") or 0)
@@ -364,28 +517,14 @@ def probe_cian_listing(url: str) -> dict[str, Any]:
     else:
         result["images_count"] = 0
 
-    visible_text = soup.get_text(" ", strip=True).lower()
-    challenge_markers = (
-        "captcha",
-        "подтвердите, что вы не робот",
-        "проверка безопасности",
-        "доступ ограничен",
-        "unusual traffic",
-        "checking your browser",
-        "verify you are human",
-    )
-
     if response.status_code in (403, 429):
         result["access"] = "blocked"
-        result["reason"] = f"Сайт ответил HTTP {response.status_code}"
-    elif any(marker in visible_text for marker in challenge_markers):
-        result["access"] = "challenge"
-        result["reason"] = "В ответе обнаружены признаки проверки/ограничения доступа"
+        result["reason"] = f"\u0421\u0430\u0439\u0442 \u043e\u0442\u0432\u0435\u0442\u0438\u043b HTTP {response.status_code}"
     elif response.status_code == 200:
         result["access"] = "ok"
-        result["reason"] = "HTTP 200: HTML-страница получена"
+        result["reason"] = "HTTP 200: HTML-\u0441\u0442\u0440\u0430\u043d\u0438\u0446\u0430 \u043f\u043e\u043b\u0443\u0447\u0435\u043d\u0430"
     else:
         result["access"] = "http_error"
-        result["reason"] = f"Неожиданный HTTP-статус: {response.status_code}"
+        result["reason"] = f"\u041d\u0435\u043e\u0436\u0438\u0434\u0430\u043d\u043d\u044b\u0439 HTTP-\u0441\u0442\u0430\u0442\u0443\u0441: {response.status_code}"
 
     return result

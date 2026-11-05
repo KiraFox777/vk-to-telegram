@@ -518,12 +518,21 @@ def vk_callback():
         "===================="
     )
 
+    callback_object = data.get("object") if isinstance(data, dict) else None
+    if not isinstance(callback_object, dict):
+        callback_object = {}
+
+    callback_diagnostics = {
+        "type": str(data.get("type") or "")[:40] if isinstance(data, dict) else "",
+        "group_id": str(data.get("group_id") or "")[:40] if isinstance(data, dict) else "",
+        "event_id": str(data.get("event_id") or "")[:80] if isinstance(data, dict) else "",
+        "object_id": str(callback_object.get("id") or "")[:40],
+        "post_type": str(callback_object.get("post_type") or "")[:40],
+    }
+
     print(
-        json.dumps(
-            data,
-            ensure_ascii=False,
-            indent=2
-        )
+        "VK CALLBACK:",
+        json.dumps(callback_diagnostics, ensure_ascii=False)
     )
 
     print(
@@ -630,11 +639,6 @@ def telegram_webhook():
             indent=2
         )
     )
-
-    print(
-        "=============================="
-    )
-
     if not data:
         return jsonify({
             "ok": True
@@ -1124,6 +1128,37 @@ def telegram_webhook():
                         except Exception as send_error:
                             print("CIAN PHOTO SEND ERROR:", repr(send_error))
 
+                    telegram_result = {}
+                    if r.ok:
+                        try:
+                            telegram_result = r.json()
+                        except ValueError:
+                            pass
+
+                    if r.ok and telegram_result.get("ok"):
+                        result["url"] = resolved_url
+                        result["total_floors"] = result.get("floors") or result.get("total_floors") or ""
+                        result["owner_phone"] = result.get("owner_phone") or ""
+                        result["phone"] = result.get("phone") or ""
+                        result["photos"] = [
+                            base64.b64encode(photo).decode("ascii")
+                            for photo in cropped_photos[:10]
+                        ]
+
+                        try:
+                            prepare_response = send_prepare_message(TG_BOT_TOKEN, chat_id, result)
+                            if not prepare_response.ok:
+                                print("CIAN VK PREPARE FAILED:", prepare_response.status_code, prepare_response.text[:500])
+                        except Exception as prepare_error:
+                            print("CIAN VK PREPARE ERROR:", repr(prepare_error))
+
+                        try:
+                            database_response = send_database_prepare_message(TG_BOT_TOKEN, chat_id, result)
+                            if not database_response.ok:
+                                print("CIAN DATABASE PREPARE FAILED:", database_response.status_code, database_response.text[:500])
+                        except Exception as database_error:
+                            print("CIAN DATABASE PREPARE ERROR:", repr(database_error))
+
                 except Exception as e:
                     print("CIAN ERROR:", repr(e))
 
@@ -1278,6 +1313,27 @@ def worker_complete(job_id):
     payload = request.get_json(silent=True) or {}
     result = payload.get("result") or {}
 
+    if result.get("diagnostic_only"):
+        diagnostic_text = (
+            "⚠️ Не удалось получить данные объявления.\n"
+            f"Причина: {result.get('reason') or 'Неизвестная ошибка'}\n"
+            f"Доступ: {result.get('access') or 'не определён'}\n"
+            f"Ссылка: {result.get('url') or job.get('url') or ''}"
+        )
+        try:
+            diagnostic_response = requests.post(
+                f"https://api.telegram.org/bot{TG_BOT_TOKEN}/sendMessage",
+                json={"chat_id": job["chat_id"], "text": diagnostic_text},
+                timeout=30,
+            )
+            if not diagnostic_response.ok:
+                return jsonify({"status": "error", "message": "Diagnostic send failed"}), 502
+            complete(job_id, {"sent": True, "diagnostic": True})
+            return jsonify({"status": "ok", "diagnostic": True})
+        except Exception as diagnostic_error:
+            app.logger.exception("Diagnostic notification failed")
+            return jsonify({"status": "error", "message": str(diagnostic_error)[:500]}), 500
+
     parts = []
     if result.get("title"):
         parts.append("<b>" + html.escape(str(result["title"])) + "</b>")
@@ -1293,12 +1349,23 @@ def worker_complete(job_id):
     if result.get("district"):
         parts.append(f"🏘 Район: {html.escape(str(result['district']))}")
 
-    for key, label in (
+    source = str(result.get("source") or "").lower()
+    financial_fields = [
         ("area", "Общая площадь"),
         ("floor", "Этаж"),
         ("total_floors", "Этажность дома"),
-        ("deposit", "Предоплата"),
-    ):
+    ]
+    if source == "cian":
+        financial_fields.extend([
+            ("deposit", "Залог"),
+            ("prepayment", "Предоплата"),
+            ("utilities", "Оплата ЖКХ"),
+            ("phone", "Телефон"),
+        ])
+    else:
+        financial_fields.append(("deposit", "Предоплата"))
+
+    for key, label in financial_fields:
         value = str(result.get(key) or "").strip()
         if value:
             parts.append(f"{label}: {html.escape(value)}")
@@ -1324,9 +1391,10 @@ def worker_complete(job_id):
         parts.append("\n" + html.escape(str(result["description"])))
 
     url = result.get("url") or job["url"]
+    source_label = "Циан" if source == "cian" else "Авито"
     parts.append(
         f'\n🔗 <a href="{html.escape(str(url), quote=True)}">'
-        'Открыть объявление на Авито</a>'
+        f'Открыть объявление на {source_label}</a>'
     )
     answer = "\n".join(parts)
     photos = result.get("photos") or []
@@ -1418,7 +1486,7 @@ def worker_enqueue():
     payload = request.get_json(silent=True) or {}
     url = str(payload.get("url", "")).strip()
     chat_id = payload.get("chat_id")
-    if not url.startswith(("https://www.avito.ru/", "https://avito.ru/")) or not chat_id:
+    if not url.startswith(("https://www.avito.ru/", "https://avito.ru/", "https://www.cian.ru/", "https://cian.ru/")) or not chat_id:
         return jsonify({"status": "error", "message": "Invalid url or chat_id"}), 400
     job_id = enqueue(url, chat_id)
     return jsonify({"status": "ok", "job_id": job_id}), 202

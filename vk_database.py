@@ -37,9 +37,12 @@ _DB_FIELDS = {
     "area": "Общая площадь",
     "floor": "Этаж",
     "total_floors": "Этажность дома",
-    "deposit": "Предоплата",
+    "deposit": "Залог",
+    "prepayment": "Предоплата",
+    "utilities": "Коммунальные платежи",
     "description": "Описание",
     "url": "Ссылка на объявление",
+    "phone": "Телефон в объявлении",
     "owner_phone": "Телефон собственника",
 }
 
@@ -130,9 +133,12 @@ def _create_database_draft(chat_id, result):
         "floor": str(result.get("floor") or "").strip(),
         "total_floors": str(result.get("total_floors") or "").strip(),
         "deposit": str(result.get("deposit") or "").strip(),
+        "prepayment": str(result.get("prepayment") or "").strip(),
+        "utilities": str(result.get("utilities") or "").strip(),
         "description": str(result.get("description") or "").strip(),
         "url": str(result.get("url") or "").strip(),
-        "owner_phone": "",
+        "phone": str(result.get("phone") or "").strip(),
+        "owner_phone": str(result.get("owner_phone") or "").strip(),
         "characteristics": characteristics,
         "photos": _photos_list(result.get("photos")),
         "source": str(result.get("source") or result.get("url") or "").strip(),
@@ -282,7 +288,9 @@ def _render_database_listing(draft):
         ("area", "Общая площадь"),
         ("floor", "Этаж"),
         ("total_floors", "Этажность дома"),
-        ("deposit", "Предоплата"),
+        ("deposit", "Залог"),
+        ("prepayment", "Предоплата"),
+        ("utilities", "Коммунальные платежи"),
     ):
         value = str(draft.get(key) or "").strip()
         if key == "rooms":
@@ -305,6 +313,10 @@ def _render_database_listing(draft):
     description = str(draft.get("description") or "").strip()
     if description:
         lines.extend(["", "Описание:", description])
+
+    listing_phone = str(draft.get("phone") or "").strip()
+    if listing_phone:
+        lines.extend(["", f"Телефон в объявлении: {listing_phone}"])
 
     owner_phone = str(draft.get("owner_phone") or "").strip()
     if owner_phone:
