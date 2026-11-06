@@ -12,6 +12,7 @@ from dotenv import load_dotenv
 from avito_parser import parse_avito
 from avito_parser_playwright import fetch_cian_page
 from cian_parser import crop_cian_photo, parse_cian_html
+from worker_config import resolve_render_url
 
 load_dotenv()
 
@@ -20,10 +21,10 @@ for stream in (sys.stdout, sys.stderr):
     if callable(reconfigure):
         reconfigure(encoding="utf-8", errors="backslashreplace")
 
-RENDER_URL = os.getenv(
-    "RENDER_SERVICE_URL",
-    "https://vk-to-telegram-1.onrender.com",
-).rstrip("/")
+try:
+    RENDER_URL = resolve_render_url()
+except ValueError as exc:
+    raise SystemExit(str(exc)) from exc
 WORKER_SECRET = os.getenv("LOCAL_SERVER_SECRET", "").strip()
 POLL_SECONDS = max(1, int(os.getenv("AVITO_WORKER_POLL_SECONDS", "10")))
 MAX_PHOTOS = 10
@@ -66,6 +67,8 @@ def post(path, payload=None):
         data = response.json()
     except ValueError as exc:
         raise RuntimeError(f"Render вернул не JSON для {path}") from exc
+    if not isinstance(data, dict):
+        raise RuntimeError(f"Render вернул неожиданный JSON для {path}")
     if data.get("status") != "ok":
         raise RuntimeError(data.get("message") or f"Render вернул ошибку для {path}")
     return data
