@@ -1,4 +1,4 @@
-﻿import re
+import re
 import logging
 import time
 from pathlib import Path
@@ -65,8 +65,13 @@ def fetch_avito_page(url):
     logger.info("REQUEST_START url=%s", url)
 
     with sync_playwright() as p:
-        browser = p.chromium.launch(executable_path=r"C:\Program Files\Google\Chrome\Application\chrome.exe", headless=False)
-        page = browser.new_page(locale="ru-RU")
+        context = p.chromium.launch_persistent_context(
+            user_data_dir=r"D:\БОТ\AvitoParserProfile",
+            executable_path=r"C:\Program Files\Google\Chrome\Application\chrome.exe",
+            headless=False,
+            locale="ru-RU",
+        )
+        page = context.pages[0] if context.pages else context.new_page()
 
         try:
             response = page.goto(
@@ -80,18 +85,58 @@ def fetch_avito_page(url):
             # Chrome остаётся видимым для ручного прохождения CAPTCHA.
             # После появления заголовка объявления продолжаем автоматически.
             loaded = False
-            for second in range(100):
+            captcha_was_seen = False
+            captcha_currently_present = False
+
+            # Wait up to 5 minutes for CAPTCHA and listing page readiness.
+            for second in range(300):
                 page.wait_for_timeout(1000)
-                title = page.title()
+                title = page.title() or ""
+                captcha_markers = detect_captcha(page)
 
-                if second % 5 == 4:
-                    print(f"{second + 1} сек. | {title}")
+                if captcha_markers:
+                    captcha_currently_present = True
 
-                if "Авито" in title or "Avito" in title:
-                    print("Похоже, страница объявления загрузилась.")
-                    page.wait_for_timeout(3000)
-                    loaded = True
-                    break
+                    if not captcha_was_seen:
+                        captcha_was_seen = True
+                        print("CAPTCHA detected. Solve it in the Chrome window.")
+                        logger.warning(
+                            "CAPTCHA_DETECTED elapsed_sec=%.1f markers=%s url=%s",
+                            time.time() - started_at,
+                            ",".join(captcha_markers),
+                            page.url,
+                        )
+
+                    if second % 10 == 9:
+                        print(f"Waiting for CAPTCHA... {second + 1}/300 sec")
+                    continue
+
+                captcha_currently_present = False
+
+                try:
+                    has_heading = page.locator("h1").count() > 0
+                except Exception:
+                    has_heading = False
+
+                if has_heading and ("Авито" in title or "Avito" in title):
+                    page.wait_for_timeout(2000)
+
+                    if not detect_captcha(page):
+                        try:
+                            has_heading = page.locator("h1").count() > 0
+                        except Exception:
+                            has_heading = False
+
+                        if has_heading:
+                            print("Listing page is ready.")
+                            loaded = True
+                            break
+
+                if second % 10 == 9:
+                    print(
+                        f"Waiting for listing page... "
+                        f"{second + 1}/300 sec | {title}"
+                    )
 
             if not loaded:
                 logger.warning(
@@ -100,10 +145,15 @@ def fetch_avito_page(url):
                     page.title(),
                     page.url,
                 )
-                raise TimeoutError(
-                    "За 100 секунд заголовок объявления Avito не появился."
-                )
 
+                if captcha_currently_present:
+                    raise TimeoutError(
+                        "CAPTCHA was not cleared within 300 seconds."
+                    )
+
+                raise TimeoutError(
+                    "Listing page did not become ready within 300 seconds."
+                )
             captcha_markers = detect_captcha(page)
             if captcha_markers:
                 logger.warning(
@@ -142,7 +192,7 @@ def fetch_avito_page(url):
             )
             raise
         finally:
-            browser.close()
+            context.close()
 
 
 def extract_geo(html):
@@ -359,3 +409,99 @@ def main():
 
 if __name__ == "__main__":
     main()
+
+def fetch_cian_page(url, timeout_seconds=300):
+    """Fetch a Cian listing in the existing persistent Chrome profile."""
+    print("=" * 60)
+    print("CIAN PLAYWRIGHT")
+    print("=" * 60)
+    print("URL:", url)
+
+    started_at = time.time()
+    response_status = None
+    content_type = "text/html; charset=utf-8"
+
+    with sync_playwright() as p:
+        context = p.chromium.launch_persistent_context(
+            user_data_dir=r"D:\БОТ\AvitoParserProfile",
+            executable_path=r"C:\Program Files\Google\Chrome\Application\chrome.exe",
+            headless=False,
+            locale="ru-RU",
+        )
+        page = context.pages[0] if context.pages else context.new_page()
+
+        try:
+            response = page.goto(
+                url,
+                wait_until="domcontentloaded",
+                timeout=100000,
+            )
+
+            if response:
+                response_status = response.status
+                content_type = response.headers.get(
+                    "content-type",
+                    content_type,
+                )
+
+            loaded = False
+            for second in range(timeout_seconds):
+                page.wait_for_timeout(1000)
+
+                markers = detect_captcha(page)
+                if markers:
+                    if second == 0 or second % 10 == 9:
+                        print(
+                            "CIAN CAPTCHA: ожидаю ручного прохождения "
+                            f"({second + 1}/{timeout_seconds} сек.)"
+                        )
+                    continue
+
+                try:
+                    has_heading = page.locator("h1").count() > 0
+                    body_text = page.locator("body").inner_text(timeout=3000)
+                except Exception:
+                    has_heading = False
+                    body_text = ""
+
+                if has_heading and len(body_text.strip()) > 100:
+                    page.wait_for_timeout(2000)
+                    if not detect_captcha(page):
+                        loaded = True
+                        break
+
+                if second % 10 == 9:
+                    print(
+                        f"Ожидаю страницу Циана: "
+                        f"{second + 1}/{timeout_seconds} сек."
+                    )
+
+            html = page.content()
+            final_url = page.url
+            final_title = page.title() or ""
+
+            if not loaded and not detect_captcha(page):
+                raise TimeoutError(
+                    "Страница объявления Циана не загрузилась "
+                    f"за {timeout_seconds} секунд."
+                )
+
+            print("CIAN TITLE:", final_title)
+            print("CIAN URL:", final_url)
+            print("CIAN HTTP:", response_status)
+            print("CIAN HTML:", len(html))
+            print("CIAN ELAPSED:", round(time.time() - started_at, 1))
+
+            return (
+                html,
+                final_title,
+                final_url,
+                response_status or 200,
+                content_type,
+            )
+
+        except Exception:
+            logger.exception("CIAN_PAGE_ERROR url=%s", url)
+            raise
+        finally:
+            context.close()
