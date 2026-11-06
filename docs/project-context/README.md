@@ -24,6 +24,7 @@
 |---|---|
 | Понять всю систему и путь объявления | [ARCHITECTURE.md](ARCHITECTURE.md) |
 | Разобраться с Avito, Cian, Chrome и Playwright | [AVITO_CIAN.md](AVITO_CIAN.md) |
+| Что сделано для интеграции Avito/Cian worker и что дальше | [LOCAL_WORKER_INTEGRATION.md](LOCAL_WORKER_INTEGRATION.md) |
 | Разобраться с очередью, Render API и worker | [QUEUE_WORKER.md](QUEUE_WORKER.md) |
 | Разобраться с двумя VK-панелями | [VK_WORKFLOWS.md](VK_WORKFLOWS.md) |
 | Запустить/остановить локальные процессы | [LOCAL_SETUP.md](LOCAL_SETUP.md) |
