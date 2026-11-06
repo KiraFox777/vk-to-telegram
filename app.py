@@ -1,5 +1,7 @@
 from flask import Flask, request, jsonify
 
+from avito_queue import enqueue, claim, complete, fail, get_job
+
 import requests
 import time
 import os
@@ -16,6 +18,8 @@ from vk_database import send_database_prepare_message, is_vkdb_callback, handle_
 
 app = Flask(__name__)
 
+
+WORKER_SECRET = os.getenv("LOCAL_SERVER_SECRET", "").strip()
 
 TG_BOT_TOKEN = os.getenv("TG_BOT_TOKEN")
 TG_CHANNEL_ID = os.getenv("TG_CHANNEL_ID")
@@ -1168,27 +1172,9 @@ def telegram_webhook():
 # Запуск
 # ============================================================
 
-if __name__ == "__main__":
-
-    port = int(
-        os.environ.get(
-            "PORT",
-            5000
-        )
-    )
-
-    app.run(
-        host="0.0.0.0",
-        port=port
-    )
-
 # ============================================================
 # AVITO WORKER API
 # ============================================================
-from avito_queue import enqueue, claim, complete, fail, get_job
-from threading import Lock
-
-WORKER_SECRET = os.getenv("LOCAL_SERVER_SECRET", "").strip()
 
 @app.get("/health")
 def health():
@@ -1433,3 +1419,18 @@ def worker_enqueue():
         return jsonify({"status": "error", "message": "Invalid url or chat_id"}), 400
     job_id = enqueue(url, chat_id)
     return jsonify({"status": "ok", "job_id": job_id}), 202
+
+
+if __name__ == "__main__":
+
+    port = int(
+        os.environ.get(
+            "PORT",
+            5000
+        )
+    )
+
+    app.run(
+        host="0.0.0.0",
+        port=port
+    )
