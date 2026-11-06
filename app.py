@@ -1088,6 +1088,8 @@ def telegram_webhook():
                     except Exception:
                         app.logger.exception("Failed to notify about Cian enqueue error")
 
+                return jsonify({"ok": True})
+
             # AVITO
             # ==================================================
 
