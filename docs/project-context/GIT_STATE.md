@@ -1,79 +1,58 @@
 # Git: контрольная точка и осторожная работа
 
+Дата обновления: **2026-11-06**.
+
 ## Репозиторий
 
-GitHub: `KiraFox777/vk-to-telegram`.
+GitHub: `KiraFox777/vk-to-telegram`, private. Production-основа — `main`.
 
-На момент read-only проверки GitHub:
-- default branch: `main`;
-- repository visibility: private;
-- main HEAD: `25552a9a6449f009cd5425f514e94dcf79f49b2e`;
-- commit message: `Delete PROJECT_CONTEXT_RU.md`;
-- commit timestamp: 2026-11-06 16:28:44 UTC.
+## Новая локальная рабочая копия интеграции
 
-Текущий GitHub `main` содержит `PROJECT_CONTEXT_V1.md` с историей проекта и разделами 45–46. Не заменять и не удалять этот файл автоматически.
+Путь:
+`D:\БОТ\GITgabClone\vk-to-telegram-integration`
 
-## Локальный снимок пользователя
+Локальная ветка:
+`cian-local-worker-integration-local`
 
-Последний предоставленный вывод команд из:
+Создана от удалённой `origin/cian-local-worker-integration`. В неё был слит `origin/main`; локальный merge-коммит:
+`8a4e746 Merge latest main into local worker integration`.
+
+Последние предоставленные результаты:
+- `git status`: рабочее дерево чистое;
+- локальная ветка ahead of `origin/cian-local-worker-integration` by 2 commits;
+- `git rev-list --left-right --count origin/main...HEAD` → `0 21`.
+
+Это локальное состояние на момент вывода команд, не свежая проверка GitHub. Merge-коммит не push-ился. Не отправлять его без отдельного разрешения.
+
+В новой рабочей копии создана локальная `.venv` на Python 3.14.6. Она не должна попадать в Git.
+
+## Старая рабочая копия
+
+Путь:
 `D:\БОТ\GITgabClone\vk-to-telegram`
 
-Активная ветка:
-`avito-worker-main`
+В ней оставлена старая ветка `avito-worker-main` (последний известный локальный HEAD: `3272c61`). Она расходилась с новой интеграционной веткой и содержала множество неотслеживаемых локальных файлов, диагностик, сборок и резервных копий. Не пытаться сливать её целиком и не удалять эти файлы.
 
-Локальный HEAD:
-`2c9afca Integrate Cian parsing and VK listing fields`.
+Создана резервная копия старой папки:
+`D:\БОТ\GITgabClone\vk-to-telegram-backup-before-sync`
 
-Git status:
-`avito-worker-main...origin/avito-worker-main [ahead 25]`.
+Копирование выполнялось через robocopy с исключением `.git`; по выводу команды: 15 608 файлов, около 1 GB, FAILED 0.
 
-Это ahead относительно локальной remote-tracking ссылки, не обязательно относительно текущего GitHub состояния. Не делать вывод о возможности push без свежего fetch/сверки и разрешения пользователя.
+## Прочие локальные worktrees и ветки
 
-Отслеживаемое локальное изменение:
-- `app.py` — удалён импорт `from avito_parser import parse_avito`.
+Ранее существовали дополнительные ветки/worktrees, в том числе `cian-parser`, `deploy-photo-retry`, `fix-vk-photo-404`, `fix-vk-photo-404-clean`, `vk-only-deploy`, `vk-photos-publish`, `vk-post-format-20261030` и `backup-working-2026-10-22`. Их актуальное состояние после последних операций не перепроверено. Не удалять и не переключать их без предварительной read-only проверки.
 
-Неотслеживаемые файлы включали:
-- локальные BAT-файлы;
-- `local_server.py`;
-- `requirements-render.txt`;
-- диагностические скрипты/данные;
-- HTML/screenshot;
-- резервные копии;
-- `build/`, `dist/`;
-- архивы и другие локальные материалы.
+## Правила Git
 
-Ничего из этого не удалять и не добавлять массово.
+Без отдельного разрешения не выполнять:
+- `git push`, `git pull`;
+- `git reset`, `git clean`, `git stash`;
+- checkout/switch веток;
+- удаление веток или worktrees;
+- массовый `git add .` / `git add -A`;
+- commit, merge, PR, deploy.
 
-## Локальные ветки и worktrees
-
-Последний `git branch -vv` показывал:
-- `avito-worker-main`;
-- `backup-working-2026-10-22`;
-- `cian-parser`;
-- `deploy-photo-retry`;
-- `fix-vk-photo-404`;
-- `fix-vk-photo-404-clean`;
-- `main`;
-- `vk-only-deploy`;
-- `vk-photos-publish`;
-- `vk-post-format-20261030`.
-
-Знак `+` в `git branch -vv` означал, что некоторые ветки checkout в дополнительных worktrees. Не удалять worktrees и не переключать ветки без изучения.
-
-## Local-only файлы
-
-В локальном `.gitignore`:
-```text
-avito_worker.py
-avito_parser.py
-```
-
-Проверка `git check-ignore` подтверждала, что оба файла исключены. Проверка `git ls-files` показывала tracked:
-- `avito_parser_playwright.py`;
-- `avito_queue.py`;
-- `cian_parser.py`.
-
-Не добавлять локальные worker/parser в Git автоматически.
+В этой сессии пользователь разрешил обновить только документацию в `docs/project-context/` на GitHub `main`. Это разрешение не распространяется на исходный код, интеграционную ветку или production deploy.
 
 ## Безопасные read-only команды
 
@@ -81,18 +60,7 @@ avito_parser.py
 git status --short --branch
 git branch -vv
 git log -1 --oneline --decorate
-git diff -- app.py
-git check-ignore -v avito_worker.py avito_parser.py
-git ls-files avito_worker.py avito_parser.py avito_parser_playwright.py avito_queue.py cian_parser.py
+git rev-list --left-right --count origin/main...HEAD
 ```
 
-## Запрещено без отдельного разрешения
-
-- `git pull`, `git push`;
-- `git reset`, `git clean`, `git stash`;
-- переключение веток/checkout;
-- удаление веток/worktrees;
-- массовый `git add .` или `git add -A`;
-- commit, merge, deploy.
-
-Перед разрешённым staging использовать только конкретные согласованные пути. Не менять локальную рабочую директорию, чтобы привести её к GitHub.
+Не считать локальные remote-tracking refs актуальными без свежего `git fetch`; сам fetch не изменяет рабочие файлы, но выполняется только когда это нужно.
