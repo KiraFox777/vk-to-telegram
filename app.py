@@ -1127,7 +1127,7 @@ def telegram_webhook():
 
                 except Exception as e:
                     print("AVITO QUEUE ERROR:", repr(e))
-                    requests.post(
+                    r = requests.post(
                         f"https://api.telegram.org/bot{TG_BOT_TOKEN}/sendMessage",
                         json={
                             "chat_id": chat_id,
