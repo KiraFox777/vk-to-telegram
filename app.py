@@ -20,6 +20,9 @@ app = Flask(__name__)
 
 
 WORKER_SECRET = os.getenv("LOCAL_SERVER_SECRET", "").strip()
+WORKER_VK_ACTIONS_ENABLED = os.getenv(
+    "WORKER_VK_ACTIONS_ENABLED", "true"
+).strip().lower() in {"1", "true", "yes", "on"}
 
 TG_BOT_TOKEN = os.getenv("TG_BOT_TOKEN")
 TG_CHANNEL_ID = os.getenv("TG_CHANNEL_ID")
@@ -1362,31 +1365,36 @@ def worker_complete(job_id):
             return jsonify({"status": "error", "message": "Telegram send failed"}), 502
 
         complete(job_id, {"sent": True})
-        try:
-            prepare_response = send_prepare_message(
-                TG_BOT_TOKEN, job["chat_id"], result
-            )
-            if not prepare_response.ok:
-                app.logger.error(
-                    "VK preparation message failed: HTTP %s; response=%s",
-                    prepare_response.status_code,
-                    prepare_response.text[:500],
+        if WORKER_VK_ACTIONS_ENABLED:
+            try:
+                prepare_response = send_prepare_message(
+                    TG_BOT_TOKEN, job["chat_id"], result
                 )
-        except Exception:
-            app.logger.exception("VK preparation message failed")
+                if not prepare_response.ok:
+                    app.logger.error(
+                        "VK preparation message failed: HTTP %s; response=%s",
+                        prepare_response.status_code,
+                        prepare_response.text[:500],
+                    )
+            except Exception:
+                app.logger.exception("VK preparation message failed")
 
-        try:
-            database_response = send_database_prepare_message(
-                TG_BOT_TOKEN, job["chat_id"], result
-            )
-            if not database_response.ok:
-                app.logger.error(
-                    "VK database preparation failed: HTTP %s; response=%s",
-                    database_response.status_code,
-                    database_response.text[:500],
+            try:
+                database_response = send_database_prepare_message(
+                    TG_BOT_TOKEN, job["chat_id"], result
                 )
-        except Exception:
-            app.logger.exception("VK database preparation failed")
+                if not database_response.ok:
+                    app.logger.error(
+                        "VK database preparation failed: HTTP %s; response=%s",
+                        database_response.status_code,
+                        database_response.text[:500],
+                    )
+            except Exception:
+                app.logger.exception("VK database preparation failed")
+        else:
+            app.logger.info(
+                "Worker VK actions are disabled by WORKER_VK_ACTIONS_ENABLED"
+            )
 
         return jsonify({"status": "ok"})
     except Exception as exc:
