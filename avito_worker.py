@@ -1,0 +1,241 @@
+import base64
+import logging
+import os
+import sys
+import time
+from pathlib import Path
+from urllib.parse import urlparse
+
+import requests
+from dotenv import load_dotenv
+
+from avito_parser import parse_avito
+from avito_parser_playwright import fetch_cian_page
+from cian_parser import crop_cian_photo, parse_cian_html
+
+load_dotenv()
+
+for stream in (sys.stdout, sys.stderr):
+    reconfigure = getattr(stream, "reconfigure", None)
+    if callable(reconfigure):
+        reconfigure(encoding="utf-8", errors="backslashreplace")
+
+RENDER_URL = os.getenv(
+    "RENDER_SERVICE_URL",
+    "https://vk-to-telegram-1.onrender.com",
+).rstrip("/")
+WORKER_SECRET = os.getenv("LOCAL_SERVER_SECRET", "").strip()
+POLL_SECONDS = max(1, int(os.getenv("AVITO_WORKER_POLL_SECONDS", "10")))
+MAX_PHOTOS = 10
+
+LOG_DIR = Path(__file__).resolve().parent / "logs"
+LOG_DIR.mkdir(parents=True, exist_ok=True)
+transfer_logger = logging.getLogger("render_transfer")
+transfer_logger.setLevel(logging.INFO)
+transfer_logger.propagate = False
+if not transfer_logger.handlers:
+    handler = logging.FileHandler(LOG_DIR / "render_transfer.log", encoding="utf-8")
+    handler.setFormatter(logging.Formatter("%(asctime)s | %(levelname)s | %(message)s"))
+    transfer_logger.addHandler(handler)
+
+
+def _host(url):
+    parsed = urlparse(str(url or "").strip())
+    if parsed.scheme.lower() != "https" or parsed.username or parsed.password:
+        raise ValueError("Нужна безопасная HTTPS-ссылка без логина и пароля")
+    return (parsed.hostname or "").lower().rstrip(".")
+
+
+def _is_cian_host(host):
+    return host == "cian.ru" or host.endswith(".cian.ru")
+
+
+def _is_avito_host(host):
+    return host == "avito.ru" or host.endswith(".avito.ru")
+
+
+def post(path, payload=None):
+    response = requests.post(
+        f"{RENDER_URL}{path}",
+        headers={"X-Local-Secret": WORKER_SECRET},
+        json=payload or {},
+        timeout=180,
+    )
+    response.raise_for_status()
+    try:
+        data = response.json()
+    except ValueError as exc:
+        raise RuntimeError(f"Render вернул не JSON для {path}") from exc
+    if data.get("status") != "ok":
+        raise RuntimeError(data.get("message") or f"Render вернул ошибку для {path}")
+    return data
+
+
+def parse_cian_listing(url):
+    """Открывает Циан в локальном Chrome, разбирает HTML и переносит фото."""
+    html, page_title, final_url, status_code, content_type = fetch_cian_page(url)
+    listing = parse_cian_html(
+        html=html,
+        url=final_url,
+        status_code=status_code,
+        content_type=content_type,
+    )
+
+    parsed_title = str(listing.get("title") or "").strip()
+    browser_title = str(page_title or "").strip()
+    title = parsed_title or browser_title
+    generic_titles = {"циан", "cian", "недвижимость на циан", "объявления о недвижимости"}
+    is_real_title = bool(title and title.strip().lower() not in generic_titles)
+
+    result = {
+        "source": "cian",
+        "title": title,
+        "price": listing.get("price") or "",
+        "description": listing.get("description") or "",
+        "address": listing.get("address") or "",
+        "district": listing.get("district") or "",
+        "latitude": "",
+        "longitude": "",
+        "url": listing.get("final_url") or final_url or url,
+        "photos": [],
+        "characteristics": [],
+        "rooms": listing.get("rooms") or "",
+        "area": listing.get("area") or "",
+        "deposit": listing.get("deposit") or "",
+        "prepayment": listing.get("prepayment") or "",
+        "utilities": listing.get("utilities") or "",
+        "floor": listing.get("floor") or "",
+        "total_floors": listing.get("floors") or "",
+        "phone": listing.get("phone") or "",
+        "access": listing.get("access") or "http_error",
+        "reason": listing.get("reason") or "",
+        "diagnostic_only": False,
+    }
+
+    if result["access"] != "ok" or not is_real_title:
+        result["diagnostic_only"] = True
+        if not result["reason"]:
+            result["reason"] = "Не удалось определить заголовок объявления"
+        return result
+
+    image_urls = listing.get("image_urls") or []
+    result["images_count"] = len(image_urls)
+    result["photos_downloaded"] = 0
+
+    for index, image_url in enumerate(image_urls[:MAX_PHOTOS]):
+        try:
+            response = requests.get(
+                image_url,
+                headers={
+                    "User-Agent": "Mozilla/5.0",
+                    "Referer": "https://www.cian.ru/",
+                },
+                timeout=30,
+            )
+            response.raise_for_status()
+            image_type = response.headers.get("Content-Type", "").lower()
+            if not image_type.startswith("image/"):
+                raise ValueError(f"Ожидалось изображение, получен Content-Type={image_type!r}")
+            if not response.content:
+                raise ValueError("Получено пустое изображение")
+
+            photo_bytes = crop_cian_photo(response.content)
+            result["photos"].append(base64.b64encode(photo_bytes).decode("ascii"))
+            result["photos_downloaded"] = len(result["photos"])
+        except Exception:
+            transfer_logger.exception(
+                "CIAN_PHOTO_FAILED index=%s url=%s",
+                index + 1,
+                image_url,
+            )
+
+    return result
+
+
+def parse_avito_listing(url):
+    listing = parse_avito(url)
+    photos = []
+    for photo in (listing.get("photos") or [])[:MAX_PHOTOS]:
+        photo.seek(0)
+        raw = photo.read()
+        if raw:
+            photos.append(base64.b64encode(raw).decode("ascii"))
+
+    return {
+        "source": "avito",
+        "title": listing.get("title") or "",
+        "price": listing.get("price") or "",
+        "description": listing.get("description") or "",
+        "address": listing.get("address") or "",
+        "district": listing.get("district") or "",
+        "latitude": listing.get("latitude") or "",
+        "longitude": listing.get("longitude") or "",
+        "url": listing.get("url") or url,
+        "photos": photos,
+        "characteristics": listing.get("characteristics") or [],
+        "rooms": listing.get("rooms") or "",
+        "area": listing.get("area") or "",
+        "deposit": listing.get("deposit") or "",
+        "floor": listing.get("floor") or "",
+        "total_floors": listing.get("total_floors") or "",
+    }
+
+
+def process_job(job):
+    job_id = job["id"]
+    job_url = job["url"]
+    host = _host(job_url)
+
+    if _is_cian_host(host):
+        result = parse_cian_listing(job_url)
+    elif _is_avito_host(host):
+        result = parse_avito_listing(job_url)
+    else:
+        raise ValueError(f"Неподдерживаемый сайт объявлений: {host or 'unknown'}")
+
+    transfer_logger.info(
+        "JOB_PARSED id=%s source=%s title=%r photos=%s diagnostic_only=%s",
+        job_id,
+        result.get("source"),
+        result.get("title"),
+        len(result.get("photos") or []),
+        result.get("diagnostic_only", False),
+    )
+    post(f"/worker/complete/{job_id}", {"result": result})
+
+
+def main():
+    if not WORKER_SECRET:
+        raise SystemExit("Не задан LOCAL_SERVER_SECRET")
+
+    print(f"Local listing worker started. Render: {RENDER_URL}")
+    print(f"Polling interval: {POLL_SECONDS}s")
+
+    while True:
+        try:
+            data = post("/worker/claim")
+            job = data.get("job")
+            if not job:
+                time.sleep(POLL_SECONDS)
+                continue
+
+            try:
+                process_job(job)
+            except Exception as exc:
+                transfer_logger.exception("JOB_FAILED id=%s url=%s", job.get("id"), job.get("url"))
+                try:
+                    post(
+                        f"/worker/fail/{job['id']}",
+                        {"error": str(exc)},
+                    )
+                except Exception:
+                    transfer_logger.exception("JOB_FAIL_REPORT_FAILED id=%s", job.get("id"))
+
+        except Exception:
+            transfer_logger.exception("RENDER_CONNECTION_ERROR")
+            print("Ошибка соединения с Render; повтор через", POLL_SECONDS, "сек.")
+            time.sleep(POLL_SECONDS)
+
+
+if __name__ == "__main__":
+    main()
