@@ -226,6 +226,8 @@ def _editor_keyboard(draft_id, draft):
     for index in range(0, len(fields), 2):
         row = []
         for key, label in fields[index:index + 2]:
+            if key == "deposit" and draft.get("source_type") == "cian":
+                label = "Залог"
             row.append(_button(label, f"vkdb|edit|{draft_id}|{key}"))
         keyboard.append(row)
 
@@ -883,7 +885,7 @@ def handle_vkdb_callback(callback_query, tg_token):
         _DB_PENDING_EDITS[chat_id] = (draft_id, field)
         return _telegram_send(
             tg_token, chat_id,
-            f"Отправь новое значение поля «{_DB_FIELDS[field]}» одним сообщением.\n"
+            f"Отправь новое значение поля «{'Залог' if field == 'deposit' and draft.get('source_type') == 'cian' else _DB_FIELDS[field]}» одним сообщением.\n"
             "Чтобы очистить поле, отправь символ —.",
         )
 
