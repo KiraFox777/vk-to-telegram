@@ -37,7 +37,9 @@ _DB_FIELDS = {
     "area": "Общая площадь",
     "floor": "Этаж",
     "total_floors": "Этажность дома",
-    "deposit": "Предоплата",
+    "deposit": "Залог",
+    "prepayment": "Предоплата",
+    "utilities": "Коммунальные платежи",
     "description": "Описание",
     "url": "Ссылка на объявление",
     "owner_phone": "Телефон собственника",
@@ -136,12 +138,15 @@ def _create_database_draft(chat_id, result):
         "floor": str(result.get("floor") or "").strip(),
         "total_floors": str(result.get("total_floors") or "").strip(),
         "deposit": str(result.get("deposit") or "").strip(),
+        "prepayment": str(result.get("prepayment") or "").strip(),
+        "utilities": str(result.get("utilities") or "").strip(),
         "description": str(result.get("description") or "").strip(),
         "url": str(result.get("url") or "").strip(),
-        "owner_phone": "",
+        "owner_phone": str(result.get("owner_phone") or result.get("phone") or "").strip(),
         "characteristics": characteristics,
         "photos": _photos_list(result.get("photos")),
         "source": str(result.get("source") or result.get("url") or "").strip(),
+        "source_type": str(result.get("source") or "").lower(),
     }
     _DB_DRAFTS[draft_id] = draft
     return draft_id
@@ -292,7 +297,9 @@ def _render_database_listing(draft):
         ("area", "Общая площадь"),
         ("floor", "Этаж"),
         ("total_floors", "Этажность дома"),
-        ("deposit", "Предоплата"),
+        ("deposit", "Залог"),
+        ("prepayment", "Предоплата"),
+        ("utilities", "Коммунальные платежи"),
     ):
         if key == "price":
             value = _normalize_price(draft.get(key))
@@ -320,7 +327,7 @@ def _render_database_listing(draft):
     if description:
         lines.extend(["", "Описание:", description])
 
-    owner_phone = str(draft.get("owner_phone") or "").strip()
+    owner_phone = str(draft.get("owner_phone") or draft.get("phone") or "").strip()
     if owner_phone:
         lines.extend(["", f"Телефон собственника: {owner_phone}"])
 

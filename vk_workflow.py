@@ -129,6 +129,14 @@ def create_draft(chat_id, result):
         "street": street,
         "rooms": rooms,
         "price": price,
+        "area": str(result.get("area") or "").strip(),
+        "floor": str(result.get("floor") or "").strip(),
+        "total_floors": str(result.get("total_floors") or "").strip(),
+        "deposit": str(result.get("deposit") or "").strip(),
+        "prepayment": str(result.get("prepayment") or "").strip(),
+        "utilities": str(result.get("utilities") or "").strip(),
+        "owner_phone": str(result.get("owner_phone") or result.get("phone") or "").strip(),
+        "source": str(result.get("source") or "").lower(),
         "extra": "",
         "status": "editing",
         "post_id": None,
@@ -203,6 +211,23 @@ def render_vk_post(draft):
     price = re.sub(r"\s*(?:₽|руб\.?)\s*$", "", price, flags=re.IGNORECASE)
     if price:
         lines.append(f"💎 {price} ₽")
+
+    details = [
+        ("area", "📐 Общая площадь"),
+        ("floor", "🏢 Этаж"),
+        ("total_floors", "🏬 Этажность дома"),
+        ("deposit", "💰 Залог"),
+        ("prepayment", "💳 Предоплата"),
+        ("utilities", "🧾 Коммунальные платежи"),
+    ]
+    for key, label in details:
+        value = str(draft.get(key) or "").strip()
+        if value:
+            lines.append(f"{label}: {value}")
+
+    owner_phone = str(draft.get("owner_phone") or draft.get("phone") or "").strip()
+    if owner_phone:
+        lines.append(f"☎️ Телефон собственника: {owner_phone}")
 
     extra = draft.get("extra", "").strip()
     if extra:
