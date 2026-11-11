@@ -136,6 +136,27 @@ def _walk_jsonld(value: Any, found: dict[str, str]) -> None:
     _walk_jsonld(value.get("item"), found)
 
 
+def _is_address_only_description(text: str) -> bool:
+    """Return True when a description is only a formatted postal address."""
+    normalized = " ".join(str(text or "").split())
+    if not normalized:
+        return False
+
+    starts_with_street = re.match(
+        r"^(?:ул\.?|улица|проспект|пр-т|переулок|пер\.?|"
+        r"набережная|бульвар|бул\.?|проезд|шоссе)(?=\s|,|$)",
+        normalized,
+        flags=re.IGNORECASE,
+    )
+    has_admin_area = re.search(
+        r"\b(?:область|край|республика|район|сельсовет|"
+        r"село|город|поселок|посёлок|деревня)\b",
+        normalized,
+        flags=re.IGNORECASE,
+    )
+    return bool(starts_with_street and has_admin_area and normalized.count(",") >= 2)
+
+
 def _address_from_text(text: str) -> str:
     """Extract a street address from listing description."""
     import re
@@ -475,9 +496,16 @@ def _parse_cian_response(url: str, response) -> dict[str, Any]:
         or _first_meta(soup, ("name", "twitter:title"))
         or (soup.title.get_text(" ", strip=True) if soup.title else "")
     )
+    # Prefer the description block belonging to this listing. SEO meta
+    # descriptions can contain only the property's address or page metadata.
+    description_node = soup.find(attrs={"data-name": "Description"})
     result["description"] = (
-        _first_meta(soup, ("property", "og:description"))
-        or _first_meta(soup, ("name", "description"))
+        description_node.get_text(" ", strip=True)
+        if description_node
+        else (
+            _first_meta(soup, ("property", "og:description"))
+            or _first_meta(soup, ("name", "description"))
+        )
     )
     title_price_source = (
         _first_meta(soup, ("property", "og:title"))
@@ -519,13 +547,18 @@ def _parse_cian_response(url: str, response) -> dict[str, Any]:
         except (TypeError, ValueError):
             continue
 
-    for key in ("title", "description", "price", "address"):
+    # Do not use a generic JSON-LD description: the first description on
+    # a Cian page may belong to the site, breadcrumbs, or another object.
+    for key in ("title", "price", "address"):
         if not result[key] and structured.get(key):
             result[key] = structured[key]
 
-    # Legacy comment replaced with ASCII text.
+    # Preserve address extraction from legacy address-only meta descriptions,
+    # but never expose that address as the listing's description.
     if not result["address"]:
         result["address"] = _address_from_text(result["description"])
+    if _is_address_only_description(result["description"]):
+        result["description"] = ""
 
     result["district"] = get_district_by_address(result["address"])
 

@@ -48,6 +48,60 @@ def test_studio_title_overrides_unrelated_room_count_on_page():
     assert result["rooms"] == "Студия"
 
 
+
+def test_listing_description_block_overrides_address_seo_metadata():
+    html = """
+    <html>
+      <head>
+        <meta property="og:description"
+              content="ул. Олимпийская, 6, Пензенская область, Пензенский район, Засечное село">
+      </head>
+      <body>
+        <div data-name="Description">
+          Светлая уютная студия после ремонта. Рядом остановка и магазины.
+        </div>
+      </body>
+    </html>
+    """
+    result = parse_cian_html(html, URL)
+
+    assert result["description"] == (
+        "Светлая уютная студия после ремонта. Рядом остановка и магазины."
+    )
+
+
+def test_address_only_seo_description_is_not_returned_as_listing_description():
+    html = """
+    <html>
+      <head>
+        <meta property="og:description"
+              content="ул. Олимпийская, 6, Пензенская область, Пензенский район, Засечное село">
+      </head>
+      <body></body>
+    </html>
+    """
+    result = parse_cian_html(html, URL)
+
+    assert result["description"] == ""
+    assert result["address"].startswith("ул. Олимпийская")
+
+
+def test_generic_jsonld_description_is_not_used_for_listing():
+    html = """
+    <html>
+      <head>
+        <script type="application/ld+json">
+          {"@type": "WebPage", "description": "Описание главной страницы сайта"}
+        </script>
+      </head>
+      <body></body>
+    </html>
+    """
+    result = parse_cian_html(html, URL)
+
+    assert result["description"] == ""
+
+
 def test_detect_captcha_challenge():
     html = "<html><body>Подтвердите, что вы не робот</body></html>"
     result = parse_cian_html(html, URL)
