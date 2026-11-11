@@ -4,7 +4,7 @@
 
 - Репозиторий: KiraFox777/vk-to-telegram.
 - Главная ветка: main.
-- Последний подтверждённый commit main после PR #31: `7d41641b0d2ee5be3395bf6fe08b6271dbb386f6` (`7d41641`).
+- Последний подтверждённый кодовый commit после PR #31: `7d41641b0d2ee5be3395bf6fe08b6271dbb386f6` (`7d41641`); затем добавлены документационные commits.
 - PR #30 (shared worker) и PR #31 (Cian studio detection) merged.
 - PR #30 merged: https://github.com/KiraFox777/vk-to-telegram/pull/30.
 - Render service vk-to-telegram-1 развернул этот commit; статус LIVE.
