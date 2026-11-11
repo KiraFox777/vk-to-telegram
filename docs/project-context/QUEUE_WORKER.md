@@ -1,114 +1,100 @@
 # Очередь, Render API и локальный worker
 
+Дата актуализации: **2026-11-12**. Текущий код — GitHub main, commit 59df5d5.
+
 ## Компоненты
 
-- Render Flask app: `app.py`.
-- Очередь: `avito_queue.py`.
-- Локальный poller/worker: `avito_worker.py`.
-- Авторизация worker API: заголовок `X-Local-Secret`, значение берётся из `LOCAL_SERVER_SECRET`.
-
-В изученной версии worker использовал Render URL по умолчанию:
-`https://vk-to-telegram-1.onrender.com`.
-
-Период опроса по умолчанию: 10 секунд. HTTP timeout в helper `post()`: 180 секунд.
+- Render Flask app: app.py.
+- In-memory очередь Render: avito_queue.py.
+- Локальный poller: avito_worker.py.
+- Конфигурационные предохранители: worker_config.py.
+- Авторизация worker API: заголовок X-Local-Secret, значение из LOCAL_SERVER_SECRET.
+- Production Render URL: https://vk-to-telegram-1.onrender.com.
 
 ## Очередь
 
-`avito_queue.py` реализует:
-- `enqueue(url, chat_id)`;
-- `claim()`;
-- `complete(job_id, result)`;
-- `fail(job_id, error)`;
-- `get_job(job_id)`.
+avito_queue.py хранит jobs в dict и pending deque под threading.Lock. Это in-memory queue, не Redis/Postgres и не постоянное хранилище.
 
-Данные находятся в Python dict/deque под Lock. Это **in-memory**, не постоянное хранилище.
+Основные функции:
+- enqueue(url, chat_id) — создаёт UUID job со статусом pending.
+- claim() — выдаёт следующую pending job, переводит её в processing.
+- begin_send(job_id) — атомарно переводит processing → sending, возвращает bool.
+- release_send(job_id) — переводит sending → processing только после подтверждённого отказа внешней доставки.
+- complete(job_id, result) — принимает только sending, переводит в done.
+- fail(job_id, error) — допускает переход pending/processing → error; не перезаписывает sending/done/error.
+- get_job(job_id) — возвращает копию состояния job.
 
-Статусы:
-- `pending`;
-- `processing`;
-- `done`;
-- `error`.
+### Переходы
 
-Нет подтверждённого механизма lease/visibility timeout, автоматического requeue или восстановления после рестарта.
+```text
+pending --claim--> processing --begin_send--> sending --complete--> done
+   |                    |
+   +------fail----------+------fail------------------------------> error
 
-## API
+sending --release_send (confirmed external rejection)--> processing
+```
 
-| Метод и маршрут | Назначение |
-|---|---|
-| `GET /health` | Health check |
-| `POST /worker/claim` | Забрать следующее pending-задание |
-| `POST /worker/complete/<job_id>` | Передать результат обработки |
-| `POST /worker/fail/<job_id>` | Передать ошибку |
-| `GET /worker/status/<job_id>` | Прочитать состояние задания |
-| `POST /worker/enqueue` | Создать задание через worker API |
+Не возвращать sending автоматически в pending/processing при сетевом timeout. Неоднозначный timeout не доказывает, что Telegram не принял сообщение; слепой retry может дать дубль.
 
-Все worker API endpoints проверяют `worker_authorized()`.
+## Worker API
 
-### Текущие особенности обработчиков
+Все worker endpoints защищены проверкой worker_authorized() и заголовком X-Local-Secret.
 
-- `worker_fail(job_id)` вызывает `fail()` и возвращает `status: ok`, даже если job ID неизвестен: `fail()` в очереди ничего не меняет для неизвестного ID.
-- `worker_status(job_id)` возвращает 404 для неизвестного задания.
-- `worker_enqueue()` в изученной версии проверял URL через `startswith()` для четырёх вариантов Avito/Cian и наличие `chat_id`. Это не полноценная hostname validation; при изменении проверять scheme и parsed hostname.
-- Worker в своём цикле выбирает Cian по hostname `cian.ru` или поддоменам; иначе использует Avito parser. Входной app route должен не допустить посторонние хосты.
+| Метод | Endpoint | Назначение |
+|---|---|---|
+| GET | /health | Health check Render app |
+| POST | /worker/claim | Забрать job |
+| POST | /worker/complete/<job_id> | Передать результат и начать delivery |
+| POST | /worker/fail/<job_id> | Сообщить об ошибке обработки |
+| GET | /worker/status/<job_id> | Получить статус job |
+| POST | /worker/enqueue | Создать job через API |
+
+## Валидация URL
+
+- разрешён HTTPS;
+- host должен быть cian.ru или поддоменом *.cian.ru, либо avito.ru или поддоменом *.avito.ru;
+- URL с username/password запрещён;
+- похожие hostnames cian.ru.example.com и avito.ru.evil.example не проходят.
+Проверка должна опираться на parsed hostname, а не на совпадение подстроки.
 
 ## Worker flow
 
-1. Проверить наличие `LOCAL_SERVER_SECRET`.
-2. Циклически вызвать `POST /worker/claim`.
-3. Если задания нет — sleep.
-4. Разобрать hostname.
-5. Avito → `parse_avito()`; Cian → `parse_cian_listing()`.
-6. Сформировать JSON result и Base64-фотографии.
-7. Вызвать `POST /worker/complete/<job_id>`.
-8. При ошибке обработки попытаться вызвать `POST /worker/fail/<job_id>`.
-9. При ошибке связи с Render залогировать её и повторить опрос после паузы.
+1. Загружает .env.
+2. worker_config.resolve_render_url() требует явный RENDER_SERVICE_URL.
+3. Для удалённого адреса обязателен HTTPS; HTTP допустим только для loopback.
+4. Production host блокируется, если явно не задан ALLOW_PRODUCTION_WORKER=true.
+5. Проверяет LOCAL_SERVER_SECRET.
+6. Каждые AVITO_WORKER_POLL_SECONDS секунд (default 10) вызывает POST /worker/claim.
+7. Выбирает parser по hostname.
+8. Собирает общий result JSON и до 10 фото в Base64.
+9. Вызывает POST /worker/complete/<job_id>.
+10. При исключении обработки вызывает POST /worker/fail/<job_id>.
+11. Ошибки передачи и парсинга пишет в logs/render_transfer.log.
 
-## Complete semantics
+HTTP timeout в helper post() — 180 секунд.
 
-В изученном `app.py`:
-- обычный результат отправляется в Telegram (фотоальбом до 10 или текст без фото);
-- при успешной отправке job помечается complete;
-- затем независимо вызываются `send_prepare_message()` и `send_database_prepare_message()`;
-- ошибки VK prep логируются независимо;
-- диагностический результат `diagnostic_only` отправляет диагностическое сообщение, отмечает job complete и не запускает VK панели.
+## Что делает complete
 
-**Важно:** `done` не означает гарантированную доставку обеих VK-панелей. В текущем порядке отметка complete происходит до их вызова.
+- Проверяет существование job.
+- Резервирует переход через begin_send(); если переход не разрешён — HTTP 409, внешняя доставка не начинается.
+- Для обычного результата отправляет текст/фото в Telegram chat, откуда пришла ссылка.
+- Для diagnostic-only результата отправляет диагностическое сообщение; VK workflows не вызываются.
+- Проверяет Telegram HTTP response и JSON ok.
+- При подтверждённом отказе освобождает резерв release_send(); при неоднозначном timeout оставляет sending, чтобы не рисковать дублем.
+- После успешного основного Telegram этапа вызывает независимо send_prepare_message() и send_database_prepare_message() (если VK actions включены).
+- Успешное завершение job не гарантирует безошибочную доставку каждой из двух VK-панелей: их результаты/ошибки проверять отдельно.
 
-При будущей доработке проверять Telegram JSON `ok == true`, а не только HTTP status. Не менять порядок статусов без анализа повторных отправок и дублей.
+## Ограничения in-memory очереди
 
-## Известные последствия in-memory queue
+- Render restart может очистить текущие jobs и историю.
+- Если worker завершится после claim, job может остаться processing.
+- Очередь не имеет долговременной персистентности.
+- Не менять на Redis/DB и не внедрять автоматический retry без отдельного согласования и плана миграции.
 
-- Render restart может очистить очередь и историю.
-- Worker crash после claim может оставить job в processing.
-- При неясном исходе Telegram/VK нельзя слепо повторять отправку: внешний сервис мог принять запрос, а ответ потеряться.
+## Production и тесты
 
-Не переводить очередь на Redis/DB и не менять модель retry без отдельного плана и разрешения.
-
-
----
-
-## Актуальное дополнение — защита переходов состояний (локальная проверка 2026-11-11)
-
-В локальной версии `avito_queue.py` добавлен промежуточный статус `sending` и атомарная резервация перед внешней доставкой:
-
-- `claim()`: `pending → processing`;
-- `begin_send(job_id)`: `processing → sending`, иначе возвращает `False`;
-- `complete(job_id, result)`: принимает только `sending`, затем `done`; возвращает bool;
-- `fail(job_id, error)`: принимает только `pending` или `processing`, затем `error`; возвращает bool.
-
-В `app.py` endpoint `/worker/complete/<job_id>` резервирует job через `begin_send()` до Telegram delivery и отвечает 409, если переход запрещён. Endpoint `/worker/fail/<job_id>` также отвечает 409, если `fail()` отклоняет переход, и 404 для неизвестного job.
-
-Не переводить `sending` автоматически обратно в `pending`: при timeout/потере ответа неизвестно, принял ли Telegram сообщение; повторная доставка может создать дубль. Это fail-closed поведение, а не механизм автоматического retry.
-
-### Локальная проверка 2026-11-11
-
-- `pytest -v tests/test_worker_api.py`: 15 passed, 17 subtests passed;
-- `pytest -q tests/test_avito_worker.py tests/test_avito_queue.py`: 17 passed;
-- полный `pytest -q`: 42 passed, 20 subtests passed;
-- после финального LF в `avito_queue.py`, `pytest -q tests/test_avito_queue.py tests/test_worker_api.py`: 27 passed, 17 subtests passed;
-- `py_compile app.py avito_queue.py avito_worker.py`: успешно;
-- `git diff --check`: без whitespace errors, только предупреждения LF/CRLF.
-
-Предупреждение AnyIO pytest plugin о переименовании `CallSpec2` — предупреждение зависимости, не ошибка проекта. Подробный handoff и границы проверки: [SESSION_HANDOFF_2026-11-11.md](SESSION_HANDOFF_2026-11-11.md).
-
-**Не означает production-проверку:** worker и production polling не запускались; реальные Telegram/VK отправки и deploy не выполнялись. Эти изменения кода остаются локальными и не опубликованы в GitHub `main`.
+- Production worker работает на локальном Windows-компьютере и явно настроен на production через env opt-in.
+- Не запускать второй worker с тем же Chrome profile.
+- Unit/CI tests не заменяют реальные E2E проверки.
+- После deploy Cian прошёл два реальных теста 2026-11-12: 9/9 и 6/6 фотографий.
+- Avito real E2E остаётся следующим тестом; перед ним обязательно выключить VPN и получить подтверждение.
