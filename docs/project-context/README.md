@@ -8,11 +8,13 @@
 
 - Репозиторий: [KiraFox777/vk-to-telegram](https://github.com/KiraFox777/vk-to-telegram).
 - **Главная и авторитетная ветка: main.**
-- Текущий HEAD main: 59df5d564c122fd878674dd1c1fbad315cc9bc07 (59df5d5), commit **Integrate shared Avito and Cian local worker**.
-- PR [#30](https://github.com/KiraFox777/vk-to-telegram/pull/30) влит в main.
+- Текущий подтверждённый HEAD main после PR #31: `7d41641b0d2ee5be3395bf6fe08b6271dbb386f6` (`7d41641`), commit **Fix Cian studio room detection**. Предыдущая интеграция shared worker — `59df5d5`.
+- PR [#30](https://github.com/KiraFox777/vk-to-telegram/pull/30) — shared Avito/Cian worker — влит в main.
+- PR [#31](https://github.com/KiraFox777/vk-to-telegram/pull/31) — Fix Cian studio room detection — влит в main.
 - Render service vk-to-telegram-1: https://vk-to-telegram-1.onrender.com. После merge выполнен ручной deploy commit 59df5d5; Render сообщил LIVE.
 - Реальная проверка Cian после deploy: два объявления подряд прошли обработку; первое — 9/9 фото, второе — 6/6 фото; Telegram-поток и отправка в VK database workflow сработали.
 - Это подтверждает успешный E2E-сценарий на этих двух карточках, но не гарантирует разбор всех вариантов разметки Cian.
+- Дополнительно PR #31 исправил определение студии; CI прошёл, локальный `tests/test_cian_parser.py` — 4 passed, а повторная реальная обработка объявления 336109256 в Telegram показала `🏠 Студия`.
 - Следующий незавершённый этап: реальный тест Avito через тот же worker. Перед ним пользователь должен выключить VPN и явно подтвердить готовность.
 
 ## Самое важное: где делать изменения
@@ -23,7 +25,7 @@
 4. После проверки и merge PR ветка main становится источником следующего изменения. Не вести параллельную самостоятельную историю в старой ветке.
 5. Render deploy — отдельный шаг после merge в main. В текущей конфигурации deploy выполнялся вручную; не предполагать, что merge сам автоматически развернул код.
 
-Подробная схема — [GIT_STATE.md](GIT_STATE.md).
+Подробная схема и **приоритетный метод исправлений GitHub → локальная папка** — [GIT_STATE.md](GIT_STATE.md).
 
 ## Документы по теме
 
