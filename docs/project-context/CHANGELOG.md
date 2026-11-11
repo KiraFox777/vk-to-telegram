@@ -92,3 +92,22 @@
 
 Проверка команды вернула `Настройка включена: True`, `Количество записей: 1`. Изменён только локальный `.env`; исходники, защитный guard и Cian не менялись. На момент записи успешный повторный запуск worker и обработка production-очереди ещё не подтверждены логом пользователя. Перед запуском через панель worker должен перечитать `.env`; после старта он сможет обрабатывать реальные production jobs.
 
+
+
+## 2026-11-11 — фиксация проверок очереди и worker API
+
+Добавлен [SESSION_HANDOFF_2026-11-11.md](SESSION_HANDOFF_2026-11-11.md) с командами, точными результатами и границами проверки.
+
+Подтверждено выводами PowerShell пользователя в локальном основном каталоге на ветке `avito-worker-main`:
+- `tests/test_worker_api.py`: 15 passed, 17 subtests passed;
+- `tests/test_avito_worker.py tests/test_avito_queue.py`: 17 passed;
+- полный `pytest -q`: 42 passed, 20 subtests passed;
+- после добавления завершающего LF в `avito_queue.py`: повтор `tests/test_avito_queue.py tests/test_worker_api.py` — 27 passed, 17 subtests passed;
+- `py_compile app.py avito_queue.py avito_worker.py` — успешно;
+- `git diff --check` — без whitespace errors; только предупреждения о LF/CRLF.
+
+Зафиксирована защита переходов очереди `pending → processing → sending → done`; `fail()` допускает только `pending/processing → error` и не перезаписывает отправляемые/терминальные состояния. API возвращает 409 при запрещённом переходе.
+
+Одно предупреждение pytest связано с deprecated alias `CallSpec2` в AnyIO plugin и не является ошибкой проекта.
+
+**Граница:** результаты относятся к локальному коду. Worker не запускался, production Render queue не опрашивалась, реальные Telegram/VK отправки и Render deploy не выполнялись. Исходники worker не публиковались в GitHub `main`; обновлена только документация. Не повторять проверки без изменения исходников/тестов.
