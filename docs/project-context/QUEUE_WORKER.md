@@ -83,3 +83,32 @@
 - При неясном исходе Telegram/VK нельзя слепо повторять отправку: внешний сервис мог принять запрос, а ответ потеряться.
 
 Не переводить очередь на Redis/DB и не менять модель retry без отдельного плана и разрешения.
+
+
+---
+
+## Актуальное дополнение — защита переходов состояний (локальная проверка 2026-11-11)
+
+В локальной версии `avito_queue.py` добавлен промежуточный статус `sending` и атомарная резервация перед внешней доставкой:
+
+- `claim()`: `pending → processing`;
+- `begin_send(job_id)`: `processing → sending`, иначе возвращает `False`;
+- `complete(job_id, result)`: принимает только `sending`, затем `done`; возвращает bool;
+- `fail(job_id, error)`: принимает только `pending` или `processing`, затем `error`; возвращает bool.
+
+В `app.py` endpoint `/worker/complete/<job_id>` резервирует job через `begin_send()` до Telegram delivery и отвечает 409, если переход запрещён. Endpoint `/worker/fail/<job_id>` также отвечает 409, если `fail()` отклоняет переход, и 404 для неизвестного job.
+
+Не переводить `sending` автоматически обратно в `pending`: при timeout/потере ответа неизвестно, принял ли Telegram сообщение; повторная доставка может создать дубль. Это fail-closed поведение, а не механизм автоматического retry.
+
+### Локальная проверка 2026-11-11
+
+- `pytest -v tests/test_worker_api.py`: 15 passed, 17 subtests passed;
+- `pytest -q tests/test_avito_worker.py tests/test_avito_queue.py`: 17 passed;
+- полный `pytest -q`: 42 passed, 20 subtests passed;
+- после финального LF в `avito_queue.py`, `pytest -q tests/test_avito_queue.py tests/test_worker_api.py`: 27 passed, 17 subtests passed;
+- `py_compile app.py avito_queue.py avito_worker.py`: успешно;
+- `git diff --check`: без whitespace errors, только предупреждения LF/CRLF.
+
+Предупреждение AnyIO pytest plugin о переименовании `CallSpec2` — предупреждение зависимости, не ошибка проекта. Подробный handoff и границы проверки: [SESSION_HANDOFF_2026-11-11.md](SESSION_HANDOFF_2026-11-11.md).
+
+**Не означает production-проверку:** worker и production polling не запускались; реальные Telegram/VK отправки и deploy не выполнялись. Эти изменения кода остаются локальными и не опубликованы в GitHub `main`.
