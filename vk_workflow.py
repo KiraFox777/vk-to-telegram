@@ -208,8 +208,12 @@ def render_vk_post(draft):
         lines.append(f"🏠 {room_label}")
 
     price = str(draft.get("price") or "").strip()
-    price = re.sub(r"\s*(?:₽|руб\.?)\s*$", "", price, flags=re.IGNORECASE)
-    price = re.sub(r"(?<=\d)[\s\u00a0\u202f]+(?=\d)", "", price)
+    price = re.sub(
+        r"\s*(?:руб\.?(?:\s*/\s*мес\.?)?|₽)\s*$",
+        "",
+        price,
+        flags=re.IGNORECASE,
+    )
     if price:
         lines.append(f"💎 {price} ₽")
 
