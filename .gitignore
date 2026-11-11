@@ -7,5 +7,6 @@
 .venv/
 venv/
 *.log
-avito_worker.py
-avito_parser.py
+
+avito_page.html
+avito_page.png

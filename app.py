@@ -1,14 +1,16 @@
 from flask import Flask, request, jsonify
 
+from avito_queue import enqueue, claim, complete, fail, get_job, begin_send, release_send
+
 import requests
 import time
 import os
 import json
 import re
 import html
+from urllib.parse import urljoin, urlparse
 
 from youla_parser import parse_youla, format_youla_text
-from cian_parser import probe_cian_listing, crop_cian_photo
 from address_utils import normalize_street_name
 from vk_workflow import send_prepare_message, is_vk_callback, handle_vk_callback, handle_vk_message
 from vk_database import send_database_prepare_message, is_vkdb_callback, handle_vkdb_callback, handle_vkdb_message
@@ -16,6 +18,10 @@ from vk_database import send_database_prepare_message, is_vkdb_callback, handle_
 
 app = Flask(__name__)
 
+WORKER_SECRET = os.getenv("LOCAL_SERVER_SECRET", "").strip()
+WORKER_VK_ACTIONS_ENABLED = os.getenv(
+    "WORKER_VK_ACTIONS_ENABLED", "true"
+).strip().lower() in {"1", "true", "yes", "on"}
 
 TG_BOT_TOKEN = os.getenv("TG_BOT_TOKEN")
 TG_CHANNEL_ID = os.getenv("TG_CHANNEL_ID")
@@ -141,49 +147,117 @@ def clean_text(text):
 # Раскрытие редиректной ссылки
 # ============================================================
 
-def resolve_url(url):
-
+def _is_cian_host(url):
     try:
-
-        print("========== URL RESOLVE ==========")
-        print("ORIGINAL URL:", url)
-
-        response = requests.get(
-            url,
-            allow_redirects=True,
-            timeout=20,
-            headers={
-                "User-Agent": (
-                    "Mozilla/5.0 "
-                    "(Windows NT 10.0; Win64; x64) "
-                    "AppleWebKit/537.36 "
-                    "(KHTML, like Gecko) "
-                    "Chrome/120.0.0.0 Safari/537.36"
-                )
-            }
+        parsed = urlparse(str(url or ""))
+        host = (parsed.hostname or "").lower().rstrip(".")
+        return (
+            parsed.scheme.lower() in ("http", "https")
+            and not parsed.username
+            and not parsed.password
+            and (host == "cian.ru" or host.endswith(".cian.ru"))
         )
+    except Exception:
+        return False
 
-        resolved_url = response.url
 
-        print(
-            "RESOLVED URL:",
-            resolved_url
+def _is_avito_host(url):
+    try:
+        parsed = urlparse(str(url or ""))
+        host = (parsed.hostname or "").lower().rstrip(".")
+        return (
+            parsed.scheme.lower() in ("http", "https")
+            and not parsed.username
+            and not parsed.password
+            and (host == "avito.ru" or host.endswith(".avito.ru"))
         )
+    except Exception:
+        return False
 
-        print(
-            "================================="
+
+def _is_supported_worker_url(url):
+    parsed = urlparse(str(url or "").strip())
+    return (
+        parsed.scheme.lower() == "https"
+        and not parsed.username
+        and not parsed.password
+        and (_is_cian_host(url) or _is_avito_host(url))
+    )
+
+
+def _normalize_cian_url(url):
+    parsed = urlparse(str(url or "").strip())
+    if _is_cian_host(url):
+        return parsed._replace(scheme="https").geturl()
+    return str(url or "").strip()
+
+
+def _normalize_avito_url(url):
+    parsed = urlparse(str(url or "").strip())
+    if _is_avito_host(url):
+        return parsed._replace(scheme="https").geturl()
+    return str(url or "").strip()
+
+
+def resolve_url(url):
+    """Resolve redirect links, but never request an Avito or Cian listing on Render."""
+    current = str(url or "").strip()
+    if not current:
+        return current
+
+    # Direct listing links go straight to the local worker.
+    if _is_cian_host(current):
+        return _normalize_cian_url(current)
+    if _is_avito_host(current):
+        return _normalize_avito_url(current)
+
+    redirect_codes = {301, 302, 303, 307, 308}
+    headers = {
+        "User-Agent": (
+            "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
+            "AppleWebKit/537.36 (KHTML, like Gecko) "
+            "Chrome/120.0.0.0 Safari/537.36"
         )
+    }
 
-        return resolved_url
+    for hop in range(6):
+        try:
+            print("========== URL RESOLVE ==========", "HOP:", hop + 1)
+            print("URL:", current)
+            response = requests.get(
+                current,
+                allow_redirects=False,
+                stream=True,
+                timeout=20,
+                headers=headers,
+            )
+            status_code = response.status_code
+            location = response.headers.get("Location")
+            response.close()
 
-    except Exception as e:
+            if status_code in redirect_codes and location:
+                next_url = urljoin(current, location)
+                print("REDIRECT:", status_code, "->", next_url)
+                if _is_cian_host(next_url):
+                    resolved = _normalize_cian_url(next_url)
+                    print("CIAN TARGET: handing off without requesting listing")
+                    return resolved
+                if _is_avito_host(next_url):
+                    resolved = _normalize_avito_url(next_url)
+                    print("AVITO TARGET: handing off without requesting listing")
+                    return resolved
+                current = next_url
+                continue
 
-        print(
-            "URL RESOLVE ERROR:",
-            repr(e)
-        )
+            print("RESOLVED URL:", current)
+            return current
 
-        return url
+        except Exception as exc:
+            print("URL RESOLVE ERROR:", repr(exc))
+            return current
+
+    print("URL RESOLVE: redirect limit reached; using:", current)
+    return current
 
 
 # ============================================================
@@ -990,169 +1064,57 @@ def telegram_webhook():
                     )
 
             # ==================================================
-            # CIAN: минимальная проверка доступности из Render
+            # CIAN: объявление открывает локальный Playwright worker.
             # ==================================================
 
-            elif (
-                resolved_url
-                and re.search(
-                    r"^https://(?:[a-z0-9-]+\.)*cian\.ru(?:/|$)",
-                    resolved_url,
-                    re.IGNORECASE
-                )
-            ):
+            elif resolved_url and _is_cian_host(resolved_url):
 
-                print("========== CIAN ==========")
+                print("========== CIAN QUEUE ==========")
                 print("ORIGINAL URL:", original_url)
                 print("CIAN URL:", resolved_url)
 
                 try:
-                    result = probe_cian_listing(resolved_url)
-
-                    report_lines = [
-                        "\u0414\u0438\u0430\u0433\u043d\u043e\u0441\u0442\u0438\u043a\u0430 \u043e\u0431\u044a\u044f\u0432\u043b\u0435\u043d\u0438\u044f \u0426\u0438\u0430\u043d",
-                        f"\u0414\u043e\u0441\u0442\u0443\u043f: {result.get('access', 'unknown')}",
-                        f"HTTP: {result.get('status_code', '')}",
-                        f"\u0417\u0430\u0433\u043e\u043b\u043e\u0432\u043e\u043a: {result.get('title') or '\u043d\u0435 \u043d\u0430\u0439\u0434\u0435\u043d'}",
-                        f"\u0426\u0435\u043d\u0430: {result.get('price') or '\u043d\u0435 \u043d\u0430\u0439\u0434\u0435\u043d\u0430'}",
-                        f"\u0410\u0434\u0440\u0435\u0441: {result.get('address') or '\u043d\u0435 \u043d\u0430\u0439\u0434\u0435\u043d'}",
-                        f"\u0424\u043e\u0442\u043e\u0433\u0440\u0430\u0444\u0438\u0439: {result.get('images_count', 0)}",
-                        f"\u041e\u043f\u0438\u0441\u0430\u043d\u0438\u0435: {result.get('description') or '\u043d\u0435 \u043d\u0430\u0439\u0434\u0435\u043d\u043e'}",
-                        f"\u041f\u0440\u0438\u0447\u0438\u043d\u0430: {result.get('reason') or '\u043d\u0435\u0442'}",
-                    ]
-
-                    report = "\n".join(report_lines)
-
-                    r = requests.post(
+                    job_id = enqueue(resolved_url, chat_id)
+                    ack = requests.post(
                         f"https://api.telegram.org/bot{TG_BOT_TOKEN}/sendMessage",
                         json={
                             "chat_id": chat_id,
-                            "text": report[:4096]
+                            "text": "Объявление Циан принято в обработку."
                         },
                         timeout=30
                     )
+                    try:
+                        ack_data = ack.json()
+                    except ValueError:
+                        ack_data = {}
+                    if not ack.ok or not ack_data.get("ok"):
+                        app.logger.error(
+                            "CIAN QUEUE ACK FAILED: HTTP %s; response=%s",
+                            ack.status_code,
+                            ack.text[:500],
+                        )
+                    print("CIAN QUEUED:", job_id)
 
-                    print("CIAN RESULT:", result)
-                    print("CIAN TELEGRAM:", r.status_code)
-                    # Download, crop and send Cian photos.
-                    image_urls = result.get("image_urls") or []
-                    cropped_photos = []
+                except Exception:
+                    app.logger.exception("CIAN QUEUE ERROR")
+                    try:
+                        requests.post(
+                            f"https://api.telegram.org/bot{TG_BOT_TOKEN}/sendMessage",
+                            json={
+                                "chat_id": chat_id,
+                                "text": "Не удалось поставить объявление Циан в очередь."
+                            },
+                            timeout=30
+                        )
+                    except Exception:
+                        app.logger.exception("Failed to notify about Cian enqueue error")
 
-                    for photo_index, photo_url in enumerate(image_urls):
-                        try:
-                            photo_response = requests.get(
-                                photo_url,
-                                timeout=(5, 20),
-                                headers={"User-Agent": "Mozilla/5.0"}
-                            )
-                            photo_response.raise_for_status()
-
-                            content_type = photo_response.headers.get(
-                                "Content-Type", ""
-                            ).lower()
-
-                            if not content_type.startswith("image/"):
-                                raise ValueError(
-                                    f"URL returned non-image content: {content_type}"
-                                )
-
-                            cropped_bytes = crop_cian_photo(
-                                photo_response.content
-                            )
-                            cropped_photos.append(cropped_bytes)
-
-                            print(
-                                f"CIAN PHOTO {photo_index + 1}: "
-                                f"downloaded and cropped"
-                            )
-
-                        except Exception as photo_error:
-                            print(
-                                f"CIAN PHOTO {photo_index + 1} ERROR:",
-                                repr(photo_error)
-                            )
-
-                    for batch_start in range(0, len(cropped_photos), 10):
-                        photo_batch = cropped_photos[batch_start:batch_start + 10]
-
-                        try:
-                            if len(photo_batch) == 1:
-                                photo_result = requests.post(
-                                    f"https://api.telegram.org/bot{TG_BOT_TOKEN}/sendPhoto",
-                                    data={"chat_id": chat_id},
-                                    files={
-                                        "photo": (
-                                            f"cian_photo_{batch_start + 1}.jpg",
-                                            photo_batch[0],
-                                            "image/jpeg"
-                                        )
-                                    },
-                                    timeout=120
-                                )
-                            else:
-                                media = []
-                                files = []
-
-                                for batch_index, photo_bytes in enumerate(photo_batch):
-                                    attach_name = f"photo{batch_index}"
-
-                                    media.append({
-                                        "type": "photo",
-                                        "media": f"attach://{attach_name}"
-                                    })
-
-                                    files.append((
-                                        attach_name,
-                                        (
-                                            f"cian_photo_{batch_start + batch_index + 1}.jpg",
-                                            photo_bytes,
-                                            "image/jpeg"
-                                        )
-                                    ))
-
-                                photo_result = requests.post(
-                                    f"https://api.telegram.org/bot{TG_BOT_TOKEN}/sendMediaGroup",
-                                    data={
-                                        "chat_id": chat_id,
-                                        "media": json.dumps(media)
-                                    },
-                                    files=files,
-                                    timeout=120
-                                )
-
-                            print(
-                                "CIAN PHOTO SEND:",
-                                photo_result.status_code,
-                                photo_result.text[:500]
-                            )
-
-                        except Exception as send_error:
-                            print("CIAN PHOTO SEND ERROR:", repr(send_error))
-
-                except Exception as e:
-                    print("CIAN ERROR:", repr(e))
-
-                    r = requests.post(
-                        f"https://api.telegram.org/bot{TG_BOT_TOKEN}/sendMessage",
-                        json={
-                            "chat_id": chat_id,
-                            "text": f"Cian check failed: {str(e)[:500]}"
-                        },
-                        timeout=30
-                    )
-
-                # ???????????? ????????? Telegram update.
                 return jsonify({"ok": True})
 
             # AVITO
             # ==================================================
 
-            elif (
-                resolved_url
-                and
-                "avito.ru"
-                in resolved_url.lower()
-            ):
+            elif resolved_url and _is_avito_host(resolved_url):
 
                 print(
                     "========== AVITO =========="
@@ -1229,28 +1191,8 @@ def telegram_webhook():
     })
 
 
-# ============================================================
-# Запуск
-# ============================================================
-
-if __name__ == "__main__":
-
-    port = int(
-        os.environ.get(
-            "PORT",
-            5000
-        )
-    )
-
-    app.run(
-        host="0.0.0.0",
-        port=port
-    )
-
-# ============================================================
 # AVITO WORKER API
 # ============================================================
-from avito_queue import enqueue, claim, complete, fail, get_job
 from threading import Lock
 
 WORKER_SECRET = os.getenv("LOCAL_SERVER_SECRET", "").strip()
@@ -1286,6 +1228,44 @@ def worker_complete(job_id):
     payload = request.get_json(silent=True) or {}
     result = payload.get("result") or {}
 
+    # Prevent duplicate or concurrent Telegram delivery attempts.
+    if not begin_send(job_id):
+        return jsonify({
+            "status": "error",
+            "message": "Job is not available for sending",
+        }), 409
+
+    if result.get("diagnostic_only"):
+        diagnostic_text = (
+            "⚠️ Не удалось получить данные объявления.\n"
+            f"Причина: {result.get('reason') or 'Неизвестная ошибка'}\n"
+            f"Доступ: {result.get('access') or 'не определён'}\n"
+            f"Ссылка: {result.get('url') or job.get('url') or ''}"
+        )
+        try:
+            diagnostic_response = requests.post(
+                f"https://api.telegram.org/bot{TG_BOT_TOKEN}/sendMessage",
+                json={"chat_id": job["chat_id"], "text": diagnostic_text},
+                timeout=30,
+            )
+            try:
+                diagnostic_payload = diagnostic_response.json()
+            except ValueError:
+                diagnostic_payload = {}
+            if not diagnostic_response.ok or not diagnostic_payload.get("ok"):
+                app.logger.error(
+                    "Diagnostic Telegram send failed: HTTP %s; response=%s",
+                    diagnostic_response.status_code,
+                    diagnostic_response.text[:1000],
+                )
+                release_send(job_id)
+                return jsonify({"status": "error", "message": "Diagnostic send failed"}), 502
+            complete(job_id, {"sent": True, "diagnostic": True})
+            return jsonify({"status": "ok", "diagnostic": True})
+        except Exception as diagnostic_error:
+            app.logger.exception("Diagnostic notification failed")
+            return jsonify({"status": "error", "message": str(diagnostic_error)[:500]}), 500
+
     parts = []
     if result.get("title"):
         parts.append("<b>" + html.escape(str(result["title"])) + "</b>")
@@ -1301,12 +1281,26 @@ def worker_complete(job_id):
     if result.get("district"):
         parts.append(f"🏘 Район: {html.escape(str(result['district']))}")
 
-    for key, label in (
+    source = str(result.get("source") or "").lower()
+    financial_fields = [
         ("area", "Общая площадь"),
         ("floor", "Этаж"),
         ("total_floors", "Этажность дома"),
-        ("deposit", "Предоплата"),
-    ):
+    ]
+    if source == "cian":
+        financial_fields.extend([
+            ("deposit", "Залог"),
+            ("prepayment", "Предоплата"),
+            ("utilities", "Оплата ЖКХ"),
+            ("phone", "Телефон"),
+        ])
+    else:
+        financial_fields.extend([
+            ("deposit", "Залог"),
+            ("prepayment", "Предоплата"),
+        ])
+
+    for key, label in financial_fields:
         value = str(result.get(key) or "").strip()
         if value:
             parts.append(f"{label}: {html.escape(value)}")
@@ -1332,33 +1326,76 @@ def worker_complete(job_id):
         parts.append("\n" + html.escape(str(result["description"])))
 
     url = result.get("url") or job["url"]
+    source_label = "Циан" if source == "cian" else "Авито"
     parts.append(
         f'\n🔗 <a href="{html.escape(str(url), quote=True)}">'
-        'Открыть объявление на Авито</a>'
+        f'Открыть объявление на {source_label}</a>'
     )
     answer = "\n".join(parts)
     photos = result.get("photos") or []
 
     try:
         if photos:
-            media, files = [], []
-            for i, encoded in enumerate(photos[:10]):
-                photo = BytesIO(base64.b64decode(encoded))
-                photo.name = f"avito_photo_{i}.jpg"
-                files.append((f"photo{i}", (photo.name, photo, "image/jpeg")))
-                item = {"type": "photo", "media": f"attach://photo{i}"}
-                if i == 0:
-                    caption = answer.replace("<b>", "").replace("</b>", "")
-                    caption = re.sub(r'<a href="([^"]*)">.*?</a>', r'\1', caption, flags=re.DOTALL)
-                    item["caption"] = html.unescape(caption)[:1024]
-                media.append(item)
+            decoded_photos = [base64.b64decode(encoded, validate=True) for encoded in photos[:10]]
+            caption = answer.replace("<b>", "").replace("</b>", "")
+            caption = re.sub(r'<a href="([^"]*)">.*?</a>', r'\1', caption, flags=re.DOTALL)
+            caption = html.unescape(caption)
 
-            response = requests.post(
-                f"https://api.telegram.org/bot{TG_BOT_TOKEN}/sendMediaGroup",
-                data={"chat_id": job["chat_id"], "media": json.dumps(media)},
-                files=files,
-                timeout=120,
-            )
+            caption_lines = caption.splitlines()
+
+            financial_lines = [
+                line for line in caption_lines
+                if line.startswith(("Залог:", "Предоплата:"))
+            ]
+            other_lines = [
+                line for line in caption_lines
+                if not line.startswith(("Залог:", "Предоплата:"))
+            ]
+
+            financial_block = "\n".join(financial_lines)
+            other_text = "\n".join(other_lines).rstrip()
+
+            separator = "\n\n" if financial_block and other_text else ""
+            available = 1024 - len(financial_block) - len(separator)
+
+            caption = other_text[:max(0, available)].rstrip()
+
+            if financial_block:
+                caption = (
+                    f"{caption}{separator}{financial_block}"
+                    if caption else financial_block
+                )
+
+            if len(decoded_photos) == 1:
+                response = requests.post(
+                    f"https://api.telegram.org/bot{TG_BOT_TOKEN}/sendPhoto",
+                    data={"chat_id": job["chat_id"], "caption": caption},
+                    files={
+                        "photo": (
+                            "listing_photo_0.jpg",
+                            BytesIO(decoded_photos[0]),
+                            "image/jpeg",
+                        )
+                    },
+                    timeout=120,
+                )
+            else:
+                media, files = [], []
+                for i, photo_bytes in enumerate(decoded_photos):
+                    photo_stream = BytesIO(photo_bytes)
+                    photo_stream.name = f"listing_photo_{i}.jpg"
+                    files.append((f"photo{i}", (photo_stream.name, photo_stream, "image/jpeg")))
+                    item = {"type": "photo", "media": f"attach://photo{i}"}
+                    if i == 0:
+                        item["caption"] = caption
+                    media.append(item)
+
+                response = requests.post(
+                    f"https://api.telegram.org/bot{TG_BOT_TOKEN}/sendMediaGroup",
+                    data={"chat_id": job["chat_id"], "media": json.dumps(media)},
+                    files=files,
+                    timeout=120,
+                )
         else:
             response = requests.post(
                 f"https://api.telegram.org/bot{TG_BOT_TOKEN}/sendMessage",
@@ -1366,36 +1403,51 @@ def worker_complete(job_id):
                 timeout=60,
             )
 
-        if not response.ok:
-            app.logger.error("Telegram send failed: HTTP %s; response=%s", response.status_code, response.text[:1000])
+        try:
+            telegram_payload = response.json()
+        except ValueError:
+            telegram_payload = {}
+
+        if not response.ok or not telegram_payload.get("ok"):
+            app.logger.error(
+                "Telegram send failed: HTTP %s; response=%s",
+                response.status_code,
+                response.text[:1000],
+            )
+            release_send(job_id)
             return jsonify({"status": "error", "message": "Telegram send failed"}), 502
 
         complete(job_id, {"sent": True})
-        try:
-            prepare_response = send_prepare_message(
-                TG_BOT_TOKEN, job["chat_id"], result
-            )
-            if not prepare_response.ok:
-                app.logger.error(
-                    "VK preparation message failed: HTTP %s; response=%s",
-                    prepare_response.status_code,
-                    prepare_response.text[:500],
+        if WORKER_VK_ACTIONS_ENABLED:
+            try:
+                prepare_response = send_prepare_message(
+                    TG_BOT_TOKEN, job["chat_id"], result
                 )
-        except Exception:
-            app.logger.exception("VK preparation message failed")
+                if not prepare_response.ok:
+                    app.logger.error(
+                        "VK preparation message failed: HTTP %s; response=%s",
+                        prepare_response.status_code,
+                        prepare_response.text[:500],
+                    )
+            except Exception:
+                app.logger.exception("VK preparation message failed")
 
-        try:
-            database_response = send_database_prepare_message(
-                TG_BOT_TOKEN, job["chat_id"], result
-            )
-            if not database_response.ok:
-                app.logger.error(
-                    "VK database preparation failed: HTTP %s; response=%s",
-                    database_response.status_code,
-                    database_response.text[:500],
+            try:
+                database_response = send_database_prepare_message(
+                    TG_BOT_TOKEN, job["chat_id"], result
                 )
-        except Exception:
-            app.logger.exception("VK database preparation failed")
+                if not database_response.ok:
+                    app.logger.error(
+                        "VK database preparation failed: HTTP %s; response=%s",
+                        database_response.status_code,
+                        database_response.text[:500],
+                    )
+            except Exception:
+                app.logger.exception("VK database preparation failed")
+        else:
+            app.logger.info(
+                "Worker VK actions are disabled by WORKER_VK_ACTIONS_ENABLED"
+            )
 
         return jsonify({"status": "ok"})
     except Exception as exc:
@@ -1406,8 +1458,17 @@ def worker_complete(job_id):
 def worker_fail(job_id):
     if not worker_authorized():
         return jsonify({"status": "error", "message": "Unauthorized"}), 401
+    job = get_job(job_id)
+    if not job:
+        return jsonify({"status": "error", "message": "Not found"}), 404
+
     payload = request.get_json(silent=True) or {}
-    fail(job_id, payload.get("error", "Unknown error"))
+    if not fail(job_id, payload.get("error", "Unknown error")):
+        return jsonify({
+            "status": "error",
+            "message": "Job cannot be failed from its current state",
+        }), 409
+
     return jsonify({"status": "ok"})
 
 @app.get("/worker/status/<job_id>")
@@ -1426,7 +1487,21 @@ def worker_enqueue():
     payload = request.get_json(silent=True) or {}
     url = str(payload.get("url", "")).strip()
     chat_id = payload.get("chat_id")
-    if not url.startswith(("https://www.avito.ru/", "https://avito.ru/")) or not chat_id:
+    if not _is_supported_worker_url(url) or not chat_id:
         return jsonify({"status": "error", "message": "Invalid url or chat_id"}), 400
     job_id = enqueue(url, chat_id)
     return jsonify({"status": "ok", "job_id": job_id}), 202
+
+if __name__ == "__main__":
+
+    port = int(
+        os.environ.get(
+            "PORT",
+            5000
+        )
+    )
+
+    app.run(
+        host="0.0.0.0",
+        port=port
+    )
