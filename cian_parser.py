@@ -427,7 +427,33 @@ def _parse_cian_response(url: str, response) -> dict[str, Any]:
             "verify you are human",
         )
 
-        if any(marker in challenge_text for marker in challenge_markers):
+        challenge_text_detected = any(
+            marker in challenge_text for marker in challenge_markers
+        )
+        response_url = str(getattr(response, "url", "") or url).strip().lower()
+        challenge_url_detected = bool(
+            re.search(r"/(?:cian-)?captcha(?:[-_/]|$)|/challenge(?:[-_/]|$)", response_url)
+        )
+
+        captcha_dom_detected = False
+        for tag in soup.find_all(True):
+            attrs = tag.attrs
+            if tag.name == "iframe":
+                iframe_src = str(attrs.get("src", "")).lower()
+                if "captcha" in iframe_src or "challenge" in iframe_src:
+                    captcha_dom_detected = True
+                    break
+
+            marker_attrs = ("id", "class", "name", "action")
+            marker_value = " ".join(str(attrs.get(key, "")) for key in marker_attrs).lower()
+            if any(token in marker_value for token in ("captcha", "challenge", "recaptcha")):
+                captcha_dom_detected = True
+                break
+            if attrs.get("data-sitekey"):
+                captcha_dom_detected = True
+                break
+
+        if challenge_text_detected or challenge_url_detected or captcha_dom_detected:
             result["access"] = "challenge"
             result["reason"] = "CAPTCHA or access challenge detected"
             return result

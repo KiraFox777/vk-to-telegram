@@ -1,4 +1,6 @@
-﻿from flask import Flask, request, jsonify
+from flask import Flask, request, jsonify
+
+from avito_queue import enqueue, claim, complete, fail, get_job, begin_send, release_send
 
 import requests
 import time
@@ -12,11 +14,15 @@ from youla_parser import parse_youla, format_youla_text
 from address_utils import normalize_street_name
 from vk_workflow import send_prepare_message, is_vk_callback, handle_vk_callback, handle_vk_message
 from vk_database import send_database_prepare_message, is_vkdb_callback, handle_vkdb_callback, handle_vkdb_message
-from avito_queue import enqueue, claim, complete, fail, get_job
 
 
 app = Flask(__name__)
 
+
+WORKER_SECRET = os.getenv("LOCAL_SERVER_SECRET", "").strip()
+WORKER_VK_ACTIONS_ENABLED = os.getenv(
+    "WORKER_VK_ACTIONS_ENABLED", "true"
+).strip().lower() in {"1", "true", "yes", "on"}
 
 TG_BOT_TOKEN = os.getenv("TG_BOT_TOKEN")
 TG_CHANNEL_ID = os.getenv("TG_CHANNEL_ID")
@@ -578,7 +584,6 @@ def vk_callback():
         "object_id": str(callback_object.get("id") or "")[:40],
         "post_type": str(callback_object.get("post_type") or "")[:40],
     }
-
     print(
         "VK CALLBACK:",
         json.dumps(callback_diagnostics, ensure_ascii=False)
@@ -1036,13 +1041,11 @@ def telegram_webhook():
                     )
 
             # ==================================================
-
+            # CIAN: объявление открывает локальный Playwright worker.
             # ==================================================
-            # CIAN: the listing itself is opened only by the local Playwright worker.
-            elif (
-                resolved_url
-                and _is_cian_host(resolved_url)
-            ):
+
+            elif resolved_url and _is_cian_host(resolved_url):
+
                 print("========== CIAN QUEUE ==========")
                 print("ORIGINAL URL:", original_url)
                 print("CIAN URL:", resolved_url)
@@ -1057,13 +1060,20 @@ def telegram_webhook():
                         },
                         timeout=30
                     )
-                    ack_data = ack.json() if ack.headers.get("Content-Type", "").lower().startswith("application/json") else {}
+                    try:
+                        ack_data = ack.json()
+                    except ValueError:
+                        ack_data = {}
                     if not ack.ok or not ack_data.get("ok"):
-                        print("CIAN QUEUE ACK FAILED:", ack.status_code, ack.text[:500])
+                        app.logger.error(
+                            "CIAN QUEUE ACK FAILED: HTTP %s; response=%s",
+                            ack.status_code,
+                            ack.text[:500],
+                        )
                     print("CIAN QUEUED:", job_id)
 
                 except Exception as exc:
-                    print("CIAN QUEUE ERROR:", repr(exc))
+                    app.logger.exception("CIAN QUEUE ERROR")
                     try:
                         requests.post(
                             f"https://api.telegram.org/bot{TG_BOT_TOKEN}/sendMessage",
@@ -1076,13 +1086,12 @@ def telegram_webhook():
                     except Exception:
                         app.logger.exception("Failed to notify about Cian enqueue error")
 
+                return jsonify({"ok": True})
+
             # AVITO
             # ==================================================
 
-            elif (
-                resolved_url
-                and _is_avito_host(resolved_url)
-            ):
+            elif resolved_url and _is_avito_host(resolved_url):
 
                 print(
                     "========== AVITO =========="
@@ -1116,7 +1125,7 @@ def telegram_webhook():
 
                 except Exception as e:
                     print("AVITO QUEUE ERROR:", repr(e))
-                    requests.post(
+                    r = requests.post(
                         f"https://api.telegram.org/bot{TG_BOT_TOKEN}/sendMessage",
                         json={
                             "chat_id": chat_id,
@@ -1200,6 +1209,13 @@ def worker_complete(job_id):
     payload = request.get_json(silent=True) or {}
     result = payload.get("result") or {}
 
+    # Prevent duplicate or concurrent Telegram delivery attempts.
+    if not begin_send(job_id):
+        return jsonify({
+            "status": "error",
+            "message": "Job is not available for sending",
+        }), 409
+
     if result.get("diagnostic_only"):
         diagnostic_text = (
             "⚠️ Не удалось получить данные объявления.\n"
@@ -1223,6 +1239,7 @@ def worker_complete(job_id):
                     diagnostic_response.status_code,
                     diagnostic_response.text[:1000],
                 )
+                release_send(job_id)
                 return jsonify({"status": "error", "message": "Diagnostic send failed"}), 502
             complete(job_id, {"sent": True, "diagnostic": True})
             return jsonify({"status": "ok", "diagnostic": True})
@@ -1259,7 +1276,10 @@ def worker_complete(job_id):
             ("phone", "Телефон"),
         ])
     else:
-        financial_fields.append(("deposit", "Предоплата"))
+        financial_fields.extend([
+            ("deposit", "Залог"),
+            ("prepayment", "Предоплата"),
+        ])
 
     for key, label in financial_fields:
         value = str(result.get(key) or "").strip()
@@ -1300,7 +1320,32 @@ def worker_complete(job_id):
             decoded_photos = [base64.b64decode(encoded, validate=True) for encoded in photos[:10]]
             caption = answer.replace("<b>", "").replace("</b>", "")
             caption = re.sub(r'<a href="([^"]*)">.*?</a>', r'\1', caption, flags=re.DOTALL)
-            caption = html.unescape(caption)[:1024]
+            caption = html.unescape(caption)
+
+            caption_lines = caption.splitlines()
+
+            financial_lines = [
+                line for line in caption_lines
+                if line.startswith(("Залог:", "Предоплата:"))
+            ]
+            other_lines = [
+                line for line in caption_lines
+                if not line.startswith(("Залог:", "Предоплата:"))
+            ]
+
+            financial_block = "\n".join(financial_lines)
+            other_text = "\n".join(other_lines).rstrip()
+
+            separator = "\n\n" if financial_block and other_text else ""
+            available = 1024 - len(financial_block) - len(separator)
+
+            caption = other_text[:max(0, available)].rstrip()
+
+            if financial_block:
+                caption = (
+                    f"{caption}{separator}{financial_block}"
+                    if caption else financial_block
+                )
 
             if len(decoded_photos) == 1:
                 response = requests.post(
@@ -1350,34 +1395,40 @@ def worker_complete(job_id):
                 response.status_code,
                 response.text[:1000],
             )
+            release_send(job_id)
             return jsonify({"status": "error", "message": "Telegram send failed"}), 502
 
         complete(job_id, {"sent": True})
-        try:
-            prepare_response = send_prepare_message(
-                TG_BOT_TOKEN, job["chat_id"], result
-            )
-            if not prepare_response.ok:
-                app.logger.error(
-                    "VK preparation message failed: HTTP %s; response=%s",
-                    prepare_response.status_code,
-                    prepare_response.text[:500],
+        if WORKER_VK_ACTIONS_ENABLED:
+            try:
+                prepare_response = send_prepare_message(
+                    TG_BOT_TOKEN, job["chat_id"], result
                 )
-        except Exception:
-            app.logger.exception("VK preparation message failed")
+                if not prepare_response.ok:
+                    app.logger.error(
+                        "VK preparation message failed: HTTP %s; response=%s",
+                        prepare_response.status_code,
+                        prepare_response.text[:500],
+                    )
+            except Exception:
+                app.logger.exception("VK preparation message failed")
 
-        try:
-            database_response = send_database_prepare_message(
-                TG_BOT_TOKEN, job["chat_id"], result
-            )
-            if not database_response.ok:
-                app.logger.error(
-                    "VK database preparation failed: HTTP %s; response=%s",
-                    database_response.status_code,
-                    database_response.text[:500],
+            try:
+                database_response = send_database_prepare_message(
+                    TG_BOT_TOKEN, job["chat_id"], result
                 )
-        except Exception:
-            app.logger.exception("VK database preparation failed")
+                if not database_response.ok:
+                    app.logger.error(
+                        "VK database preparation failed: HTTP %s; response=%s",
+                        database_response.status_code,
+                        database_response.text[:500],
+                    )
+            except Exception:
+                app.logger.exception("VK database preparation failed")
+        else:
+            app.logger.info(
+                "Worker VK actions are disabled by WORKER_VK_ACTIONS_ENABLED"
+            )
 
         return jsonify({"status": "ok"})
     except Exception as exc:
@@ -1388,8 +1439,17 @@ def worker_complete(job_id):
 def worker_fail(job_id):
     if not worker_authorized():
         return jsonify({"status": "error", "message": "Unauthorized"}), 401
+    job = get_job(job_id)
+    if not job:
+        return jsonify({"status": "error", "message": "Not found"}), 404
+
     payload = request.get_json(silent=True) or {}
-    fail(job_id, payload.get("error", "Unknown error"))
+    if not fail(job_id, payload.get("error", "Unknown error")):
+        return jsonify({
+            "status": "error",
+            "message": "Job cannot be failed from its current state",
+        }), 409
+
     return jsonify({"status": "ok"})
 
 @app.get("/worker/status/<job_id>")
