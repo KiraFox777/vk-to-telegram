@@ -144,7 +144,7 @@ def _is_address_only_description(text: str) -> bool:
 
     starts_with_street = re.match(
         r"^(?:ул\.?|улица|проспект|пр-т|переулок|пер\.?|"
-        r"набережная|бульвар|бул\.?|проезд|шоссе)\b",
+        r"набережная|бульвар|бул\.?|проезд|шоссе)(?=\\s|,|$)",
         normalized,
         flags=re.IGNORECASE,
     )
