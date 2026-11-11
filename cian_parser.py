@@ -375,13 +375,25 @@ def _parse_cian_response(url: str, response) -> dict[str, Any]:
             result[field] = block_text[len(label):].strip()
 
 
-    rooms_match = re.search(
-        r"(\d+)\s*[-\u2011]?\s*\u043a\u043e\u043c\u043d(?:\.|\u0430\u0442\u043d)",
-        page_text,
-        re.IGNORECASE,
+    listing_title = (
+        _first_meta(soup, ("property", "og:title"))
+        or _first_meta(soup, ("name", "twitter:title"))
+        or (soup.title.get_text(" ", strip=True) if soup.title else "")
     )
-    if rooms_match:
-        result["rooms"] = rooms_match.group(1)
+    normalized_title = listing_title.casefold().replace("ё", "е")
+
+    # The listing title is authoritative for studios. Do not let unrelated
+    # "1-комнатная" text elsewhere on the page override this classification.
+    if re.search(r"\bстуди[яи]\b", normalized_title):
+        result["rooms"] = "Студия"
+    else:
+        rooms_match = re.search(
+            r"(\d+)\s*[-\u2011]?\s*\u043a\u043e\u043c\u043d(?:\.|\u0430\u0442\u043d)",
+            page_text,
+            re.IGNORECASE,
+        )
+        if rooms_match:
+            result["rooms"] = rooms_match.group(1)
 
     area_match = re.search(
         r"\u041e\u0431\u0449\u0430\u044f \u043f\u043b\u043e\u0449\u0430\u0434\u044c\s*([\d.,]+)\s*(?:\u043c\u00b2|\u043c2)",
