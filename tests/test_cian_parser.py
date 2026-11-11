@@ -30,6 +30,24 @@ def test_parse_listing_html():
     assert result["floors"] == "9"
 
 
+def test_studio_title_overrides_unrelated_room_count_on_page():
+    html = """
+    <html>
+      <head>
+        <meta property="og:title" content="Сдаётся студия 14 000 руб./мес., 28 м.кв.">
+      </head>
+      <body>
+        <div>Похожие объявления: 1-комнатная квартира</div>
+        <div>Общая площадь 28 м²</div>
+      </body>
+    </html>
+    """
+    result = parse_cian_html(html, URL)
+
+    assert result["title"] == "Сдаётся студия 14 000 руб./мес., 28 м.кв."
+    assert result["rooms"] == "Студия"
+
+
 def test_detect_captcha_challenge():
     html = "<html><body>Подтвердите, что вы не робот</body></html>"
     result = parse_cian_html(html, URL)
