@@ -1,122 +1,89 @@
 # Avito и Cian: парсинг, Chrome, Playwright, фотографии
 
+Дата актуализации: **2026-11-12**. Описан код GitHub main после PR #30.
+
+## Общий путь
+
+Avito и Cian входят через общий маршрут в app.py, ставятся в одну очередь avito_queue.py, забираются одним локальным avito_worker.py. Worker выбирает parser по hostname. Парсинг обоих сайтов выполняется на Windows через локальный Chrome/Playwright; Render не должен загружать саму страницу объявления напрямую.
+
 ## Avito
 
-### Путь вызовов
+Путь вызовов:
+avito_worker.py → parse_avito_listing(url) → parse_avito(url) из avito_parser.py → browser loader из avito_parser_playwright.py.
 
-`avito_worker.py` → `parse_avito(url)` из `avito_parser.py` → `fetch_avito_page(url)` из `avito_parser_playwright.py`.
+Parser result включает:
+- title, price, description;
+- address/district, latitude/longitude;
+- characteristics, rooms/area;
+- deposit/prepayment;
+- floor/total_floors;
+- final URL и photos.
 
-### Извлекаемые данные
-
-В изученной локальной версии `parse_avito()` извлекались:
-- заголовок;
-- цена;
-- описание;
-- адрес и район;
-- координаты;
-- характеристики;
-- комнаты и площадь;
-- залог;
-- этаж и этажность;
-- конечная URL;
-- фотографии.
-
-Парсер загружает найденные фотографии через `requests`, тайм-аут 30 секунд, обрабатывает каждую фотографию и сохраняет её в результирующем списке. Сам `parse_avito()` не ограничивал список первыми 10 фото. Worker кодировал до 10 фото в Base64, а Render отправлял до 10.
-
-**Не переносить ограничение 10 фотографий внутрь парсера без решения пользователя.**
-
-### Playwright loader Avito
-
-В изученной версии:
-- Playwright запускает установленный Google Chrome;
-- используется persistent context и постоянный профиль;
-- `headless=False`, браузер видимый;
-- локаль `ru-RU`;
-- навигация с `wait_until="domcontentloaded"`, timeout 100000 мс;
-- ожидание готовности страницы — до 300 секунд;
-- CAPTCHA проверяется по title/url/body;
-- при CAPTCHA предусмотрено время для ручного решения;
-- HTML и screenshot сохраняются в рабочей папке;
-- context закрывается в `finally`.
-
-Указанный в исходнике Chrome:
-`C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe`.
-
-В старом выводе PowerShell профиль отображался с повреждённой кириллицей. Не считать путь повреждённым, пока файл не прочитан как UTF-8 напрямую.
+Worker кодирует не более 10 фото в Base64 при передаче на Render. Не переносить лимит 10 внутрь парсера без отдельного решения.
 
 ## Cian
 
-### Два уровня парсинга
+Путь вызовов:
+avito_worker.py → parse_cian_listing(url) → fetch_cian_page() из avito_parser_playwright.py → parse_cian_html() из cian_parser.py → загрузка/обрезка фото → Base64.
 
-В `cian_parser.py`:
-- `probe_cian_listing(url)` — HTTP запрос через requests;
-- `parse_cian_html(html, url, status_code, content_type)` — разбор HTML, полученного другим способом;
-- оба используют общий `_parse_cian_response()`;
-- `crop_cian_photo()` обрабатывает фотографии.
+Cian больше не обрабатывается напрямую в Render Telegram webhook. Render ставит ссылку в общую очередь и возвращает пользователю acknowledgement «Объявление Циан принято в обработку».
 
-Поля:
-- title;
-- description;
-- price;
-- address;
-- district;
-- phone;
-- rooms;
-- area;
-- floor;
-- floors;
-- deposit;
-- prepayment;
-- utilities;
-- images_count;
-- image_urls;
-- access;
-- reason.
+Поля Cian:
+- title, description, price;
+- address, district, phone;
+- rooms, area, floor, floors;
+- deposit, prepayment, utilities;
+- images_count, image_urls;
+- access, reason, final_url.
 
-### Cian через локальный Chrome
+Worker нормализует source=cian, total_floors из floors, финансовые поля раздельно и телефон в phone (дальше VK workflow использует owner_phone с fallback).
 
-В изученной версии `avito_parser_playwright.py` функция `fetch_cian_page(url, timeout_seconds=300)`:
-- открывает Cian через видимый persistent Chrome;
-- использует тот же профиль, что Avito;
-- ожидает `domcontentloaded`;
-- сохраняет HTTP status и Content-Type;
-- ожидает заголовок h1 и достаточно текста body;
-- отслеживает CAPTCHA/challenge;
-- возвращает HTML, title, final URL, status и content type;
-- закрывает context в `finally`.
+Если доступ не ok или не удалось определить реальный заголовок, результат становится diagnostic_only=True: отправляется диагностика, VK panels не запускаются.
 
-В worker `parse_cian_listing()`:
-1. вызывает `fetch_cian_page()`;
-2. передаёт HTML в `parse_cian_html()`;
-3. формирует нормализованный результат;
-4. если `access != "ok"` или нет title, возвращает `diagnostic_only=True`;
-5. иначе скачивает до 10 фотографий и кодирует их Base64.
+## Chrome / Playwright
 
-### Важные нюансы Cian
+Текущая конфигурация browser loader:
+- Chrome executable: C:\Program Files\Google\Chrome\Application\chrome.exe;
+- persistent profile: D:\БОТ\AvitoParserProfile;
+- headless=False, видимое окно Chrome;
+- locale ru-RU;
+- navigation wait_until=domcontentloaded;
+- начальный navigation timeout 100000 ms;
+- ожидание страницы/CAPTCHA до 300 секунд;
+- общий профиль используется обоими сайтами.
 
-- HTTP 200 не гарантирует, что получена карточка объявления.
-- В worker проверяется наличие заголовка, но отсутствие цены/адреса само по себе в изученном коде не блокировало результат.
-- Телефон извлекается по маркеру `offerPhone` и нормализуется до 11 цифр.
-- Финансовые поля зависят от текстовых меток/DOM.
-- Изображения зависят от JSON-LD и meta fallback; если URL не найден, `images_count` может быть 0.
-- Challenge/blocked/неполный результат должен оставаться диагностическим и не создавать VK drafts.
+Cian использует fetch_cian_page(url, timeout_seconds=300). Loader проверяет наличие h1 и содержимого body, а также признаки CAPTCHA/challenge. HTTP 200 сам по себе не доказывает, что загружена карточка объявления.
 
-Это возможные точки отказа при изменении разметки, а не доказательство текущей поломки.
+Avito loader ожидает заголовок страницы объявления и признаки готовности. HTML и screenshot сохраняются для диагностики.
 
-## Совместный профиль Chrome
+## CAPTCHA и профиль
 
-Avito и Cian используют один persistent Chrome profile. Не запускать несколько worker-процессов одновременно с одним профилем: возможен конфликт блокировки профиля.
+- CAPTCHA не обходить автоматически.
+- Допустимо только ручное прохождение в видимом Chrome.
+- Не запускать два worker одновременно: они могут конфликтовать за один persistent Chrome profile.
+- Если Chrome занят другим процессом, сначала разобраться, какой процесс использует профиль; не удалять lock/profile-файлы наугад.
 
-CAPTCHA не обходить автоматическими средствами. Допустим только предусмотренный ручной сценарий в видимом Chrome.
+## Фото
 
-## Фото и лимиты
+- Worker передаёт максимум 10 фото.
+- Cian: скачивание с проверкой HTTP, Content-Type image/* и непустого тела; фото обрабатывается crop_cian_photo(); ошибки отдельных фото логируются в logs/render_transfer.log.
+- Avito: worker читает полученные parser photo streams и кодирует Base64.
+- Проверять фактический счётчик фото на каждом реальном тесте; число найденных URL может отличаться от числа успешно скачанных фото.
 
-- Avito parser собирает фотографии; worker ограничивает передачу первыми 10.
-- Cian worker в изученной версии скачивает до 10 фото.
-- Render completion отправляет до 10 фото.
-- Ошибка отдельной фотографии в парсере может быть залогирована и пропущена.
-- Проверять реальные ответы Telegram/VK и тип/размер изображений при разрешённом тестировании.
+## Логи
 
-## Не путать версии
+- logs/render_transfer.log — worker job events, parsing, ошибки фото, связь с Render.
+- logs/avito_diagnostics.log — browser loader диагностика.
+- avito_page.html / avito_page.png — диагностические артефакты Avito в рабочей директории.
 
-Эти детали относятся к локальному снимку, который пользователь показывал в разговоре. GitHub main может не содержать локальные файлы `avito_worker.py` и `avito_parser.py`. Всегда сверять источник, прежде чем менять парсер.
+Логи/HTML могут содержать URL, телефоны и другие данные объявлений; перед публикацией очищать их.
+
+## Production test checkpoint — 2026-11-12
+
+Cian проверен после deploy на двух реальных объявлениях:
+- 16 000 ₽/мес., 41 м², этаж 5/10 — 9 фото, доставлено 9/9;
+- 14 000 ₽/мес., 28 м², этаж 1/16 — 6 фото, доставлено 6/6.
+
+Второй listing title содержал «студия», но поле комнат было выведено как «1-комнатная квартира». Это наблюдение для отдельной проверки нормализации комнат, не доказательство, на каком слое возникает преобразование.
+
+Следующий тест — Avito. Перед ним пользователь должен выключить VPN; тест запускать только после явного подтверждения.
