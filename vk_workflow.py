@@ -214,6 +214,7 @@ def render_vk_post(draft):
         price,
         flags=re.IGNORECASE,
     )
+    price = re.sub(r"(?<=\d)[\s\u00a0\u202f]+(?=\d)", "", price)
     if price:
         lines.append(f"💎 {price} ₽")
 
