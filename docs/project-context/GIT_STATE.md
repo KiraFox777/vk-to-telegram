@@ -6,7 +6,7 @@
 
 - GitHub: [KiraFox777/vk-to-telegram](https://github.com/KiraFox777/vk-to-telegram).
 - Главная ветка: **main**.
-- Текущий подтверждённый HEAD main после PR #31: `7d41641b0d2ee5be3395bf6fe08b6271dbb386f6` (`7d41641`).
+- Последний подтверждённый кодовый commit после PR #31: `7d41641b0d2ee5be3395bf6fe08b6271dbb386f6` (`7d41641`); после него в main добавлены документационные commits.
 - Последние значимые PR: [#30 — Integrate shared Avito and Cian local worker](https://github.com/KiraFox777/vk-to-telegram/pull/30) и [#31 — Fix Cian studio room detection](https://github.com/KiraFox777/vk-to-telegram/pull/31); оба merged.
 - Интеграционный commit: [59df5d5](https://github.com/KiraFox777/vk-to-telegram/commit/59df5d564c122fd878674dd1c1fbad315cc9bc07). Последний фикс студии: [7d41641](https://github.com/KiraFox777/vk-to-telegram/commit/7d41641b0d2ee5be3395bf6fe08b6271dbb386f6).
 - Render после этого commit был вручную развёрнут; статус deploy — LIVE.
