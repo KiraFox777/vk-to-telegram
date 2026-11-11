@@ -1,0 +1,27 @@
+name: Cian local worker checks
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - "app.py"
+      - "cian_parser.py"
+      - "cian_queue.py"
+      - "cian_parser_playwright.py"
+      - "cian_worker.py"
+      - "requirements.txt"
+      - ".github/workflows/cian-local-worker-check.yml"
+  push:
+    branches: [cian-local-playwright-worker]
+
+jobs:
+  python-syntax:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Check Python syntax
+        run: |
+          python -m compileall -q app.py cian_parser.py cian_queue.py cian_parser_playwright.py cian_worker.py

@@ -8,7 +8,7 @@ import re
 import html
 
 from youla_parser import parse_youla, format_youla_text
-from cian_parser import probe_cian_listing, crop_cian_photo
+from cian_queue import enqueue_cian, claim_cian, complete_cian, fail_cian, get_cian_job
 from address_utils import normalize_street_name
 from vk_workflow import send_prepare_message, is_vk_callback, handle_vk_callback, handle_vk_message
 from vk_database import send_database_prepare_message, is_vkdb_callback, handle_vkdb_callback, handle_vkdb_message
@@ -725,9 +725,17 @@ def telegram_webhook():
                     )
                 )
 
-                resolved_url = resolve_url(
-                    original_url
+                # Cian URL is deliberately NOT resolved from Render:
+                # even a redirect-following GET can trigger Cian anti-bot checks.
+                parsed_original = re.match(
+                    r"^https://(?:[a-z0-9-]+\.)*cian\.ru(?:/|$)",
+                    original_url,
+                    re.IGNORECASE,
                 )
+                if parsed_original:
+                    resolved_url = original_url
+                else:
+                    resolved_url = resolve_url(original_url)
 
             # ==================================================
             # YOULA
@@ -990,158 +998,42 @@ def telegram_webhook():
                     )
 
             # ==================================================
-            # CIAN: минимальная проверка доступности из Render
+            # CIAN: queue for local Playwright worker
             # ==================================================
-
             elif (
                 resolved_url
                 and re.search(
                     r"^https://(?:[a-z0-9-]+\.)*cian\.ru(?:/|$)",
                     resolved_url,
-                    re.IGNORECASE
+                    re.IGNORECASE,
                 )
             ):
-
-                print("========== CIAN ==========")
-                print("ORIGINAL URL:", original_url)
+                print("========== CIAN QUEUED FOR LOCAL WORKER ==========")
                 print("CIAN URL:", resolved_url)
-
                 try:
-                    result = probe_cian_listing(resolved_url)
-
-                    report_lines = [
-                        "\u0414\u0438\u0430\u0433\u043d\u043e\u0441\u0442\u0438\u043a\u0430 \u043e\u0431\u044a\u044f\u0432\u043b\u0435\u043d\u0438\u044f \u0426\u0438\u0430\u043d",
-                        f"\u0414\u043e\u0441\u0442\u0443\u043f: {result.get('access', 'unknown')}",
-                        f"HTTP: {result.get('status_code', '')}",
-                        f"\u0417\u0430\u0433\u043e\u043b\u043e\u0432\u043e\u043a: {result.get('title') or '\u043d\u0435 \u043d\u0430\u0439\u0434\u0435\u043d'}",
-                        f"\u0426\u0435\u043d\u0430: {result.get('price') or '\u043d\u0435 \u043d\u0430\u0439\u0434\u0435\u043d\u0430'}",
-                        f"\u0410\u0434\u0440\u0435\u0441: {result.get('address') or '\u043d\u0435 \u043d\u0430\u0439\u0434\u0435\u043d'}",
-                        f"\u0424\u043e\u0442\u043e\u0433\u0440\u0430\u0444\u0438\u0439: {result.get('images_count', 0)}",
-                        f"\u041e\u043f\u0438\u0441\u0430\u043d\u0438\u0435: {result.get('description') or '\u043d\u0435 \u043d\u0430\u0439\u0434\u0435\u043d\u043e'}",
-                        f"\u041f\u0440\u0438\u0447\u0438\u043d\u0430: {result.get('reason') or '\u043d\u0435\u0442'}",
-                    ]
-
-                    report = "\n".join(report_lines)
-
+                    job_id = enqueue_cian(resolved_url, chat_id)
                     r = requests.post(
                         f"https://api.telegram.org/bot{TG_BOT_TOKEN}/sendMessage",
                         json={
                             "chat_id": chat_id,
-                            "text": report[:4096]
+                            "text": (
+                                "Объявление Циан принято в обработку. "
+                                "Локальный браузер откроет страницу на вашем компьютере."
+                            ),
                         },
-                        timeout=30
+                        timeout=30,
                     )
-
-                    print("CIAN RESULT:", result)
-                    print("CIAN TELEGRAM:", r.status_code)
-                    # Download, crop and send Cian photos.
-                    image_urls = result.get("image_urls") or []
-                    cropped_photos = []
-
-                    for photo_index, photo_url in enumerate(image_urls):
-                        try:
-                            photo_response = requests.get(
-                                photo_url,
-                                timeout=(5, 20),
-                                headers={"User-Agent": "Mozilla/5.0"}
-                            )
-                            photo_response.raise_for_status()
-
-                            content_type = photo_response.headers.get(
-                                "Content-Type", ""
-                            ).lower()
-
-                            if not content_type.startswith("image/"):
-                                raise ValueError(
-                                    f"URL returned non-image content: {content_type}"
-                                )
-
-                            cropped_bytes = crop_cian_photo(
-                                photo_response.content
-                            )
-                            cropped_photos.append(cropped_bytes)
-
-                            print(
-                                f"CIAN PHOTO {photo_index + 1}: "
-                                f"downloaded and cropped"
-                            )
-
-                        except Exception as photo_error:
-                            print(
-                                f"CIAN PHOTO {photo_index + 1} ERROR:",
-                                repr(photo_error)
-                            )
-
-                    for batch_start in range(0, len(cropped_photos), 10):
-                        photo_batch = cropped_photos[batch_start:batch_start + 10]
-
-                        try:
-                            if len(photo_batch) == 1:
-                                photo_result = requests.post(
-                                    f"https://api.telegram.org/bot{TG_BOT_TOKEN}/sendPhoto",
-                                    data={"chat_id": chat_id},
-                                    files={
-                                        "photo": (
-                                            f"cian_photo_{batch_start + 1}.jpg",
-                                            photo_batch[0],
-                                            "image/jpeg"
-                                        )
-                                    },
-                                    timeout=120
-                                )
-                            else:
-                                media = []
-                                files = []
-
-                                for batch_index, photo_bytes in enumerate(photo_batch):
-                                    attach_name = f"photo{batch_index}"
-
-                                    media.append({
-                                        "type": "photo",
-                                        "media": f"attach://{attach_name}"
-                                    })
-
-                                    files.append((
-                                        attach_name,
-                                        (
-                                            f"cian_photo_{batch_start + batch_index + 1}.jpg",
-                                            photo_bytes,
-                                            "image/jpeg"
-                                        )
-                                    ))
-
-                                photo_result = requests.post(
-                                    f"https://api.telegram.org/bot{TG_BOT_TOKEN}/sendMediaGroup",
-                                    data={
-                                        "chat_id": chat_id,
-                                        "media": json.dumps(media)
-                                    },
-                                    files=files,
-                                    timeout=120
-                                )
-
-                            print(
-                                "CIAN PHOTO SEND:",
-                                photo_result.status_code,
-                                photo_result.text[:500]
-                            )
-
-                        except Exception as send_error:
-                            print("CIAN PHOTO SEND ERROR:", repr(send_error))
-
+                    print("CIAN QUEUED:", job_id, "TELEGRAM:", r.status_code)
                 except Exception as e:
-                    print("CIAN ERROR:", repr(e))
-
-                    r = requests.post(
+                    print("CIAN QUEUE ERROR:", repr(e))
+                    requests.post(
                         f"https://api.telegram.org/bot{TG_BOT_TOKEN}/sendMessage",
                         json={
                             "chat_id": chat_id,
-                            "text": f"Cian check failed: {str(e)[:500]}"
+                            "text": "Не удалось поставить объявление Циан в очередь.",
                         },
-                        timeout=30
+                        timeout=30,
                     )
-
-                # ???????????? ????????? Telegram update.
                 return jsonify({"ok": True})
 
             # AVITO
@@ -1246,6 +1138,145 @@ if __name__ == "__main__":
         host="0.0.0.0",
         port=port
     )
+
+# ============================================================
+# CIAN LOCAL WORKER API
+# ============================================================
+
+@app.post("/cian-worker/claim")
+def cian_worker_claim():
+    if not worker_authorized():
+        return jsonify({"status": "error", "message": "Unauthorized"}), 401
+    return jsonify({"status": "ok", "job": claim_cian()})
+
+
+@app.post("/cian-worker/complete/<job_id>")
+def cian_worker_complete(job_id):
+    import base64
+    from io import BytesIO
+
+    if not worker_authorized():
+        return jsonify({"status": "error", "message": "Unauthorized"}), 401
+
+    job = get_cian_job(job_id)
+    if not job:
+        return jsonify({"status": "error", "message": "Not found"}), 404
+
+    payload = request.get_json(silent=True) or {}
+    result = payload.get("result") or {}
+    parts = ["<b>Объявление Циан</b>"]
+
+    for key, label in (
+        ("title", "🏠"),
+        ("price", "💰 Цена:"),
+        ("address", "📍 Адрес:"),
+        ("description", "📝"),
+    ):
+        value = str(result.get(key) or "").strip()
+        if value:
+            parts.append(f"{label} {html.escape(value)}")
+
+    listing_url = result.get("url") or job["url"]
+    parts.append(
+        f'🔗 <a href="{html.escape(str(listing_url), quote=True)}">'
+        "Открыть объявление на Циан</a>"
+    )
+    answer = "\n\n".join(parts)
+    photos = result.get("photos") or []
+
+    try:
+        # Send the text report first so it is delivered even if an album fails.
+        message_response = requests.post(
+            f"https://api.telegram.org/bot{TG_BOT_TOKEN}/sendMessage",
+            json={
+                "chat_id": job["chat_id"],
+                "text": answer[:4096],
+                "parse_mode": "HTML",
+                "disable_web_page_preview": True,
+            },
+            timeout=60,
+        )
+        if not message_response.ok:
+            app.logger.error(
+                "Cian Telegram message failed: HTTP %s; response=%s",
+                message_response.status_code,
+                message_response.text[:1000],
+            )
+            return jsonify({"status": "error", "message": "Telegram message failed"}), 502
+
+        for batch_start in range(0, len(photos), 10):
+            batch = photos[batch_start:batch_start + 10]
+
+            if len(batch) == 1:
+                photo = BytesIO(base64.b64decode(batch[0]))
+                photo.name = f"cian_photo_{batch_start + 1}.jpg"
+                photo_response = requests.post(
+                    f"https://api.telegram.org/bot{TG_BOT_TOKEN}/sendPhoto",
+                    data={"chat_id": job["chat_id"]},
+                    files={"photo": (photo.name, photo, "image/jpeg")},
+                    timeout=120,
+                )
+            else:
+                media = []
+                files = []
+                for index, encoded in enumerate(batch):
+                    file_key = f"cian_photo_{index}"
+                    photo = BytesIO(base64.b64decode(encoded))
+                    photo.name = f"cian_photo_{batch_start + index + 1}.jpg"
+                    files.append((file_key, (photo.name, photo, "image/jpeg")))
+                    media.append({"type": "photo", "media": f"attach://{file_key}"})
+
+                photo_response = requests.post(
+                    f"https://api.telegram.org/bot{TG_BOT_TOKEN}/sendMediaGroup",
+                    data={
+                        "chat_id": job["chat_id"],
+                        "media": json.dumps(media),
+                    },
+                    files=files,
+                    timeout=120,
+                )
+
+            if not photo_response.ok:
+                app.logger.error(
+                    "Cian Telegram photo upload failed: HTTP %s; response=%s",
+                    photo_response.status_code,
+                    photo_response.text[:1000],
+                )
+                return jsonify({"status": "error", "message": "Telegram photo upload failed"}), 502
+
+        complete_cian(job_id, {"sent": True, "photos": len(photos)})
+        return jsonify({"status": "ok"})
+    except Exception as exc:
+        app.logger.exception("Cian worker completion failed")
+        return jsonify({"status": "error", "message": str(exc)[:500]}), 500
+
+
+@app.post("/cian-worker/fail/<job_id>")
+def cian_worker_fail(job_id):
+    if not worker_authorized():
+        return jsonify({"status": "error", "message": "Unauthorized"}), 401
+    payload = request.get_json(silent=True) or {}
+    error = str(payload.get("error", "Unknown error"))[:1000]
+    job = get_cian_job(job_id)
+    fail_cian(job_id, error)
+    if job:
+        try:
+            requests.post(
+                f"https://api.telegram.org/bot{TG_BOT_TOKEN}/sendMessage",
+                json={
+                    "chat_id": job["chat_id"],
+                    "text": (
+                        "Не удалось обработать объявление Циан локальным парсером. "
+                        "Проверь окно Chrome и журнал cian_worker.log.\n"
+                        f"Причина: {error[:700]}"
+                    ),
+                },
+                timeout=30,
+            )
+        except Exception:
+            app.logger.exception("Failed to notify Telegram about Cian worker error")
+    return jsonify({"status": "ok"})
+
 
 # ============================================================
 # AVITO WORKER API
