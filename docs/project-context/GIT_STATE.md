@@ -1,84 +1,87 @@
-# Git: контрольная точка и осторожная работа
+# Git: главная ветка, локальная папка и порядок изменений
 
-Дата обновления: **2026-11-07**.
+Дата актуализации: **2026-11-12**.
 
-## Репозиторий и каталоги
+## Репозиторий и источник истины
 
-GitHub: `KiraFox777/vk-to-telegram`; документация этого каталога обновляется на GitHub `main`.
+- GitHub: [KiraFox777/vk-to-telegram](https://github.com/KiraFox777/vk-to-telegram).
+- Главная ветка: **main**.
+- Текущий подтверждённый HEAD main: 59df5d564c122fd878674dd1c1fbad315cc9bc07.
+- Последний интеграционный PR: [#30 — Integrate shared Avito and Cian local worker](https://github.com/KiraFox777/vk-to-telegram/pull/30), merged.
+- Commit: [59df5d5](https://github.com/KiraFox777/vk-to-telegram/commit/59df5d564c122fd878674dd1c1fbad315cc9bc07).
+- Render после этого commit был вручную развёрнут; статус deploy — LIVE.
 
-**Основной локальный проект:**
-`D:\БОТ\GITgabClone\vk-to-telegram`
+**Правило:** код, который должен стать новой рабочей версией проекта, в конечном счёте должен попасть в GitHub main. Не считать старую локальную ветку источником истины, если она расходится с origin/main.
 
-- Ветка: `avito-worker-main`.
-- Последний подтверждённый HEAD до локальных интеграционных изменений: `3272c61` — `Route Avito and Cian through local worker`.
-- В эту папку перенесены 24 файла из review worktree.
-- Перенос выполнен копированием только согласованного списка; SHA-256 каждого источника и назначения совпали.
-- После переноса `pytest`, `py_compile` и `git diff --check` завершились успешно (коды возврата 0).
-- Изменения остаются локальными, не закоммичены и не отправлены в GitHub.
+## Основной локальный каталог
 
-**Исходная интеграционная копия:**
-`D:\БОТ\GITgabClone\vk-to-telegram-integration`
+Подтверждённый пользователем Windows-путь:
 
-- Ветка: `cian-local-worker-integration-local`.
-- Последний известный HEAD до локальной правки форматирования цены: `ed8084a` — `test: add Cian worker integration coverage`.
-- В `vk_workflow.py` была незакоммиченная правка форматирования цены и резервная копия `vk_workflow.py.price-format-backup`.
-- Не удалять резервную копию и не предполагать, что исходная копия чистая.
+D:\БОТ\GITgabClone\vk-to-telegram
 
-**Review worktree:**
-`D:\БОТ\GITgabClone\vk-to-telegram-merge-review`
+Это локальный clone/workspace. Сам путь не гарантирует, что папка сейчас находится на main или содержит последний commit. Последняя известная локальная рабочая ветка до merge PR #30 называлась avito-worker-main; её актуальный HEAD и чистоту после merge нельзя предполагать без свежей проверки.
 
-- Создан для разрешения конфликтов и проверки объединённого набора изменений.
-- Merge не был закоммичен.
-- Конфликтные резервные копии `app.py.before-conflict-resolution`, `vk_database.py.before-conflict-resolution`, `vk_workflow.py.before-conflict-resolution` сохранены.
-- Тесты в review: **29 passed, 20 subtests passed**; py_compile успешен.
-- Форматирование цены перенесено в review отдельно и проверено на четырёх форматах суммы.
+Перед работой в PowerShell:
 
-## Состав локального переноса
+```powershell
+Set-Location "D:\БОТ\GITgabClone\vk-to-telegram"
+git status --short --branch
+git branch --show-current
+git fetch origin
+git status -sb
+git log -1 --oneline
+```
 
-Перенесено ровно 24 файла:
-- 5 изменённых существовавших файлов: `.gitignore`, `PROJECT_CONTEXT_V1.md`, `app.py`, `vk_database.py`, `vk_workflow.py`;
-- 19 новых файлов: workflow CI, Avito parser/worker/config, документация проекта и тесты.
+Эти команды показывают состояние/обновляют сведения о remote; они не меняют файлы и не переключают ветку.
 
-Среди проверенных изменений:
-- Cian/Avito маршрутизация через локальный worker;
-- worker config и API;
-- одна каноническая характеристика `owner_phone` с подписью «Телефон собственника» и fallback для старых `phone`;
-- контакт сообщества `VK_PHONE` сохранён независимо;
-- форматирование цены: `18 000 руб./мес.` → `💎 18000 ₽`.
+Если локальная папка содержит изменения, сначала сохранить и изучить их. Не делать reset/clean и не терять локальные правки ради синхронизации.
 
-## Git status основного каталога после переноса
+## Куда вносить следующие изменения
 
-В выводе пользователя видны ожидаемые изменения пяти tracked-файлов и новые каталоги/файлы интеграции. Также присутствуют многочисленные ранее существовавшие untracked-файлы и каталоги (build, dist, debug, backup_archive, локальные скрипты, артефакты и др.). Не считать весь список новыми файлами интеграции и не удалять его массово.
+**Правильная схема разработки:**
 
-Дополнительная timestamped backup-папка создана скриптом перед переносом: `vk-to-telegram-backup-before-integration-<timestamp>`. Точный путь был выведен в PowerShell; сохранить её.
+1. Начать с актуального origin/main.
+2. Убедиться, что локальные изменения сохранены и рабочая копия не содержит чужих незакоммиченных файлов.
+3. Создать отдельную feature-ветку от актуального origin/main, например feature/cian-room-type-fix.
+4. Изменять нужные файлы в локальной папке D:\БОТ\GITgabClone\vk-to-telegram.
+5. Запустить узкие тесты, затем дополнительные тесты по затронутым компонентам.
+6. Просмотреть git diff и git diff --check; добавить только конкретные файлы, не делать git add . автоматически.
+7. Commit и push feature-ветки.
+8. Открыть PR из feature-ветки в main.
+9. После CI и review влить PR в main.
+10. Отдельно выполнить/проверить Render deploy из актуального main.
 
-## Важное различие состояний
+Не вести новые рабочие изменения непосредственно в main и не продолжать вслепую в старой avito-worker-main. Если эта ветка содержит полезные локальные правки, их нужно сначала сравнить с main и переносить выборочно, а не сливать всю ветку без анализа.
 
-Не смешивать:
-1. локальный основной каталог и его ветку `avito-worker-main`;
-2. исходную интеграционную копию;
-3. review worktree с незавершённым merge;
-4. GitHub `main`;
-5. код, фактически развёрнутый на Render.
+## Render
 
-Обновление документации на GitHub main не означает, что интеграционный код закоммичен или опубликован. Текущий локальный перенос не означает deploy.
+- Render service: vk-to-telegram-1.
+- URL: https://vk-to-telegram-1.onrender.com.
+- Dashboard: https://dashboard.render.com/web/srv-d90ja4btqb8s73ft58a0.
+- Service ID: srv-d90ja4btqb8s73ft58a0.
+- Deploy после PR #30: commit 59df5d5, статус LIVE.
+- На момент последнего deploy auto-deploy был выключен; deploy инициировался вручную. Перед будущим релизом проверить актуальную настройку.
 
-## Следующий безопасный шаг
+## Что изменил PR #30
 
-1. Снять свежие read-only `git status --short --branch`, `git log -3 --oneline`, `git diff --stat` в основном каталоге.
-2. Просмотреть diff пяти изменённых tracked-файлов отдельно; проверить, что нет случайных изменений и что существующие Avito/Youla/VK потоки не затронуты сверх согласованного.
-3. Просмотреть новые worker/parser/config/test файлы и конфигурационные защитные условия.
-4. Повторно запустить локальные тесты в основном каталоге и offline smoke tests с замоканными Telegram/VK и без production Render.
-5. Только после аудита обсуждать отдельный локальный commit на `avito-worker-main`. Push, PR, merge в GitHub main и Render deploy требуют отдельных разрешений.
+Состав файлов PR: .github/workflows/tests.yml, .gitignore, app.py, avito_parser.py, avito_parser_playwright.py, avito_queue.py, avito_worker.py, cian_parser.py, start_worker.bat, stop_worker.bat, тесты worker/queue/Cian/VK и worker_config.py.
 
-## Правила Git и очистки
+PR перенёс shared Avito/Cian worker в main, убрал прямой Cian parsing из Render webhook и подключил Cian к общей очереди. Также добавлены защищённые переходы очереди, поля объявления для VK workflows и CI.
 
-Без отдельного разрешения не выполнять:
-- `git push`, `git pull`;
-- `git reset`, `git clean`, `git stash`;
-- переключение веток;
-- удаление веток или worktrees;
-- массовый `git add .` / `git add -A`;
-- commit, merge, PR, deploy.
+## Не смешивать
 
-Не удалять backup-каталоги, ветки, worktrees, логи, локальные базы, неизвестные untracked-файлы и временные каталоги без инвентаризации и согласования.
+- GitHub main — целевая и авторитетная ветка.
+- Локальный clone — рабочая копия, которая может отставать или содержать незакоммиченные правки.
+- Feature branch — место для новой задачи до PR.
+- Render — развёрнутая версия; после merge она не обязательно меняется автоматически.
+- Старые handoff и backup-каталоги — история, не источник актуального кода.
+
+## Защитные правила
+
+Не выполнять без отдельного разрешения:
+- git reset --hard, git clean, force push;
+- удаление веток/worktrees/backups/untracked-файлов;
+- массовый git add . / git add -A;
+- commit, push, PR, merge и deploy (это отдельные действия).
+
+Перед каждым изменением получать свежий status и изучать конкретный diff. Секреты из .env не выводить и не включать в документацию.
