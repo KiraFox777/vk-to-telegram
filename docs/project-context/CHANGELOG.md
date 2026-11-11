@@ -111,3 +111,18 @@
 Одно предупреждение pytest связано с deprecated alias `CallSpec2` в AnyIO plugin и не является ошибкой проекта.
 
 **Граница:** результаты относятся к локальному коду. Worker не запускался, production Render queue не опрашивалась, реальные Telegram/VK отправки и Render deploy не выполнялись. Исходники worker не публиковались в GitHub `main`; обновлена только документация. Не повторять проверки без изменения исходников/тестов.
+
+## 2026-11-12 — PR #30 влит, shared Avito/Cian worker развёрнут и проверен
+
+- PR [#30](https://github.com/KiraFox777/vk-to-telegram/pull/30) влит в главную ветку main.
+- Текущий commit main: [59df5d5](https://github.com/KiraFox777/vk-to-telegram/commit/59df5d564c122fd878674dd1c1fbad315cc9bc07).
+- Render service vk-to-telegram-1 вручную развернул этот commit; статус LIVE.
+- Общий путь Avito/Cian, очередь, локальный worker, guarded delivery, VK fields и CI описаны в LOCAL_WORKER_INTEGRATION.md, ARCHITECTURE.md и QUEUE_WORKER.md.
+- Два реальных Cian объявления обработаны после deploy: 9/9 и 6/6 фотографий; отправка в VK database workflow подтверждена ботом. Публичная публикация VK wall не подтверждена.
+- Обновлены README.md, GIT_STATE.md, ARCHITECTURE.md, LOCAL_SETUP.md, LOCAL_WORKER_INTEGRATION.md, QUEUE_WORKER.md, AVITO_CIAN.md, RISKS_AND_TODO.md.
+- Добавлен SESSION_HANDOFF_2026-11-12.md.
+- В документации отдельно указано, что старые handoff от 6–11 ноября отражают историческое состояние, когда интеграционный код ещё не был в main.
+- Зафиксировано правило дальнейшей разработки: локальный каталог D:\БОТ\GITgabClone\vk-to-telegram, новые feature branches от origin/main, PR в main, Render deploy отдельно после merge.
+- Следующий E2E тест — Avito; перед запуском обязательно предупредить о выключении VPN и дождаться явного подтверждения.
+- Отдельный follow-up: выяснить, почему объявление с заголовком «студия» отображается как «1-комнатная квартира».
+
