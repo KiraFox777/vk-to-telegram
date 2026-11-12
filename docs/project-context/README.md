@@ -8,7 +8,7 @@
 
 - Репозиторий: [KiraFox777/vk-to-telegram](https://github.com/KiraFox777/vk-to-telegram).
 - **Главная и авторитетная ветка: main.**
-- Последний подтверждённый кодовый commit после PR #31: `7d41641b0d2ee5be3395bf6fe08b6271dbb386f6` (`7d41641`), **Fix Cian studio room detection**. После него в main добавлены документационные commits. Предыдущая интеграция shared worker — `59df5d5`.
+- В handoff от 2026-11-12 записано, что после PR #31 кодовый commit main — `7d41641b0d2ee5be3395bf6fe08b6271dbb386f6`. Однако непосредственная проверка GitHub API перед созданием этого документа вернула для ветки `main` HEAD `836131276133699546b552ae7c1cd4ce38c9bc24` (`Fix Cian listing description extraction`). Это расхождение между исторической записью и фактическим ref требует проверки локальным `git fetch origin`/`git log`; не делать вывод о синхронности локальной копии и не выбирать базу feature-ветки, пока не сверены актуальные refs. Интеграция shared worker PR #30 — `59df5d5`.
 - PR [#30](https://github.com/KiraFox777/vk-to-telegram/pull/30) — shared Avito/Cian worker — влит в main.
 - PR [#31](https://github.com/KiraFox777/vk-to-telegram/pull/31) — Fix Cian studio room detection — влит в main.
 - Render service vk-to-telegram-1: https://vk-to-telegram-1.onrender.com. После merge выполнен ручной deploy commit 59df5d5; Render сообщил LIVE.
