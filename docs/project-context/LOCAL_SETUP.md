@@ -46,7 +46,7 @@ GitHub repository: KiraFox777/vk-to-telegram; authoritative branch: main.
 Запуск:
 
 ```powershell
-Set-Location "D:\БОТ\GITgabClone\vk-to-telegram"
+Set-Location "D:\БОТ\GITgabClone\vk-to-telegram-main"
 .\start_worker.bat
 ```
 
@@ -103,9 +103,9 @@ Worker создаёт:
 - Dashboard: https://dashboard.render.com/web/srv-d90ja4btqb8s73ft58a0.
 - Render app работает отдельно от Windows worker. Перезапуск локального worker не перезапускает Render app и наоборот.
 
-## Что не относится к текущей GitHub main
+## Историческая граница GitHub main на commit 59df5d5
 
-Старые локальные вспомогательные серверы/скрипты могут встречаться в рабочем каталоге, backups или untracked-файлах. Не считать их частью актуального GitHub main, пока они не присутствуют в текущем дереве репозитория. В частности, local_server.py и BAT-файлы локального диагностического сервера не входят в дерево main на commit 59df5d5.
+На старом commit 59df5d5 локальные вспомогательные файлы `local_server.py` и BAT-файлы локального диагностического сервера ещё не входили в дерево main. В последующих коммитах переноса desktop-инфраструктуры они добавлены в main; актуальный контрольный commit — 7482585.
 
 
 ## Desktop panel и EXE (проверено 2026-11-12)
