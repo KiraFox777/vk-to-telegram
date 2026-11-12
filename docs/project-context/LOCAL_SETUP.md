@@ -6,9 +6,9 @@
 
 Подтверждённый пользователем путь:
 
-D:\БОТ\GITgabClone\vk-to-telegram
+D:\БОТ\GITgabClone\vk-to-telegram-main
 
-Именно эту папку использовать как локальный clone/workspace проекта. Перед работой проверить текущую ветку и синхронизацию с GitHub main; не предполагать, что локальная папка уже обновлена после PR #30.
+Именно эту папку использовать как основную локальную clone/workspace проекта. На контрольной точке 2026-11-12 ветка main синхронизирована с GitHub commit 7482585, рабочее дерево чистое. Прежняя папка D:\БОТ\GITgabClone\vk-to-telegram оставлена резервной копией — не продолжать в ней работу.
 
 GitHub repository: KiraFox777/vk-to-telegram; authoritative branch: main.
 
@@ -29,6 +29,9 @@ GitHub repository: KiraFox777/vk-to-telegram; authoritative branch: main.
 | tests/ | Тесты очереди, worker API, routing, Cian и VK fields |
 | .github/workflows/tests.yml | GitHub Actions CI |
 | docs/project-context/ | Эта техническая документация |
+| desktop_app.py | GUI-панель управления локальным сервером, Worker и Throne CLI |
+| local_server.py | Локальный Flask-сервер: /health и защищённый /test-avito |
+| start_server.bat / stop_server.bat | Запуск/остановка локального сервера |
 | start_worker.bat | Запуск локального worker |
 | stop_worker.bat | Остановка worker |
 | .env | Локальные секреты и конфигурация; не публиковать |
@@ -103,3 +106,58 @@ Worker создаёт:
 ## Что не относится к текущей GitHub main
 
 Старые локальные вспомогательные серверы/скрипты могут встречаться в рабочем каталоге, backups или untracked-файлах. Не считать их частью актуального GitHub main, пока они не присутствуют в текущем дереве репозитория. В частности, local_server.py и BAT-файлы локального диагностического сервера не входят в дерево main на commit 59df5d5.
+
+
+## Desktop panel и EXE (проверено 2026-11-12)
+
+### Исходники и сборка
+
+- GUI исходник: `desktop_app.py` (PySide6).
+- Основной spec: `VKTelegramPanel.spec`; дополнительные варианты сборки: `FomBot.spec`, `FomBotDebug.spec`, `FomBotDiag.spec`, `FomBotFinal.spec`.
+- Иконки: `FomBot.ico`, `FomBot_icon.png`.
+- Throne CLI включён в сборку из `tools/thronectl/unpacked/thronectl-v0.2.0-windows-amd64/thronectl.exe`.
+- EXE собран командой:
+  ```powershell
+  & ".\.venv\Scripts\pyinstaller.exe" --noconfirm --distpath dist_migration --workpath build_migration VKTelegramPanel.spec
+  ```
+- Результат: `dist_migration\VKTelegramPanel\VKTelegramPanel.exe` и соседний каталог `_internal` (onedir).
+
+### Важное ограничение EXE
+
+Это GUI-launcher, а не полностью автономный portable-пакет со встроенным Python-проектом. EXE ищет корень проекта вверх от своей папки и ожидает рядом доступную структуру:
+- `.venv\Scripts\python.exe`;
+- `local_server.py`, `avito_worker.py` и остальные исходники;
+- корневой `.env`;
+- `tools\thronectl\...\thronectl.exe`.
+
+Не перемещать один EXE отдельно от проекта. Для запуска из текущего расположения используется собранная папка внутри `dist_migration`.
+
+### Проверенные возможности
+
+- EXE запускается.
+- Через GUI успешно запускались локальный Flask-сервер и Worker.
+- Локальный сервер отвечал на `http://127.0.0.1:5050/health` со статусом `server=home, status=ok`.
+- Worker подключался к Render и опрашивал очередь с интервалом 10 секунд.
+- Throne CLI отображал статус установленного клиента; управление оставлено ручным (ВКЛ/ВЫКЛ/СТАТУС), автоматическое переключение VPN не добавлять.
+- При остановке процессов Qt один раз сообщил `ProcessError.Crashed` / exit code 62097 после terminate/kill; сервер после остановки перестал отвечать. Это второстепенное сообщение GUI, не блокирующее проверенный запуск; не отвлекаться на исправление, пока нет практической проблемы.
+
+### Python environment
+
+- Python: 3.14.6 (Windows x64).
+- Виртуальная среда: `.venv`.
+- Проверенные дополнительные пакеты: PySide6 6.12.0, PyInstaller 6.22.3, pytest 9.2.0; Playwright 1.62.0.
+- `pip check`: `No broken requirements found`.
+- Полный тестовый набор: `56 passed, 20 subtests passed`.
+- Chromium Playwright smoke check: запуск успешен. Сам Avito parser использует установленный Google Chrome по указанному выше пути.
+
+### Локальный сервер
+
+- `local_server.py` слушает `127.0.0.1:5050`.
+- `GET /health` — проверка состояния.
+- `POST /test-avito` — локальная диагностическая точка, защищённая `LOCAL_SERVER_SECRET`.
+- Секрет хранится только в `.env`; не выводить его значение и не добавлять в Git.
+- Для управления сервером доступны `start_server.bat` и `stop_server.bat`; Worker управляется отдельными `start_worker.bat` / `stop_worker.bat`.
+
+### Git ignore
+
+Обновлённый корневой `.gitignore` исключает `.env`, виртуальные окружения, логи, backup-файлы, pytest cache, PyInstaller build/dist каталоги, `i-am-not-a-robot/` и локальные HTML/PNG диагностические артефакты. Сам каталог `i-am-not-a-robot` перенесён в новую папку как локальный вспомогательный материал, но в Git не добавлялся.
