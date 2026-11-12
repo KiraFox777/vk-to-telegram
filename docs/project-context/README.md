@@ -16,6 +16,8 @@
 - Это подтверждает успешный E2E-сценарий на этих двух карточках, но не гарантирует разбор всех вариантов разметки Cian.
 - Дополнительно PR #31 исправил определение студии; CI прошёл, локальный `tests/test_cian_parser.py` — 4 passed, а повторная реальная обработка объявления 336109256 в Telegram показала `🏠 Студия`.
 - Следующий незавершённый этап: реальный тест Avito через тот же worker. Перед ним пользователь должен выключить VPN и явно подтвердить готовность.
+- Отдельная следующая задача для Cian — постоянный видимый Chrome через CDP и отдельный профиль `D:\БОТ\CianParserProfile`. Это пока **план архитектуры, не реализованный CDP-код**. Подробности и критерии готовности: [CIAN_CDP_ARCHITECTURE.md](CIAN_CDP_ARCHITECTURE.md).
+- Коммит `36d9ba6` в ветке `avito-worker-main` меняет профиль Cian с общего `AvitoParserProfile` на `CianParserProfile`. На момент фиксации плана он не был подтверждён как влитый в `main`; не считать его частью main без повторной проверки.
 
 ## Самое важное: где делать изменения
 
@@ -33,6 +35,7 @@
 |---|---|
 | Общая архитектура и маршрут объявления | [ARCHITECTURE.md](ARCHITECTURE.md) |
 | Парсеры Avito/Cian, Chrome, Playwright, фото, CAPTCHA | [AVITO_CIAN.md](AVITO_CIAN.md) |
+| **План постоянного Chrome Cian через CDP (следующая задача)** | [CIAN_CDP_ARCHITECTURE.md](CIAN_CDP_ARCHITECTURE.md) |
 | Как устроена интеграция shared worker | [LOCAL_WORKER_INTEGRATION.md](LOCAL_WORKER_INTEGRATION.md) |
 | Render API, очередь и статусы | [QUEUE_WORKER.md](QUEUE_WORKER.md) |
 | Две независимые VK-панели | [VK_WORKFLOWS.md](VK_WORKFLOWS.md) |
@@ -64,7 +67,8 @@
 - Запуск worker: start_worker.bat; остановка: stop_worker.bat.
 - Worker: avito_worker.py; очередь на Render: avito_queue.py.
 - Chrome executable: C:\Program Files\Google\Chrome\Application\chrome.exe.
-- Общий persistent Chrome profile: D:\БОТ\AvitoParserProfile.
+- Профиль Avito: D:\БОТ\AvitoParserProfile.
+- Профиль Cian для целевой CDP-схемы: D:\БОТ\CianParserProfile (путь уже подготовлен локально и упомянут в отдельной ветке; проверить перед запуском).
 - Логи worker: logs\render_transfer.log; диагностика браузера: logs\avito_diagnostics.log.
 - Диагностические HTML/screenshot Avito: avito_page.html, avito_page.png в рабочей директории, если parser их создал.
 - Worker — отдельный процесс на Windows, не Flask-сервер Render.
@@ -77,6 +81,7 @@
 - Не менять Youla в рамках задач Avito/Cian.
 - Не запускать два worker одновременно с одним Chrome profile.
 - CAPTCHA решается только вручную в видимом Chrome; автоматический обход не реализовывать.
+- CDP для Cian должен слушать только 127.0.0.1, не открывать порт 9223 наружу.
 - Не раскрывать .env, токены, секреты и персональные данные.
 - Не публиковать пост на стену VK без отдельного подтверждения пользователя.
 - Не запускать production worker, реальные внешние отправки и Render deploy без явного разрешения.
