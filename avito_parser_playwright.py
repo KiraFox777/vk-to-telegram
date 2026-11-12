@@ -423,7 +423,7 @@ def fetch_cian_page(url, timeout_seconds=300):
 
     with sync_playwright() as p:
         context = p.chromium.launch_persistent_context(
-            user_data_dir=r"D:\БОТ\AvitoParserProfile",
+            user_data_dir=r"D:\БОТ\CianParserProfile",
             executable_path=r"C:\Program Files\Google\Chrome\Application\chrome.exe",
             headless=False,
             locale="ru-RU",
