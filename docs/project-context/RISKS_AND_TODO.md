@@ -4,7 +4,7 @@
 
 ## Текущая точка
 
-- После миграции локальная папка и GitHub `main` были синхронизированы на `7482585ecebcf901d05e243ee283d887b2756bcd`. Затем документация обновлена напрямую в GitHub; текущий remote HEAD — `8edee307a0cf9e8b4094be3c61da3872613eb691`, поэтому локальный clone нужно fast-forward обновить до следующей разработки.
+- После миграции локальная папка и GitHub `main` были синхронизированы на `7482585ecebcf901d05e243ee283d887b2756bcd`. Затем документация обновлена напрямую в GitHub отдельными commits, поэтому локальный clone нужно fast-forward обновить до следующей разработки.
 - Новая локальная папка: `D:\БОТ\GITgabClone\vk-to-telegram-main`; ветка `main`, последнее подтверждённое рабочее дерево чистое.
 - Старый каталог `D:\БОТ\GITgabClone\vk-to-telegram` оставлен резервной копией.
 - В GitHub опубликованы desktop panel, local server, Throne CLI files/specs, start/stop BAT-файлы, обновлённый .gitignore и fallback телефона собственника в VK database editor.
