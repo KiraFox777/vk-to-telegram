@@ -8,16 +8,18 @@
 
 - Репозиторий: [KiraFox777/vk-to-telegram](https://github.com/KiraFox777/vk-to-telegram).
 - **Главная и авторитетная ветка: main.**
-- В handoff от 2026-11-12 записано, что после PR #31 кодовый commit main — `7d41641b0d2ee5be3395bf6fe08b6271dbb386f6`. Однако непосредственная проверка GitHub API перед созданием этого документа вернула для ветки `main` HEAD `836131276133699546b552ae7c1cd4ce38c9bc24` (`Fix Cian listing description extraction`). Это расхождение между исторической записью и фактическим ref требует проверки локальным `git fetch origin`/`git log`; не делать вывод о синхронности локальной копии и не выбирать базу feature-ветки, пока не сверены актуальные refs. Интеграция shared worker PR #30 — `59df5d5`.
+- Актуальный HEAD GitHub main после переноса локальной инфраструктуры: [7482585ecebcf901d05e243ee283d887b2756bcd](https://github.com/KiraFox777/vk-to-telegram/commit/7482585ecebcf901d05e243ee283d887b2756bcd).
+- В main отправлены два коммита локальной инфраструктуры: `cd01c39` (desktop panel/local server/Throne CLI/specs) и следующий коммит с BAT-файлами локального сервера. Push завершился успешно: `9d28e44..7482585 main -> main`.
+- Локальный рабочий каталог теперь: `D:\БОТ\GITgabClone\vk-to-telegram-main`; ветка `main`, на момент последней проверки рабочее дерево чистое и синхронизировано с GitHub.
+- Прежний каталог `D:\БОТ\GITgabClone\vk-to-telegram` оставлен как резервная копия. Не продолжать работу в нём и не удалять его без отдельной проверки/согласования.
 - PR [#30](https://github.com/KiraFox777/vk-to-telegram/pull/30) — shared Avito/Cian worker — влит в main.
-- PR [#31](https://github.com/KiraFox777/vk-to-telegram/pull/31) — Fix Cian studio room detection — влит в main.
-- Render service vk-to-telegram-1: https://vk-to-telegram-1.onrender.com. После merge выполнен ручной deploy commit 59df5d5; Render сообщил LIVE.
-- Реальная проверка Cian после deploy: два объявления подряд прошли обработку; первое — 9/9 фото, второе — 6/6 фото; Telegram-поток и отправка в VK database workflow сработали.
-- Это подтверждает успешный E2E-сценарий на этих двух карточках, но не гарантирует разбор всех вариантов разметки Cian.
-- Дополнительно PR #31 исправил определение студии; CI прошёл, локальный `tests/test_cian_parser.py` — 4 passed, а повторная реальная обработка объявления 336109256 в Telegram показала `🏠 Студия`.
-- Следующий незавершённый этап: реальный тест Avito через тот же worker. Перед ним пользователь должен выключить VPN и явно подтвердить готовность.
-- Отдельная следующая задача для Cian — постоянный видимый Chrome через CDP и отдельный профиль `D:\БОТ\CianParserProfile`. Это пока **план архитектуры, не реализованный CDP-код**. Подробности и критерии готовности: [CIAN_CDP_ARCHITECTURE.md](CIAN_CDP_ARCHITECTURE.md).
-- Коммит `36d9ba6` в ветке `avito-worker-main` меняет профиль Cian с общего `AvitoParserProfile` на `CianParserProfile`. На момент фиксации плана он не был подтверждён как влитый в `main`; не считать его частью main без повторной проверки.
+- PR [#31](https://github.com/KiraFox777/vk-to-telegram/pull/31) — исправление определения студии Cian — влит в main.
+- Render service `vk-to-telegram-1`: https://vk-to-telegram-1.onrender.com. Последний подтверждённый deploy в документации — commit `59df5d5`, статус LIVE. **После коммитов до 7482585 новый Render deploy не выполнялся**; не считать Render обновлённым автоматически.
+- Локальная панель `VKTelegramPanel.exe` собрана и проверена. Через неё успешно запускались локальный Flask-сервер и Worker.
+- Полный локальный набор тестов в новой среде: **56 passed, 20 subtests passed**; `pip check` — без сломанных зависимостей.
+- Avito: один старт Chrome открыл `about:blank` и не загрузил карточку; две последующие проверки прошли успешно. Парсер не меняли. Пока считать единичным сбоем старта/навигации Chrome, не переписывать парсер без повторяемой ошибки.
+- Следующая задача: последовательная проверка полного пользовательского цикла Avito, Cian и Youla в новой инфраструктуре — данные, фотографии, Telegram и обе независимые VK-панели. Публикация поста на стене VK только после явного подтверждения пользователя.
+- Подробная свежая передача: [SESSION_HANDOFF_2026-11-12_LOCAL_DESKTOP_MIGRATION.md](SESSION_HANDOFF_2026-11-12_LOCAL_DESKTOP_MIGRATION.md).
 
 ## Самое важное: где делать изменения
 
