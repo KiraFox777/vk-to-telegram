@@ -258,6 +258,8 @@ def _editor_text(draft):
         if key == "price":
             value = _normalize_price(draft.get(key))
             draft[key] = value
+        elif key == "owner_phone":
+            value = str(draft.get("owner_phone") or draft.get("phone") or "").strip()
         else:
             value = str(draft.get(key) or "").strip()
         if key == "rooms":
