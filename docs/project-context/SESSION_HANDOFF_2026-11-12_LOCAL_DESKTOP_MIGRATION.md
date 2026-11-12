@@ -5,7 +5,7 @@
 - Репозиторий: [KiraFox777/vk-to-telegram](https://github.com/KiraFox777/vk-to-telegram).
 - Главная ветка: `main`.
 - Кодовый commit после локальной миграции: `7482585ecebcf901d05e243ee283d887b2756bcd`; на нём пользователь проверил `git status -sb` → `## main...origin/main` (чисто и синхронизировано).
-- После этого документы в `docs/project-context/` были обновлены напрямую в GitHub отдельными commits. Текущий GitHub main HEAD: `8edee307a0cf9e8b4094be3c61da3872613eb691`.
+- После этого документы в `docs/project-context/` были обновлены напрямую в GitHub отдельными commits.
 - Локальный clone на ПК остался на `7482585` и теперь отстаёт только на документационные commits; перед следующей разработкой нужно проверить чистоту и выполнить fast-forward обновление с origin/main.
 - Два новых коммита отправлены в GitHub:
   - `cd01c39` — `Add desktop panel and local worker server`;
