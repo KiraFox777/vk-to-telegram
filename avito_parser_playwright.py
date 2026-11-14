@@ -1,6 +1,7 @@
 import re
 import logging
 import time
+import random
 from pathlib import Path
 from bs4 import BeautifulSoup
 from playwright.sync_api import sync_playwright
@@ -46,9 +47,12 @@ def detect_captcha(page):
 
     markers = (
         "captcha",
-        "капча",
-        "подтвердите, что вы не робот",
-        "я не робот",
+        "\u043a\u0430\u043f\u0447\u0430",
+        "\u043f\u043e\u0434\u0442\u0432\u0435\u0440\u0434\u0438\u0442\u0435, \u0447\u0442\u043e \u0432\u044b \u043d\u0435 \u0440\u043e\u0431\u043e\u0442",
+        "\u044f \u043d\u0435 \u0440\u043e\u0431\u043e\u0442",
+        "xpvnsulc",
+        "\u043c\u044b \u0445\u043e\u0442\u0438\u043c \u0443\u0431\u0435\u0434\u0438\u0442\u044c\u0441\u044f",
+        "\u043f\u0440\u043e\u0439\u0434\u0438\u0442\u0435 \u043f\u0440\u043e\u0432\u0435\u0440\u043a\u0443",
     )
     return [
         marker for marker in markers
@@ -407,88 +411,152 @@ def main():
     print("=" * 60)
 
 
-if __name__ == "__main__":
-    main()
-
 def fetch_cian_page(url, timeout_seconds=300):
-    """Fetch a Cian listing in the existing persistent Chrome profile."""
+    """Open and read a Cian listing in the shared Chrome CDP session."""
     print("=" * 60)
-    print("CIAN PLAYWRIGHT")
+    print("CIAN PLAYWRIGHT CDP - AUTO NAVIGATION")
     print("=" * 60)
     print("URL:", url)
 
     started_at = time.time()
-    response_status = None
-    content_type = "text/html; charset=utf-8"
+    page = None
+    keep_page = False
+
+    # --- Stealth init script (runs before any page script) ---
+    stealth_init = r"""
+        (() => {
+            try {
+                Object.defineProperty(navigator, 'webdriver', { get: () => undefined });
+            } catch (e) {}
+
+            try {
+                Object.defineProperty(navigator, 'languages', {
+                    get: () => ['ru-RU', 'ru', 'en-US', 'en'],
+                });
+            } catch (e) {}
+
+            if (!window.chrome) window.chrome = {};
+            if (!window.chrome.runtime) window.chrome.runtime = {};
+
+            try {
+                const origQuery = window.navigator.permissions && window.navigator.permissions.query;
+                if (origQuery) {
+                    window.navigator.permissions.query = (parameters) => (
+                        parameters && parameters.name === 'notifications'
+                            ? Promise.resolve({ state: Notification.permission })
+                            : origQuery(parameters)
+                    );
+                }
+            } catch (e) {}
+
+            try {
+                const getParam = WebGLRenderingContext.prototype.getParameter;
+                WebGLRenderingContext.prototype.getParameter = function(p) {
+                    if (p === 37445) return 'Google Inc. (NVIDIA)';
+                    if (p === 37446) return 'ANGLE (NVIDIA, NVIDIA GeForce RTX 3060 Direct3D11 vs_5_0 ps_5_0, D3D11)';
+                    return getParam.apply(this, [p]);
+                };
+            } catch (e) {}
+
+            try {
+                Object.defineProperty(navigator, 'hardwareConcurrency', { get: () => 8 });
+            } catch (e) {}
+
+            try {
+                Object.defineProperty(navigator, 'deviceMemory', { get: () => 8 });
+            } catch (e) {}
+        })();
+    """
 
     with sync_playwright() as p:
-        context = p.chromium.launch_persistent_context(
-            user_data_dir=r"D:\БОТ\CianParserProfile",
-            executable_path=r"C:\Program Files\Google\Chrome\Application\chrome.exe",
-            headless=False,
-            locale="ru-RU",
-        )
-        page = context.pages[0] if context.pages else context.new_page()
-
         try:
+            browser = p.chromium.connect_over_cdp(
+                "http://127.0.0.1:9223"
+            )
+
+            if not browser.contexts:
+                raise RuntimeError("No browser context found in Cian Chrome.")
+
+            context = browser.contexts[0]
+
+            # Если контекст создавался вручную/другим запуском — выставим реалистичный таймаут
+            try:
+                context.set_default_timeout(60_000)
+            except Exception:
+                pass
+
+            page = context.new_page()
+
+            # Маскировка применяется ДО навигации
+            try:
+                page.add_init_script(stealth_init)
+            except Exception as e:
+                logger.warning("CIAN_INIT_SCRIPT_ERROR err=%r", e)
+
+            # Реалистичные HTTP-заголовки
+            try:
+                page.set_extra_http_headers({
+                    "Accept-Language": "ru-RU,ru;q=0.9,en-US;q=0.8,en;q=0.7",
+                    "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,*/*;q=0.8",
+                    "Upgrade-Insecure-Requests": "1",
+                })
+            except Exception as e:
+                logger.warning("CIAN_HEADERS_ERROR err=%r", e)
+
+            # Небольшая человеческая пауза перед переходом
+            page.wait_for_timeout(random.randint(800, 2200))
+
             response = page.goto(
                 url,
                 wait_until="domcontentloaded",
-                timeout=100000,
+                timeout=timeout_seconds * 1000,
+                referer="https://www.cian.ru/",
             )
 
-            if response:
-                response_status = response.status
-                content_type = response.headers.get(
-                    "content-type",
-                    content_type,
-                )
+            # Дать странице «оживиться» (XHR, отрисовка)
+            page.wait_for_timeout(random.randint(2000, 4000))
 
-            loaded = False
-            for second in range(timeout_seconds):
-                page.wait_for_timeout(1000)
+            # --- Расширенная проверка капчи ---
+            markers = detect_captcha(page)
 
-                markers = detect_captcha(page)
-                if markers:
-                    if second == 0 or second % 10 == 9:
-                        print(
-                            "CIAN CAPTCHA: ожидаю ручного прохождения "
-                            f"({second + 1}/{timeout_seconds} сек.)"
-                        )
-                    continue
+            try:
+                iframe_count = page.locator(
+                    "iframe[src*='captcha'], iframe[src*='challenge'], "
+                    "iframe[src*='qrator'], iframe[src*='ddos']"
+                ).count()
+                if iframe_count > 0:
+                    markers = list(markers) + [f"iframe_captcha_x{iframe_count}"]
+            except Exception:
+                pass
 
+            if markers:
+                keep_page = True
+                print("CAPTCHA DEBUG URL:", page.url)
+                print("CAPTCHA DEBUG TITLE:", page.title())
+                print("CAPTCHA DEBUG MARKERS:", repr(markers))
                 try:
-                    has_heading = page.locator("h1").count() > 0
-                    body_text = page.locator("body").inner_text(timeout=3000)
-                except Exception:
-                    has_heading = False
-                    body_text = ""
-
-                if has_heading and len(body_text.strip()) > 100:
-                    page.wait_for_timeout(2000)
-                    if not detect_captcha(page):
-                        loaded = True
-                        break
-
-                if second % 10 == 9:
                     print(
-                        f"Ожидаю страницу Циана: "
-                        f"{second + 1}/{timeout_seconds} сек."
+                        "CAPTCHA DEBUG BODY:",
+                        page.locator("body").inner_text(timeout=3000)[:2000],
                     )
+                except Exception as debug_error:
+                    print("CAPTCHA DEBUG BODY ERROR:", repr(debug_error))
+                raise RuntimeError(
+                    "Cian CAPTCHA detected after automatic navigation."
+                )
 
             html = page.content()
             final_url = page.url
             final_title = page.title() or ""
+            status_code = response.status if response else 200
 
-            if not loaded and not detect_captcha(page):
-                raise TimeoutError(
-                    "Страница объявления Циана не загрузилась "
-                    f"за {timeout_seconds} секунд."
-                )
+            if len(html) < 1000:
+                keep_page = True
+                raise RuntimeError("Cian page HTML is too short.")
 
             print("CIAN TITLE:", final_title)
             print("CIAN URL:", final_url)
-            print("CIAN HTTP:", response_status)
+            print("CIAN STATUS:", status_code)
             print("CIAN HTML:", len(html))
             print("CIAN ELAPSED:", round(time.time() - started_at, 1))
 
@@ -496,12 +564,25 @@ def fetch_cian_page(url, timeout_seconds=300):
                 html,
                 final_title,
                 final_url,
-                response_status or 200,
-                content_type,
+                status_code,
+                "text/html; charset=utf-8",
             )
 
         except Exception:
             logger.exception("CIAN_PAGE_ERROR url=%s", url)
             raise
+
         finally:
-            context.close()
+            if page is not None and not keep_page:
+                try:
+                    page.wait_for_timeout(random.randint(500, 1500))
+                except Exception:
+                    pass
+                try:
+                    page.close()
+                except Exception:
+                    pass
+
+
+if __name__ == "__main__":
+    main()
