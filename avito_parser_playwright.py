@@ -411,6 +411,86 @@ def main():
     print("=" * 60)
 
 
+def _cian_page_ready(page, html: str, title: str, url: str):
+    """Проверяет, что Cian показал содержимое объявления без активной проверки."""
+    markers = []
+    debug = {}
+
+    title_lower = (title or "").lower()
+    url_lower = (url or "").lower()
+    html_lower = (html or "").lower()
+
+    try:
+        body_text = page.locator("body").inner_text(timeout=1000).lower()
+    except Exception as exc:
+        body_text = ""
+        debug["body_error"] = repr(exc)
+
+    text_markers = (
+        "captcha",
+        "капча",
+        "подтвердите, что вы не робот",
+        "я не робот",
+        "xpvnsulc",
+        "мы хотим убедиться",
+        "пройдите проверку",
+        "проверка безопасности",
+    )
+    for marker in text_markers:
+        if marker in title_lower or marker in url_lower or marker in body_text:
+            markers.append(f"text:{marker}")
+
+    try:
+        loader = page.locator("js-challenge-loader")
+        if loader.count() and loader.first.is_visible():
+            markers.append("active:js-challenge-loader")
+    except Exception as exc:
+        debug["loader_error"] = repr(exc)
+
+    try:
+        captcha_div = page.locator("#id_captcha_frame_div")
+        if captcha_div.count() and captcha_div.first.is_visible():
+            markers.append("visible:id_captcha_frame_div")
+    except Exception as exc:
+        debug["captcha_div_error"] = repr(exc)
+
+    try:
+        iframe_count = page.locator(
+            "iframe[src*='captcha'], iframe[src*='challenge'], "
+            "iframe[src*='qrator'], iframe[src*='ddos'], "
+            "iframe[src*='servicepipe'][src*='captcha']"
+        ).count()
+        if iframe_count:
+            markers.append(f"iframe_captcha_x{iframe_count}")
+    except Exception as exc:
+        debug["iframe_error"] = repr(exc)
+
+    # Наличие Servicepipe в исходном HTML само по себе не означает,
+    # что проверка ещё активна.
+    debug["servicepipe_present"] = "servicepipe.tech" in html_lower
+
+    soup = BeautifulSoup(html or "", "html.parser")
+    og_title = soup.find("meta", attrs={"property": "og:title"})
+    has_og_title = bool(og_title and og_title.get("content", "").strip())
+
+    h1 = soup.find("h1")
+    has_h1_text = bool(h1 and h1.get_text(" ", strip=True))
+
+    has_cian_listing = any(
+        marker in html_lower
+        for marker in ('data-testid="offer-card"', 'itemprop="name"', "offer__name")
+    )
+
+    content_ready = has_og_title or has_h1_text or has_cian_listing
+    debug["content_ready"] = content_ready
+    debug["has_og_title"] = has_og_title
+    debug["has_h1_text"] = has_h1_text
+    debug["has_cian_listing"] = has_cian_listing
+
+    ready = content_ready and not markers
+    return ready, markers, debug
+
+
 def fetch_cian_page(url, timeout_seconds=300):
     """Open and read a Cian listing in the shared Chrome CDP session."""
     print("=" * 60)
@@ -513,41 +593,49 @@ def fetch_cian_page(url, timeout_seconds=300):
                 referer="https://www.cian.ru/",
             )
 
-            # Дать странице «оживиться» (XHR, отрисовка)
-            page.wait_for_timeout(random.randint(2000, 4000))
+            # --- Цикл ожидания готовности объявления / ручного прохождения проверки ---
+            deadline = time.monotonic() + timeout_seconds
+            poll_interval_ms = 500
+            html = ""
+            final_title = ""
+            final_url = ""
+            markers = []
+            last_debug = {}
+            ready = False
 
-            # --- Расширенная проверка капчи ---
-            markers = detect_captcha(page)
+            while time.monotonic() < deadline:
+                page.wait_for_timeout(poll_interval_ms)
 
-            try:
-                iframe_count = page.locator(
-                    "iframe[src*='captcha'], iframe[src*='challenge'], "
-                    "iframe[src*='qrator'], iframe[src*='ddos']"
-                ).count()
-                if iframe_count > 0:
-                    markers = list(markers) + [f"iframe_captcha_x{iframe_count}"]
-            except Exception:
-                pass
+                try:
+                    html = page.content()
+                    final_title = page.title() or ""
+                    final_url = page.url
+                except Exception:
+                    continue
 
-            if markers:
+                ready, markers, last_debug = _cian_page_ready(
+                    page, html, final_title, final_url
+                )
+                if ready:
+                    break
+
+            if not ready:
                 keep_page = True
-                print("CAPTCHA DEBUG URL:", page.url)
-                print("CAPTCHA DEBUG TITLE:", page.title())
-                print("CAPTCHA DEBUG MARKERS:", repr(markers))
+                print("CIAN DEBUG URL:", final_url)
+                print("CIAN DEBUG TITLE:", final_title)
+                print("CIAN DEBUG MARKERS:", repr(markers))
+                print("CIAN DEBUG INFO:", repr(last_debug))
                 try:
                     print(
-                        "CAPTCHA DEBUG BODY:",
+                        "CIAN DEBUG BODY:",
                         page.locator("body").inner_text(timeout=3000)[:2000],
                     )
                 except Exception as debug_error:
-                    print("CAPTCHA DEBUG BODY ERROR:", repr(debug_error))
+                    print("CIAN DEBUG BODY ERROR:", repr(debug_error))
                 raise RuntimeError(
-                    "Cian CAPTCHA detected after automatic navigation."
+                    "Cian page did not become ready (challenge, missing content, or timeout)."
                 )
 
-            html = page.content()
-            final_url = page.url
-            final_title = page.title() or ""
             status_code = response.status if response else 200
 
             if len(html) < 1000:
