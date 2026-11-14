@@ -2,6 +2,7 @@ import re
 import logging
 import time
 import random
+import asyncio
 from pathlib import Path
 from bs4 import BeautifulSoup
 from playwright.sync_api import sync_playwright
@@ -491,6 +492,56 @@ def _cian_page_ready(page, html: str, title: str, url: str):
     return ready, markers, debug
 
 
+def _arm_cian_session(context, url, logger):
+    """Использовать servicepipe-solver для получения сессионных cookies и внедрения их в контекст Playwright.
+    Возвращает True в случае успеха, False в случае неудачи."""
+    try:
+        from servicepipe_solver import solve
+    except ImportError:
+        logger.warning("CIAN_ARM_SKIP reason=servicepipe_solver_not_installed")
+        return False
+
+    try:
+        res = asyncio.run(solve(url))
+    except Exception as exc:
+        logger.warning("CIAN_ARM_ERROR err=%r", exc)
+        return False
+
+    if not res.ok:
+        logger.warning(
+            "CIAN_ARM_FAILED flow=%s url=%s",
+            getattr(res, "flow", "unknown"),
+            url,
+        )
+        return False
+
+    cookies = []
+    for name, value in (res.cookies or {}).items():
+        cookies.append({
+            "name": name,
+            "value": value,
+            "domain": ".cian.ru",
+            "path": "/",
+        })
+
+    if not cookies:
+        logger.warning("CIAN_ARM_EMPTY url=%s", url)
+        return False
+
+    try:
+        context.add_cookies(cookies)
+    except Exception as exc:
+        logger.warning("CIAN_ARM_ADD_COOKIES_ERROR err=%r", exc)
+        return False
+
+    logger.info(
+        "CIAN_ARM_OK cookies=%s flow=%s",
+        ",".join(res.cookies.keys()),
+        getattr(res, "flow", "unknown"),
+    )
+    return True
+
+
 def fetch_cian_page(url, timeout_seconds=300):
     """Open and read a Cian listing in the shared Chrome CDP session."""
     print("=" * 60)
@@ -567,6 +618,21 @@ def fetch_cian_page(url, timeout_seconds=300):
 
             page = context.new_page()
 
+            # Диагностика: записывать ответы servicepipe.tech
+            servicepipe_log = []
+
+            def _on_response(resp):
+                if "servicepipe.tech" in resp.url:
+                    servicepipe_log.append({
+                        "url": resp.url,
+                        "status": resp.status,
+                    })
+
+            try:
+                page.on("response", _on_response)
+            except Exception as exc:
+                logger.warning("CIAN_RESPONSE_HOOK_ERROR err=%r", exc)
+
             # Маскировка применяется ДО навигации
             try:
                 page.add_init_script(stealth_init)
@@ -582,6 +648,9 @@ def fetch_cian_page(url, timeout_seconds=300):
                 })
             except Exception as e:
                 logger.warning("CIAN_HEADERS_ERROR err=%r", e)
+
+            # Получить сессионные cookies Servicepipe и внедрить их до навигации
+            _arm_cian_session(context, url, logger)
 
             # Небольшая человеческая пауза перед переходом
             page.wait_for_timeout(random.randint(800, 2200))
@@ -625,6 +694,7 @@ def fetch_cian_page(url, timeout_seconds=300):
                 print("CIAN DEBUG TITLE:", final_title)
                 print("CIAN DEBUG MARKERS:", repr(markers))
                 print("CIAN DEBUG INFO:", repr(last_debug))
+                print("CIAN DEBUG SERVICEPIPE:", servicepipe_log)
                 try:
                     print(
                         "CIAN DEBUG BODY:",
