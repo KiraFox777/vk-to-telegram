@@ -44,7 +44,7 @@ Worker нормализует source=cian, total_floors из floors, финан�
 
 Текущая конфигурация browser loader:
 - Chrome executable: C:\Program Files\Google\Chrome\Application\chrome.exe;
-- persistent profile: D:\БОТ\AvitoParserProfile;
+- Avito persistent profile: D:\БОТ\AvitoParserProfile;
 - headless=False, видимое окно Chrome;
 - locale ru-RU;
 - navigation wait_until=domcontentloaded;
