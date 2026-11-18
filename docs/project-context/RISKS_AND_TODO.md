@@ -112,3 +112,11 @@
 - Подтверждено обновление claim heartbeat реальным Python daemon thread против staging PostgreSQL, защита от stale takeover и успешное завершение.
 - Ограничение остаётся: короткий тестовый интервал, без длительного нагрузочного теста и без проверки live application rollout/60-second cadence под нагрузкой.
 - Следующий шаг: спланировать отдельный staging app integration test без парсеров и внешней доставки; production/Render/live messaging не включать.
+
+## Дополнение — Flask webhook integration
+
+- PR #53 merged into feature branch. Added two opt-in staging integration tests for Telegram and VK Flask webhook routes, using real staging PostgreSQL event claim/heartbeat/finish but mocked parser and all outbound messaging.
+- Duplicate webhook request is replayed; expected exactly-once parse/delivery and DB outcome `done`. Tests clean their unique rows in `finally`.
+- Standard CI push #44419469966 and PR #44419498874 successful.
+- **Manual staging run still pending.** Dispatch `Staging PostgreSQL integration tests` on `test/staging-app-event-integration` with exact confirmation `RUN_STAGING_POSTGRES_INTEGRATION_TESTS`.
+- Do not enable live parsers, Telegram/VK API, Render deploy or production DB in this stage.
