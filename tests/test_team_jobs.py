@@ -178,7 +178,7 @@ def test_unknown_delivery_is_terminal_and_never_retried_automatically():
         connection=FakeDatabase(cursor),
     )
     assert "status = 'sending' AND lease_owner = %s" in cursor.query
-    assert "status = 'unknown'" in cursor.query
+    assert "status = 'unknown'" in cursor.statements[0][0]
 
 
 def test_retry_is_limited_to_processing_jobs_owned_by_worker():
@@ -381,7 +381,7 @@ def test_resolve_unknown_job_not_delivered_is_terminal_error(monkeypatch):
         connection=FakeDatabase(cursor),
     )
     assert resolved is True
-    assert cursor.params[0] == "error"
+    assert cursor.statements[0][1][0] == "error"
     assert "not_delivered" in cursor.statements[1][1]
 
 
