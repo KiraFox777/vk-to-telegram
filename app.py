@@ -631,6 +631,48 @@ def vk_callback():
         return "invalid"
 
     # --------------------------------------------------------
+    # Private VK messages enter the optional shared team queue.
+    # Public wall_post_new remains on its existing path below.
+    # --------------------------------------------------------
+    if data.get("type") == "message_new" and queue_enabled():
+        if not team_auth_enabled():
+            app.logger.error("TEAM_QUEUE_BLOCKED: VK queue requires TEAM_BOT_AUTH_ENABLED")
+            return "ok"
+        try:
+            actor = authorize_vk_update(data)
+            obj = data.get("object") or {}
+            message = obj.get("message") or obj
+            text_value = str(message.get("text") or "").strip()
+            match = re.search(r"https?://[^\\s]+", text_value, re.IGNORECASE)
+            if not match:
+                return "ok"
+            original_url = match.group(0).rstrip(".,!?)]}>")
+            resolved_url = resolve_url(original_url)
+            if not (_is_avito_host(resolved_url) or _is_cian_host(resolved_url)):
+                send_vk_message(message.get("peer_id"), "Пока поддерживаются ссылки Avito и Цian.")
+                return "ok"
+            event_key = str(
+                data.get("event_id")
+                or f"message:{message.get('from_id')}:{message.get('id') or message.get('date')}:{original_url}"
+            )
+            job_id = enqueue_for_user(
+                user=actor,
+                platform="vk",
+                sender_id=message.get("from_id"),
+                peer_id=message.get("peer_id"),
+                source_url=resolved_url,
+                event_key=event_key,
+                message_id=message.get("id"),
+            )
+            send_vk_message(message.get("peer_id"), f"Объявление принято в обработку. Номер задачи: {job_id[:8]}")
+            app.logger.info("VK team job queued: %s", job_id)
+        except NotAuthorized:
+            app.logger.warning("TEAM_AUTH_DENIED: VK private message ignored")
+        except Exception:
+            app.logger.exception("VK team queue failed")
+        return "ok"
+
+    # --------------------------------------------------------
     # Обработка новых записей
     # --------------------------------------------------------
 
