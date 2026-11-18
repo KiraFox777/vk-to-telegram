@@ -267,6 +267,7 @@ def test_lease_renewal_is_restricted_to_owning_worker():
         "job-1", worker_id="worker-a", connection=FakeDatabase(cursor)
     )
     assert "status = 'processing' AND lease_owner = %s" in cursor.query
+    assert "lease_until > NOW()" in cursor.query
     assert cursor.params[-1] == "worker-a"
 
 
