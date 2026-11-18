@@ -233,3 +233,13 @@
 - Репозиторий пока не подключён к webhook/Worker; существующая очередь и production не менялись.
 
 - CI на head `6cf55cc`: 119 passed; 3 известных базовых ошибки Avito/Cian; syntax compilation новых модулей успешна.
+
+## 2026-11-18 — shared PostgreSQL queue wiring
+
+- Добавлен отдельный optional worker API `/team-worker/*`, включаемый только `TEAM_BOT_QUEUE_ENABLED=true`; legacy endpoints не менялись.
+- Авторизованные Telegram и VK private DM могут ставить Avito/Cian ссылки в общую PostgreSQL очередь с идемпотентностью входных событий.
+- Локальный Worker поддерживает старый и новый режим; парсинг остаётся локальным.
+- Добавлена доставка результата и фото в исходный личный диалог через Telegram/VK transport.
+- Неоднозначная внешняя отправка помечается `unknown`, чтобы не отправлять дубликат автоматически.
+- Добавлены тесты API, ingress, worker protocol и доставки фото; live API/БД не использовались.
+- Production-переключатели не включены, деплой и миграция БД не выполнялись.
