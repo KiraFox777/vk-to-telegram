@@ -1,4 +1,7 @@
-﻿import re
+﻿import logging
+import re
+
+logger = logging.getLogger(__name__)
 
 def normalize_street_name(value):
     """
@@ -874,11 +877,10 @@ def normalize_street_name(value):
     # --------------------------------------------------------
 
     if text != original.strip():
-        print(
-            "🏠 STREET NORMALIZATION:",
-            repr(original),
-            "->",
-            repr(text)
+        logger.debug(
+            "STREET NORMALIZATION: %r -> %r",
+            original,
+            text,
         )
 
     return text
