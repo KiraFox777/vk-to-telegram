@@ -464,6 +464,7 @@ def parse_avito(url):
     # Данные
     # --------------------------------------------------------
 
+    print("[Avito Parser] Извлечение цены, описания, адреса и координат...", flush=True)
     price = extract_price(
         html
     )
@@ -477,6 +478,11 @@ def parse_avito(url):
     latitude, longitude = extract_coordinates(
         html
     )
+    print(
+        f"[Avito Parser] ДАННЫЕ ИЗВЛЕЧЕНЫ: price={bool(price)} address={address!r} "
+        f"district={district!r} coordinates={latitude},{longitude}",
+        flush=True,
+    )
 
     # --------------------------------------------------------
     # Скачиваем фотографии
@@ -484,13 +490,14 @@ def parse_avito(url):
     # --------------------------------------------------------
 
     photos = []
+    print(f"[Avito Parser] НАЧАЛО ЗАГРУЗКИ ФОТО: {len(photo_urls)} шт.", flush=True)
 
     for index, photo_url in enumerate(
         photo_urls
     ):
 
         try:
-
+            print(f"[Avito Parser] Фото {index + 1}/{len(photo_urls)}: загрузка...", flush=True)
             response = requests.get(
                 photo_url,
                 headers={
@@ -515,18 +522,26 @@ def parse_avito(url):
             photos.append(
                 cropped
             )
-
+            print(
+                f"[Avito Parser] Фото {index + 1}/{len(photo_urls)}: OK "
+                f"({len(response.content)} байт исходного файла)",
+                flush=True,
+            )
 
         except Exception as e:
-
             print(
-                f"Фото {index + 1}: "
-                f"ОШИБКА {e}"
+                f"[Avito Parser] Фото {index + 1}/{len(photo_urls)}: ОШИБКА {type(e).__name__}: {e}",
+                flush=True,
             )
 
     # --------------------------------------------------------
     # Результат
     # --------------------------------------------------------
+
+    print(
+        f"[Avito Parser] ПАРСИНГ ЗАВЕРШЁН: скачано фото {len(photos)}/{len(photo_urls)}",
+        flush=True,
+    )
 
     return {
         "title": clean_text(title),
