@@ -11,7 +11,8 @@ from team_access import (
     set_user_active,
     set_user_role,
 )
-from team_jobs import list_unknown_jobs, resolve_unknown_job
+from team_jobs import get_job, list_unknown_jobs, resolve_unknown_job
+from listing_history import record_successful_processing
 
 ROLE_LABELS = {
     "admin": "Администратор",
@@ -134,10 +135,16 @@ def execute_team_command(actor: dict, text: str) -> str:
             job_id, decision = args[1], args[2].lower()
             if decision not in {"delivered", "not_delivered"}:
                 return "Укажи delivered или not_delivered. Повторной отправки здесь нет."
+            snapshot = get_job(job_id) if decision == "delivered" else None
             resolved = resolve_unknown_job(job_id, decision=decision, actor_user_id=int(actor["id"]))
             if not resolved:
                 return "Задача не найдена в статусе unknown. Возможно, её уже сверили."
             if decision == "delivered":
+                if snapshot and snapshot.get("source_url"):
+                    try:
+                        record_successful_processing(snapshot["source_url"], job_id)
+                    except Exception:
+                        pass
                 return f"Задача {job_id} отмечена как доставленная. Повторной отправки не будет."
             return f"Задача {job_id} отмечена как подтверждённо недоставленная. Отправь исходную ссылку боту ещё раз для новой обработки."
 
