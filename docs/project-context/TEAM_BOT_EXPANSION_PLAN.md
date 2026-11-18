@@ -392,6 +392,15 @@ VK community personal DM ┘
 - В `app.py` перед любыми существующими Telegram workflow handlers, callback handlers, URL resolver и парсерами добавлен gate. Неавторизованные события игнорируются до выполнения бизнес-логики; при недоступной БД запрос блокируется с HTTP 503.
 - Gate выключен по умолчанию и включается только явной переменной `TEAM_BOT_AUTH_ENABLED=true`. При включении без `DATABASE_URL` доступ закрывается, не открывается fallback в старый незащищённый режим.
 - Добавлены тесты private/group sender extraction, callback sender, unknown identity, отсутствующей БД и раннего выхода webhook до workflow handlers.
-- На head `9d91217fedc5bf267d430fd9b98027d0e8977f26`: **89 passed**, 3 известных базовых ошибки; syntax compilation прошла успешно. CI compile command расширен на `team_ingress.py`.
+- На head `9d91217fedc5bf267d430fd9b98027d0e8977f26`: **104 passed**, 3 известных базовых ошибки; syntax compilation прошла успешно. CI compile command расширен на `team_ingress.py`.
 - Это пока Telegram ingress. VK personal-message ingress, VK Delivery и общая platform-aware queue остаются отдельным следующим этапом. Существующий VK `wall_post_new` не менялся.
 - Production env, webhook, Render и база не менялись; auth gate остаётся выключенным в production до отдельного bootstrap/переключения.
+
+
+### 2026-11-18 — VK transport foundation
+
+- Добавлен `team_vk_adapter.py`: отправка сообщений в VK private peer через `messages.send`, чтение токена только из env, нативная клавиатура VK и callback-кнопки.
+- Добавлены проверки структуры клавиатуры, размера callback payload, положительного private peer ID и VK API error. Все тесты транспорта используют mock; реальные сообщения VK не отправлялись.
+- В `team_ingress.py` добавлено извлечение и allowlist authorization для VK `message_new` и `message_event`, с отказом для групповых чатов, wall events и сообщений сообщества.
+- VK callback route пока не подключён к новому адаптеру: сначала необходимо закончить platform-aware job queue и маршрутизацию результата, чтобы авторизованное сообщение не принималось без фактической обработки.
+- На head `5a04740d94881e2c7d8d580e58e30ff9c30c07f6`: **104 passed**, 3 известных базовых ошибки; syntax compilation всех новых модулей прошла.
