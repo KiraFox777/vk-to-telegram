@@ -113,3 +113,7 @@ def execute_team_command(actor: dict, text: str) -> str:
         return "Неизвестная команда или неверные параметры.\n\n" + _help()
     except (AccessControlError, ValueError) as exc:
         return f"Не удалось выполнить команду: {exc}"
+    except Exception:
+        # Do not expose database/driver details or make Telegram/VK retry a command
+        # indefinitely when the database is temporarily unavailable.
+        return "Сервис управления временно недоступен. Повторите попытку позже."
