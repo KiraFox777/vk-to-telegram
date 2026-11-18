@@ -23,6 +23,7 @@ from team_worker_api import team_worker_api, queue_enabled, enqueue_for_user
 from team_vk_adapter import (
     send_message as send_vk_message, callback_button as vk_callback_button,
     build_keyboard as build_vk_keyboard, answer_message_event as answer_vk_message_event,
+    upload_message_photos as upload_vk_message_photos,
 )
 
 
@@ -44,7 +45,7 @@ def _send_team_vk_menu(peer_id, user, *, intro="Внутренний бот ко
     role = role_labels.get(user.get("role"), "Пользователь")
     send_vk_message(
         peer_id,
-        f"{intro}\nОтправьте ссылку Avito или Циан отдельным сообщением.\nВаша роль: {role}",
+        f"{intro}\nОтправьте ссылку Avito, Циан или Youla отдельным сообщением.\nВаша роль: {role}",
         keyboard=_team_vk_keyboard(user),
     )
 
@@ -323,6 +324,107 @@ def find_all_strings(obj):
 # ============================================================
 # Поиск телефона внутри данных Youla
 # ============================================================
+
+def _is_youla_host(url):
+    try:
+        parsed = urlparse(str(url or "").strip())
+        host = (parsed.hostname or "").lower().rstrip(".")
+        return (
+            parsed.scheme.lower() in ("http", "https")
+            and not parsed.username
+            and not parsed.password
+            and (host == "youla.ru" or host.endswith(".youla.ru"))
+        )
+    except Exception:
+        return False
+
+
+def _prepare_youla_listing(url):
+    """Shared Render-side Youla parser and normalization for Telegram and VK."""
+    youla_data = parse_youla(url)
+    youla_data = normalize_street_data(youla_data)
+    owner_phone = find_phone_number(youla_data.get("state", {}))
+    answer = format_youla_text(youla_data)
+    if owner_phone:
+        answer += "\n\n📞 Телефон собственника: " + owner_phone
+    return youla_data, answer, owner_phone
+
+
+def _format_youla_for_vk(answer):
+    """Convert the parser's HTML-formatted result to readable VK plain text."""
+    value = str(answer or "")
+    value = re.sub(r"(?i)<br\s*/?>", "\n", value)
+    value = re.sub(r"(?i)</(?:p|div|li|h[1-6])\s*>", "\n", value)
+    value = re.sub(r"<[^>]+>", "", value)
+    value = html.unescape(value)
+    value = re.sub(r"\n{3,}", "\n\n", value)
+    return value.strip()[:4096]
+
+
+def _download_youla_photos(photo_urls):
+    """Download only original Youla CDN JPGs, with strict size and host limits."""
+    downloaded = []
+    allowed_host = re.compile(r"^cdn\d+\.youla\.io$", re.IGNORECASE)
+    max_bytes = 8 * 1024 * 1024
+    for photo_url in list(photo_urls or [])[:10]:
+        try:
+            parsed = urlparse(str(photo_url or "").strip())
+            if (
+                parsed.scheme.lower() != "https"
+                or not allowed_host.fullmatch(parsed.hostname or "")
+                or parsed.username
+                or parsed.password
+                or parsed.port not in (None, 443)
+                or not re.search(r"/files/images/orig/.+\.jpg$", parsed.path, re.IGNORECASE)
+            ):
+                continue
+            response = requests.get(
+                photo_url, timeout=(5, 20), stream=True, allow_redirects=False
+            )
+            try:
+                if response.status_code != 200:
+                    continue
+                content_type = str(response.headers.get("Content-Type", "")).lower()
+                if content_type and not content_type.startswith("image/"):
+                    continue
+                chunks = []
+                total = 0
+                for chunk in response.iter_content(chunk_size=64 * 1024):
+                    if not chunk:
+                        continue
+                    total += len(chunk)
+                    if total > max_bytes:
+                        chunks = []
+                        break
+                    chunks.append(chunk)
+                if chunks and total <= max_bytes:
+                    downloaded.append(b"".join(chunks))
+            finally:
+                response.close()
+        except Exception as exc:
+            print("YOULA PHOTO DOWNLOAD FAILED:", repr(exc))
+    return downloaded
+
+
+def _send_youla_to_vk(peer_id, youla_data, answer, actor):
+    """Deliver a Youla result and its photos directly to the originating VK DM."""
+    attachments = []
+    photo_bytes = _download_youla_photos(youla_data.get("photos", []))
+    if photo_bytes:
+        try:
+            attachments = upload_vk_message_photos(peer_id, photo_bytes)
+        except Exception as exc:
+            print("YOULA VK PHOTO UPLOAD FAILED:", repr(exc))
+    message_text = _format_youla_for_vk(answer)
+    if youla_data.get("photos") and not attachments:
+        message_text += "\n\nФотографии не удалось прикрепить."
+    return send_vk_message(
+        peer_id,
+        message_text,
+        attachments=attachments or None,
+        keyboard=_team_vk_keyboard(actor),
+    )
+
 
 def find_phone_number(obj):
 
@@ -707,7 +809,7 @@ def vk_callback():
             app.logger.exception("VK team callback failed")
         return "ok"
 
-    if data.get("type") == "message_new" and queue_enabled():
+    if data.get("type") == "message_new" and (queue_enabled() or team_auth_enabled()):
         if not team_auth_enabled():
             app.logger.error("TEAM_QUEUE_BLOCKED: VK queue requires TEAM_BOT_AUTH_ENABLED")
             return "ok"
@@ -730,8 +832,29 @@ def vk_callback():
                 return "ok"
             original_url = match.group(0).rstrip(".,!?)]}>")
             resolved_url = resolve_url(original_url)
+            peer_id = message.get("peer_id")
+            if _is_youla_host(resolved_url):
+                try:
+                    youla_data, youla_answer, _owner_phone = _prepare_youla_listing(resolved_url)
+                    _send_youla_to_vk(peer_id, youla_data, youla_answer, actor)
+                    app.logger.info("VK Youla parsed and delivered server-side")
+                except Exception:
+                    app.logger.exception("VK Youla processing failed")
+                    send_vk_message(
+                        peer_id,
+                        "Не удалось обработать объявление Youla. Попробуйте отправить ссылку ещё раз.",
+                        keyboard=_team_vk_keyboard(actor),
+                    )
+                return "ok"
             if not (_is_avito_host(resolved_url) or _is_cian_host(resolved_url)):
-                send_vk_message(message.get("peer_id"), "Пока поддерживаются ссылки Avito и Циан.")
+                send_vk_message(peer_id, "Поддерживаются ссылки Avito, Циан и Youla.")
+                return "ok"
+            if not queue_enabled():
+                send_vk_message(
+                    peer_id,
+                    "Серверная обработка Youla доступна. Очередь Avito/Циан сейчас выключена.",
+                    keyboard=_team_vk_keyboard(actor),
+                )
                 return "ok"
             vk_event_id = data.get("event_id")
             vk_message_id = message.get("id") or message.get("conversation_message_id")
@@ -995,7 +1118,7 @@ def telegram_webhook():
                     # Парсим Youla
                     # -------------------------------------------------
 
-                    youla_data = parse_youla(
+                    youla_data, answer, owner_phone = _prepare_youla_listing(
                         resolved_url
                     )
 
@@ -1009,32 +1132,7 @@ def telegram_webhook():
                         )
                     )
 
-                    # =================================================
-                    # НОРМАЛИЗАЦИЯ УЛИЦ
-                    # =================================================
-
-                    print(
-                        "========== STREET NORMALIZATION =========="
-                    )
-
-                    youla_data = normalize_street_data(
-                        youla_data
-                    )
-
-                    print(
-                        "=========================================="
-                    )
-
-                    # =================================================
-                    # ИЩЕМ ТЕЛЕФОН
-                    # =================================================
-
-                    owner_phone = find_phone_number(
-                        youla_data.get(
-                            "state",
-                            {}
-                        )
-                    )
+                    # Shared parser helper has already normalized the address and found the phone.
 
                     if owner_phone:
 
@@ -1053,25 +1151,7 @@ def telegram_webhook():
                     # Формируем текст объявления
                     # -------------------------------------------------
 
-                    answer = format_youla_text(
-                        youla_data
-                    )
-
-                    # Адрес уже нормализован в youla_data выше.
-                    # Не прогоняем через normalize_street_name весь текст:
-                    # функция схлопывает переносы строк и портит формат Telegram.
-
-                    # -------------------------------------------------
-                    # Если телефон найден
-                    # -------------------------------------------------
-
-                    if owner_phone:
-
-                        answer += (
-                            "\n\n"
-                            "📞 Телефон собственника: "
-                            f"{owner_phone}"
-                        )
+                    # Shared parser helper already prepared the formatted answer and phone.
 
                     photos = youla_data.get(
                         "photos",
