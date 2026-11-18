@@ -59,6 +59,19 @@ def renew_incoming_event(platform, event_key, claim_token) -> bool:
                 return cursor.rowcount == 1
 
 
+
+def ensure_incoming_event_claim(platform, event_key) -> bool:
+    """Refresh and verify the current process still owns an event before delivery."""
+    platform = str(platform or "").strip().lower()
+    event_key = str(event_key or "").strip()
+    if platform not in PLATFORMS or not event_key or len(event_key) > 255:
+        raise ValueError("invalid incoming event identity")
+    with _claim_lock:
+        claim_token = _claim_tokens.get((platform, event_key))
+    if not claim_token:
+        return False
+    return renew_incoming_event(platform, event_key, claim_token)
+
 def _heartbeat_loop(platform: str, event_key: str, claim_token: str, stop: threading.Event):
     while not stop.wait(HEARTBEAT_INTERVAL_SECONDS):
         try:
