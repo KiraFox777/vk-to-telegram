@@ -19,11 +19,29 @@ from team_ingress import (
     team_auth_enabled, authorize_telegram_update, authorize_vk_update,
 )
 from team_worker_api import team_worker_api, queue_enabled, enqueue_for_user
-from team_vk_adapter import send_message as send_vk_message
+from team_vk_adapter import (\n    send_message as send_vk_message, callback_button as vk_callback_button,\n    build_keyboard as build_vk_keyboard, answer_message_event as answer_vk_message_event,\n)
 
 
 app = Flask(__name__)
 app.register_blueprint(team_worker_api)
+
+def _team_vk_keyboard(user):
+    rows = [
+        [vk_callback_button("Мой профиль", {"action": "profile"}, color="primary")],
+        [vk_callback_button("Помощь", {"action": "help"}, color="secondary")],
+    ]
+    return build_vk_keyboard(rows, one_time=False, inline=False)
+
+
+def _send_team_vk_menu(peer_id, user, *, intro="Внутренний бот команды."):
+    role_labels = {"admin": "Администратор", "moderator": "Модератор", "user": "Пользователь"}
+    role = role_labels.get(user.get("role"), "Пользователь")
+    send_vk_message(
+        peer_id,
+        f"{intro}\nОтправьте ссылку Avito или Циан отдельным сообщением.\nВаша роль: {role}",
+        keyboard=_team_vk_keyboard(user),
+    )
+
 
 WORKER_SECRET = os.getenv("LOCAL_SERVER_SECRET", "").strip()
 WORKER_VK_ACTIONS_ENABLED = os.getenv(
@@ -639,6 +657,43 @@ def vk_callback():
     # Private VK messages enter the optional shared team queue.
     # Public wall_post_new remains on its existing path below.
     # --------------------------------------------------------
+    if data.get("type") == "message_event" and queue_enabled():
+        if not team_auth_enabled():
+            app.logger.error("TEAM_QUEUE_BLOCKED: VK callbacks require TEAM_BOT_AUTH_ENABLED")
+            return "ok"
+        try:
+            actor = authorize_vk_update(data)
+            obj = data.get("object") or {}
+            payload = obj.get("payload") or {}
+            if isinstance(payload, str):
+                try:
+                    payload = json.loads(payload)
+                except ValueError:
+                    payload = {}
+            action = payload.get("action") if isinstance(payload, dict) else None
+            peer_id = obj.get("peer_id")
+            user_id = obj.get("user_id")
+            event_id = data.get("event_id")
+            if action == "profile":
+                answer_vk_message_event(event_id, user_id, peer_id, "Профиль")
+                role_labels = {"admin": "Администратор", "moderator": "Модератор", "user": "Пользователь"}
+                send_vk_message(
+                    peer_id,
+                    f"Ваш профиль\nID VK: {user_id}\nВнутренний ID: {actor['id']}\nРоль: {role_labels.get(actor['role'], actor['role'])}",
+                    keyboard=_team_vk_keyboard(actor),
+                )
+            elif action == "help":
+                answer_vk_message_event(event_id, user_id, peer_id, "Помощь")
+                _send_team_vk_menu(peer_id, actor, intro="Чтобы разобрать объявление, отправьте ссылку Avito или Циан.")
+            else:
+                answer_vk_message_event(event_id, user_id, peer_id, "Действие не поддерживается")
+                _send_team_vk_menu(peer_id, actor)
+        except NotAuthorized:
+            app.logger.warning("TEAM_AUTH_DENIED: VK callback ignored")
+        except Exception:
+            app.logger.exception("VK team callback failed")
+        return "ok"
+
     if data.get("type") == "message_new" and queue_enabled():
         if not team_auth_enabled():
             app.logger.error("TEAM_QUEUE_BLOCKED: VK queue requires TEAM_BOT_AUTH_ENABLED")
@@ -650,6 +705,8 @@ def vk_callback():
             text_value = str(message.get("text") or "").strip()
             match = re.search(r"https?://[^\s]+", text_value, re.IGNORECASE)
             if not match:
+                if text_value.lower() in {"/start", "start", "меню", "menu", "/help", "помощь"}:
+                    _send_team_vk_menu(message.get("peer_id"), actor)
                 return "ok"
             original_url = match.group(0).rstrip(".,!?)]}>")
             resolved_url = resolve_url(original_url)
