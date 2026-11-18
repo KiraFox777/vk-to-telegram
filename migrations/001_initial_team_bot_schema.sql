@@ -57,6 +57,10 @@ CREATE INDEX IF NOT EXISTS idx_jobs_lease
     ON jobs(lease_until)
     WHERE status = 'processing';
 
+CREATE INDEX IF NOT EXISTS idx_jobs_sending_lease
+    ON jobs(lease_until)
+    WHERE status = 'sending';
+
 CREATE UNIQUE INDEX IF NOT EXISTS uq_jobs_external_event
     ON jobs(source_platform, external_event_key)
     WHERE external_event_key IS NOT NULL;
