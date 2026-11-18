@@ -294,6 +294,7 @@ def fail_job(
                         lease_until = NULL, lease_owner = NULL,
                         updated_at = NOW(), completed_at = NOW()
                     WHERE id = %s AND status IN {allowed_statuses} AND lease_owner = %s
+                      AND lease_until > NOW()
                     RETURNING id
                     """,
                     (str(error or "Unknown error")[:1000], job_id, worker),
@@ -322,6 +323,7 @@ def retry_job(
                         updated_at = NOW(),
                         completed_at = CASE WHEN attempts >= %s THEN NOW() ELSE NULL END
                     WHERE id = %s AND status = 'processing' AND lease_owner = %s
+                      AND lease_until > NOW()
                     RETURNING status
                     """,
                     (
