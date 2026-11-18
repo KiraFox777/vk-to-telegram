@@ -1,4 +1,5 @@
 ﻿import os
+import pytest
 from unittest.mock import patch
 
 os.environ["RENDER_SERVICE_URL"] = "http://127.0.0.1:5050"
@@ -139,3 +140,46 @@ def test_team_queue_job_uses_shared_worker_completion_endpoint():
         {"result": parsed},
         log_response=True,
     )
+
+
+
+def test_team_queue_checks_lease_before_sending_result():
+    parsed = {"source": "avito", "title": "Lease guarded", "photos": []}
+    job = {
+        "id": "team-job-lease",
+        "source_url": AVITO_URL,
+        "destination_platform": "telegram",
+        "destination_peer_id": "123",
+    }
+    calls = []
+    class Guard:
+        def ensure_owned(self):
+            calls.append("ensure")
+        def stop(self):
+            calls.append("stop")
+    with (
+        patch.object(worker, "TEAM_QUEUE_MODE", True),
+        patch.object(worker, "parse_avito_listing", return_value=parsed),
+        patch.object(worker, "post", side_effect=lambda *a, **k: calls.append("post")),
+    ):
+        worker.process_job(job, lease_guard=Guard())
+
+    assert calls == ["ensure", "stop", "post"]
+
+
+def test_team_queue_does_not_send_if_lease_was_lost():
+    parsed = {"source": "avito", "title": "Lease lost", "photos": []}
+    job = {"id": "team-job-lost", "source_url": AVITO_URL}
+    class LostGuard:
+        def ensure_owned(self):
+            raise RuntimeError("lease lost")
+        def stop(self):
+            pass
+    with (
+        patch.object(worker, "TEAM_QUEUE_MODE", True),
+        patch.object(worker, "parse_avito_listing", return_value=parsed),
+        patch.object(worker, "post") as post_mock,
+    ):
+        with pytest.raises(RuntimeError, match="lease lost"):
+            worker.process_job(job, lease_guard=LostGuard())
+    post_mock.assert_not_called()
