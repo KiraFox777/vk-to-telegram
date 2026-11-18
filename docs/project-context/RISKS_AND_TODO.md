@@ -89,7 +89,7 @@
 - PR #43 слит в `feature/postgres-foundation` (commit `57c917173417a464c7edc0082c1246da743671af`).
 - Staging run #44417202569: 6/6 tests passed. Два incoming-event fencing теста проверяют SQL-предикаты на реальной staging schema с rollback; это не проверка Python thread timing.
 - Миграции 001 и 002 применены только к staging Aiven. Production DB, Render и production code не менялись.
-- Ветка `test/python-heartbeat-thread` содержит новые unit tests Python heartbeat loop и thread startup. До CI результата считать их непроверенными.
-- Следующий шаг: проверить CI и diff, затем PR в `feature/postgres-foundation`. Не запускать live handlers, парсеры, внешнюю доставку или deploy в рамках этих тестов.
+- Unit tests Python heartbeat loop и thread startup слиты через PR #47 в `feature/postgres-foundation` (commit `690d72cbd71dba3b1b54313e1f7d404d9d1dda5e`); CI run #44417830149: 208 passed, 20 subtests passed, py_compile success.
+- Тесты используют fake Thread и не проверяют реальное 60-секундное wall-clock timing. Следующий шаг — дополнительный review race conditions и проектирование интеграционной проверки длительного claim. Не запускать live handlers, парсеры, внешнюю доставку или deploy в рамках этих тестов.
 - Актуальная контрольная точка: [PROJECT_STATUS_2026-11-19_CURRENT.md](PROJECT_STATUS_2026-11-19_CURRENT.md).
 
