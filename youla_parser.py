@@ -1365,9 +1365,12 @@ def format_youla_text(data: dict[str, Any]) -> str:
 
     title = data.get("title") or "Название не найдено"
     price = data.get("price") or "Цена не найдена"
-    description = data.get(
-        "telegram_description",
-        data.get("description", ""),
+    # Сначала используем авторское описание из данных карточки Youla.
+    # SEO-текст из og:description — только запасной вариант.
+    description = (
+        data.get("description")
+        or data.get("telegram_description")
+        or ""
     )
     url = data.get("url", "")
     street = data.get("address", "")
