@@ -9,10 +9,12 @@
 - `main`: `e985954821e359ea9ae94cc0a0ff552945399b80` — последний подтверждённый HEAD на 19.11.2026.
 - `feature/postgres-foundation`: `e85a65c69fb47cdc15ef79990305d24d4bd6ef86` — основа draft PR #35.
 - Текущая исправляющая ветка: `fix/incoming-event-heartbeat`, создана от `feature/postgres-foundation` на SHA `e85a65c69fb47cdc15ef79990305d24d4bd6ef86`.
-- Изменения из исправляющей ветки пока не слиты ни в feature-ветку, ни в `main`.
+- Изменения из исправляющей ветки находятся в draft PR #42 и пока не слиты ни в feature-ветку, ни в `main`.
 - Все изменения в рамках PostgreSQL foundation до сих пор не перенесены в `main`, кроме отдельных безопасных CI/test workflow commits, перечисленных ниже.
 
 ## 2. Состояние PR
+
+| [#42](https://github.com/KiraFox777/vk-to-telegram/pull/42) | Heartbeat и fencing входящих событий | OPEN, DRAFT, base `feature/postgres-foundation`; CI success, не слит |
 
 | PR | Назначение | Состояние на 19.11.2026 |
 |---|---|---|
@@ -90,9 +92,9 @@ PR #35 — [feat: prepare PostgreSQL foundation for internal team bot](https://g
 - `tests/test_team_events.py`: добавлены проверки token-fencing, heartbeat renewal и завершения текущего claim.
 - `tests/test_postgres_schema_contract.py`: добавлена проверка новой миграции.
 
-Последний подтверждённый commit этой ветки на момент создания документа: `55b4783df74168130eeae2acc91ebc0d54aa7d14`.
+Текущий head PR #42: `4deccb6c59072a6052cf3d41a0d15ae603da0b8c`.
 
-**Статус этой правки: ещё не прошла CI review в PR.** Её нельзя считать проверенной или готовой к merge. Сначала открыть/проверить PR, дождаться тестов и внимательно изучить возможные замечания.
+**Статус этой правки: PR #42 открыт как DRAFT, CI успешно завершился.** Workflow [#44412032762](https://github.com/KiraFox777/vk-to-telegram/actions/runs/44412032762): `202 passed, 20 subtests passed`; шаг `py_compile` также успешен. Это подтверждает unit/static checks, но не live staging heartbeat/fencing. PR #42 не слит.
 
 ### Важное требование миграции
 
