@@ -418,3 +418,23 @@ VK community personal DM ┘
 
 
 - CI на head `6cf55ccb10b6f8616a55d8e5d568b2199f4ad281`: **119 passed**, 3 известных базовых ошибки (2 старых mock expectations Avito Worker, 1 нормализация адреса Cian); syntax compilation всех модулей прошла.
+
+
+### 2026-11-18 — shared queue ingress and worker API
+
+- Добавлен отдельный Flask blueprint `team_worker_api.py` с endpoints `/team-worker/claim`, `/team-worker/complete/<id>`, `/team-worker/fail/<id>`. Он включается только при `TEAM_BOT_QUEUE_ENABLED=true`; старые `/worker/*` endpoints и in-memory очередь остаются прежними.
+- Локальный `avito_worker.py` умеет работать в обоих режимах. Для нового режима он использует `/team-worker/*`, а для старого — прежние endpoints. Браузерный парсинг остаётся локальным.
+- Telegram private DM: при включённом новом режиме и успешной авторизации ссылки Avito/Cian ставятся в PostgreSQL очередь с маршрутом ответа в исходный Telegram chat. Ключ события — Telegram `update_id`, поэтому повтор webhook не создаёт вторую задачу.
+- VK private DM: при включённом режиме VK Callback API принимает только личные сообщения с `peer_id == from_id`, повторно авторизует числовой ID, ставит Avito/Cian ссылку в общую очередь и отправляет подтверждение в тот же peer. Публичный `wall_post_new` оставлен в прежнем обработчике.
+- Результаты направляются в исходный Telegram/VK DM. Добавлена отправка фото: Telegram `sendPhoto/sendMediaGroup`, VK `photos.getMessagesUploadServer → upload → photos.saveMessagesPhoto → messages.send`.
+- На этапе отправки job переводится в `sending`; при неоднозначном сетевом исходе — в `unknown`, автоматического повторного сообщения нет. Ошибки парсинга можно повторить до трёх попыток.
+- Для локального браузерного парсинга lease увеличен до 900 секунд. При истечении lease на отправку задача становится `unknown`.
+- Добавлены тесты для worker API, маршрутизации Telegram/VK и доставки фото. Live Telegram/VK API и реальная PostgreSQL не вызывались.
+
+#### Переключатели нового режима (пока НЕ включать в production)
+
+- Render: `TEAM_BOT_AUTH_ENABLED=true`, `TEAM_BOT_QUEUE_ENABLED=true`, `DATABASE_URL`, `LOCAL_SERVER_SECRET`, `TG_BOT_TOKEN`, `VK_ACCESS_TOKEN` (для VK).
+- Локальный Worker: `TEAM_BOT_QUEUE_ENABLED=true`, тот же `LOCAL_SERVER_SECRET`, `RENDER_SERVICE_URL`/настройка URL Render.
+- До включения: создать БД вручную, выполнить `python database.py migrate`, затем однократно `INITIAL_ADMIN_TELEGRAM_ID=<числовой Telegram ID> python team_access.py bootstrap-admin`, проверить обе платформы и только затем отдельно согласовать переключение.
+- Если очередь включена без `TEAM_BOT_AUTH_ENABLED`, Telegram ingress возвращает 503; VK private message игнорируется. Старая очередь остаётся активной, пока новый режим не включён.
+- Ограничение текущего этапа: новый worker поддерживает Avito и Cian. Youla остаётся в существующем legacy-сценарии и будет переноситься отдельно; текущий VK результат отправляется в исходный личный диалог.
