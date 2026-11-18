@@ -1,4 +1,5 @@
 
+import logging
 import os
 from pathlib import Path
 
@@ -14,6 +15,17 @@ load_dotenv(BASE_DIR / ".env")
 LOCAL_SERVER_SECRET = os.getenv("LOCAL_SERVER_SECRET", "").strip()
 
 app = Flask(__name__)
+
+
+class _HealthCheckLogFilter(logging.Filter):
+    """Не выводит периодические успешные запросы мониторинга /health."""
+
+    def filter(self, record):
+        message = record.getMessage()
+        return not ('"GET /health ' in message or '"HEAD /health ' in message)
+
+
+logging.getLogger("werkzeug").addFilter(_HealthCheckLogFilter())
 
 
 @app.get("/health")
