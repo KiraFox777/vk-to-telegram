@@ -105,3 +105,10 @@
 - Подготовлен `tests/staging_incoming_event_heartbeat.py`, который использует реальные Python event claim/heartbeat functions и staging PostgreSQL. Он создаёт уникальную строку и удаляет её в `finally`; если workflow будет принудительно прерван до cleanup, одна строка с UUID может остаться.
 - Staging test ещё не запускался. Следующий шаг: вручную dispatch `Staging PostgreSQL integration tests` на `test/staging-python-heartbeat` с точным confirmation `RUN_STAGING_POSTGRES_INTEGRATION_TESTS`, затем проверить jobs/logs и убедиться, что test завершился с 1 passed.
 - Production, Render, parsers и external messaging не включать.
+
+## Обновление — 19.11.2026: staging Python heartbeat подтверждён
+
+- Workflow #44418962564 успешно завершён: staging Aiven target guard и DB connection OK; базовые PostgreSQL tests 4/4, fencing SQL tests 2/2, реальный Python heartbeat PostgreSQL test 1/1 (6.71s).
+- Подтверждено обновление claim heartbeat реальным Python daemon thread против staging PostgreSQL, защита от stale takeover и успешное завершение.
+- Ограничение остаётся: короткий тестовый интервал, без длительного нагрузочного теста и без проверки live application rollout/60-second cadence под нагрузкой.
+- Следующий шаг: спланировать отдельный staging app integration test без парсеров и внешней доставки; production/Render/live messaging не включать.
