@@ -112,3 +112,12 @@
 - Подтверждено обновление claim heartbeat реальным Python daemon thread против staging PostgreSQL, защита от stale takeover и успешное завершение.
 - Ограничение остаётся: короткий тестовый интервал, без длительного нагрузочного теста и без проверки live application rollout/60-second cadence под нагрузкой.
 - Следующий шаг: спланировать отдельный staging app integration test без парсеров и внешней доставки; production/Render/live messaging не включать.
+
+
+## Дополнение — staging Render preflight (19.11.2026)
+
+- Staging service `vk-to-telegram-test` read-only проверен: branch `feature/postgres-foundation`, Auto Deploy OFF, Free Oregon, Start Command прежний `gunicorn app:app --timeout 240`; live deploy пока на старом commit `8a7f9a7c734a31d4955f9a4907691acca8656430`.
+- Error logs на момент проверки пусты. HTTP readiness не подтверждена; health check path не настроен. Наличие/значение `DATABASE_URL` не проверялось, секреты не читались.
+- До staging deploy обязательно подтвердить, что `DATABASE_URL` в test service указывает только на Aiven staging `defaultdb`, что схема 001/002 актуальна, и что test service не содержит production credentials. Не запускать миграции из приложения: `database.py` явно не мигрирует автоматически.
+- Auto Deploy выключен, поэтому Git push сам по себе не обновляет сервис. Следующий deploy должен быть отдельным ручным deploy точного feature commit после review diff и отдельного подтверждения пользователя. Production service не трогать.
+- Не включать реальные webhook deliveries, парсеры или Telegram/VK отправку в smoke test; использовать только read-only readiness check либо отдельный безопасный тестовый путь с заглушенными внешними эффектами.

@@ -78,3 +78,14 @@ CI run [#44417830149](https://github.com/KiraFox777/vk-to-telegram/actions/runs/
 - Feature branch CI после PR #50 [#44418668711](https://github.com/KiraFox777/vk-to-telegram/actions/runs/44418668711): **212 passed, 20 subtests passed**, py_compile success.
 - Это подтверждает работу heartbeat в staging Aiven на коротком тестовом интервале; не является длительным нагрузочным тестом, проверкой реального 60-секундного cadence под нагрузкой или live app rollout.
 - Production DB, Render, live parsers и внешняя доставка Telegram/VK не затрагивались. Следующий этап — спланировать контролируемую проверку интеграции приложения с staging DB отдельно от внешних отправок.
+
+
+## Дополнение — staging Flask webhook integration и Render preflight (19.11.2026)
+
+- PR [#53](https://github.com/KiraFox777/vk-to-telegram/pull/53) merged в `feature/postgres-foundation`, merge commit `2fb9f705f222cdd34855c49f61174afe57a5b664`. Добавлены staging-only Flask integration tests для Telegram `/telegram` и VK `/` webhook route; PostgreSQL claim/heartbeat/finish реальные, parser и Telegram/VK внешние эффекты заглушены.
+- Staging workflow [#44419801119](https://github.com/KiraFox777/vk-to-telegram/actions/runs/44419801119) — Success на `test/staging-app-event-integration`, SHA `bdc3b7cafcb0283b4fb02d436bb193b477fc694e`; target guard, PostgreSQL connection, базовые DB tests, fencing, Python heartbeat и Flask webhook integration завершились успешно.
+- PR [#55](https://github.com/KiraFox777/vk-to-telegram/pull/55) добавил документ с точным scope и ограничениями; squash merged в `feature/postgres-foundation`, commit `c3b2440db978528d7392272bbd0b8bdf77c9cd02`. CI [#44420098670](https://github.com/KiraFox777/vk-to-telegram/actions/runs/44420098670) — Success.
+- Render staging service `vk-to-telegram-test` (ID `srv-dbv15mgm7kps739u5lh0`) проверен read-only: workspace Алексей's workspace; branch `feature/postgres-foundation`; Auto Deploy OFF; Free Oregon; URL `https://vk-to-telegram-test.onrender.com`; healthCheckPath не задан; последний live deploy использует старый commit `8a7f9a7c734a31d4955f9a4907691acca8656430`, не актуальный feature HEAD.
+- Последние доступные Render error logs пусты. Запрос Render URL через web fetch недоступен, поэтому HTTP readiness не подтверждена. Состояние env vars (включая наличие DATABASE_URL) намеренно не раскрывалось/не проверялось.
+- В `database.py` подключение PostgreSQL опционально и не выполняется при импорте; `team_events.py` открывает соединение при работе incoming-event claim. Перед staging deploy необходимо отдельно подтвердить наличие правильного staging `DATABASE_URL`, наличие миграций 001/002 в staging Aiven и отсутствие production credentials в test service.
+- Deploy не запускался, env vars не менялись, migrations не запускались, Render Start Command не менялся. Следующий шаг — подготовить staging-only deploy checklist и затем отдельным явным подтверждением запустить deploy конкретного feature commit.

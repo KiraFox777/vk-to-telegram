@@ -339,3 +339,12 @@
 - PostgreSQL integration: 4 passed; incoming-event fencing: 2 passed; real Python heartbeat against staging PostgreSQL: 1 passed in 6.71s.
 - The real heartbeat thread renewed `received_at`, a live claim resisted stale takeover, and finish succeeded; test's unique row is cleaned up in `finally`.
 - No production DB, Render, live parsers, or Telegram/VK delivery involved.
+
+
+## 2026-11-19 — staging Flask webhook integration passed; Render preflight
+
+- PR #53 merged into `feature/postgres-foundation`; staging Flask integration tests cover Telegram `/telegram` and VK `/` webhook route against staging PostgreSQL, with parser and external Telegram/VK effects stubbed.
+- Staging workflow [#44419801119](https://github.com/KiraFox777/vk-to-telegram/actions/runs/44419801119) completed successfully: DB target guard/connectivity, baseline integration, fencing, Python heartbeat and Flask webhook integration all passed.
+- PR #55 documentation merged at `c3b2440db978528d7392272bbd0b8bdf77c9cd02`; CI #44420098670 succeeded.
+- Read-only Render preflight: staging service `vk-to-telegram-test` is on `feature/postgres-foundation`, Auto Deploy OFF, Free Oregon. Current live deploy is still old commit `8a7f9a7c734a31d4955f9a4907691acca8656430`. No recent error logs were returned; public HTTP readiness and environment-variable presence were not verified.
+- No Render deploy, environment update, migration, parser, production, or real messaging action was performed. Next step is a guarded staging-only deploy after verifying staging DATABASE_URL and target commit.
