@@ -102,3 +102,19 @@ def test_telegram_listing_uses_persistent_queue_when_enabled(monkeypatch):
     assert queued["platform"] == "telegram"
     assert queued["peer_id"] == 123456
     assert queued["event_key"] == "555"
+
+
+
+def test_vk_callback_is_rejected_when_callback_secret_is_not_configured(monkeypatch):
+    monkeypatch.setattr(app_module, "VK_SECRET", "")
+    monkeypatch.setattr(app_module, "queue_enabled", lambda: True)
+    monkeypatch.setattr(
+        app_module, "authorize_vk_update",
+        lambda update: pytest.fail("unverified callback must not reach access control"),
+    )
+    response = app_module.app.test_client().post("/", json={
+        "type": "message_new",
+        "object": {"message": {"from_id": 123, "peer_id": 123, "text": "https://www.avito.ru/item/1"}},
+    })
+    assert response.status_code == 200
+    assert response.get_data(as_text=True) == "invalid"
