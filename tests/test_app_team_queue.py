@@ -212,6 +212,8 @@ def test_telegram_youla_stays_server_side_when_shared_queue_is_enabled(monkeypat
     monkeypatch.setattr(app_module, "team_auth_enabled", lambda: True)
     user = {"id": 8, "role": "user", "is_active": True}
     monkeypatch.setattr(app_module, "authorize_telegram_update", lambda update: user)
+    monkeypatch.setattr(app_module, "claim_incoming_event", lambda *args: True)
+    monkeypatch.setattr(app_module, "finish_incoming_event", lambda *args: True)
     monkeypatch.setattr(app_module, "handle_vkdb_message", lambda *args: None)
     monkeypatch.setattr(app_module, "handle_vk_message", lambda *args: None)
     monkeypatch.setattr(app_module, "resolve_url", lambda url: "https://youla.ru/item/42")
