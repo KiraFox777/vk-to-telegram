@@ -85,3 +85,31 @@ def test_fail_retries_only_the_current_workers_processing_job(client, monkeypatc
     assert response.status_code == 200
     assert calls["worker_id"] == "worker-test"
     assert calls["max_attempts"] == 3
+
+def test_renew_extends_only_current_worker_lease(client, monkeypatch):
+    calls = {}
+    def fake_renew(job_id, **kwargs):
+        calls.update(job_id=job_id, **kwargs)
+        return True
+    monkeypatch.setattr(api, "renew_job_lease", fake_renew)
+    response = client.post("/team-worker/renew/job-42")
+    assert response.status_code == 200
+    assert response.get_json()["renewed"] is True
+    assert calls == {
+        "job_id": "job-42",
+        "worker_id": "worker-test",
+        "lease_seconds": 900,
+    }
+
+
+def test_renew_rejects_lost_or_expired_lease(client, monkeypatch):
+    monkeypatch.setattr(api, "renew_job_lease", lambda *a, **k: False)
+    response = client.post("/team-worker/renew/job-42")
+    assert response.status_code == 409
+    assert response.get_json()["status"] == "error"
+
+
+def test_renew_requires_authorization(client, monkeypatch):
+    monkeypatch.setattr(api, "_authorized", lambda: False)
+    response = client.post("/team-worker/renew/job-42")
+    assert response.status_code == 401
