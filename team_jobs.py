@@ -357,7 +357,8 @@ def mark_expired_sending_unknown(*, connection=None) -> int:
                     UPDATE jobs
                     SET status = 'unknown',
                         error = COALESCE(error, 'Delivery result unknown after worker lease expired'),
-                        lease_until = NULL, lease_owner = NULL, updated_at = NOW()
+                        lease_until = NULL, lease_owner = NULL,
+                        completed_at = NOW(), updated_at = NOW()
                     WHERE status = 'sending' AND lease_until <= NOW()
                     """
                 )
