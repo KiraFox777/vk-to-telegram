@@ -70,6 +70,7 @@ def test_telegram_listing_uses_persistent_queue_when_enabled(monkeypatch):
     user = {"id": 8, "role": "user", "is_active": True}
     monkeypatch.setattr(app_module, "authorize_telegram_update", lambda update: user)
     monkeypatch.setattr(app_module, "claim_incoming_event", lambda *args: True)
+    monkeypatch.setattr(app_module, "ensure_incoming_event_claim", lambda *args: True)
     monkeypatch.setattr(app_module, "finish_incoming_event", lambda *args: True)
     monkeypatch.setattr(app_module, "handle_vkdb_message", lambda *args: None)
     monkeypatch.setattr(app_module, "handle_vk_message", lambda *args: None)
