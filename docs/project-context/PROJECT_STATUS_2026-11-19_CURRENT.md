@@ -46,3 +46,12 @@ CI run [#44417830149](https://github.com/KiraFox777/vk-to-telegram/actions/runs/
 3. Отдельно планировать staging rollout приложения; production rollout не включать в этот этап.
 
 Исторические документы ниже по дате могут содержать прежние статусы. При расхождении использовать этот addendum и свежие GitHub refs.
+
+## Дополнение — heartbeat cleanup и проверка реального thread
+
+- В отдельной ветке `fix/heartbeat-lost-claim-cleanup` исправлена очистка локального claim: `ensure_incoming_event_claim` теперь удаляет локальную запись/останавливает heartbeat при отрицательном renew; `finish_incoming_event` делает то же при rowcount=0.
+- Если `Thread.start()` завершается ошибкой, локальный claim очищается и ошибка пробрасывается вызывающему коду.
+- Добавлены тесты потери claim в ensure/finish, отказа запуска потока и тест с настоящим Python daemon thread: короткий тестовый интервал, минимум два renew, штатная остановка и join.
+- CI run [#44418266239](https://github.com/KiraFox777/vk-to-telegram/actions/runs/44418266239) — Success: **212 passed, 20 subtests passed in 2.99s**, py_compile success.
+- Это проверяет реальный Python thread lifecycle с замоканным renew и ускоренным интервалом; не является нагрузочным тестом с PostgreSQL и не измеряет реальный 60-секундный интервал.
+- Следующий шаг: открыть PR в `feature/postgres-foundation`, провести review и после merge отдельно спланировать staging-only long-running test без внешних отправок.
