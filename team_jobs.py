@@ -29,10 +29,11 @@ def _validate_source_url(value: str) -> str:
     if parsed.scheme.lower() != "https" or not parsed.hostname:
         raise ValueError("source_url must be an absolute HTTPS URL")
     try:
-        if parsed.port not in (None, 443):
-            raise ValueError("source_url must not use a non-standard port")
+        port = parsed.port
     except ValueError as exc:
         raise ValueError("source_url contains an invalid port") from exc
+    if port not in (None, 443):
+        raise ValueError("source_url must not use a non-standard port")
     if parsed.username or parsed.password:
         raise ValueError("source_url must not contain credentials")
     host = (parsed.hostname or "").lower().rstrip(".")
