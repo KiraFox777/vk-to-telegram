@@ -16,6 +16,24 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  dispatch_diagnostics:
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - name: Diagnose workflow dispatch inputs (no secrets or database access)
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          REF_NAME: ${{ github.ref }}
+          INPUTS_CONTEXT_MATCH: ${{ inputs.confirmation == 'RUN_STAGING_POSTGRES_INTEGRATION_TESTS' }}
+          EVENT_INPUTS_MATCH: ${{ github.event.inputs.confirmation == 'RUN_STAGING_POSTGRES_INTEGRATION_TESTS' }}
+          INPUT_PRESENT: ${{ inputs.confirmation != '' }}
+        run: |
+          echo "event_name=$EVENT_NAME"
+          echo "ref=$REF_NAME"
+          echo "input_present=$INPUT_PRESENT"
+          echo "inputs_context_exact_match=$INPUTS_CONTEXT_MATCH"
+          echo "event_inputs_exact_match=$EVENT_INPUTS_MATCH"
+
   integration:
     if: github.ref == 'refs/heads/test/staging-incoming-event-fencing' && inputs.confirmation == 'RUN_STAGING_POSTGRES_INTEGRATION_TESTS'
     runs-on: ubuntu-latest
