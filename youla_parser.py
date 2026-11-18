@@ -281,6 +281,21 @@ def get_district_by_address(address: str) -> str:
     street_name = ""
     house = None
 
+    # Сначала распознаём нумерованный проезд целиком, включая варианты,
+    # где название стоит до слова "проезд": "1й Онежский проезд".
+    for part in reversed(parts):
+        passage_match = re.fullmatch(
+            rf"(\d+й\s+.+?\s+проезд)(?:\s+{house_pattern})?",
+            part,
+            flags=re.IGNORECASE,
+        )
+        if passage_match:
+            street_name = normalize_street_name(
+                passage_match.group(1)
+            ).lower().replace("ё", "е")
+            house = passage_match.group(2)
+            break
+
     # -------------------------------------------------
     # 5. ИЩЕМ УЛИЦУ С ЯВНЫМ МАРКЕРОМ
     # -------------------------------------------------
