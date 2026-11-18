@@ -65,6 +65,9 @@ def test_claim_incoming_event_uses_atomic_insert_stale_recovery_and_claim_token(
     assert "RETURNING event_key, claim_token" in cursor.query
     assert cursor.params[:3] == ("vk", "event-1", "12345")
     assert cursor.params[3]
+    token = team_events._claim_tokens[("vk", "event-1")]
+    assert team_events.claim_incoming_event("vk", "event-1", 12345) is False
+    team_events._stop_heartbeat("vk", "event-1", token)
 
 
 def test_claim_incoming_event_returns_false_for_duplicate(monkeypatch):
@@ -81,7 +84,7 @@ def test_renew_incoming_event_is_scoped_to_current_claim_token(monkeypatch):
 
     assert team_events.renew_incoming_event("telegram", "42", "claim-uuid") is True
     assert "SET received_at = NOW()" in cursor.query
-    assert "claim_token = %s" in cursor.query
+    assert "claim_token = %s::uuid" in cursor.query
     assert "outcome = 'processing'" in cursor.query
     assert cursor.params == ("telegram", "42", "claim-uuid")
 
