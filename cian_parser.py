@@ -18,6 +18,7 @@ from urllib.parse import urljoin, urlparse
 import requests
 from bs4 import BeautifulSoup
 from youla_parser import get_district_by_address
+from address_utils import normalize_street_name
 
 
 CIAN_HOSTS = {"cian.ru", "www.cian.ru"}
@@ -560,6 +561,7 @@ def _parse_cian_response(url: str, response) -> dict[str, Any]:
     if _is_address_only_description(result["description"]):
         result["description"] = ""
 
+    result["address"] = normalize_street_name(result["address"])
     result["district"] = get_district_by_address(result["address"])
 
     # Legacy comment replaced with ASCII text.
