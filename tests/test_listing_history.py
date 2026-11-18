@@ -77,7 +77,7 @@ def test_get_previous_success_returns_first_success_timestamp(monkeypatch):
     monkeypatch.setattr(listing_history, "connect", lambda: FakeDB(cursor))
 
     assert listing_history.get_previous_success("https://www.avito.ru/item/123") == expected
-    assert "SELECT first_seen_at FROM processed_listings" in cursor.query
+    assert "SELECT last_seen_at FROM processed_listings" in cursor.query
     assert cursor.params == ("avito", "www.avito.ru/item/123")
 
 
