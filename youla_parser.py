@@ -311,7 +311,7 @@ def get_district_by_address(address: str) -> str:
     # Причём номер дома должен быть ЦЕЛИКОМ.
     # -------------------------------------------------
 
-    for part in reversed(parts):
+    for part in (reversed(parts) if not street_name else []):
 
         # ---------------------------------------------
         # Вариант:
