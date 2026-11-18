@@ -6,7 +6,7 @@ from __future__ import annotations
 
 import json
 from urllib.parse import urlsplit
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 from database import connect
 from team_access import PLATFORMS, require_privileged
