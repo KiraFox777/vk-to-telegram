@@ -116,3 +116,26 @@ def test_avito_listing_maps_deposit_and_prepayment_separately():
 
     assert result["deposit"] == "30000"
     assert result["prepayment"] == "15000"
+
+
+
+def test_team_queue_job_uses_shared_worker_completion_endpoint():
+    parsed = {"source": "avito", "title": "Team listing", "photos": []}
+    job = {
+        "id": "team-job-1",
+        "source_url": AVITO_URL,
+        "destination_platform": "vk",
+        "destination_peer_id": "123456",
+    }
+    with (
+        patch.object(worker, "TEAM_QUEUE_MODE", True),
+        patch.object(worker, "parse_avito_listing", return_value=parsed),
+        patch.object(worker, "post") as post_mock,
+    ):
+        worker.process_job(job)
+
+    post_mock.assert_called_once_with(
+        "/team-worker/complete/team-job-1",
+        {"result": parsed},
+        log_response=True,
+    )
