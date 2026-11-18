@@ -392,6 +392,6 @@ VK community personal DM ┘
 - В `app.py` перед любыми существующими Telegram workflow handlers, callback handlers, URL resolver и парсерами добавлен gate. Неавторизованные события игнорируются до выполнения бизнес-логики; при недоступной БД запрос блокируется с HTTP 503.
 - Gate выключен по умолчанию и включается только явной переменной `TEAM_BOT_AUTH_ENABLED=true`. При включении без `DATABASE_URL` доступ закрывается, не открывается fallback в старый незащищённый режим.
 - Добавлены тесты private/group sender extraction, callback sender, unknown identity, отсутствующей БД и раннего выхода webhook до workflow handlers.
-- На head `9d91217fedc5bf267d430fd9b98027d0e8977f26`: **87 passed**, 3 известных базовых ошибки; syntax compilation прошла успешно. CI compile command расширен на `team_ingress.py`.
+- На head `9d91217fedc5bf267d430fd9b98027d0e8977f26`: **89 passed**, 3 известных базовых ошибки; syntax compilation прошла успешно. CI compile command расширен на `team_ingress.py`.
 - Это пока Telegram ingress. VK personal-message ingress, VK Delivery и общая platform-aware queue остаются отдельным следующим этапом. Существующий VK `wall_post_new` не менялся.
 - Production env, webhook, Render и база не менялись; auth gate остаётся выключенным в production до отдельного bootstrap/переключения.
