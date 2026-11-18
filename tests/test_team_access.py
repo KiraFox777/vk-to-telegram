@@ -144,3 +144,36 @@ def test_assign_identity_does_not_allow_identity_relink_to_another_user():
             target_user_id=42,
             connection=_FakeDatabase(cursor),
         )
+
+
+
+class _LastPrivilegedCursor(_FakeCursor):
+    def execute(self, query, params=()):
+        sql = " ".join(query.split())
+        self.statements.append((sql, params))
+        if sql.startswith("SELECT id, role, display_name, is_active FROM users"):
+            self.row = (1, "admin", "Administrator", True)
+        elif sql.startswith("SELECT role, is_active FROM users"):
+            self.row = ("moderator", True)
+        elif sql.startswith("SELECT COUNT(*) FROM users"):
+            self.row = (0,)
+        else:
+            self.row = None
+
+
+@pytest.mark.parametrize(
+    "operation",
+    [
+        lambda: team_access.set_user_role(
+            actor_user_id=1, target_user_id=1, role="user",
+            connection=_FakeDatabase(_LastPrivilegedCursor()),
+        ),
+        lambda: team_access.set_user_active(
+            actor_user_id=1, target_user_id=1, active=False,
+            connection=_FakeDatabase(_LastPrivilegedCursor()),
+        ),
+    ],
+)
+def test_cannot_remove_last_privileged_user(operation):
+    with pytest.raises(team_access.LastPrivilegedUserError):
+        operation()
