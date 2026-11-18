@@ -89,3 +89,51 @@ def test_send_message_requires_token_and_positive_numeric_peer(monkeypatch):
     monkeypatch.setenv("VK_TOKEN", "test-token")
     with pytest.raises(ValueError, match="positive numeric"):
         vk.send_message(-123456, "Тест")
+
+
+
+def test_send_message_includes_uploaded_photo_attachments(monkeypatch):
+    monkeypatch.setenv("VK_TOKEN", "test-token")
+    captured = {}
+    class Response:
+        def raise_for_status(self):
+            return None
+        def json(self):
+            return {"response": 99}
+    monkeypatch.setattr(
+        vk.requests, "post",
+        lambda url, *, data, timeout: captured.update(url=url, data=data) or Response(),
+    )
+    vk.send_message(123456, "Объявление", attachments=["photo-1_2", "photo-3_4"], random_id=10)
+    assert captured["data"]["attachment"] == "photo-1_2,photo-3_4"
+
+
+def test_upload_message_photos_uses_vk_upload_and_save_flow(monkeypatch):
+    monkeypatch.setenv("VK_ACCESS_TOKEN", "test-token")
+    calls = []
+    class Response:
+        def __init__(self, body):
+            self.body = body
+        def raise_for_status(self):
+            return None
+        def json(self):
+            return self.body
+
+    def fake_get(url, *, params, timeout):
+        calls.append(("get", url, params))
+        return Response({"response": {"upload_url": "https://upload.vk.test/photo"}})
+
+    def fake_post(url, **kwargs):
+        calls.append(("post", url, kwargs))
+        if url == "https://upload.vk.test/photo":
+            return Response({"server": 1, "photo": "{}", "hash": "hash"})
+        return Response({"response": [{"owner_id": -10, "id": 55}]})
+
+    monkeypatch.setattr(vk.requests, "get", fake_get)
+    monkeypatch.setattr(vk.requests, "post", fake_post)
+    result = vk.upload_message_photos(123456, [b"jpeg"])
+
+    assert result == ["photo-10_55"]
+    assert calls[0][0] == "get"
+    assert calls[1][0] == "post"
+    assert calls[2][1].endswith("/photos.saveMessagesPhoto")
