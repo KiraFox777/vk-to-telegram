@@ -7,6 +7,7 @@ from pathlib import Path
 import requests
 from bs4 import BeautifulSoup
 from district_house_rules import get_street_house_rule
+from address_utils import normalize_street_name
 from listing_format import filter_characteristics, format_rooms
 
 
@@ -190,6 +191,9 @@ def get_district_by_address(address: str) -> str:
     if not original_address:
         return ""
 
+    # Единая нормализация адреса применяется до извлечения улицы и района.
+    original_address = normalize_street_name(original_address)
+
     # -------------------------------------------------
     # 1. БАЗОВАЯ НОРМАЛИЗАЦИЯ
     # -------------------------------------------------
@@ -207,7 +211,7 @@ def get_district_by_address(address: str) -> str:
     # -------------------------------------------------
 
     street_types = (
-        r"улица|ул\.|проспект|пр-т|пр|шоссе|площадь|пл"
+        r"улица|ул\.|проспект|пр-т|проезд|пр-д|пр|шоссе|площадь|пл"
     )
 
     # -------------------------------------------------
@@ -488,6 +492,7 @@ def get_district_by_address(address: str) -> str:
     street_name = normalize_street_name_local(
         street_name
     )
+    street_name = normalize_street_name(street_name).lower().replace("ё", "е")
 
     # На всякий случай убираем город / населённый пункт
     # только если они оказались в начале или конце.
@@ -529,9 +534,9 @@ def get_district_by_address(address: str) -> str:
 
     def normalize_key(key: str) -> str:
 
+        key = normalize_street_name(str(key).replace(",", " "))
         key = str(key).strip().lower()
         key = key.replace("ё", "е")
-        key = key.replace(",", " ")
 
         key = re.sub(
             rf"^(?:{street_types})\s+",
