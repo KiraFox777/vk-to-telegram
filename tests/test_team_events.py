@@ -78,6 +78,33 @@ def test_claim_incoming_event_returns_false_for_duplicate(monkeypatch):
     assert team_events.claim_incoming_event("telegram", "42", "12345") is False
 
 
+
+def test_ensure_incoming_event_claim_refreshes_current_local_token(monkeypatch):
+    monkeypatch.setattr(
+        team_events, "_claim_tokens", {("vk", "event-live"): "claim-token"}
+    )
+    renewed = []
+    monkeypatch.setattr(
+        team_events,
+        "renew_incoming_event",
+        lambda platform, event_key, token: renewed.append((platform, event_key, token)) or True,
+    )
+
+    assert team_events.ensure_incoming_event_claim("vk", "event-live") is True
+    assert renewed == [("vk", "event-live", "claim-token")]
+
+
+def test_ensure_incoming_event_claim_fails_closed_without_local_token(monkeypatch):
+    monkeypatch.setattr(team_events, "_claim_tokens", {})
+    monkeypatch.setattr(
+        team_events,
+        "renew_incoming_event",
+        lambda *args: pytest.fail("must not renew without a local claim token"),
+    )
+
+    assert team_events.ensure_incoming_event_claim("telegram", "missing") is False
+
+
 def test_renew_incoming_event_is_scoped_to_current_claim_token(monkeypatch):
     cursor = FakeCursor(rowcount=1)
     monkeypatch.setattr(team_events, "connect", lambda: FakeConnection(cursor))
