@@ -404,3 +404,14 @@ VK community personal DM ┘
 - В `team_ingress.py` добавлено извлечение и allowlist authorization для VK `message_new` и `message_event`, с отказом для групповых чатов, wall events и сообщений сообщества.
 - VK callback route пока не подключён к новому адаптеру: сначала необходимо закончить platform-aware job queue и маршрутизацию результата, чтобы авторизованное сообщение не принималось без фактической обработки.
 - На head `5a04740d94881e2c7d8d580e58e30ff9c30c07f6`: **104 passed**, 3 известных базовых ошибки; syntax compilation всех новых модулей прошла.
+
+
+### 2026-11-18 — persistent job repository foundation
+
+- Добавлен `team_jobs.py`: idempotent enqueue по паре `source_platform + external_event_key`, повторное событие возвращает существующий job ID.
+- Добавлен atomic claim через `FOR UPDATE SKIP LOCKED`, lease с владельцем worker и безопасное повторное получение только истёкших `processing` jobs.
+- Добавлены переходы `processing → sending → done`, `processing → pending/error`, `sending → error` только при подтверждённом отказе доставки, а при неоднозначном результате — `sending → unknown`.
+- Истёкший lease в статусе `sending` переводится в `unknown`, а не запускается повторно автоматически. Это предотвращает повторную внешнюю отправку после crash/timeout.
+- В схему jobs добавлены `lease_owner` и отдельный индекс истечения lease для `sending`.
+- URL для очереди ограничены Avito/Cian/Youla доменами; внутренние адреса и произвольные сайты отклоняются.
+- Репозиторий пока не подключён к webhook или локальному Worker. Это фундамент для следующего шага; существующая in-memory очередь и production не менялись.
