@@ -676,7 +676,7 @@ def vk_callback():
             action = payload.get("action") if isinstance(payload, dict) else None
             peer_id = obj.get("peer_id")
             user_id = obj.get("user_id")
-            event_id = data.get("event_id")
+            event_id = obj.get("event_id") or data.get("event_id")
             if action == "profile":
                 answer_vk_message_event(event_id, user_id, peer_id, "Профиль")
                 role_labels = {"admin": "Администратор", "moderator": "Модератор", "user": "Пользователь"}
