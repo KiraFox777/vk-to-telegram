@@ -1,6 +1,6 @@
 # Project Context — навигация для следующих сессий
 
-Дата актуализации: **2026-11-17**.
+Дата актуализации: **2026-11-18**.
 
 Эта папка — единая техническая документация проекта. Начинать с этого README, затем открывать тематические документы. При расхождении старых handoff и текущего состояния приоритет у актуального GitHub main, затем у текущего кода и свежих проверок.
 
@@ -47,6 +47,7 @@
 | Ветки, PR, merge, локальная папка и Render | [GIT_STATE.md](GIT_STATE.md) |
 | Текущие риски и следующие задачи | [RISKS_AND_TODO.md](RISKS_AND_TODO.md) |
 | История изменений | [CHANGELOG.md](CHANGELOG.md) |
+| **План внутреннего бота Telegram + VK, роли, БД и безопасная миграция** | [TEAM_BOT_EXPANSION_PLAN.md](TEAM_BOT_EXPANSION_PLAN.md) |
 | Предыдущий этап интеграции Avito/Cian | [SESSION_HANDOFF_2026-11-12.md](SESSION_HANDOFF_2026-11-12.md) |
 | **Последний этап: новая папка, desktop panel, EXE и GitHub push** | [SESSION_HANDOFF_2026-11-12_LOCAL_DESKTOP_MIGRATION.md](SESSION_HANDOFF_2026-11-12_LOCAL_DESKTOP_MIGRATION.md) |
 
