@@ -299,6 +299,45 @@ def set_user_active(*, actor_user_id: int, target_user_id: int, active: bool, co
             db.close()
 
 
+
+def list_users(*, actor_user_id: int, connection=None) -> list[dict[str, Any]]:
+    """List team accounts and linked platform identities for a privileged actor."""
+    own_connection = connection is None
+    db = connection or connect()
+    try:
+        with db.transaction():
+            with db.cursor() as cursor:
+                require_privileged(actor_user_id, cursor=cursor)
+                cursor.execute(
+                    """
+                    SELECT u.id, u.role, u.is_active, u.display_name,
+                           i.platform, i.platform_user_id
+                    FROM users u
+                    LEFT JOIN user_identities i ON i.user_id = u.id
+                    ORDER BY u.id, i.platform
+                    """
+                )
+                rows = cursor.fetchall()
+        users: dict[int, dict[str, Any]] = {}
+        for row in rows:
+            user_id, role, active, display_name, platform, platform_user_id = row
+            item = users.setdefault(user_id, {
+                "id": user_id,
+                "role": role,
+                "is_active": active,
+                "display_name": display_name,
+                "identities": [],
+            })
+            if platform and platform_user_id:
+                item["identities"].append({
+                    "platform": platform,
+                    "platform_user_id": platform_user_id,
+                })
+        return list(users.values())
+    finally:
+        if own_connection:
+            db.close()
+
 def _ensure_another_privileged(cursor, target_user_id: int) -> None:
     cursor.execute(
         """
