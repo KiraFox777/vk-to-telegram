@@ -14,6 +14,8 @@ from youla_parser import parse_youla, format_youla_text
 from address_utils import normalize_street_name
 from vk_workflow import send_prepare_message, is_vk_callback, handle_vk_callback, handle_vk_message
 from vk_database import send_database_prepare_message, is_vkdb_callback, handle_vkdb_callback, handle_vkdb_message
+from team_access import NotAuthorized
+from team_ingress import team_auth_enabled, authorize_telegram_update
 
 
 app = Flask(__name__)
@@ -720,6 +722,18 @@ def telegram_webhook():
         return jsonify({
             "ok": True
         })
+
+    # When explicitly enabled, authorize every Telegram message and callback
+    # before any existing command, workflow handler, URL resolver or parser runs.
+    if team_auth_enabled():
+        try:
+            authorize_telegram_update(data)
+        except NotAuthorized:
+            app.logger.warning("TEAM_AUTH_DENIED: Telegram update ignored")
+            return jsonify({"ok": True})
+        except Exception:
+            app.logger.exception("TEAM_AUTH_UNAVAILABLE: Telegram update blocked")
+            return jsonify({"ok": False, "error": "authorization_unavailable"}), 503
 
     callback_query = data.get("callback_query")
     if callback_query and is_vkdb_callback(callback_query):
