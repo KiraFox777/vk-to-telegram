@@ -141,10 +141,10 @@ def test_vk_message_event_reauthenticates_and_shows_profile(monkeypatch):
     response = app_module.app.test_client().post("/", json={
         "type": "message_event",
         "secret": "secret",
-        "event_id": "callback-1",
         "object": {
             "user_id": 7654321,
             "peer_id": 7654321,
+            "event_id": "callback-1",
             "payload": {"action": "profile"},
         },
     })
@@ -152,7 +152,7 @@ def test_vk_message_event_reauthenticates_and_shows_profile(monkeypatch):
     assert response.status_code == 200
     assert len(authorized) == 1
     assert answered == [("callback-1", 7654321, 7654321, "Профиль")]
-    assert "moderator" in sent[0][1]
+    assert "Модератор" in sent[0][1]
     assert sent[0][2]["keyboard"]["buttons"]
 
 
@@ -175,8 +175,7 @@ def test_vk_message_event_denied_user_never_runs_callback_action(monkeypatch):
     response = app_module.app.test_client().post("/", json={
         "type": "message_event",
         "secret": "secret",
-        "event_id": "callback-2",
-        "object": {"user_id": 7654321, "peer_id": 7654321, "payload": {"action": "profile"}},
+        "object": {"user_id": 7654321, "peer_id": 7654321, "event_id": "callback-2", "payload": {"action": "profile"}},
     })
     assert response.status_code == 200
     assert response.get_data(as_text=True) == "ok"
