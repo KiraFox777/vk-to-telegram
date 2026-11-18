@@ -118,3 +118,89 @@ def test_vk_callback_is_rejected_when_callback_secret_is_not_configured(monkeypa
     })
     assert response.status_code == 200
     assert response.get_data(as_text=True) == "invalid"
+
+
+def test_vk_message_event_reauthenticates_and_shows_profile(monkeypatch):
+    monkeypatch.setattr(app_module, "VK_SECRET", "secret")
+    monkeypatch.setattr(app_module, "queue_enabled", lambda: True)
+    monkeypatch.setattr(app_module, "team_auth_enabled", lambda: True)
+    actor = {"id": 12, "role": "moderator", "is_active": True}
+    authorized = []
+    monkeypatch.setattr(app_module, "authorize_vk_update", lambda update: authorized.append(update) or actor)
+    answered = []
+    sent = []
+    monkeypatch.setattr(
+        app_module, "answer_vk_message_event",
+        lambda event_id, user_id, peer_id, text: answered.append((event_id, user_id, peer_id, text)),
+    )
+    monkeypatch.setattr(
+        app_module, "send_vk_message",
+        lambda peer_id, text, **kwargs: sent.append((peer_id, text, kwargs)),
+    )
+
+    response = app_module.app.test_client().post("/", json={
+        "type": "message_event",
+        "secret": "secret",
+        "event_id": "callback-1",
+        "object": {
+            "user_id": 7654321,
+            "peer_id": 7654321,
+            "payload": {"action": "profile"},
+        },
+    })
+
+    assert response.status_code == 200
+    assert len(authorized) == 1
+    assert answered == [("callback-1", 7654321, 7654321, "Профиль")]
+    assert "moderator" in sent[0][1]
+    assert sent[0][2]["keyboard"]["buttons"]
+
+
+def test_vk_message_event_denied_user_never_runs_callback_action(monkeypatch):
+    monkeypatch.setattr(app_module, "VK_SECRET", "secret")
+    monkeypatch.setattr(app_module, "queue_enabled", lambda: True)
+    monkeypatch.setattr(app_module, "team_auth_enabled", lambda: True)
+    def deny(_update):
+        raise NotAuthorized("not allowed")
+    monkeypatch.setattr(app_module, "authorize_vk_update", deny)
+    monkeypatch.setattr(
+        app_module, "answer_vk_message_event",
+        lambda *args: pytest.fail("unauthorized callback must not be acknowledged as an action"),
+    )
+    monkeypatch.setattr(
+        app_module, "send_vk_message",
+        lambda *args, **kwargs: pytest.fail("unauthorized callback must not send a menu"),
+    )
+
+    response = app_module.app.test_client().post("/", json={
+        "type": "message_event",
+        "secret": "secret",
+        "event_id": "callback-2",
+        "object": {"user_id": 7654321, "peer_id": 7654321, "payload": {"action": "profile"}},
+    })
+    assert response.status_code == 200
+    assert response.get_data(as_text=True) == "ok"
+
+
+def test_vk_start_command_sends_native_menu(monkeypatch):
+    monkeypatch.setattr(app_module, "VK_SECRET", "secret")
+    monkeypatch.setattr(app_module, "queue_enabled", lambda: True)
+    monkeypatch.setattr(app_module, "team_auth_enabled", lambda: True)
+    actor = {"id": 3, "role": "user", "is_active": True}
+    monkeypatch.setattr(app_module, "authorize_vk_update", lambda update: actor)
+    sent = []
+    monkeypatch.setattr(
+        app_module, "send_vk_message",
+        lambda peer_id, text, **kwargs: sent.append((peer_id, text, kwargs)),
+    )
+    response = app_module.app.test_client().post("/", json={
+        "type": "message_new",
+        "secret": "secret",
+        "object": {"message": {
+            "from_id": 7654321, "peer_id": 7654321, "text": "/start",
+        }},
+    })
+    assert response.status_code == 200
+    assert sent[0][0] == 7654321
+    assert "Отправьте ссылку" in sent[0][1]
+    assert sent[0][2]["keyboard"]["inline"] is False
