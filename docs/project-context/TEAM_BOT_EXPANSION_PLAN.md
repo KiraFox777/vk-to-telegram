@@ -180,6 +180,7 @@ VK community personal DM ┘
 | Файл | Текущая роль | Планируемое отношение |
 |---|---|---|
 | `app.py` | Flask, Telegram webhook, VK Callback API, worker endpoints, доставка | Добавлять новые входные маршруты и auth аккуратно; не заменять существующие handlers |
+| `team_events.py` | Persistent idempotency for Telegram/VK webhook events | Claim event IDs in `incoming_events`; ignore duplicate deliveries, retry explicit parser errors, retain ambiguous delivery as `unknown` |
 | `avito_queue.py` | Текущая in-memory очередь и переходы статусов | Постепенно ввести интерфейс очереди и PostgreSQL backend; сохранить семантику статусов |
 | `avito_worker.py` | Последовательный локальный Worker, Avito/Cian | Сохранить цикл и browser lifecycle; Youla в этот Worker не добавлять |
 | `avito_parser.py`, `avito_parser_playwright.py`, `cian_parser.py`, `youla_parser.py` | Парсеры | Не менять в рамках переноса очереди/доставки, если не найден отдельный воспроизводимый дефект |
