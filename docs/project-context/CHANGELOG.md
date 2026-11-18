@@ -304,6 +304,6 @@
 - PR #35 остаётся draft/open, base `main`; большой PostgreSQL foundation не слит.
 - PR #37, #38 и #41 проверены как merged в main; main HEAD на контрольной точке — `e985954821e359ea9ae94cc0a0ff552945399b80`.
 - Создана feature branch `fix/incoming-event-heartbeat` от `feature/postgres-foundation`. В ней добавлены UUID claim fencing, heartbeat renewal раз в 60 секунд, миграция `002_incoming_event_claim_tokens.sql`, unit/static tests.
-- Миграция 002 не запускалась; heartbeat code ещё не прошёл CI и live staging tests. Никакие Render deploys, production DB операции, реальные парсеры и live Telegram/VK отправки не выполнялись.
+- Миграция 002 не запускалась; CI PR #42 успешен (202 passed, 20 subtests passed, py_compile success), но live staging tests heartbeat/fencing ещё не выполнялись. Никакие Render deploys, production DB операции, реальные парсеры и live Telegram/VK отправки не выполнялись.
 - Добавлен [PROJECT_STATUS_2026-11-19.md](PROJECT_STATUS_2026-11-19.md) как актуальная контрольная точка с PR inventory, проверками, ограничениями и пошаговым планом.
-- Следующий шаг: проверить и завершить CI в `fix/incoming-event-heartbeat`, затем открыть draft PR в `feature/postgres-foundation`. Merge и migration 002 требуют отдельных согласований.
+- Создан draft PR #42 из `fix/incoming-event-heartbeat` в `feature/postgres-foundation`; CI run #44412032762 успешен. Следующий шаг: дополнительное review diff/логики, затем дождаться решения пользователя. Merge PR #42 и migration 002 требуют отдельных согласований.
