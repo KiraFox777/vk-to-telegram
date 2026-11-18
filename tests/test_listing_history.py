@@ -71,7 +71,7 @@ class FakeDB:
         return self._cursor
 
 
-def test_get_previous_success_returns_first_success_timestamp(monkeypatch):
+def test_get_previous_success_returns_latest_success_timestamp(monkeypatch):
     expected = datetime(2026, 11, 17, 10, 30, tzinfo=timezone.utc)
     cursor = FakeCursor((expected,))
     monkeypatch.setattr(listing_history, "connect", lambda: FakeDB(cursor))
