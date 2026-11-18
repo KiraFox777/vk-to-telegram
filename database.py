@@ -8,7 +8,6 @@ from __future__ import annotations
 import hashlib
 import os
 from pathlib import Path
-from typing import Any
 
 
 DEFAULT_MIGRATIONS_DIR = Path(__file__).resolve().parent / "migrations"
