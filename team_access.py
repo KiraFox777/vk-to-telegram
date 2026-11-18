@@ -263,3 +263,20 @@ def _audit(cursor, actor_user_id: int, action: str, target_user_id: int, details
         """,
         (actor_user_id, action, target_user_id, json.dumps(details, ensure_ascii=False)),
     )
+
+
+def main(argv: list[str] | None = None) -> int:
+    import argparse
+
+    parser = argparse.ArgumentParser(description="Internal team bot access administration")
+    parser.add_argument("command", choices=("bootstrap-admin",))
+    args = parser.parse_args(argv)
+    if args.command == "bootstrap-admin":
+        user_id = bootstrap_initial_admin()
+        print(f"Initial administrator is ready (internal user id: {user_id})")
+        return 0
+    return 2
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
