@@ -151,6 +151,7 @@ def assign_identity(
     try:
         with db.transaction():
             with db.cursor() as cursor:
+                cursor.execute("SELECT pg_advisory_xact_lock(%s)", (_BOOTSTRAP_LOCK_ID,))
                 require_privileged(actor_user_id, cursor=cursor)
                 cursor.execute(
                     """
@@ -164,6 +165,10 @@ def assign_identity(
                 existing = cursor.fetchone()
                 if existing:
                     user_id = existing[0]
+                    cursor.execute("SELECT role, is_active FROM users WHERE id = %s FOR UPDATE", (user_id,))
+                    old_user = cursor.fetchone()
+                    if old_user[1] and old_user[0] in PRIVILEGED_ROLES and role not in PRIVILEGED_ROLES:
+                        _ensure_another_privileged(cursor, user_id)
                     cursor.execute(
                         "UPDATE users SET role = %s, display_name = COALESCE(%s, display_name), updated_at = NOW() WHERE id = %s",
                         (role, display_name, user_id),
@@ -202,6 +207,7 @@ def set_user_role(*, actor_user_id: int, target_user_id: int, role: str, connect
     try:
         with db.transaction():
             with db.cursor() as cursor:
+                cursor.execute("SELECT pg_advisory_xact_lock(%s)", (_BOOTSTRAP_LOCK_ID,))
                 require_privileged(actor_user_id, cursor=cursor)
                 cursor.execute("SELECT role, is_active FROM users WHERE id = %s FOR UPDATE", (target_user_id,))
                 target = cursor.fetchone()
