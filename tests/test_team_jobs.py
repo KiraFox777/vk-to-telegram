@@ -366,7 +366,7 @@ def test_resolve_unknown_job_marks_delivered_and_audits_actor(monkeypatch):
         connection=FakeDatabase(cursor),
     )
     assert resolved is True
-    assert "status = 'unknown'" in cursor.query
+    assert "status = 'unknown'" in cursor.statements[0][0]
     assert cursor.statements[0][1][0] == "done"
     assert cursor.statements[1][0].startswith("INSERT INTO audit_log")
     assert cursor.statements[1][1] == (2, 5, job_id, "delivered", "telegram", "telegram")
