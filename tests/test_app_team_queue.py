@@ -393,3 +393,31 @@ def test_vk_youla_duplicate_event_is_ignored(monkeypatch):
     assert response.status_code == 200
     assert response.get_data(as_text=True) == "ok"
 
+def test_telegram_youla_duplicate_event_is_ignored(monkeypatch):
+    monkeypatch.setattr(app_module, "queue_enabled", lambda: True)
+    monkeypatch.setattr(app_module, "team_auth_enabled", lambda: True)
+    user = {"id": 8, "role": "user", "is_active": True}
+    monkeypatch.setattr(app_module, "authorize_telegram_update", lambda update: user)
+    monkeypatch.setattr(app_module, "claim_incoming_event", lambda *args: False)
+    monkeypatch.setattr(
+        app_module, "_prepare_youla_listing",
+        lambda url: pytest.fail("duplicate Telegram event must not parse again"),
+    )
+    monkeypatch.setattr(
+        app_module, "enqueue_for_user",
+        lambda **kwargs: pytest.fail("Youla must not enter the worker queue"),
+    )
+
+    response = app_module.app.test_client().post("/telegram", json={
+        "update_id": 557,
+        "message": {
+            "message_id": 90,
+            "from": {"id": 123456},
+            "chat": {"id": 123456, "type": "private"},
+            "text": "https://youla.ru/item/42",
+        },
+    })
+
+    assert response.status_code == 200
+    assert response.json == {"ok": True}
+
