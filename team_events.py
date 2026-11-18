@@ -21,7 +21,7 @@ HEARTBEAT_INTERVAL_SECONDS = 60
 logger = logging.getLogger(__name__)
 _claim_lock = threading.Lock()
 _claim_tokens: dict[tuple[str, str], str] = {}
-_heartbeat_threads: dict[tuple[str, str], tuple[threading.Event, threading.Thread]] = {}
+_heartbeat_threads: dict[tuple[str, str], tuple[threading.Event, threading.Thread, str]] = {}
 
 
 def _normalize_event(platform, event_key, sender_platform_user_id):
@@ -52,7 +52,7 @@ def renew_incoming_event(platform, event_key, claim_token) -> bool:
                     UPDATE incoming_events
                     SET received_at = NOW()
                     WHERE platform = %s AND event_key = %s
-                      AND claim_token = %s AND outcome = 'processing'
+                      AND claim_token = %s::uuid AND outcome = 'processing'
                     """,
                     (platform, event_key, claim_token),
                 )
@@ -64,6 +64,7 @@ def _heartbeat_loop(platform: str, event_key: str, claim_token: str, stop: threa
         try:
             if not renew_incoming_event(platform, event_key, claim_token):
                 # The claim was completed or reclaimed with a different UUID.
+                _drop_local_claim(platform, event_key, claim_token)
                 return
         except Exception:
             # A transient DB error must not immediately abandon a live claim.
@@ -88,17 +89,32 @@ def _start_heartbeat(platform: str, event_key: str, claim_token: str) -> None:
         previous = _heartbeat_threads.get(key)
         if previous:
             previous[0].set()
-        _heartbeat_threads[key] = (stop, thread)
+        _heartbeat_threads[key] = (stop, thread, claim_token)
     thread.start()
+
+
+def _drop_local_claim(platform: str, event_key: str, claim_token: str) -> None:
+    """Forget local heartbeat state only when it still belongs to this token."""
+    key = (platform, event_key)
+    with _claim_lock:
+        if _claim_tokens.get(key) != claim_token:
+            return
+        _claim_tokens.pop(key, None)
+        active = _heartbeat_threads.get(key)
+        if active and active[2] == claim_token:
+            active[0].set()
+            _heartbeat_threads.pop(key, None)
 
 
 def _stop_heartbeat(platform: str, event_key: str, claim_token: str) -> None:
     key = (platform, event_key)
     with _claim_lock:
         active = _heartbeat_threads.get(key)
-        if active:
+        if active and active[2] == claim_token:
             active[0].set()
             _heartbeat_threads.pop(key, None)
+        else:
+            active = None
         if _claim_tokens.get(key) == claim_token:
             _claim_tokens.pop(key, None)
     if active and active[1].is_alive():
@@ -114,6 +130,12 @@ def claim_incoming_event(platform, event_key, sender_platform_user_id) -> bool:
     platform, event_key, sender_id = _normalize_event(
         platform, event_key, sender_platform_user_id
     )
+    key = (platform, event_key)
+    # A second delivery in this same process must not steal a claim from a
+    # still-running handler, even if its DB heartbeat is temporarily delayed.
+    with _claim_lock:
+        if key in _claim_tokens:
+            return False
     claim_token = str(uuid4())
     with connect() as db:
         with db.transaction():
@@ -142,7 +164,6 @@ def claim_incoming_event(platform, event_key, sender_platform_user_id) -> bool:
                 )
                 claimed = cursor.fetchone() is not None
     if claimed:
-        key = (platform, event_key)
         with _claim_lock:
             _claim_tokens[key] = claim_token
         _start_heartbeat(platform, event_key, claim_token)
