@@ -314,5 +314,6 @@
 - Staging workflow run [#44417202569](https://github.com/KiraFox777/vk-to-telegram/actions/runs/44417202569) завершился Success: PostgreSQL connection OK, 4 базовых integration tests + 2 SQL-level incoming-event fencing tests passed (6/6), с rollback.
 - На staging Aiven применены миграции 001 и 002; повторный migrate подтвердил актуальную схему. Production DB не затрагивалась.
 - В ветке `test/python-heartbeat-thread` добавлены unit tests Python heartbeat loop: успешное renew/stop, потеря claim, retry после временной DB ошибки, регистрация/запуск daemon thread. Они не измеряют реальный 60-секундный timing.
-- Следующий шаг — CI этой ветки, затем PR в `feature/postgres-foundation`. Render, production, парсеры и live Telegram/VK delivery не запускались.
+- CI run [#44417830149](https://github.com/KiraFox777/vk-to-telegram/actions/runs/44417830149): **208 passed, 20 subtests passed in 3.07s**, py_compile success.
+- PR [#47](https://github.com/KiraFox777/vk-to-telegram/pull/47) слит в `feature/postgres-foundation`, merge commit `690d72cbd71dba3b1b54313e1f7d404d9d1dda5e`. Render, production, парсеры и live Telegram/VK delivery не запускались.
 
