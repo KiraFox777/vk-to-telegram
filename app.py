@@ -15,6 +15,7 @@ from address_utils import normalize_street_name
 from vk_workflow import send_prepare_message, is_vk_callback, handle_vk_callback, handle_vk_message
 from vk_database import send_database_prepare_message, is_vkdb_callback, handle_vkdb_callback, handle_vkdb_message
 from team_access import NotAuthorized
+from team_commands import is_team_command, execute_team_command
 from team_ingress import (
     team_auth_enabled, authorize_telegram_update, authorize_vk_update,
 )
@@ -33,6 +34,8 @@ def _team_vk_keyboard(user):
         [vk_callback_button("Мой профиль", {"action": "profile"}, color="primary")],
         [vk_callback_button("Помощь", {"action": "help"}, color="secondary")],
     ]
+    if user.get("role") in {"admin", "moderator"}:
+        rows.append([vk_callback_button("Управление командой", {"action": "users"}, color="positive")])
     return build_vk_keyboard(rows, one_time=False, inline=False)
 
 
@@ -677,7 +680,14 @@ def vk_callback():
             peer_id = obj.get("peer_id")
             user_id = obj.get("user_id")
             event_id = obj.get("event_id") or data.get("event_id")
-            if action == "profile":
+            if action == "users":
+                answer_vk_message_event(event_id, user_id, peer_id, "Команда")
+                send_vk_message(
+                    peer_id,
+                    execute_team_command(actor, "users"),
+                    keyboard=_team_vk_keyboard(actor),
+                )
+            elif action == "profile":
                 answer_vk_message_event(event_id, user_id, peer_id, "Профиль")
                 role_labels = {"admin": "Администратор", "moderator": "Модератор", "user": "Пользователь"}
                 send_vk_message(
@@ -706,6 +716,13 @@ def vk_callback():
             obj = data.get("object") or {}
             message = obj.get("message") or obj
             text_value = str(message.get("text") or "").strip()
+            if is_team_command(text_value):
+                send_vk_message(
+                    message.get("peer_id"),
+                    execute_team_command(actor, text_value),
+                    keyboard=_team_vk_keyboard(actor),
+                )
+                return "ok"
             match = re.search(r"https?://[^\s]+", text_value, re.IGNORECASE)
             if not match:
                 if text_value.lower() in {"/start", "start", "меню", "menu", "/help", "помощь"}:
@@ -875,6 +892,16 @@ def telegram_webhook():
             "text",
             ""
         ).strip()
+
+        if team_auth_enabled() and is_team_command(text):
+            command_result = execute_team_command(team_user, text)
+            requests.post(
+                f"https://api.telegram.org/bot{TG_BOT_TOKEN}/sendMessage",
+                json={"chat_id": chat_id, "text": command_result},
+                timeout=30,
+            )
+            return jsonify({"ok": True})
+
 
         vkdb_response = handle_vkdb_message(chat_id, text, TG_BOT_TOKEN)
         if vkdb_response is not None:
