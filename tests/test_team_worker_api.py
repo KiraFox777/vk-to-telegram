@@ -1,0 +1,87 @@
+import os
+
+import pytest
+from flask import Flask
+
+import team_worker_api as api
+
+
+@pytest.fixture()
+def client(monkeypatch):
+    app = Flask(__name__)
+    app.register_blueprint(api.team_worker_api)
+    monkeypatch.setattr(api, "queue_enabled", lambda: True)
+    monkeypatch.setattr(api, "_authorized", lambda: True)
+    monkeypatch.setattr(api, "_worker_identity", lambda: "worker-test")
+    return app.test_client()
+
+
+def test_claim_returns_job_in_worker_compatible_shape(client, monkeypatch):
+    expected = {
+        "id": "job-1",
+        "source_url": "https://www.avito.ru/item/1",
+        "destination_platform": "telegram",
+    }
+    monkeypatch.setattr(api, "claim_next_job", lambda **kwargs: dict(expected))
+    response = client.post("/team-worker/claim")
+    assert response.status_code == 200
+    payload = response.get_json()
+    assert payload["job"]["url"] == expected["source_url"]
+    assert payload["job"]["destination_platform"] == "telegram"
+
+
+def test_claim_is_disabled_by_default(client, monkeypatch):
+    monkeypatch.setattr(api, "queue_enabled", lambda: False)
+    response = client.post("/team-worker/claim")
+    assert response.status_code == 404
+
+
+def test_claim_requires_worker_secret(client, monkeypatch):
+    monkeypatch.setattr(api, "_authorized", lambda: False)
+    response = client.post("/team-worker/claim")
+    assert response.status_code == 401
+
+
+def test_complete_marks_ambiguous_delivery_unknown_and_does_not_retry(client, monkeypatch):
+    job = {
+        "id": "job-1",
+        "destination_platform": "telegram",
+        "destination_peer_id": "123",
+    }
+    transitions = []
+    monkeypatch.setattr(api, "get_job", lambda job_id: job)
+    monkeypatch.setattr(api, "mark_job_sending", lambda *a, **k: True)
+    monkeypatch.setattr(api, "_deliver", lambda *a, **k: (_ for _ in ()).throw(TimeoutError("timeout")))
+    monkeypatch.setattr(
+        api, "mark_job_unknown",
+        lambda *a, **k: transitions.append(("unknown", a[0], k["worker_id"])) or True,
+    )
+    monkeypatch.setattr(
+        api, "complete_job",
+        lambda *a, **k: pytest.fail("ambiguous delivery must not be marked done"),
+    )
+
+    response = client.post("/team-worker/complete/job-1", json={"result": {"title": "Test"}})
+    assert response.status_code == 502
+    assert transitions == [("unknown", "job-1", "worker-test")]
+
+
+def test_complete_is_idempotent_after_job_was_already_delivered(client, monkeypatch):
+    job = {"id": "job-1", "status": "done"}
+    monkeypatch.setattr(api, "get_job", lambda job_id: job)
+    monkeypatch.setattr(api, "mark_job_sending", lambda *a, **k: False)
+    response = client.post("/team-worker/complete/job-1", json={"result": {"title": "Test"}})
+    assert response.status_code == 200
+    assert response.get_json()["duplicate"] is True
+
+
+def test_fail_retries_only_the_current_workers_processing_job(client, monkeypatch):
+    calls = {}
+    def fake_retry(job_id, error, **kwargs):
+        calls.update(job_id=job_id, error=error, **kwargs)
+        return "pending"
+    monkeypatch.setattr(api, "retry_job", fake_retry)
+    response = client.post("/team-worker/fail/job-1", json={"error": "browser crashed"})
+    assert response.status_code == 200
+    assert calls["worker_id"] == "worker-test"
+    assert calls["max_attempts"] == 3
