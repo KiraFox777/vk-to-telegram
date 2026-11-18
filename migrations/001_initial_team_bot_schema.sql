@@ -38,6 +38,7 @@ CREATE TABLE IF NOT EXISTS jobs (
         CHECK (status IN ('pending', 'processing', 'sending', 'done', 'error', 'unknown')),
     attempts INTEGER NOT NULL DEFAULT 0 CHECK (attempts >= 0),
     lease_until TIMESTAMPTZ,
+    lease_owner TEXT,
     result JSONB,
     error TEXT,
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
