@@ -123,5 +123,5 @@ def test_resolve_not_delivered_requires_new_user_message(monkeypatch):
     monkeypatch.setattr(team_commands, "resolve_unknown_job", lambda *a, **k: calls.append((a, k)) or True)
     actor = {"id": 1, "role": "moderator", "is_active": True}
     result = team_commands.execute_team_command(actor, "/team resolve 12345678-1234-5678-1234-123456789abc not_delivered")
-    assert "отправь исходную ссылку" in result
+    assert "Отправь исходную ссылку" in result
     assert calls[0][1]["decision"] == "not_delivered"
