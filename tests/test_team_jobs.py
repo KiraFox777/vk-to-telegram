@@ -196,6 +196,7 @@ def test_fail_sending_requires_confirmed_delivery_rejection():
         delivery_rejected=True, connection=FakeDatabase(cursor),
     )
     assert "status IN ('processing', 'sending')" in cursor.query
+    assert "lease_until > NOW()" in cursor.query
 
     team_jobs.fail_job(
         "job-2", "parser failed", worker_id="worker-a",
@@ -316,3 +317,22 @@ def test_enqueue_rejects_youla_because_it_is_not_a_local_worker_job():
             destination_peer_id=123,
             source_url="https://youla.ru/item/42",
         )
+
+
+
+def test_expired_processing_lease_cannot_be_retried_or_failed_by_old_worker():
+    retry_cursor = FakeCursor(row=None)
+    status = team_jobs.retry_job(
+        "job-expired", "late parser failure", worker_id="worker-old",
+        connection=FakeDatabase(retry_cursor),
+    )
+    assert status is None
+    assert "lease_until > NOW()" in retry_cursor.query
+
+    fail_cursor = FakeCursor(row=None)
+    failed = team_jobs.fail_job(
+        "job-expired", "late parser failure", worker_id="worker-old",
+        connection=FakeDatabase(fail_cursor),
+    )
+    assert failed is False
+    assert "lease_until > NOW()" in fail_cursor.query
