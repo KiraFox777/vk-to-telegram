@@ -215,5 +215,12 @@
 - Добавлены `team_ingress.py` и ранняя проверка в `/telegram`: private messages и callbacks проходят проверку numeric sender ID через allowlist до существующих обработчиков и парсеров.
 - Неавторизованные события не запускают workflow; недоступная БД приводит к fail-closed HTTP 503.
 - Gate управляется `TEAM_BOT_AUTH_ENABLED` и по умолчанию выключен, чтобы не затронуть текущую production-систему до bootstrap и отдельного переключения.
-- Добавлены unit и Flask route tests. На head `9d91217`: 89 passed, 3 известные ошибки базового main; syntax compile успешен.
+- Добавлены unit и Flask route tests. На head `9d91217`: 104 passed, 3 известные ошибки базового main; syntax compile успешен.
 - VK личные сообщения и platform-aware queue ещё не подключены.
+
+## 2026-11-18 — VK private transport foundation
+
+- Добавлен `team_vk_adapter.py` с VK native keyboard, callback buttons и отправкой сообщений через VK API; токен берётся только из env.
+- Добавлена проверка private peer для VK `message_new` и `message_event` и allowlist authorization через общий access layer.
+- Новые функции протестированы без реальных VK API запросов. На head `5a04740`: 104 passed, 3 известных базовых ошибки; syntax compilation прошла.
+- VK callback route и общий persistent job queue ещё не подключены.
