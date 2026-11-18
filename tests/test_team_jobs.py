@@ -168,6 +168,7 @@ def test_completion_is_owned_by_the_worker_and_clears_lease():
         "job-1", worker_id="worker-a", connection=FakeDatabase(cursor)
     )
     assert "status = 'sending' AND lease_owner = %s" in cursor.query
+    assert "lease_until > NOW()" in cursor.query
     assert "lease_owner = NULL" in cursor.query
 
 
@@ -270,7 +271,7 @@ def test_lease_renewal_is_restricted_to_owning_worker():
     assert team_jobs.renew_job_lease(
         "job-1", worker_id="worker-a", connection=FakeDatabase(cursor)
     )
-    assert "status = 'processing' AND lease_owner = %s" in cursor.query
+    assert "status IN ('processing', 'sending') AND lease_owner = %s" in cursor.query
     assert "lease_until > NOW()" in cursor.query
     assert cursor.params[-1] == "worker-a"
 
