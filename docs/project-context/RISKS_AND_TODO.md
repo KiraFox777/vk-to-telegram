@@ -1,3 +1,17 @@
+# Актуальное дополнение — 19.11.2026
+
+**Главная текущая задача — heartbeat/fencing входящих Telegram/VK событий**, а не E2E Avito/Cian. Перед следующей работой обязательно открыть [PROJECT_STATUS_2026-11-19.md](PROJECT_STATUS_2026-11-19.md): там указаны актуальные ветки, PR, staging schema и последовательность rollout.
+
+- PR #35 остаётся OPEN/DRAFT и не слит в main.
+- PR #39 и #40 слиты только в `feature/postgres-foundation`; это не означает, что PostgreSQL app code находится в main.
+- PR #37, #38 и #41 слиты в main; они касаются тестовых ожиданий и guarded GitHub Actions workflows.
+- Staging Aiven содержит миграцию 001; миграция 002 для incoming event claim tokens ещё не применялась.
+- Ветка `fix/incoming-event-heartbeat` содержит код heartbeat/token fencing, migration 002, unit/static tests и документацию. На момент этой записи CI для неё ещё не подтверждён.
+- Не запускать migration 002, не включать feature flags, не деплоить и не запускать реальные парсеры до отдельных согласований.
+- До применения migration 002 новый `team_events.py` нельзя включать на окружении, где нет `incoming_events.claim_token`.
+
+---
+
 # Риски, известные ограничения и следующие шаги
 
 Дата актуализации: **2026-11-17**.
