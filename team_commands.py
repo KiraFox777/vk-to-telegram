@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import shlex
+from zoneinfo import ZoneInfo
 
 from team_access import (
     AccessControlError,
@@ -116,14 +117,17 @@ def execute_team_command(actor: dict, text: str) -> str:
             return f"Доступ сотрудника #{target_id} {'включён' if active else 'отключён'}."
 
         if command in {"unknown", "неопределённые"} and len(args) in {1, 2}:
-            limit = int(args[1]) if len(args) == 2 else 10
+            limit = max(1, min(int(args[1]), 10)) if len(args) == 2 else 5
             jobs = list_unknown_jobs(limit=limit)
             if not jobs:
                 return "Неопределённых доставок нет."
             lines = ["Доставки, требующие ручной сверки:"]
             for job in jobs:
                 stamp = job.get("updated_at") or job.get("created_at")
-                when = stamp.strftime("%d.%m.%Y %H:%M") if hasattr(stamp, "strftime") else str(stamp or "время неизвестно")
+                when = (
+                    stamp.astimezone(ZoneInfo("Europe/Moscow")).strftime("%d.%m.%Y %H:%M МСК")
+                    if hasattr(stamp, "astimezone") else str(stamp or "время неизвестно")
+                )
                 lines.append(
                     f"UUID: {job['id']}\n"
                     f"Кому: {job['destination_platform']}:{job['destination_peer_id']}\n"
