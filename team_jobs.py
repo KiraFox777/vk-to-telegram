@@ -416,7 +416,7 @@ def get_job(job_id: str, *, connection=None):
 
 def list_unknown_jobs(*, limit: int = 10, connection=None) -> list[dict]:
     """List ambiguous deliveries for privileged manual reconciliation."""
-    safe_limit = max(1, min(int(limit), 50))
+    safe_limit = max(1, min(int(limit), 10))
 
     def operation(db):
         with db.cursor() as cursor:
