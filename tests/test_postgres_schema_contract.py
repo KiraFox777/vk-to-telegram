@@ -82,3 +82,14 @@ def test_access_and_audit_schema_support_repository_queries():
     assert "actor_user_id bigint" in audit
     assert "target_user_id bigint" in audit
     assert "details jsonb" in audit
+
+
+def test_incoming_event_claim_token_migration_fences_heartbeat_updates():
+    migration = (
+        ROOT / "migrations" / "002_incoming_event_claim_tokens.sql"
+    ).read_text(encoding="utf-8").lower()
+
+    assert "alter table incoming_events" in migration
+    assert "add column if not exists claim_token uuid" in migration
+    assert "idx_incoming_events_processing_lease" in migration
+    assert "where outcome = 'processing'" in migration
