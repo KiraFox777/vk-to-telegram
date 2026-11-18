@@ -209,6 +209,7 @@ def renew_job_lease(
                     SET lease_until = NOW() + (%s * INTERVAL '1 second'),
                         updated_at = NOW()
                     WHERE id = %s AND status = 'processing' AND lease_owner = %s
+                      AND lease_until > NOW()
                     RETURNING id
                     """,
                     (lease, job_id, worker),
