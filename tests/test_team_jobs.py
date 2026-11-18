@@ -234,3 +234,16 @@ def test_get_job_returns_normalized_job_snapshot():
     assert result["id"] == str(expected)
     assert result["source_platform"] == "vk"
     assert result["destination_peer_id"] == "7654321"
+
+
+
+def test_enqueue_rejects_untrusted_url_hosts():
+    with pytest.raises(ValueError, match="supported listing platform"):
+        team_jobs.enqueue_job(
+            user_id=1,
+            source_platform="telegram",
+            sender_platform_user_id=123,
+            destination_platform="telegram",
+            destination_peer_id=123,
+            source_url="http://127.0.0.1:5000/admin",
+        )
