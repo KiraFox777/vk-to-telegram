@@ -9,7 +9,7 @@ from urllib.parse import urlsplit
 from uuid import uuid4
 
 from database import connect
-from team_access import PLATFORMS
+from team_access import PLATFORMS, require_privileged
 
 
 class JobRepositoryError(RuntimeError):
@@ -409,5 +409,99 @@ def get_job(job_id: str, *, connection=None):
             result = dict(zip(keys, row))
             result["id"] = str(result["id"])
             return result
+
+    return _with_connection(connection, operation)
+
+
+
+def list_unknown_jobs(*, limit: int = 10, connection=None) -> list[dict]:
+    """List ambiguous deliveries for privileged manual reconciliation."""
+    safe_limit = max(1, min(int(limit), 50))
+
+    def operation(db):
+        with db.cursor() as cursor:
+            cursor.execute(
+                """
+                SELECT id, user_id, source_platform, sender_platform_user_id,
+                       destination_platform, destination_peer_id, source_url,
+                       error, created_at, updated_at
+                FROM jobs
+                WHERE status = 'unknown'
+                ORDER BY updated_at DESC, id
+                LIMIT %s
+                """,
+                (safe_limit,),
+            )
+            keys = (
+                "id", "user_id", "source_platform", "sender_platform_user_id",
+                "destination_platform", "destination_peer_id", "source_url",
+                "error", "created_at", "updated_at",
+            )
+            rows = cursor.fetchall()
+            return [
+                {**dict(zip(keys, row)), "id": str(row[0])}
+                for row in rows
+            ]
+
+    return _with_connection(connection, operation)
+
+
+def resolve_unknown_job(
+    job_id: str, *, decision: str, actor_user_id: int, connection=None
+) -> bool:
+    """Manually reconcile an unknown delivery; never puts it back into the queue.
+
+    decision='delivered' marks done. decision='not_delivered' marks terminal error;
+    a new user message is required for any subsequent processing attempt.
+    """
+    normalized = str(decision or "").strip().lower()
+    if normalized not in {"delivered", "not_delivered"}:
+        raise ValueError("decision must be delivered or not_delivered")
+    try:
+        normalized_job_id = str(UUID(str(job_id)))
+    except (ValueError, TypeError, AttributeError) as exc:
+        raise ValueError("job_id must be a valid UUID") from exc
+
+    def operation(db):
+        with db.transaction():
+            with db.cursor() as cursor:
+                require_privileged(actor_user_id, cursor=cursor)
+                cursor.execute(
+                    """
+                    UPDATE jobs
+                    SET status = %s,
+                        error = %s,
+                        lease_until = NULL, lease_owner = NULL,
+                        updated_at = NOW(), completed_at = NOW()
+                    WHERE id = %s AND status = 'unknown'
+                    RETURNING user_id, source_platform, destination_platform
+                    """,
+                    (
+                        "done" if normalized == "delivered" else "error",
+                        None if normalized == "delivered" else
+                            "Manually confirmed not delivered; submit the link again for a new attempt",
+                        normalized_job_id,
+                    ),
+                )
+                row = cursor.fetchone()
+                if row is None:
+                    return False
+                cursor.execute(
+                    """
+                    INSERT INTO audit_log (actor_user_id, action, target_user_id, details)
+                    VALUES (%s, 'reconcile_unknown_job', %s,
+                            jsonb_build_object(
+                                'job_id', %s,
+                                'decision', %s,
+                                'source_platform', %s,
+                                'destination_platform', %s
+                            ))
+                    """,
+                    (
+                        actor_user_id, row[0], normalized_job_id,
+                        normalized, row[1], row[2],
+                    ),
+                )
+                return True
 
     return _with_connection(connection, operation)
