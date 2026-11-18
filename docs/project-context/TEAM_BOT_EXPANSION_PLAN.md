@@ -384,3 +384,14 @@ VK community personal DM ┘
 
 - CI на head `89ba37c5f236ef475f84beaa886d33653b0434ba`: 73 passed, 3 известных базовых теста failed (два ожидания старой сигнатуры `post()` в Avito Worker и нормализация префикса `ул.` в Cian). Эти ошибки ранее воспроизводились на base `main`; файлы Worker/Cian в этой ветке не менялись.
 - Workflow обновлён так, чтобы syntax compilation выполнялась даже при падении тестов; в проверку включены `database.py` и `team_access.py`.
+
+
+### 2026-11-18 — первый fail-closed gate для Telegram
+
+- Добавлен `team_ingress.py`: извлечение numeric sender ID только из личных Telegram-сообщений и callback, проверка активной записи по PostgreSQL allowlist.
+- В `app.py` перед любыми существующими Telegram workflow handlers, callback handlers, URL resolver и парсерами добавлен gate. Неавторизованные события игнорируются до выполнения бизнес-логики; при недоступной БД запрос блокируется с HTTP 503.
+- Gate выключен по умолчанию и включается только явной переменной `TEAM_BOT_AUTH_ENABLED=true`. При включении без `DATABASE_URL` доступ закрывается, не открывается fallback в старый незащищённый режим.
+- Добавлены тесты private/group sender extraction, callback sender, unknown identity, отсутствующей БД и раннего выхода webhook до workflow handlers.
+- На head `9d91217fedc5bf267d430fd9b98027d0e8977f26`: **87 passed**, 3 известных базовых ошибки; syntax compilation прошла успешно. CI compile command расширен на `team_ingress.py`.
+- Это пока Telegram ingress. VK personal-message ingress, VK Delivery и общая platform-aware queue остаются отдельным следующим этапом. Существующий VK `wall_post_new` не менялся.
+- Production env, webhook, Render и база не менялись; auth gate остаётся выключенным в production до отдельного bootstrap/переключения.
