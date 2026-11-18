@@ -313,7 +313,7 @@ VK community personal DM ┘
 
 ### Минимальные регрессионные проверки
 
-- Telegram: обычная ссылка Avito/Cian/Youla, /start, callback, фотографии и доставка.
+- Telegram: обычная ссылка Avito/Cian/Youla, /start, callback, фотографии и доставка. VK private DM: Youla обрабатывается на Render с текстом и фото; Avito/Cian направляются в общую очередь.
 - VK: существующий `wall_post_new` продолжает пересылать посты как раньше.
 - VK: «Домики 3.0» продолжает работать с прежним peer и кнопками.
 - VK: существующий wall draft/edit/publish workflow не меняется.
@@ -328,7 +328,7 @@ VK community personal DM ┘
 - Не делать массовый рефакторинг `app.py`.
 - Не объединять VK личные сообщения с «Домики 3.0» или wall publishing.
 - Не менять существующие парсеры только ради переноса очереди.
-- Не запускать Youla worker migration одновременно с авторизацией и VK ingress — делать по этапам.
+- Youla не мигрируется в локальный Worker. VK private Youla delivery реализована отдельным серверным маршрутом.
 - Не добавлять публичный клиентский бот в эту архитектуру.
 - Не обещать отсутствие дублей без idempotency и reconciliation.
 
@@ -426,7 +426,7 @@ VK community personal DM ┘
 - Добавлен отдельный Flask blueprint `team_worker_api.py` с endpoints `/team-worker/claim`, `/team-worker/complete/<id>`, `/team-worker/fail/<id>`. Он включается только при `TEAM_BOT_QUEUE_ENABLED=true`; старые `/worker/*` endpoints и in-memory очередь остаются прежними.
 - Локальный `avito_worker.py` умеет работать в обоих режимах. Для нового режима он использует `/team-worker/*`, а для старого — прежние endpoints. Браузерный парсинг остаётся локальным.
 - Telegram private DM: при включённом новом режиме и успешной авторизации ссылки Avito/Cian ставятся в PostgreSQL очередь с маршрутом ответа в исходный Telegram chat. Ключ события — Telegram `update_id`, поэтому повтор webhook не создаёт вторую задачу.
-- VK private DM: при включённом режиме VK Callback API принимает только личные сообщения с `peer_id == from_id`, повторно авторизует числовой ID, ставит Avito/Cian ссылку в общую очередь и отправляет подтверждение в тот же peer. Публичный `wall_post_new` оставлен в прежнем обработчике.
+- VK private DM: VK Callback API принимает только личные сообщения с `peer_id == from_id` и повторно авторизует числовой ID. Youla обрабатывается непосредственно на Render и отправляет текст/фотографии в исходный peer; Avito/Cian ставятся в общую очередь при её включении. Публичный `wall_post_new` оставлен в прежнем обработчике.
 - Результаты направляются в исходный Telegram/VK DM. Добавлена отправка фото: Telegram `sendPhoto/sendMediaGroup`, VK `photos.getMessagesUploadServer → upload → photos.saveMessagesPhoto → messages.send`.
 - На этапе отправки job переводится в `sending`; при неоднозначном сетевом исходе — в `unknown`, автоматического повторного сообщения нет. Ошибки парсинга можно повторить до трёх попыток.
 - Для локального браузерного парсинга lease увеличен до 900 секунд. При истечении lease на отправку задача становится `unknown`.
@@ -453,7 +453,7 @@ VK community personal DM ┘
 - Реализован обработчик Callback API `message_event`: каждый клик повторно проходит проверку `VK_SECRET`, private peer (`peer_id == user_id`) и серверный allowlist. Callback подтверждается через `messages.sendMessageEventAnswer`.
 - «Мой профиль» показывает VK ID, внутренний ID и роль; «Помощь» объясняет отправку Avito/Cian ссылки. Пользовательские действия не опираются на доверие к payload кнопки.
 - Добавлены тесты разрешённого/запрещённого callback, показа меню и вызова VK callback acknowledgement. Реальные VK API не вызывались.
-- Youla в общую локальную очередь намеренно не переносится. Синхронный серверный сценарий Youla сохраняется; текущий VK private queue ingress принимает только Avito/Cian.
+- Youla в общую локальную очередь намеренно не переносится. Синхронный серверный сценарий Render доступен из Telegram и VK private DM. VK-фотографии загружаются через VK API; Avito/Cian используют общую локальную очередь.
 
 
 ### 2026-11-18 — Shared team administration commands
