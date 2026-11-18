@@ -304,3 +304,14 @@ def test_sending_transition_does_not_persist_photo_bytes():
     assert "c2VjcmV0LWJ5dGVz" not in persisted
     assert "bW9yZS1ieXRlcw==" not in persisted
     assert '"photos_count": 2' in persisted
+
+def test_enqueue_rejects_youla_because_it_is_not_a_local_worker_job():
+    with pytest.raises(ValueError, match="not a supported listing platform"):
+        team_jobs.enqueue_job(
+            user_id=1,
+            source_platform="telegram",
+            sender_platform_user_id=123,
+            destination_platform="telegram",
+            destination_peer_id=123,
+            source_url="https://youla.ru/item/42",
+        )
