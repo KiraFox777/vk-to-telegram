@@ -69,6 +69,8 @@ def test_telegram_listing_uses_persistent_queue_when_enabled(monkeypatch):
     monkeypatch.setattr(app_module, "team_auth_enabled", lambda: True)
     user = {"id": 8, "role": "user", "is_active": True}
     monkeypatch.setattr(app_module, "authorize_telegram_update", lambda update: user)
+    monkeypatch.setattr(app_module, "claim_incoming_event", lambda *args: True)
+    monkeypatch.setattr(app_module, "finish_incoming_event", lambda *args: True)
     monkeypatch.setattr(app_module, "handle_vkdb_message", lambda *args: None)
     monkeypatch.setattr(app_module, "handle_vk_message", lambda *args: None)
     monkeypatch.setattr(app_module, "resolve_url", lambda url: "https://www.avito.ru/item/42")
@@ -273,6 +275,8 @@ def test_vk_youla_is_parsed_on_render_without_local_queue(monkeypatch):
     actor = {"id": 14, "role": "user", "is_active": True}
     monkeypatch.setattr(app_module, "authorize_vk_update", lambda update: actor)
     monkeypatch.setattr(app_module, "resolve_url", lambda url: "https://youla.ru/item/42")
+    monkeypatch.setattr(app_module, "claim_incoming_event", lambda *args: True)
+    monkeypatch.setattr(app_module, "finish_incoming_event", lambda *args: True)
     prepared = {
         "photos": ["https://cdn1.youla.io/files/images/orig/listing/photo.jpg"],
         "title": "Квартира",
@@ -356,4 +360,34 @@ def test_youla_host_check_does_not_accept_lookalike_domains():
     assert app_module._is_youla_host("https://m.youla.ru/item/42")
     assert not app_module._is_youla_host("https://youla.ru.example.com/item/42")
     assert not app_module._is_youla_host("https://example-youla.ru/item/42")
+
+def test_vk_youla_duplicate_event_is_ignored(monkeypatch):
+    monkeypatch.setattr(app_module, "VK_SECRET", "secret")
+    monkeypatch.setattr(app_module, "queue_enabled", lambda: False)
+    monkeypatch.setattr(app_module, "team_auth_enabled", lambda: True)
+    actor = {"id": 14, "role": "user", "is_active": True}
+    monkeypatch.setattr(app_module, "authorize_vk_update", lambda update: actor)
+    monkeypatch.setattr(app_module, "resolve_url", lambda url: "https://youla.ru/item/42")
+    monkeypatch.setattr(app_module, "claim_incoming_event", lambda *args: False)
+    monkeypatch.setattr(
+        app_module, "_prepare_youla_listing",
+        lambda url: pytest.fail("duplicate VK event must not parse again"),
+    )
+    monkeypatch.setattr(
+        app_module, "send_vk_message",
+        lambda *args, **kwargs: pytest.fail("duplicate VK event must not send again"),
+    )
+
+    response = app_module.app.test_client().post("/", json={
+        "type": "message_new",
+        "secret": "secret",
+        "event_id": "vk-youla-event-duplicate",
+        "object": {"message": {
+            "from_id": 7654321, "peer_id": 7654321,
+            "text": "https://youla.ru/item/42",
+        }},
+    })
+
+    assert response.status_code == 200
+    assert response.get_data(as_text=True) == "ok"
 
