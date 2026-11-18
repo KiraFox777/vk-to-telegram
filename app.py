@@ -15,10 +15,10 @@ from address_utils import normalize_street_name
 from vk_workflow import send_prepare_message, is_vk_callback, handle_vk_callback, handle_vk_message
 from vk_database import send_database_prepare_message, is_vkdb_callback, handle_vkdb_callback, handle_vkdb_message
 from team_access import NotAuthorized
-from team_ingress import team_auth_enabled, authorize_telegram_update
+from team_ingress import (\n    team_auth_enabled, authorize_telegram_update, authorize_vk_update,\n)\nfrom team_worker_api import team_worker_api, queue_enabled, enqueue_for_user\nfrom team_vk_adapter import send_message as send_vk_message
 
 
-app = Flask(__name__)
+app = Flask(__name__)\napp.register_blueprint(team_worker_api)
 
 WORKER_SECRET = os.getenv("LOCAL_SERVER_SECRET", "").strip()
 WORKER_VK_ACTIONS_ENABLED = os.getenv(
@@ -723,11 +723,16 @@ def telegram_webhook():
             "ok": True
         })
 
+    team_user = None
+    if queue_enabled() and not team_auth_enabled():
+        app.logger.error("TEAM_QUEUE_BLOCKED: queue requires TEAM_BOT_AUTH_ENABLED")
+        return jsonify({"ok": False, "error": "team_queue_requires_authorization"}), 503
+
     # When explicitly enabled, authorize every Telegram message and callback
     # before any existing command, workflow handler, URL resolver or parser runs.
     if team_auth_enabled():
         try:
-            authorize_telegram_update(data)
+            team_user = authorize_telegram_update(data)
         except NotAuthorized:
             app.logger.warning("TEAM_AUTH_DENIED: Telegram update ignored")
             return jsonify({"ok": True})
@@ -1084,7 +1089,16 @@ def telegram_webhook():
                 print("CIAN URL:", resolved_url)
 
                 try:
-                    job_id = enqueue(resolved_url, chat_id)
+                    if queue_enabled():
+                        sender_id = (message.get("from") or {}).get("id")
+                        event_key = str(data.get("update_id") or f"message:{message.get('message_id')}")
+                        job_id = enqueue_for_user(
+                            user=team_user, platform="telegram", sender_id=sender_id,
+                            peer_id=chat_id, source_url=resolved_url,
+                            event_key=event_key, message_id=message.get("message_id"),
+                        )
+                    else:
+                        job_id = enqueue(resolved_url, chat_id)
                     ack = requests.post(
                         f"https://api.telegram.org/bot{TG_BOT_TOKEN}/sendMessage",
                         json={
@@ -1145,7 +1159,16 @@ def telegram_webhook():
                 )
 
                 try:
-                    job_id = enqueue(resolved_url, chat_id)
+                    if queue_enabled():
+                        sender_id = (message.get("from") or {}).get("id")
+                        event_key = str(data.get("update_id") or f"message:{message.get('message_id')}")
+                        job_id = enqueue_for_user(
+                            user=team_user, platform="telegram", sender_id=sender_id,
+                            peer_id=chat_id, source_url=resolved_url,
+                            event_key=event_key, message_id=message.get("message_id"),
+                        )
+                    else:
+                        job_id = enqueue(resolved_url, chat_id)
                     r = requests.post(
                         f"https://api.telegram.org/bot{TG_BOT_TOKEN}/sendMessage",
                         json={
