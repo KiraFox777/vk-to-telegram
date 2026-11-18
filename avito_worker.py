@@ -2,6 +2,7 @@ import base64
 import logging
 import os
 import sys
+import threading
 import time
 from pathlib import Path
 from urllib.parse import urlparse
@@ -75,6 +76,48 @@ def post(path, payload=None, log_response=False):
     if data.get("status") != "ok":
         raise RuntimeError(data.get("message") or f"Render вернул ошибку для {path}")
     return data
+
+
+class _LeaseHeartbeat:
+    """Keep a PostgreSQL queue lease alive while a listing is being parsed."""
+
+    def __init__(self, job_id):
+        self.job_id = str(job_id)
+        interval = int(os.getenv("AVITO_WORKER_LEASE_RENEW_SECONDS", "60"))
+        self.interval = max(10, min(interval, 300))
+        self._stop = threading.Event()
+        self._lost = threading.Event()
+        self._thread = threading.Thread(
+            target=self._run,
+            name=f"job-lease-{self.job_id}",
+            daemon=True,
+        )
+
+    def start(self):
+        self._thread.start()
+
+    def _run(self):
+        while not self._stop.wait(self.interval):
+            try:
+                post(f"/team-worker/renew/{self.job_id}")
+            except Exception:
+                self._lost.set()
+                transfer_logger.exception(
+                    "JOB_LEASE_RENEW_FAILED id=%s; result delivery will be stopped",
+                    self.job_id,
+                )
+                return
+
+    def ensure_owned(self):
+        if self._lost.is_set():
+            raise RuntimeError(
+                f"Worker lease for job {self.job_id} was lost; refusing result delivery"
+            )
+
+    def stop(self):
+        self._stop.set()
+        if self._thread.is_alive():
+            self._thread.join(timeout=2)
 
 
 def parse_cian_listing(url):
@@ -203,7 +246,7 @@ def parse_avito_listing(url):
     }
 
 
-def process_job(job):
+def process_job(job, lease_guard=None):
     job_id = job["id"]
     job_url = job.get("source_url") or job["url"]
     host = _host(job_url)
@@ -242,6 +285,9 @@ def process_job(job):
         job_id,
         len(result.get("photos") or []),
     )
+    if lease_guard is not None:
+        lease_guard.ensure_owned()
+        lease_guard.stop()
     post(complete_path, {"result": result}, log_response=True)
     transfer_logger.info("RENDER_COMPLETE_CONFIRMED id=%s", job_id)
     print(f"[Avito Worker] RENDER ПОДТВЕРДИЛ ПРИЁМ: id={job_id}", flush=True)
@@ -264,8 +310,11 @@ def main():
                 time.sleep(POLL_SECONDS)
                 continue
 
+            heartbeat = _LeaseHeartbeat(job["id"]) if TEAM_QUEUE_MODE else None
+            if heartbeat is not None:
+                heartbeat.start()
             try:
-                process_job(job)
+                process_job(job, lease_guard=heartbeat)
             except Exception as exc:
                 transfer_logger.exception("JOB_FAILED id=%s url=%s", job.get("id"), job.get("url"))
                 try:
@@ -275,6 +324,9 @@ def main():
                     )
                 except Exception:
                     transfer_logger.exception("JOB_FAIL_REPORT_FAILED id=%s", job.get("id"))
+            finally:
+                if heartbeat is not None:
+                    heartbeat.stop()
 
         except Exception:
             transfer_logger.exception("RENDER_CONNECTION_ERROR")
