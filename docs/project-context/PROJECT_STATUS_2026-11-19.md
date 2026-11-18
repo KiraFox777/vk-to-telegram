@@ -92,7 +92,7 @@ PR #35 — [feat: prepare PostgreSQL foundation for internal team bot](https://g
 - `tests/test_team_events.py`: добавлены проверки token-fencing, heartbeat renewal и завершения текущего claim.
 - `tests/test_postgres_schema_contract.py`: добавлена проверка новой миграции.
 
-Текущий PR #42 head: `e429ec06d7917d1b9a10a35e66e1445cfb044c72`. CI run [#44412606056](https://github.com/KiraFox777/vk-to-telegram/actions/runs/44412606056): `204 passed, 20 subtests passed in 2.83s`; py_compile success.
+Код и route-test commit: `e429ec06d7917d1b9a10a35e66e1445cfb044c72`. CI run [#44412606056](https://github.com/KiraFox777/vk-to-telegram/actions/runs/44412606056): `204 passed, 20 subtests passed in 2.83s`; py_compile success. После этого в PR добавлены только документационные commits; текущий head проверять по ссылке PR #42.
 
 **Статус этой правки: PR #42 открыт как DRAFT, CI успешно завершился.** Workflow [#44412606056](https://github.com/KiraFox777/vk-to-telegram/actions/runs/44412606056): `204 passed, 20 subtests passed`; шаг `py_compile` также успешен. Это подтверждает unit/static checks, но не live staging heartbeat/fencing. PR #42 не слит.
 
