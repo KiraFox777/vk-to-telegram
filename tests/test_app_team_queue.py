@@ -214,6 +214,7 @@ def test_telegram_youla_stays_server_side_when_shared_queue_is_enabled(monkeypat
     user = {"id": 8, "role": "user", "is_active": True}
     monkeypatch.setattr(app_module, "authorize_telegram_update", lambda update: user)
     monkeypatch.setattr(app_module, "claim_incoming_event", lambda *args: True)
+    monkeypatch.setattr(app_module, "ensure_incoming_event_claim", lambda *args: True)
     monkeypatch.setattr(app_module, "finish_incoming_event", lambda *args: True)
     monkeypatch.setattr(app_module, "handle_vkdb_message", lambda *args: None)
     monkeypatch.setattr(app_module, "handle_vk_message", lambda *args: None)
@@ -279,6 +280,7 @@ def test_vk_youla_is_parsed_on_render_without_local_queue(monkeypatch):
     monkeypatch.setattr(app_module, "authorize_vk_update", lambda update: actor)
     monkeypatch.setattr(app_module, "resolve_url", lambda url: "https://youla.ru/item/42")
     monkeypatch.setattr(app_module, "claim_incoming_event", lambda *args: True)
+    monkeypatch.setattr(app_module, "ensure_incoming_event_claim", lambda *args: True)
     monkeypatch.setattr(app_module, "finish_incoming_event", lambda *args: True)
     prepared = {
         "photos": ["https://cdn1.youla.io/files/images/orig/listing/photo.jpg"],
