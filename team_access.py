@@ -228,6 +228,7 @@ def set_user_active(*, actor_user_id: int, target_user_id: int, active: bool, co
     try:
         with db.transaction():
             with db.cursor() as cursor:
+                cursor.execute("SELECT pg_advisory_xact_lock(%s)", (_BOOTSTRAP_LOCK_ID,))
                 require_privileged(actor_user_id, cursor=cursor)
                 cursor.execute("SELECT role, is_active FROM users WHERE id = %s FOR UPDATE", (target_user_id,))
                 target = cursor.fetchone()
