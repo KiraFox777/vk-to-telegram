@@ -247,3 +247,24 @@ def test_enqueue_rejects_untrusted_url_hosts():
             destination_peer_id=123,
             source_url="http://127.0.0.1:5000/admin",
         )
+
+
+
+def test_expired_sending_cleanup_marks_unknown_without_retry():
+    cursor = FakeCursor(rowcount=2)
+    changed = team_jobs.mark_expired_sending_unknown(
+        connection=FakeDatabase(cursor)
+    )
+    assert changed == 2
+    assert "status = 'unknown'" in cursor.query
+    assert "status = 'sending' AND lease_until <= NOW()" in cursor.query
+    assert "completed_at = NOW()" in cursor.query
+
+
+def test_lease_renewal_is_restricted_to_owning_worker():
+    cursor = FakeCursor(row=(1,))
+    assert team_jobs.renew_job_lease(
+        "job-1", worker_id="worker-a", connection=FakeDatabase(cursor)
+    )
+    assert "status = 'processing' AND lease_owner = %s" in cursor.query
+    assert cursor.params[-1] == "worker-a"
