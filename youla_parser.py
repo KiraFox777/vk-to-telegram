@@ -280,6 +280,7 @@ def get_district_by_address(address: str) -> str:
 
     street_name = ""
     house = None
+    house_pattern = r"(\d+[а-я]?(?:/\d+[а-я]?)?)"
 
     # Сначала распознаём нумерованный проезд целиком, включая варианты,
     # где название стоит до слова "проезд": "1й Онежский проезд".
@@ -309,8 +310,6 @@ def get_district_by_address(address: str) -> str:
     #
     # Причём номер дома должен быть ЦЕЛИКОМ.
     # -------------------------------------------------
-
-    house_pattern = r"(\d+[а-я]?(?:/\d+[а-я]?)?)"
 
     for part in reversed(parts):
 
