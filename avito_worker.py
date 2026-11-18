@@ -292,7 +292,8 @@ def process_job(job, lease_guard=None):
     )
     if lease_guard is not None:
         lease_guard.ensure_owned()
-        lease_guard.stop()
+    # Keep the heartbeat alive while Render delivers the result. The lease
+    # remains renewable in both processing and sending states.
     post(complete_path, {"result": result}, log_response=True)
     transfer_logger.info("RENDER_COMPLETE_CONFIRMED id=%s", job_id)
     print(f"[Avito Worker] RENDER ПОДТВЕРДИЛ ПРИЁМ: id={job_id}", flush=True)
