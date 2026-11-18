@@ -19,7 +19,10 @@ from team_ingress import (
     team_auth_enabled, authorize_telegram_update, authorize_vk_update,
 )
 from team_worker_api import team_worker_api, queue_enabled, enqueue_for_user
-from team_vk_adapter import (\n    send_message as send_vk_message, callback_button as vk_callback_button,\n    build_keyboard as build_vk_keyboard, answer_message_event as answer_vk_message_event,\n)
+from team_vk_adapter import (
+    send_message as send_vk_message, callback_button as vk_callback_button,
+    build_keyboard as build_vk_keyboard, answer_message_event as answer_vk_message_event,
+)
 
 
 app = Flask(__name__)
