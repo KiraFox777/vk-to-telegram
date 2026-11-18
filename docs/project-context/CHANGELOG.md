@@ -209,3 +209,11 @@
 - Изменения находятся только в feature-ветке `feature/postgres-foundation`, PR #35; production не менялся.
 
 - CI: на head `89ba37c` получено 73 passed; 3 старых базовых ошибки остаются (2 Avito Worker mock expectations и 1 Cian address prefix). Compile step переведён на `if: always()` и расширен на `database.py`/ `team_access.py`, чтобы синтаксис новых модулей проверялся независимо от pytest.
+
+## 2026-11-18 — Telegram authorization gate
+
+- Добавлены `team_ingress.py` и ранняя проверка в `/telegram`: private messages и callbacks проходят проверку numeric sender ID через allowlist до существующих обработчиков и парсеров.
+- Неавторизованные события не запускают workflow; недоступная БД приводит к fail-closed HTTP 503.
+- Gate управляется `TEAM_BOT_AUTH_ENABLED` и по умолчанию выключен, чтобы не затронуть текущую production-систему до bootstrap и отдельного переключения.
+- Добавлены unit и Flask route tests. На head `9d91217`: 87 passed, 3 известные ошибки базового main; syntax compile успешен.
+- VK личные сообщения и platform-aware queue ещё не подключены.
