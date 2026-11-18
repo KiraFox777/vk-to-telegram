@@ -4,6 +4,7 @@ import os
 import sys
 import threading
 import time
+from uuid import uuid4
 from pathlib import Path
 from urllib.parse import urlparse
 
@@ -30,6 +31,7 @@ WORKER_SECRET = os.getenv("LOCAL_SERVER_SECRET", "").strip()
 POLL_SECONDS = max(1, int(os.getenv("AVITO_WORKER_POLL_SECONDS", "10")))
 MAX_PHOTOS = 10
 TEAM_QUEUE_MODE = os.getenv("TEAM_BOT_QUEUE_ENABLED", "false").strip().lower() in {"1", "true", "yes", "on"}
+WORKER_INSTANCE_ID = f"{os.getenv('TEAM_BOT_WORKER_ID', 'local-listing-worker').strip() or 'local-listing-worker'}-{uuid4().hex[:12]}"
 
 LOG_DIR = Path(__file__).resolve().parent / "logs"
 LOG_DIR.mkdir(parents=True, exist_ok=True)
@@ -60,7 +62,10 @@ def _is_avito_host(host):
 def post(path, payload=None, log_response=False):
     response = requests.post(
         f"{RENDER_URL}{path}",
-        headers={"X-Local-Secret": WORKER_SECRET},
+        headers={
+            "X-Local-Secret": WORKER_SECRET,
+            **({"X-Worker-ID": WORKER_INSTANCE_ID} if TEAM_QUEUE_MODE else {}),
+        },
         json=payload or {},
         timeout=180,
     )
