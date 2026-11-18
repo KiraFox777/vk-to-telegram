@@ -297,3 +297,33 @@ def test_start_heartbeat_start_failure_cleans_local_claim(monkeypatch):
     assert key not in team_events._claim_tokens
     assert key not in team_events._heartbeat_threads
 
+def test_real_heartbeat_thread_renews_and_stops(monkeypatch):
+    key = ("telegram", "real-thread")
+    token = "real-thread-token"
+    renewed_twice = team_events.threading.Event()
+    calls = []
+
+    def renew(platform, event_key, claim_token):
+        calls.append((platform, event_key, claim_token))
+        if len(calls) >= 2:
+            renewed_twice.set()
+        return True
+
+    monkeypatch.setattr(team_events, "HEARTBEAT_INTERVAL_SECONDS", 0.01)
+    monkeypatch.setattr(team_events, "renew_incoming_event", renew)
+    monkeypatch.setattr(team_events, "_claim_tokens", {key: token})
+    monkeypatch.setattr(team_events, "_heartbeat_threads", {})
+
+    team_events._start_heartbeat(*key, token)
+    active = team_events._heartbeat_threads[key][1]
+    try:
+        assert renewed_twice.wait(1.0), "heartbeat thread did not renew twice"
+    finally:
+        team_events._stop_heartbeat(*key, token)
+
+    assert len(calls) >= 2
+    assert all(call == (*key, token) for call in calls)
+    assert not active.is_alive()
+    assert key not in team_events._heartbeat_threads
+    assert key not in team_events._claim_tokens
+
