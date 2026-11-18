@@ -22,7 +22,8 @@ from team_worker_api import team_worker_api, queue_enabled, enqueue_for_user
 from team_vk_adapter import send_message as send_vk_message
 
 
-app = Flask(__name__)\napp.register_blueprint(team_worker_api)
+app = Flask(__name__)
+app.register_blueprint(team_worker_api)
 
 WORKER_SECRET = os.getenv("LOCAL_SERVER_SECRET", "").strip()
 WORKER_VK_ACTIONS_ENABLED = os.getenv(
