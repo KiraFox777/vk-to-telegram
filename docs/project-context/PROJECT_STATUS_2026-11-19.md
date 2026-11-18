@@ -17,7 +17,7 @@
 | PR | Назначение | Состояние на 19.11.2026 |
 |---|---|---|
 | [#35](https://github.com/KiraFox777/vk-to-telegram/pull/35) | Большой PostgreSQL foundation и внутренний командный бот | OPEN, DRAFT, base `main`; не слит |
-| [#42](https://github.com/KiraFox777/vk-to-telegram/pull/42) | Heartbeat и fencing входящих событий | OPEN, DRAFT, base `feature/postgres-foundation`; CI кода успешен, документационные commits проверяются |
+| [#42](https://github.com/KiraFox777/vk-to-telegram/pull/42) | Heartbeat и fencing входящих событий | OPEN, DRAFT, base `feature/postgres-foundation`; CI success: 204 passed, 20 subtests passed, py_compile success |
 | [#37](https://github.com/KiraFox777/vk-to-telegram/pull/37) | Backport исправленных CI expectations в тесты | MERGED в `main`, commit `c42a78b46f3968fbaa852103379a677764d51baa` |
 | [#38](https://github.com/KiraFox777/vk-to-telegram/pull/38) | Guarded staging PostgreSQL migration workflow | MERGED в `main`, commit `8567798cf10b8f31e1d57cb2d524800bc2399672` |
 | [#39](https://github.com/KiraFox777/vk-to-telegram/pull/39) | PostgreSQL schema contract checks | MERGED только в `feature/postgres-foundation`, commit `829d8b348fe09db8a5fc4d1b7fb01848a9bb866e`; не в main |
@@ -85,15 +85,16 @@ PR #35 — [feat: prepare PostgreSQL foundation for internal team bot](https://g
 
 Изменения:
 - `team_events.py`: добавлена периодическая heartbeat-актуализация `received_at` раз в 60 секунд для работающего claim.
+- `app.py`: перед отправкой результата Youla в Telegram/VK выполняется синхронная проверка владения claim; при потере claim отправка блокируется.
 - Добавлен UUID `claim_token` на каждое получение события.
 - Heartbeat и завершение события должны обновлять только строку с тем же UUID и outcome `processing`. Старый процесс не сможет продлить или завершить более новый claim.
 - `migrations/002_incoming_event_claim_tokens.sql`: добавляет колонку UUID и частичный индекс для processing events.
 - `tests/test_team_events.py`: добавлены проверки token-fencing, heartbeat renewal и завершения текущего claim.
 - `tests/test_postgres_schema_contract.py`: добавлена проверка новой миграции.
 
-Основной implementation commit: `4deccb6c59072a6052cf3d41a0d15ae603da0b8c`; последующие commits обновили документацию. Актуальный PR head смотри в [PR #42](https://github.com/KiraFox777/vk-to-telegram/pull/42).
+Текущий PR #42 head: `e429ec06d7917d1b9a10a35e66e1445cfb044c72`. CI run [#44412606056](https://github.com/KiraFox777/vk-to-telegram/actions/runs/44412606056): `204 passed, 20 subtests passed in 2.83s`; py_compile success.
 
-**Статус этой правки: PR #42 открыт как DRAFT, CI успешно завершился.** Workflow [#44412032762](https://github.com/KiraFox777/vk-to-telegram/actions/runs/44412032762): `202 passed, 20 subtests passed`; шаг `py_compile` также успешен. Это подтверждает unit/static checks, но не live staging heartbeat/fencing. PR #42 не слит.
+**Статус этой правки: PR #42 открыт как DRAFT, CI успешно завершился.** Workflow [#44412606056](https://github.com/KiraFox777/vk-to-telegram/actions/runs/44412606056): `204 passed, 20 subtests passed`; шаг `py_compile` также успешен. Это подтверждает unit/static checks, но не live staging heartbeat/fencing. PR #42 не слит.
 
 ### Важное требование миграции
 
