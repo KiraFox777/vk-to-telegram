@@ -321,6 +321,8 @@ def main():
             try:
                 process_job(job, lease_guard=heartbeat)
             except Exception as exc:
+                if heartbeat is not None:
+                    heartbeat.stop()
                 transfer_logger.exception("JOB_FAILED id=%s url=%s", job.get("id"), job.get("url"))
                 try:
                     post(
