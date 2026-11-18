@@ -35,14 +35,14 @@ jobs:
           echo "event_inputs_exact_match=$EVENT_INPUTS_MATCH"
 
   integration:
-    if: github.ref == 'refs/heads/test/staging-incoming-event-fencing' && inputs.confirmation == 'RUN_STAGING_POSTGRES_INTEGRATION_TESTS'
+    if: github.ref == 'refs/heads/test/staging-python-heartbeat' && inputs.confirmation == 'RUN_STAGING_POSTGRES_INTEGRATION_TESTS'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - name: Checkout incoming-event fencing test branch
+      - name: Checkout Python heartbeat staging test branch
         uses: actions/checkout@v4
         with:
-          ref: test/staging-incoming-event-fencing
+          ref: test/staging-python-heartbeat
 
       - name: Set up Python
         uses: actions/setup-python@v5
@@ -98,3 +98,9 @@ jobs:
           DATABASE_URL: ${{ secrets.STAGING_DATABASE_URL }}
           DATABASE_CONNECT_TIMEOUT: "10"
         run: python -m pytest -q tests/staging_incoming_event_fencing.py
+
+      - name: Run Python heartbeat PostgreSQL integration test (explicit cleanup)
+        env:
+          DATABASE_URL: ${{ secrets.STAGING_DATABASE_URL }}
+          DATABASE_CONNECT_TIMEOUT: "10"
+        run: python -m pytest -q tests/staging_incoming_event_heartbeat.py
