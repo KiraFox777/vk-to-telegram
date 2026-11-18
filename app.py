@@ -15,7 +15,11 @@ from address_utils import normalize_street_name
 from vk_workflow import send_prepare_message, is_vk_callback, handle_vk_callback, handle_vk_message
 from vk_database import send_database_prepare_message, is_vkdb_callback, handle_vkdb_callback, handle_vkdb_message
 from team_access import NotAuthorized
-from team_ingress import (\n    team_auth_enabled, authorize_telegram_update, authorize_vk_update,\n)\nfrom team_worker_api import team_worker_api, queue_enabled, enqueue_for_user\nfrom team_vk_adapter import send_message as send_vk_message
+from team_ingress import (
+    team_auth_enabled, authorize_telegram_update, authorize_vk_update,
+)
+from team_worker_api import team_worker_api, queue_enabled, enqueue_for_user
+from team_vk_adapter import send_message as send_vk_message
 
 
 app = Flask(__name__)\napp.register_blueprint(team_worker_api)
