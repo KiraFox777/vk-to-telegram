@@ -1,36 +1,31 @@
 """Static contract checks between PostgreSQL repositories and the initial schema.
 
 These checks do not replace a live PostgreSQL integration test. They catch schema
- drift in CI without requiring staging credentials or touching a real database.
+drift in CI without requiring staging credentials or touching a real database.
 """
 from pathlib import Path
-import re
 
 
 ROOT = Path(__file__).resolve().parents[1]
 SCHEMA = (ROOT / "migrations" / "001_initial_team_bot_schema.sql").read_text(
     encoding="utf-8"
 )
+NORMALIZED_SCHEMA = " ".join(SCHEMA.lower().split())
 
 
 def _table_body(table_name):
-    match = re.search(
-        rf"CREATE TABLE IF NOT EXISTS {re.escape(table_name)}\s*\\((.*?)\n\\);",
-        SCHEMA,
-        flags=re.IGNORECASE | re.DOTALL,
-    )
-    assert match, f"missing table definition: {table_name}"
-    return match.group(1).lower()
+    marker = f"create table if not exists {table_name.lower()}"
+    start = SCHEMA.lower().index(marker)
+    opening = SCHEMA.index("(", start)
+    closing = SCHEMA.index("\n);", opening)
+    return " ".join(SCHEMA[opening + 1 : closing].lower().split())
 
 
 def _index_definition(index_name):
-    match = re.search(
-        rf"CREATE (?:UNIQUE )?INDEX IF NOT EXISTS {re.escape(index_name)}\b(.*?);",
-        SCHEMA,
-        flags=re.IGNORECASE | re.DOTALL,
-    )
-    assert match, f"missing index definition: {index_name}"
-    return " ".join(match.group(1).lower().split())
+    marker = f"index if not exists {index_name.lower()}"
+    start = SCHEMA.lower().index(marker)
+    end = SCHEMA.index(";", start)
+    return " ".join(SCHEMA[start:end].lower().split())
 
 
 def test_jobs_schema_contains_repository_columns_and_statuses():
