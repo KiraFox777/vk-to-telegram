@@ -24,7 +24,7 @@ def listing_identity(source_url: str) -> tuple[str, str]:
 
 
 def get_previous_success(source_url: str):
-    """Return first successful processing timestamp, or None. Does not block new work."""
+    """Return the latest successful processing timestamp, or None. Does not block new work."""
     source, key = listing_identity(source_url)
     with connect() as db:
         with db.cursor() as cursor:
