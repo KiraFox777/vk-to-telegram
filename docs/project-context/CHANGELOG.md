@@ -280,6 +280,7 @@
 - Для VK добавлена отправка фотографий: скачивание разрешено только с HTTPS CDN-хостов `cdnN.youla.io`, только из каталога оригинальных JPG, без редиректов, максимум 10 изображений и 8 MiB на файл; затем фото загружаются через VK messages photo upload API.
 - VK получает обычный читаемый текст без HTML-разметки и фотографии как нативные вложения. Если загрузка фото не удалась, бот всё равно старается отправить текст результата.
 - VK Youla работает даже при выключенной общей очереди и локальном Worker. Avito/Cian остаются в очереди и требуют её включения.
-- Добавлены regression-тесты: авторизованный VK Youla без очереди, запрет запуска парсера для неавторизованного VK пользователя и проверка домена Youla.
-- Проверки GitHub Actions: **158 passed, 3 known baseline failures, 20 subtests passed**; `py_compile` passed. Ошибки прежние: два устаревших ожидания `log_response=True` в тестах Avito Worker и ожидание префикса `ул.` в тесте Cian parser.
+- Добавлен `team_events.py`: persistent idempotency через `incoming_events` для Youla webhook событий Telegram/VK; дубли VK Callback API и Telegram update игнорируются, явные ошибки парсинга допускают повтор, неоднозначная доставка не переотправляется автоматически. Просроченный claim восстанавливается через 5 минут.
+- Добавлены regression-тесты: авторизованный VK Youla без очереди, запрет запуска парсера для неавторизованного VK пользователя, проверка домена Youla и дедупликация Telegram/VK событий.
+- Проверки GitHub Actions: **167 passed, 3 known baseline failures, 20 subtests passed**; `py_compile` passed. Ошибки прежние: два устаревших ожидания `log_response=True` в тестах Avito Worker и ожидание префикса `ул.` в тесте Cian parser.
 - Реальные ссылки Youla, Telegram/VK API и production не запускались; изменения остаются в draft PR.
