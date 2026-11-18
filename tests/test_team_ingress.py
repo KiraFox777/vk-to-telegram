@@ -81,3 +81,60 @@ def test_authorization_returns_active_user(monkeypatch):
         }
     })
     assert actual == expected
+
+
+
+@pytest.mark.parametrize(
+    "update",
+    [
+        {
+            "type": "message_new",
+            "object": {"message": {"from_id": 123456, "peer_id": 123456, "text": "hi"}},
+        },
+        {
+            "type": "message_new",
+            "object": {"from_id": 123456, "peer_id": 123456, "text": "hi"},
+        },
+        {
+            "type": "message_event",
+            "object": {"user_id": 123456, "peer_id": 123456, "payload": {"action": "menu"}},
+        },
+    ],
+)
+def test_vk_private_actor_extracts_direct_message_and_callback(update):
+    assert team_ingress.vk_private_actor(update) == "123456"
+
+
+@pytest.mark.parametrize(
+    "update",
+    [
+        {
+            "type": "message_new",
+            "object": {"message": {"from_id": 123456, "peer_id": 2000000001}},
+        },
+        {
+            "type": "message_event",
+            "object": {"user_id": 123456, "peer_id": 2000000001},
+        },
+        {"type": "wall_post_new", "object": {"id": 123456}},
+        {"type": "message_new", "object": {"message": {"from_id": -123, "peer_id": -123}}},
+    ],
+)
+def test_vk_private_actor_rejects_group_system_and_community_events(update):
+    assert team_ingress.vk_private_actor(update) is None
+
+
+def test_vk_authorization_uses_platform_specific_numeric_identity(monkeypatch):
+    expected = {"id": 8, "role": "user", "display_name": "VK Staff", "is_active": True}
+    monkeypatch.setattr(team_ingress, "is_database_configured", lambda: True)
+    calls = []
+    monkeypatch.setattr(
+        team_ingress, "resolve_user",
+        lambda platform, user_id: calls.append((platform, user_id)) or expected,
+    )
+    actual = team_ingress.authorize_vk_update({
+        "type": "message_new",
+        "object": {"message": {"from_id": 7654321, "peer_id": 7654321}},
+    })
+    assert actual == expected
+    assert calls == [("vk", "7654321")]
