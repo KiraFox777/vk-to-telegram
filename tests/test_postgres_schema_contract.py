@@ -15,7 +15,7 @@ SCHEMA = (ROOT / "migrations" / "001_initial_team_bot_schema.sql").read_text(
 
 def _table_body(table_name):
     match = re.search(
-        rf"CREATE TABLE IF NOT EXISTS {re.escape(table_name)}\\s*\\((.*?)\\n\\);",
+        rf"CREATE TABLE IF NOT EXISTS {re.escape(table_name)}\s*\\((.*?)\n\\);",
         SCHEMA,
         flags=re.IGNORECASE | re.DOTALL,
     )
@@ -25,7 +25,7 @@ def _table_body(table_name):
 
 def _index_definition(index_name):
     match = re.search(
-        rf"CREATE (?:UNIQUE )?INDEX IF NOT EXISTS {re.escape(index_name)}\\b(.*?);",
+        rf"CREATE (?:UNIQUE )?INDEX IF NOT EXISTS {re.escape(index_name)}\b(.*?);",
         SCHEMA,
         flags=re.IGNORECASE | re.DOTALL,
     )
