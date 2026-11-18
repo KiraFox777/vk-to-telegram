@@ -1,0 +1,84 @@
+"""Static contract checks between PostgreSQL repositories and the initial schema.
+
+These checks do not replace a live PostgreSQL integration test. They catch schema
+drift in CI without requiring staging credentials or touching a real database.
+"""
+from pathlib import Path
+
+
+ROOT = Path(__file__).resolve().parents[1]
+SCHEMA = (ROOT / "migrations" / "001_initial_team_bot_schema.sql").read_text(
+    encoding="utf-8"
+)
+def _table_body(table_name):
+    marker = f"create table if not exists {table_name.lower()}"
+    start = SCHEMA.lower().index(marker)
+    opening = SCHEMA.index("(", start)
+    closing = SCHEMA.index("\n);", opening)
+    return " ".join(SCHEMA[opening + 1 : closing].lower().split())
+
+
+def _index_definition(index_name):
+    marker = f"index if not exists {index_name.lower()}"
+    start = SCHEMA.lower().index(marker)
+    end = SCHEMA.index(";", start)
+    return " ".join(SCHEMA[start:end].lower().split())
+
+
+def test_jobs_schema_contains_repository_columns_and_statuses():
+    jobs = _table_body("jobs")
+    required_columns = {
+        "id uuid primary key",
+        "user_id bigint",
+        "source_platform text",
+        "sender_platform_user_id text",
+        "destination_platform text",
+        "destination_peer_id text",
+        "external_event_key text",
+        "source_url text",
+        "status text",
+        "attempts integer",
+        "lease_until timestamptz",
+        "lease_owner text",
+        "result jsonb",
+        "error text",
+        "completed_at timestamptz",
+    }
+    for column in required_columns:
+        assert column in jobs
+
+    for status in ("pending", "processing", "sending", "done", "error", "unknown"):
+        assert f"'{status}'" in jobs
+
+
+def test_duplicate_event_conflict_target_has_matching_partial_unique_index():
+    index = _index_definition("uq_jobs_external_event")
+    assert "on jobs(source_platform, external_event_key)" in index
+    assert "where external_event_key is not null" in index
+
+
+def test_claim_and_recovery_queries_have_supporting_indexes():
+    claim_index = _index_definition("idx_jobs_claim")
+    processing_lease_index = _index_definition("idx_jobs_lease")
+    sending_lease_index = _index_definition("idx_jobs_sending_lease")
+
+    assert "on jobs(status, created_at)" in claim_index
+    assert "where status = 'pending'" in claim_index
+    assert "on jobs(lease_until)" in processing_lease_index
+    assert "where status = 'processing'" in processing_lease_index
+    assert "on jobs(lease_until)" in sending_lease_index
+    assert "where status = 'sending'" in sending_lease_index
+
+
+def test_access_and_audit_schema_support_repository_queries():
+    users = _table_body("users")
+    identities = _table_body("user_identities")
+    audit = _table_body("audit_log")
+
+    assert "role text not null" in users
+    assert "is_active boolean not null" in users
+    assert "unique (platform, platform_user_id)" in identities
+    assert "unique (user_id, platform)" in identities
+    assert "actor_user_id bigint" in audit
+    assert "target_user_id bigint" in audit
+    assert "details jsonb" in audit
