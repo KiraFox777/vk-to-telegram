@@ -11,6 +11,7 @@ from team_access import (
     set_user_active,
     set_user_role,
 )
+from team_jobs import list_unknown_jobs, resolve_unknown_job
 
 ROLE_LABELS = {
     "admin": "Администратор",
@@ -109,6 +110,37 @@ def execute_team_command(actor: dict, text: str) -> str:
             active = command == "enable"
             set_user_active(actor_user_id=int(actor["id"]), target_user_id=target_id, active=active)
             return f"Доступ сотрудника #{target_id} {'включён' if active else 'отключён'}."
+
+        if command in {"unknown", "неопределённые"} and len(args) in {1, 2}:
+            limit = int(args[1]) if len(args) == 2 else 10
+            jobs = list_unknown_jobs(limit=limit)
+            if not jobs:
+                return "Неопределённых доставок нет."
+            lines = ["Доставки, требующие ручной сверки:"]
+            for job in jobs:
+                stamp = job.get("updated_at") or job.get("created_at")
+                when = stamp.strftime("%d.%m.%Y %H:%M") if hasattr(stamp, "strftime") else str(stamp or "время неизвестно")
+                lines.append(
+                    f"UUID: {job['id']}\\n"
+                    f"Кому: {job['destination_platform']}:{job['destination_peer_id']}\\n"
+                    f"Ссылка: {job['source_url']}\\n"
+                    f"Обновлено: {when}\\n"
+                    f"Причина: {str(job.get('error') or 'неизвестна')[:180]}"
+                )
+            lines.append("После проверки: /team resolve UUID delivered или /team resolve UUID not_delivered.")
+            return "\\n\\n".join(lines)
+
+        if command == "resolve" and len(args) == 3:
+            job_id, decision = args[1], args[2].lower()
+            if decision not in {"delivered", "not_delivered"}:
+                return "Укажи delivered или not_delivered. Повторной отправки здесь нет."
+            resolved = resolve_unknown_job(job_id, decision=decision, actor_user_id=int(actor["id"]))
+            if not resolved:
+                return "Задача не найдена в статусе unknown. Возможно, её уже сверили."
+            if decision == "delivered":
+                return f"Задача {job_id} отмечена как доставленная. Повторной отправки не будет."
+            return f"Задача {job_id} отмечена как подтверждённо недоставленная. Отправь исходную ссылку боту ещё раз для новой обработки."
+
 
         return "Неизвестная команда или неверные параметры.\n\n" + _help()
     except (AccessControlError, ValueError) as exc:
