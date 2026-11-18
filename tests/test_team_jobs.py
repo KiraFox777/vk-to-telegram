@@ -268,3 +268,24 @@ def test_lease_renewal_is_restricted_to_owning_worker():
     )
     assert "status = 'processing' AND lease_owner = %s" in cursor.query
     assert cursor.params[-1] == "worker-a"
+
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        "http://www.avito.ru/item/1",
+        "https://www.avito.ru:8443/item/1",
+        "https://www.avito.ru:notaport/item/1",
+    ],
+)
+def test_enqueue_requires_https_and_standard_port(url):
+    with pytest.raises(ValueError):
+        team_jobs.enqueue_job(
+            user_id=1,
+            source_platform="telegram",
+            sender_platform_user_id=123,
+            destination_platform="telegram",
+            destination_peer_id=123,
+            source_url=url,
+        )
