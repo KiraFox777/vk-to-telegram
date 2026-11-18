@@ -260,7 +260,7 @@ def test_expired_sending_cleanup_marks_unknown_without_retry():
         connection=FakeDatabase(cursor)
     )
     assert changed == 2
-    assert "status = 'unknown'" in cursor.query
+    assert "status = 'unknown'" in cursor.statements[0][0]
     assert "status = 'sending' AND lease_until <= NOW()" in cursor.query
     assert "completed_at = NOW()" in cursor.query
 
