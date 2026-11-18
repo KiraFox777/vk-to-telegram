@@ -331,3 +331,11 @@
 - PR #50 merged: opt-in staging test that invokes the real Python heartbeat thread and real PostgreSQL connections, checks `received_at` renewal and stale takeover fencing, then deletes only its unique test row in `finally`.
 - Feature CI after PR #50 [#44418668711](https://github.com/KiraFox777/vk-to-telegram/actions/runs/44418668711): 212 passed, 20 subtests passed; py_compile success.
 - Manual staging workflow run still pending. It must be dispatched on `test/staging-python-heartbeat` with exact confirmation `RUN_STAGING_POSTGRES_INTEGRATION_TESTS`.
+
+## 2026-11-19 — real staging Python heartbeat test passed
+
+- Staging workflow [#44418962564](https://github.com/KiraFox777/vk-to-telegram/actions/runs/44418962564) completed successfully on `test/staging-python-heartbeat`.
+- Target guard verified staging Aiven `defaultdb`; PostgreSQL connectivity OK.
+- PostgreSQL integration: 4 passed; incoming-event fencing: 2 passed; real Python heartbeat against staging PostgreSQL: 1 passed in 6.71s.
+- The real heartbeat thread renewed `received_at`, a live claim resisted stale takeover, and finish succeeded; test's unique row is cleaned up in `finally`.
+- No production DB, Render, live parsers, or Telegram/VK delivery involved.
