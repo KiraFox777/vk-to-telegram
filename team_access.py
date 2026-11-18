@@ -139,13 +139,19 @@ def bootstrap_initial_admin(*, connection=None, telegram_user_id: str | int | No
 
 def assign_identity(
     *, actor_user_id: int, platform: str, platform_user_id: str | int,
-    role: str = "user", display_name: str | None = None, connection=None,
+    role: str | None = None, display_name: str | None = None,
+    target_user_id: int | None = None, connection=None,
 ) -> int:
-    """Create a user or attach a platform identity, restricted to privileged actors."""
+    """Create a user or attach a platform identity to an existing user.
+
+    Omitting role preserves an existing user's role. target_user_id is used
+    when linking a second platform identity to an already registered person.
+    """
     platform, identity = _normalize_identity(platform, platform_user_id)
-    role = str(role or "").strip().lower()
-    if role not in ROLES:
-        raise ValueError("role must be admin, moderator or user")
+    if role is not None:
+        role = str(role).strip().lower()
+        if role not in ROLES:
+            raise ValueError("role must be admin, moderator or user")
     own_connection = connection is None
     db = connection or connect()
     try:
@@ -163,34 +169,84 @@ def assign_identity(
                     (platform, identity),
                 )
                 existing = cursor.fetchone()
+
                 if existing:
                     user_id = existing[0]
-                    cursor.execute("SELECT role, is_active FROM users WHERE id = %s FOR UPDATE", (user_id,))
-                    old_user = cursor.fetchone()
-                    if old_user[1] and old_user[0] in PRIVILEGED_ROLES and role not in PRIVILEGED_ROLES:
-                        _ensure_another_privileged(cursor, user_id)
+                    if target_user_id is not None and target_user_id != user_id:
+                        raise AccessControlError("Platform identity is already linked to another user")
                     cursor.execute(
-                        "UPDATE users SET role = %s, display_name = COALESCE(%s, display_name), updated_at = NOW() WHERE id = %s",
-                        (role, display_name, user_id),
+                        "SELECT role, is_active FROM users WHERE id = %s FOR UPDATE",
+                        (user_id,),
                     )
-                    action = "update_user_role"
+                    old_user = cursor.fetchone()
+                    if role is not None:
+                        if old_user[1] and old_user[0] in PRIVILEGED_ROLES and role not in PRIVILEGED_ROLES:
+                            _ensure_another_privileged(cursor, user_id)
+                        cursor.execute(
+                            "UPDATE users SET role = %s, display_name = COALESCE(%s, display_name), updated_at = NOW() WHERE id = %s",
+                            (role, display_name, user_id),
+                        )
+                        action = "update_user_role"
+                    elif display_name is not None:
+                        cursor.execute(
+                            "UPDATE users SET display_name = %s, updated_at = NOW() WHERE id = %s",
+                            (display_name, user_id),
+                        )
+                        action = "update_user_profile"
+                    else:
+                        action = "confirm_user_identity"
+                elif target_user_id is not None:
+                    cursor.execute(
+                        "SELECT role, is_active FROM users WHERE id = %s FOR UPDATE",
+                        (target_user_id,),
+                    )
+                    target = cursor.fetchone()
+                    if target is None:
+                        raise AccessControlError("Target user not found")
+                    cursor.execute(
+                        "SELECT id FROM user_identities WHERE user_id = %s AND platform = %s",
+                        (target_user_id, platform),
+                    )
+                    if cursor.fetchone():
+                        raise AccessControlError("Target user already has an identity for this platform")
+                    if role is not None and target[1] and target[0] in PRIVILEGED_ROLES and role not in PRIVILEGED_ROLES:
+                        _ensure_another_privileged(cursor, target_user_id)
+                    if role is not None or display_name is not None:
+                        cursor.execute(
+                            "UPDATE users SET role = COALESCE(%s, role), display_name = COALESCE(%s, display_name), updated_at = NOW() WHERE id = %s",
+                            (role, display_name, target_user_id),
+                        )
+                    user_id = target_user_id
+                    cursor.execute(
+                        """
+                        INSERT INTO user_identities (user_id, platform, platform_user_id)
+                        VALUES (%s, %s, %s)
+                        """,
+                        (user_id, platform, identity),
+                    )
+                    action = "link_user_identity"
                 else:
+                    new_role = role or "user"
                     cursor.execute(
                         "INSERT INTO users (role, display_name) VALUES (%s, %s) RETURNING id",
-                        (role, display_name),
+                        (new_role, display_name),
                     )
                     user_id = cursor.fetchone()[0]
                     cursor.execute(
-                        "INSERT INTO user_identities (user_id, platform, platform_user_id) VALUES (%s, %s, %s)",
+                        """
+                        INSERT INTO user_identities (user_id, platform, platform_user_id)
+                        VALUES (%s, %s, %s)
+                        """,
                         (user_id, platform, identity),
                     )
-                    action = "assign_user_identity"
+                    action = "create_user_identity"
+
                 cursor.execute(
                     """
                     INSERT INTO audit_log (actor_user_id, action, target_user_id, details)
-                    VALUES (%s, %s, %s, jsonb_build_object('platform', %s, 'role', %s))
+                    VALUES (%s, %s, %s, jsonb_build_object('platform', %s, 'platform_user_id', %s, 'role', %s))
                     """,
-                    (actor_user_id, action, user_id, platform, role),
+                    (actor_user_id, action, user_id, platform, identity, role),
                 )
                 return user_id
     finally:
