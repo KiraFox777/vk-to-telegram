@@ -293,3 +293,17 @@
 - Avito/Cian фиксируются после подтверждённой доставки локальным Worker; Youla фиксируется после успешной отправки из Render в Telegram/VK.
 - Ошибки парсинга/неоднозначная доставка не записываются как успешная обработка. Недоступность истории не должна останавливать новую задачу.
 - Добавлены unit-тесты нормализации ключа, всех трёх площадок, чтения/записи истории и текста уведомления.
+
+
+## 2026-11-19 — PostgreSQL staging verification and incoming-event heartbeat work
+
+- PR #39 (schema contract tests) и PR #40 (rollback-safe PostgreSQL integration suite) слиты в `feature/postgres-foundation`, не в `main`.
+- Итоговая CI проверка feature branch после обоих merge завершилась успешно.
+- На staging Aiven успешно применена только миграция 001; повторный migrate подтвердил idempotence.
+- Staging integration workflow выполнил 4 live PostgreSQL tests: duplicate job idempotency, lifecycle/worker ownership/lease, retry processing jobs, expired sending -> unknown. Результат: 4 passed in 11.52s; fixture использует rollback.
+- PR #35 остаётся draft/open, base `main`; большой PostgreSQL foundation не слит.
+- PR #37, #38 и #41 проверены как merged в main; main HEAD на контрольной точке — `e985954821e359ea9ae94cc0a0ff552945399b80`.
+- Создана feature branch `fix/incoming-event-heartbeat` от `feature/postgres-foundation`. В ней добавлены UUID claim fencing, heartbeat renewal раз в 60 секунд, проверка владения непосредственно перед отправкой результата в Telegram/VK, миграция `002_incoming_event_claim_tokens.sql`, unit/route/static tests.
+- Миграция 002 не запускалась; CI PR #42 успешен (204 passed, 20 subtests passed, py_compile success), но live staging tests heartbeat/fencing ещё не выполнялись. Никакие Render deploys, production DB операции, реальные парсеры и live Telegram/VK отправки не выполнялись.
+- Добавлен [PROJECT_STATUS_2026-11-19.md](PROJECT_STATUS_2026-11-19.md) как актуальная контрольная точка с PR inventory, проверками, ограничениями и пошаговым планом.
+- Создан draft PR #42 из `fix/incoming-event-heartbeat` в `feature/postgres-foundation`; CI run #44412606056 успешен: 204 passed, 20 subtests passed, py_compile success. Следующий шаг: дополнительное review diff/логики, затем дождаться решения пользователя. Merge PR #42 и migration 002 требуют отдельных согласований.

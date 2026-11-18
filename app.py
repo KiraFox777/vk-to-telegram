@@ -16,7 +16,9 @@ from vk_workflow import send_prepare_message, is_vk_callback, handle_vk_callback
 from vk_database import send_database_prepare_message, is_vkdb_callback, handle_vkdb_callback, handle_vkdb_message
 from team_access import NotAuthorized
 from team_commands import is_team_command, execute_team_command
-from team_events import claim_incoming_event, finish_incoming_event
+from team_events import (
+    claim_incoming_event, finish_incoming_event, ensure_incoming_event_claim,
+)
 from listing_history import get_previous_success, record_successful_processing, format_previous_notice
 from team_ingress import (
     team_auth_enabled, authorize_telegram_update, authorize_vk_update,
@@ -866,6 +868,9 @@ def vk_callback():
                 except Exception:
                     finish_incoming_event("vk", event_key, "error")
                     raise
+                if not ensure_incoming_event_claim("vk", event_key):
+                    app.logger.warning("VK Youla event claim lost before delivery: %s", event_key)
+                    return "ok"
                 try:
                     _send_youla_to_vk(peer_id, youla_data, youla_answer, actor)
                 except Exception:
@@ -1233,6 +1238,11 @@ def telegram_webhook():
                         "photos",
                         []
                     )
+
+                    if event_claimed and not ensure_incoming_event_claim("telegram", event_key):
+                        raise RuntimeError(
+                            "Telegram Youla event claim was lost; refusing duplicate delivery"
+                        )
 
                     # =================================================
                     # ЕСТЬ ФОТОГРАФИИ
