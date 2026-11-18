@@ -31,15 +31,12 @@ def test_real_python_heartbeat_renews_staging_postgres_claim(monkeypatch):
     platform = "telegram"
     event_key = f"staging-python-heartbeat-{uuid4()}"
     sender_id = "900000009"
-    original_interval = team_events.HEARTBEAT_INTERVAL_SECONDS
     monkeypatch.setattr(team_events, "HEARTBEAT_INTERVAL_SECONDS", 0.1)
-    claim_started = False
     claim_token = None
     active_thread = None
 
     try:
         assert team_events.claim_incoming_event(platform, event_key, sender_id) is True
-        claim_started = True
         claim_token = team_events._claim_tokens[(platform, event_key)]
         active_thread = team_events._heartbeat_threads[(platform, event_key)][1]
 
@@ -95,7 +92,7 @@ def test_real_python_heartbeat_renews_staging_postgres_claim(monkeypatch):
         assert finished is not None
         assert finished[1] == "done"
     finally:
-        if claim_started and claim_token:
+        if claim_token:
             team_events._stop_heartbeat(platform, event_key, claim_token)
         if active_thread is not None:
             active_thread.join(timeout=10)
