@@ -224,3 +224,10 @@
 - Добавлена проверка private peer для VK `message_new` и `message_event` и allowlist authorization через общий access layer.
 - Новые функции протестированы без реальных VK API запросов. На head `5a04740`: 104 passed, 3 известных базовых ошибки; syntax compilation прошла.
 - VK callback route и общий persistent job queue ещё не подключены.
+
+## 2026-11-18 — persistent job repository
+
+- Добавлен `team_jobs.py`: idempotent enqueue, atomic `SKIP LOCKED` claim, worker-owned leases, retry и контролируемые статусы отправки.
+- Неоднозначная отправка переводится в `unknown` и не переотправляется автоматически.
+- В миграцию добавлены `lease_owner` и индекс истечения lease для статуса `sending`; очередь ограничивает URL доменами Avito/Cian/Youla.
+- Репозиторий пока не подключён к webhook/Worker; существующая очередь и production не менялись.
