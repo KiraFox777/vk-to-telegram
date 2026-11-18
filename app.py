@@ -647,7 +647,7 @@ def vk_callback():
             obj = data.get("object") or {}
             message = obj.get("message") or obj
             text_value = str(message.get("text") or "").strip()
-            match = re.search(r"https?://[^\\s]+", text_value, re.IGNORECASE)
+            match = re.search(r"https?://[^\s]+", text_value, re.IGNORECASE)
             if not match:
                 return "ok"
             original_url = match.group(0).rstrip(".,!?)]}>")
