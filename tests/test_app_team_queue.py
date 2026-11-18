@@ -266,3 +266,94 @@ def test_telegram_youla_stays_server_side_when_shared_queue_is_enabled(monkeypat
         for _, kwargs in sent
     )
 
+def test_vk_youla_is_parsed_on_render_without_local_queue(monkeypatch):
+    monkeypatch.setattr(app_module, "VK_SECRET", "secret")
+    monkeypatch.setattr(app_module, "queue_enabled", lambda: False)
+    monkeypatch.setattr(app_module, "team_auth_enabled", lambda: True)
+    actor = {"id": 14, "role": "user", "is_active": True}
+    monkeypatch.setattr(app_module, "authorize_vk_update", lambda update: actor)
+    monkeypatch.setattr(app_module, "resolve_url", lambda url: "https://youla.ru/item/42")
+    prepared = {
+        "photos": ["https://cdn1.youla.io/files/images/orig/listing/photo.jpg"],
+        "title": "Квартира",
+    }
+    parsed = []
+    monkeypatch.setattr(
+        app_module, "_prepare_youla_listing",
+        lambda url: parsed.append(url) or (prepared, "<b>Квартира</b>\n\nЦена: 5 млн", None),
+    )
+    monkeypatch.setattr(app_module, "_download_youla_photos", lambda urls: [b"jpeg-bytes"])
+    uploaded = []
+    monkeypatch.setattr(
+        app_module, "upload_vk_message_photos",
+        lambda peer, photos: uploaded.append((peer, photos)) or ["photo-1"],
+    )
+    sent = []
+    monkeypatch.setattr(
+        app_module, "send_vk_message",
+        lambda peer, text, **kwargs: sent.append((peer, text, kwargs)),
+    )
+    monkeypatch.setattr(
+        app_module, "enqueue_for_user",
+        lambda **kwargs: pytest.fail("Youla must not enter the local-worker queue"),
+    )
+
+    response = app_module.app.test_client().post("/", json={
+        "type": "message_new",
+        "secret": "secret",
+        "event_id": "vk-youla-event-1",
+        "object": {"message": {
+            "from_id": 7654321,
+            "peer_id": 7654321,
+            "id": 101,
+            "text": "Посмотри https://youla.ru/item/42",
+        }},
+    })
+
+    assert response.status_code == 200
+    assert parsed == ["https://youla.ru/item/42"]
+    assert uploaded == [(7654321, [b"jpeg-bytes"])]
+    assert sent[0][0] == 7654321
+    assert "Квартира" in sent[0][1]
+    assert "<b>" not in sent[0][1]
+    assert sent[0][2]["attachments"] == ["photo-1"]
+
+
+def test_vk_youla_requires_authorization_before_parsing(monkeypatch):
+    monkeypatch.setattr(app_module, "VK_SECRET", "secret")
+    monkeypatch.setattr(app_module, "queue_enabled", lambda: False)
+    monkeypatch.setattr(app_module, "team_auth_enabled", lambda: True)
+
+    def deny(_update):
+        raise NotAuthorized("not allowed")
+
+    monkeypatch.setattr(app_module, "authorize_vk_update", deny)
+    monkeypatch.setattr(
+        app_module, "_prepare_youla_listing",
+        lambda url: pytest.fail("unauthorized VK user must not start Youla parsing"),
+    )
+    monkeypatch.setattr(
+        app_module, "send_vk_message",
+        lambda *args, **kwargs: pytest.fail("unauthorized VK user must not receive output"),
+    )
+
+    response = app_module.app.test_client().post("/", json={
+        "type": "message_new",
+        "secret": "secret",
+        "object": {"message": {
+            "from_id": 7654321,
+            "peer_id": 7654321,
+            "text": "https://youla.ru/item/42",
+        }},
+    })
+
+    assert response.status_code == 200
+    assert response.get_data(as_text=True) == "ok"
+
+
+def test_youla_host_check_does_not_accept_lookalike_domains():
+    assert app_module._is_youla_host("https://youla.ru/item/42")
+    assert app_module._is_youla_host("https://m.youla.ru/item/42")
+    assert not app_module._is_youla_host("https://youla.ru.example.com/item/42")
+    assert not app_module._is_youla_host("https://example-youla.ru/item/42")
+
