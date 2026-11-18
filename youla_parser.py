@@ -282,9 +282,25 @@ def get_district_by_address(address: str) -> str:
     house = None
     house_pattern = r"(\d+[а-я]?(?:/\d+[а-я]?)?)"
 
-    # Сначала распознаём нумерованный проезд целиком, включая варианты,
-    # где название стоит до слова "проезд": "1й Онежский проезд".
+    # Нумерованный проезд может быть записан в двух порядках:
+    # "3й проезд Можайского" и "1й Онежский проезд".
+    # В первом случае сохраняем номер проезда отдельно от названия улицы,
+    # чтобы ниже можно было проверить и точный адрес, и район исходной улицы.
     for part in reversed(parts):
+        passage_match = re.fullmatch(
+            rf"(\d+й)\s+проезд\s+(.+?)(?:\s+{house_pattern})?",
+            part,
+            flags=re.IGNORECASE,
+        )
+        if passage_match:
+            passage_number = passage_match.group(1).lower()
+            passage_street = normalize_street_name_local(
+                passage_match.group(2)
+            )
+            street_name = f"{passage_number} проезд {passage_street}"
+            house = passage_match.group(3)
+            break
+
         passage_match = re.fullmatch(
             rf"(\d+й\s+.+?\s+проезд)(?:\s+{house_pattern})?",
             part,
@@ -566,6 +582,16 @@ def get_district_by_address(address: str) -> str:
             flags=re.IGNORECASE,
         )
 
+        # В справочнике номера проездов встречаются как с "й",
+        # так и без него: "3й проезд ..." / "3 проезд ...".
+        # Для поиска приводим обе формы к одному ключу.
+        key = re.sub(
+            r"(?<![а-яё\w])(\d+)й\b",
+            r"\1",
+            key,
+            flags=re.IGNORECASE,
+        )
+
         key = re.sub(
             r"\s+",
             " ",
@@ -589,7 +615,7 @@ def get_district_by_address(address: str) -> str:
 
     if house:
 
-        exact_target = (
+        exact_target = normalize_key(
             f"{street_name} {house}"
         )
 
@@ -627,23 +653,43 @@ def get_district_by_address(address: str) -> str:
             return str(value)
 
     # -------------------------------------------------
-    # 14. НЕ НАШЛИ
+    # 14. FALLBACK: РАЙОН ПО УЛИЦЕ ИЗ ОСНОВНОЙ БАЗЫ
     # -------------------------------------------------
 
-    # -------------------------------------------------
-    # FALLBACK: РАЙОН ПО УЛИЦЕ ИЗ ОСНОВНОЙ БАЗЫ
-    # -------------------------------------------------
+    normalized_street_name = normalize_key(street_name)
 
-    street_only = ADDRESS_DISTRICTS.get(street_name)
+    # Сначала ищем полное название улицы / проезда.
+    for key, value in ADDRESS_DISTRICTS.items():
+        if normalize_key(key) == normalized_street_name:
+            if isinstance(value, list):
+                return ", ".join(str(item) for item in value)
+            return str(value)
 
-    if street_only:
-        if isinstance(street_only, list):
-            return ", ".join(
-                str(item)
-                for item in street_only
-            )
+    # Если это нумерованный проезд вида "3й проезд Можайского",
+    # а отдельной записи для его номера и дома нет, используем район
+    # базовой улицы ("Можайского"). Это общее правило для любых
+    # нумерованных проездов, а не отдельный адресный хардкод.
+    passage_base_match = re.fullmatch(
+        r"\d+\s+проезд\s+(.+)",
+        normalized_street_name,
+        flags=re.IGNORECASE,
+    )
+    if passage_base_match:
+        passage_base_street = normalize_key(
+            passage_base_match.group(1)
+        )
 
-        return str(street_only)
+        for key, value in STREET_DISTRICTS.items():
+            if normalize_key(key) == passage_base_street:
+                if isinstance(value, list):
+                    return ", ".join(str(item) for item in value)
+                return str(value)
+
+        for key, value in ADDRESS_DISTRICTS.items():
+            if normalize_key(key) == passage_base_street:
+                if isinstance(value, list):
+                    return ", ".join(str(item) for item in value)
+                return str(value)
 
     print(
         "⚠️ Район не определён:",
