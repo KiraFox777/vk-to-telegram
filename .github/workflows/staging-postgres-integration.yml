@@ -1,0 +1,76 @@
+name: Staging PostgreSQL integration tests
+
+on:
+  workflow_dispatch:
+    inputs:
+      confirmation:
+        description: "Type RUN_STAGING_POSTGRES_INTEGRATION_TESTS to authorize staging test transactions"
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: staging-postgres-integration-tests
+  cancel-in-progress: false
+
+jobs:
+  integration:
+    if: github.ref == 'refs/heads/test/staging-postgres-integration' && inputs.confirmation == 'RUN_STAGING_POSTGRES_INTEGRATION_TESTS'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout integration test branch
+        uses: actions/checkout@v4
+        with:
+          ref: test/staging-postgres-integration
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+          pip install pytest
+
+      - name: Verify target is the staging Aiven database
+        env:
+          DATABASE_URL: ${{ secrets.STAGING_DATABASE_URL }}
+        run: |
+          python - <<'PY'
+          import os
+          from urllib.parse import parse_qs, urlparse
+
+          value = os.environ.get("DATABASE_URL", "")
+          if not value:
+              raise SystemExit("STAGING_DATABASE_URL repository secret is missing")
+
+          parsed = urlparse(value)
+          params = parse_qs(parsed.query)
+          valid = (
+              parsed.scheme in ("postgres", "postgresql")
+              and parsed.hostname == "proba-postgres-test-proba-project.g.aivencloud.com"
+              and parsed.port == 27922
+              and parsed.path == "/defaultdb"
+              and params.get("sslmode") == ["require"]
+          )
+          if not valid:
+              raise SystemExit("Refusing to run: DATABASE_URL does not match the approved staging Aiven target")
+          print("Target verified: staging Aiven defaultdb (credentials hidden)")
+          PY
+
+      - name: Check staging database connectivity
+        env:
+          DATABASE_URL: ${{ secrets.STAGING_DATABASE_URL }}
+          DATABASE_CONNECT_TIMEOUT: "10"
+        run: python database.py check
+
+      - name: Run PostgreSQL integration tests (transaction rollback)
+        env:
+          DATABASE_URL: ${{ secrets.STAGING_DATABASE_URL }}
+          DATABASE_CONNECT_TIMEOUT: "10"
+        run: python -m pytest -q tests/staging_postgres_integration.py
