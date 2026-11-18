@@ -837,6 +837,8 @@ def vk_callback():
             if _is_youla_host(resolved_url):
                 vk_event_id = data.get("event_id")
                 vk_message_id = message.get("id") or message.get("conversation_message_id")
+                if not vk_event_id and not vk_message_id:
+                    raise ValueError("VK Youla event does not contain a stable event/message ID")
                 event_key = (
                     str(vk_event_id) if vk_event_id
                     else f"message:{message.get('from_id')}:{vk_message_id}"
@@ -1125,9 +1127,13 @@ def telegram_webhook():
                 event_claimed = False
                 youla_stage = "parse"
                 if team_auth_enabled():
+                    update_id = data.get("update_id")
+                    message_id = message.get("message_id")
+                    if update_id is None and message_id is None:
+                        raise ValueError("Telegram Youla update does not contain a stable update/message ID")
                     event_key = str(
-                        data.get("update_id")
-                        or f"message:{message.get('message_id')}"
+                        update_id if update_id is not None
+                        else f"message:{message_id}"
                     )
                     sender_id = (message.get("from") or {}).get("id")
                     event_claimed = claim_incoming_event(
