@@ -415,3 +415,6 @@ VK community personal DM ┘
 - В схему jobs добавлены `lease_owner` и отдельный индекс истечения lease для `sending`.
 - URL для очереди ограничены Avito/Cian/Youla доменами; внутренние адреса и произвольные сайты отклоняются.
 - Репозиторий пока не подключён к webhook или локальному Worker. Это фундамент для следующего шага; существующая in-memory очередь и production не менялись.
+
+
+- CI на head `6cf55ccb10b6f8616a55d8e5d568b2199f4ad281`: **119 passed**, 3 известных базовых ошибки (2 старых mock expectations Avito Worker, 1 нормализация адреса Cian); syntax compilation всех модулей прошла.
