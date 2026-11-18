@@ -8,6 +8,7 @@ from bs4 import BeautifulSoup
 
 from avito_parser_playwright import fetch_avito_page
 from youla_parser import get_district_by_address
+from address_utils import normalize_street_name
 from listing_format import filter_characteristics
 
 # ============================================================
@@ -471,9 +472,7 @@ def parse_avito(url):
         html
     )
 
-    address = extract_address(
-        html
-    )
+    address = normalize_street_name(extract_address(html))
     district = get_district_by_address(address) if address else ""
     latitude, longitude = extract_coordinates(
         html
