@@ -28,6 +28,7 @@ except ValueError as exc:
 WORKER_SECRET = os.getenv("LOCAL_SERVER_SECRET", "").strip()
 POLL_SECONDS = max(1, int(os.getenv("AVITO_WORKER_POLL_SECONDS", "10")))
 MAX_PHOTOS = 10
+TEAM_QUEUE_MODE = os.getenv("TEAM_BOT_QUEUE_ENABLED", "false").strip().lower() in {"1", "true", "yes", "on"}
 
 LOG_DIR = Path(__file__).resolve().parent / "logs"
 LOG_DIR.mkdir(parents=True, exist_ok=True)
@@ -204,7 +205,7 @@ def parse_avito_listing(url):
 
 def process_job(job):
     job_id = job["id"]
-    job_url = job["url"]
+    job_url = job.get("source_url") or job["url"]
     host = _host(job_url)
 
     print(f"[Avito Worker] ЗАДАЧА ПОЛУЧЕНА: id={job_id} host={host} url={job_url}", flush=True)
@@ -230,7 +231,7 @@ def process_job(job):
         len(result.get("photos") or []),
         result.get("diagnostic_only", False),
     )
-    complete_path = f"/worker/complete/{job_id}"
+    complete_path = f"/team-worker/complete/{job_id}" if TEAM_QUEUE_MODE else f"/worker/complete/{job_id}"
     print(
         f"[Avito Worker] ОТПРАВКА НА RENDER: POST {complete_path} "
         f"(фото={len(result.get('photos') or [])})",
@@ -252,10 +253,12 @@ def main():
 
     print(f"Local listing worker started. Render: {RENDER_URL}")
     print(f"Polling interval: {POLL_SECONDS}s")
+    print(f"Queue mode: {'PostgreSQL team queue' if TEAM_QUEUE_MODE else 'legacy in-memory queue'}")
 
     while True:
         try:
-            data = post("/worker/claim")
+            claim_path = "/team-worker/claim" if TEAM_QUEUE_MODE else "/worker/claim"
+            data = post(claim_path)
             job = data.get("job")
             if not job:
                 time.sleep(POLL_SECONDS)
@@ -267,7 +270,7 @@ def main():
                 transfer_logger.exception("JOB_FAILED id=%s url=%s", job.get("id"), job.get("url"))
                 try:
                     post(
-                        f"/worker/fail/{job['id']}",
+                        f"/team-worker/fail/{job['id']}" if TEAM_QUEUE_MODE else f"/worker/fail/{job['id']}",
                         {"error": str(exc)},
                     )
                 except Exception:
