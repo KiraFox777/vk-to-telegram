@@ -27,6 +27,11 @@ def queue_enabled() -> bool:
 
 
 def _worker_identity() -> str:
+    supplied = request.headers.get("X-Worker-ID", "").strip()
+    if supplied and len(supplied) <= 128 and all(
+        character.isalnum() or character in "-_." for character in supplied
+    ):
+        return supplied
     return os.getenv("TEAM_BOT_WORKER_ID", "local-listing-worker").strip()
 
 
