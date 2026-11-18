@@ -72,3 +72,13 @@ def test_role_and_access_commands_call_access_layer(monkeypatch):
 def test_help_available_to_regular_user():
     actor = {"id": 7, "role": "user", "is_active": True}
     assert "/team add" in team_commands.execute_team_command(actor, "/team help")
+
+
+def test_database_outage_returns_safe_message(monkeypatch):
+    def unavailable(**kwargs):
+        raise RuntimeError("database credentials must not be exposed")
+    monkeypatch.setattr(team_commands, "list_users", unavailable)
+    actor = {"id": 1, "role": "admin", "is_active": True}
+    result = team_commands.execute_team_command(actor, "/team users")
+    assert result == "Сервис управления временно недоступен. Повторите попытку позже."
+    assert "credentials" not in result
