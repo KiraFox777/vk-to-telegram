@@ -107,6 +107,44 @@ def send_message(peer_id: str | int, text: str, *, keyboard=None, attachments=No
     return body.get("response")
 
 
+def answer_message_event(event_id: str, user_id: str | int, peer_id: str | int, text: str):
+    """Acknowledge a VK callback button press with a snackbar notification."""
+    token = _token()
+    if not token:
+        raise RuntimeError("VK_ACCESS_TOKEN or VK_TOKEN is not configured")
+    event = str(event_id or "").strip()
+    user = str(user_id or "").strip()
+    peer = str(peer_id or "").strip()
+    if not event or not user.isdigit() or not peer.isdigit() or int(user) <= 0 or int(peer) <= 0:
+        raise ValueError("VK callback identifiers are invalid")
+    payload = {
+        "event_id": event,
+        "user_id": int(user),
+        "peer_id": int(peer),
+        "event_data": json.dumps(
+            {"type": "show_snackbar", "text": str(text)[:90]},
+            ensure_ascii=False,
+            separators=(",", ":"),
+        ),
+        "access_token": token,
+        "v": VK_API_VERSION,
+    }
+    try:
+        response = requests.post(
+            "https://api.vk.com/method/messages.sendMessageEventAnswer",
+            data=payload,
+            timeout=20,
+        )
+        response.raise_for_status()
+        body = response.json()
+    except Exception as exc:
+        raise VKDeliveryError("VK callback acknowledgement could not be confirmed") from exc
+    if not isinstance(body, dict) or body.get("error"):
+        error = body.get("error", {}) if isinstance(body, dict) else {}
+        raise VKDeliveryError(str(error.get("error_msg") or "VK callback acknowledgement failed"))
+    return body.get("response")
+
+
 
 def upload_message_photos(peer_id: str | int, photos: list[bytes]) -> list[str]:
     """Upload photos to VK messages and return attachment identifiers."""
