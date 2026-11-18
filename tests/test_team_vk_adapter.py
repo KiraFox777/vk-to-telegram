@@ -137,3 +137,29 @@ def test_upload_message_photos_uses_vk_upload_and_save_flow(monkeypatch):
     assert calls[0][0] == "get"
     assert calls[1][0] == "post"
     assert calls[2][1].endswith("/photos.saveMessagesPhoto")
+
+
+def test_answer_message_event_uses_vk_callback_api(monkeypatch):
+    monkeypatch.setenv("VK_ACCESS_TOKEN", "test-token")
+    captured = {}
+
+    class Response:
+        def raise_for_status(self):
+            return None
+        def json(self):
+            return {"response": 1}
+
+    def fake_post(url, *, data, timeout):
+        captured.update(url=url, data=data, timeout=timeout)
+        return Response()
+
+    monkeypatch.setattr(vk.requests, "post", fake_post)
+    assert vk.answer_message_event("event-1", 123, 123, "Профиль") == 1
+    assert captured["url"].endswith("/messages.sendMessageEventAnswer")
+    assert captured["data"]["event_id"] == "event-1"
+    assert captured["data"]["user_id"] == 123
+    assert captured["data"]["peer_id"] == 123
+    assert json.loads(captured["data"]["event_data"]) == {
+        "type": "show_snackbar",
+        "text": "Профиль",
+    }
