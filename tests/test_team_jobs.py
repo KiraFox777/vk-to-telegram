@@ -289,3 +289,18 @@ def test_enqueue_requires_https_and_standard_port(url):
             destination_peer_id=123,
             source_url=url,
         )
+
+
+
+def test_sending_transition_does_not_persist_photo_bytes():
+    cursor = FakeCursor(row=(1,))
+    team_jobs.mark_job_sending(
+        "job-1",
+        {"title": "Квартира", "photos": ["c2VjcmV0LWJ5dGVz", "bW9yZS1ieXRlcw=="]},
+        worker_id="worker-a",
+        connection=FakeDatabase(cursor),
+    )
+    persisted = cursor.params[0]
+    assert "secret-bytes" not in persisted
+    assert "more-bytes" not in persisted
+    assert '"photos_count": 2' in persisted
