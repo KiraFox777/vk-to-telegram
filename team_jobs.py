@@ -139,7 +139,8 @@ def claim_next_job(*, worker_id: str, lease_seconds: int = 180, connection=None)
                     UPDATE jobs
                     SET status = 'unknown',
                         error = COALESCE(error, 'Delivery result unknown after worker lease expired'),
-                        lease_until = NULL, lease_owner = NULL, updated_at = NOW()
+                        lease_until = NULL, lease_owner = NULL,
+                        completed_at = NOW(), updated_at = NOW()
                     WHERE status = 'sending' AND lease_until <= NOW()
                     """
                 )
@@ -334,7 +335,8 @@ def mark_job_unknown(job_id: str, error: str, *, worker_id: str, connection=None
                     """
                     UPDATE jobs
                     SET status = 'unknown', error = %s,
-                        lease_until = NULL, lease_owner = NULL, updated_at = NOW()
+                        lease_until = NULL, lease_owner = NULL,
+                        completed_at = NOW(), updated_at = NOW()
                     WHERE id = %s AND status = 'sending' AND lease_owner = %s
                     RETURNING id
                     """,
