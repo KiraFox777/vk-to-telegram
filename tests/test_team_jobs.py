@@ -1,0 +1,202 @@
+from contextlib import nullcontext
+from uuid import UUID
+
+import pytest
+
+import team_jobs
+
+
+class FakeCursor:
+    def __init__(self, row=None, rowcount=0):
+        self.row = row
+        self.rowcount = rowcount
+        self.query = ""
+        self.params = None
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *args):
+        return False
+
+    def execute(self, query, params=()):
+        self.query = " ".join(query.split())
+        self.params = params
+
+    def fetchone(self):
+        return self.row
+
+
+class FakeDatabase:
+    def __init__(self, cursor):
+        self._cursor = cursor
+        self.transaction = nullcontext
+        self.closed = False
+
+    def cursor(self):
+        return self._cursor
+
+    def close(self):
+        self.closed = True
+
+
+def test_enqueue_validates_all_inputs_before_connecting():
+    with pytest.raises(ValueError, match="positive numeric"):
+        team_jobs.enqueue_job(
+            user_id=1,
+            source_platform="telegram",
+            sender_platform_user_id=0,
+            destination_platform="telegram",
+            destination_peer_id=123,
+            source_url="https://www.avito.ru/item/1",
+        )
+
+    with pytest.raises(ValueError, match="HTTP"):
+        team_jobs.enqueue_job(
+            user_id=1,
+            source_platform="telegram",
+            sender_platform_user_id=123,
+            destination_platform="telegram",
+            destination_peer_id=123,
+            source_url="javascript:alert(1)",
+        )
+
+
+def test_enqueue_returns_new_job_id():
+    expected = UUID("12345678-1234-5678-1234-567812345678")
+    cursor = FakeCursor(row=(expected,))
+    db = FakeDatabase(cursor)
+
+    job_id = team_jobs.enqueue_job(
+        user_id=5,
+        source_platform="telegram",
+        sender_platform_user_id=123456,
+        destination_platform="telegram",
+        destination_peer_id=123456,
+        original_message_id=77,
+        external_event_key="tg-update-77",
+        source_url="https://www.avito.ru/item/1",
+        source="avito",
+        connection=db,
+    )
+
+    assert job_id == str(expected)
+    assert cursor.query.startswith("INSERT INTO jobs")
+    assert "ON CONFLICT (source_platform, external_event_key)" in cursor.query
+    assert cursor.params[2:6] == ("telegram", "123456", "telegram", "123456")
+    assert db.closed is False
+
+
+def test_enqueue_duplicate_event_returns_existing_job_id():
+    expected = UUID("12345678-1234-5678-1234-567812345678")
+
+    class DuplicateCursor(FakeCursor):
+        def __init__(self):
+            super().__init__(row=None)
+            self.calls = 0
+
+        def execute(self, query, params=()):
+            super().execute(query, params)
+            self.calls += 1
+            if self.calls == 2:
+                self.row = (expected,)
+
+    cursor = DuplicateCursor()
+    job_id = team_jobs.enqueue_job(
+        user_id=5,
+        source_platform="vk",
+        sender_platform_user_id=7654321,
+        destination_platform="vk",
+        destination_peer_id=7654321,
+        external_event_key="vk-event-abc",
+        source_url="https://www.cian.ru/rent/flat/1/",
+        source="cian",
+        connection=FakeDatabase(cursor),
+    )
+
+    assert job_id == str(expected)
+    assert cursor.calls == 2
+    assert cursor.query.startswith("SELECT id FROM jobs")
+
+
+def test_claim_uses_atomic_skip_locked_and_assigns_worker_lease():
+    expected = UUID("12345678-1234-5678-1234-567812345678")
+    row = (
+        expected, 5, "vk", "7654321", "vk", "7654321", "55",
+        "vk-event-55", "https://www.cian.ru/rent/flat/1/", "cian",
+        "processing", 1, None, "worker-a",
+    )
+    cursor = FakeCursor(row=row)
+    job = team_jobs.claim_next_job(
+        worker_id="worker-a",
+        lease_seconds=240,
+        connection=FakeDatabase(cursor),
+    )
+
+    assert "FOR UPDATE SKIP LOCKED" in cursor.query
+    assert "lease_owner = %s" in cursor.query
+    assert cursor.params == (240, "worker-a")
+    assert job["id"] == str(expected)
+    assert job["destination_platform"] == "vk"
+    assert job["lease_owner"] == "worker-a"
+
+
+def test_claim_requires_worker_identity():
+    with pytest.raises(ValueError, match="worker_id"):
+        team_jobs.claim_next_job(worker_id="")
+
+
+def test_sending_transition_requires_current_unexpired_lease():
+    cursor = FakeCursor(row=(1,))
+    assert team_jobs.mark_job_sending(
+        "job-1", {"title": "Квартира"}, worker_id="worker-a",
+        connection=FakeDatabase(cursor),
+    )
+    assert "lease_owner = %s AND lease_until > NOW()" in cursor.query
+    assert cursor.params[0] == '{"title": "Квартира"}'
+    assert cursor.params[-1] == "worker-a"
+
+
+def test_completion_is_owned_by_the_worker_and_clears_lease():
+    cursor = FakeCursor(row=(1,))
+    assert team_jobs.complete_job(
+        "job-1", worker_id="worker-a", connection=FakeDatabase(cursor)
+    )
+    assert "status = 'sending' AND lease_owner = %s" in cursor.query
+    assert "lease_owner = NULL" in cursor.query
+
+
+def test_unknown_delivery_is_terminal_and_never_retried_automatically():
+    cursor = FakeCursor(row=(1,))
+    assert team_jobs.mark_job_unknown(
+        "job-1", "timeout", worker_id="worker-a",
+        connection=FakeDatabase(cursor),
+    )
+    assert "status = 'sending' AND lease_owner = %s" in cursor.query
+    assert "status = 'unknown'" in cursor.query
+
+
+def test_retry_is_limited_to_processing_jobs_owned_by_worker():
+    cursor = FakeCursor(row=("pending",))
+    status = team_jobs.retry_job(
+        "job-1", "browser crashed", worker_id="worker-a",
+        max_attempts=3, connection=FakeDatabase(cursor),
+    )
+    assert status == "pending"
+    assert "status = 'processing' AND lease_owner = %s" in cursor.query
+    assert "status = CASE WHEN attempts >= %s" in cursor.query
+
+
+def test_fail_sending_requires_confirmed_delivery_rejection():
+    cursor = FakeCursor(row=None)
+    team_jobs.fail_job(
+        "job-1", "VK explicitly rejected", worker_id="worker-a",
+        delivery_rejected=True, connection=FakeDatabase(cursor),
+    )
+    assert "status IN ('pending', 'processing', 'sending')" in cursor.query
+
+    team_jobs.fail_job(
+        "job-2", "parser failed", worker_id="worker-a",
+        connection=FakeDatabase(cursor),
+    )
+    assert "status IN ('processing')" in cursor.query
