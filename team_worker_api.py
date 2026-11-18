@@ -1,6 +1,8 @@
 """Optional PostgreSQL worker API for the internal team queue."""
 from __future__ import annotations
 
+import base64
+import json
 import os
 import requests
 from flask import Blueprint, jsonify, request
@@ -9,7 +11,10 @@ from team_jobs import (
     claim_next_job, complete_job, get_job, mark_job_sending,
     mark_job_unknown, retry_job,
 )
-from team_vk_adapter import send_message as send_vk_message
+from team_vk_adapter import (
+    send_message as send_vk_message,
+    upload_message_photos as upload_vk_message_photos,
+)
 
 team_worker_api = Blueprint("team_worker_api", __name__)
 
@@ -64,15 +69,50 @@ def _deliver(job: dict, result: dict):
     text = _format_listing(result)
     destination = job["destination_platform"]
     peer_id = job["destination_peer_id"]
+    photos = []
+    for encoded in (result.get("photos") or [])[:10]:
+        try:
+            decoded = base64.b64decode(encoded, validate=True)
+        except (ValueError, TypeError) as exc:
+            raise ValueError("Worker returned an invalid base64 photo") from exc
+        if decoded:
+            photos.append(decoded)
+
     if destination == "telegram":
         token = os.getenv("TG_BOT_TOKEN", "").strip()
         if not token:
             raise RuntimeError("TG_BOT_TOKEN is not configured")
-        response = requests.post(
-            f"https://api.telegram.org/bot{token}/sendMessage",
-            json={"chat_id": peer_id, "text": text},
-            timeout=45,
-        )
+        api = f"https://api.telegram.org/bot{token}"
+        if len(photos) == 1:
+            response = requests.post(
+                f"{api}/sendPhoto",
+                data={"chat_id": peer_id, "caption": text[:1024]},
+                files={"photo": ("listing.jpg", photos[0], "image/jpeg")},
+                timeout=90,
+            )
+        elif len(photos) > 1:
+            media = []
+            files = []
+            for index, photo in enumerate(photos):
+                key = f"photo{index}"
+                media.append({
+                    "type": "photo",
+                    "media": f"attach://{key}",
+                    **({"caption": text[:1024]} if index == 0 else {}),
+                })
+                files.append((key, (f"listing_{index}.jpg", photo, "image/jpeg")))
+            response = requests.post(
+                f"{api}/sendMediaGroup",
+                data={"chat_id": peer_id, "media": json.dumps(media, ensure_ascii=False)},
+                files=files,
+                timeout=120,
+            )
+        else:
+            response = requests.post(
+                f"{api}/sendMessage",
+                json={"chat_id": peer_id, "text": text},
+                timeout=45,
+            )
         try:
             body = response.json()
         except ValueError:
@@ -81,7 +121,8 @@ def _deliver(job: dict, result: dict):
             raise RuntimeError(f"Telegram delivery was not confirmed (HTTP {response.status_code})")
         return
     if destination == "vk":
-        send_vk_message(peer_id, text)
+        attachments = upload_vk_message_photos(peer_id, photos) if photos else []
+        send_vk_message(peer_id, text, attachments=attachments)
         return
     raise ValueError("Unsupported destination platform")
 
