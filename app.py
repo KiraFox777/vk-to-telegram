@@ -765,7 +765,7 @@ def vk_callback():
     # Private VK messages enter the optional shared team queue.
     # Public wall_post_new remains on its existing path below.
     # --------------------------------------------------------
-    if data.get("type") == "message_event" and queue_enabled():
+    if data.get("type") == "message_event" and (queue_enabled() or team_auth_enabled()):
         if not team_auth_enabled():
             app.logger.error("TEAM_QUEUE_BLOCKED: VK callbacks require TEAM_BOT_AUTH_ENABLED")
             return "ok"
@@ -799,7 +799,7 @@ def vk_callback():
                 )
             elif action == "help":
                 answer_vk_message_event(event_id, user_id, peer_id, "Помощь")
-                _send_team_vk_menu(peer_id, actor, intro="Чтобы разобрать объявление, отправьте ссылку Avito или Циан.")
+                _send_team_vk_menu(peer_id, actor, intro="Чтобы разобрать объявление, отправьте ссылку Avito, Циан или Youla.")
             else:
                 answer_vk_message_event(event_id, user_id, peer_id, "Действие не поддерживается")
                 _send_team_vk_menu(peer_id, actor)
@@ -1087,12 +1087,7 @@ def telegram_webhook():
             # YOULA
             # ==================================================
 
-            if (
-                resolved_url
-                and
-                "youla.ru"
-                in resolved_url.lower()
-            ):
+            if resolved_url and _is_youla_host(resolved_url):
 
                 print(
                     "========== YOULA =========="
