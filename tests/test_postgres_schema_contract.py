@@ -10,9 +10,6 @@ ROOT = Path(__file__).resolve().parents[1]
 SCHEMA = (ROOT / "migrations" / "001_initial_team_bot_schema.sql").read_text(
     encoding="utf-8"
 )
-NORMALIZED_SCHEMA = " ".join(SCHEMA.lower().split())
-
-
 def _table_body(table_name):
     marker = f"create table if not exists {table_name.lower()}"
     start = SCHEMA.lower().index(marker)
