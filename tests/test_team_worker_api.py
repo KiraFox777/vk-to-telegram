@@ -113,3 +113,19 @@ def test_renew_requires_authorization(client, monkeypatch):
     monkeypatch.setattr(api, "_authorized", lambda: False)
     response = client.post("/team-worker/renew/job-42")
     assert response.status_code == 401
+
+
+
+def test_worker_identity_uses_valid_per_process_header(client):
+    with client.application.test_request_context(
+        headers={"X-Worker-ID": "worker-instance-123"}
+    ):
+        assert api._worker_identity() == "worker-instance-123"
+
+
+def test_worker_identity_ignores_invalid_header(client, monkeypatch):
+    monkeypatch.setenv("TEAM_BOT_WORKER_ID", "configured-worker")
+    with client.application.test_request_context(
+        headers={"X-Worker-ID": "bad worker id"}
+    ):
+        assert api._worker_identity() == "configured-worker"
