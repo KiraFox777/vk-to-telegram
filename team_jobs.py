@@ -224,7 +224,11 @@ def mark_job_sending(
 ) -> bool:
     worker = _worker_id(worker_id)
     lease = max(30, min(int(lease_seconds), 900))
-    encoded = json.dumps(result or {}, ensure_ascii=False)
+    safe_result = dict(result or {})
+    photos = safe_result.pop("photos", None)
+    if isinstance(photos, list):
+        safe_result["photos_count"] = len(photos)
+    encoded = json.dumps(safe_result, ensure_ascii=False)
 
     def operation(db):
         with db.transaction():
