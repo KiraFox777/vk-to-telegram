@@ -207,3 +207,5 @@
 - Роль существующей учётной записи сохраняется, если новая роль не указана явно.
 - Добавлены проверки конфликтующих привязок и тесты защиты последнего активного Admin/Moderator.
 - Изменения находятся только в feature-ветке `feature/postgres-foundation`, PR #35; production не менялся.
+
+- CI: на head `89ba37c` получено 73 passed; 3 старых базовых ошибки остаются (2 Avito Worker mock expectations и 1 Cian address prefix). Compile step переведён на `if: always()` и расширен на `database.py`/ `team_access.py`, чтобы синтаксис новых модулей проверялся независимо от pytest.
