@@ -116,7 +116,8 @@ def test_renew_requires_authorization(client, monkeypatch):
 
 
 
-def test_worker_identity_uses_valid_per_process_header(client):
+def test_worker_identity_uses_valid_per_process_header(client, monkeypatch):
+    monkeypatch.undo()
     with client.application.test_request_context(
         headers={"X-Worker-ID": "worker-instance-123"}
     ):
@@ -124,6 +125,7 @@ def test_worker_identity_uses_valid_per_process_header(client):
 
 
 def test_worker_identity_ignores_invalid_header(client, monkeypatch):
+    monkeypatch.undo()
     monkeypatch.setenv("TEAM_BOT_WORKER_ID", "configured-worker")
     with client.application.test_request_context(
         headers={"X-Worker-ID": "bad worker id"}
