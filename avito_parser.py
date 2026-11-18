@@ -516,9 +516,6 @@ def parse_avito(url):
                 cropped
             )
 
-            print(
-                f"Фото {index + 1}: OK"
-            )
 
         except Exception as e:
 
