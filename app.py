@@ -632,7 +632,7 @@ def vk_callback():
     # Проверка секретного ключа
     # --------------------------------------------------------
 
-    if data.get("secret") != VK_SECRET:
+    if not VK_SECRET or data.get("secret") != VK_SECRET:
         return "invalid"
 
     # --------------------------------------------------------
@@ -656,10 +656,14 @@ def vk_callback():
             if not (_is_avito_host(resolved_url) or _is_cian_host(resolved_url)):
                 send_vk_message(message.get("peer_id"), "Пока поддерживаются ссылки Avito и Циан.")
                 return "ok"
-            event_key = str(
-                data.get("event_id")
-                or f"message:{message.get('from_id')}:{message.get('id') or message.get('date')}:{original_url}"
-            )
+            vk_event_id = data.get("event_id")
+            vk_message_id = message.get("id") or message.get("conversation_message_id")
+            if vk_event_id:
+                event_key = str(vk_event_id)
+            elif vk_message_id:
+                event_key = f"message:{message.get('from_id')}:{vk_message_id}"
+            else:
+                raise ValueError("VK event does not contain a stable event/message ID")
             job_id = enqueue_for_user(
                 user=actor,
                 platform="vk",
