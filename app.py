@@ -653,7 +653,7 @@ def vk_callback():
             original_url = match.group(0).rstrip(".,!?)]}>")
             resolved_url = resolve_url(original_url)
             if not (_is_avito_host(resolved_url) or _is_cian_host(resolved_url)):
-                send_vk_message(message.get("peer_id"), "Пока поддерживаются ссылки Avito и Цian.")
+                send_vk_message(message.get("peer_id"), "Пока поддерживаются ссылки Avito и Циан.")
                 return "ok"
             event_key = str(
                 data.get("event_id")
