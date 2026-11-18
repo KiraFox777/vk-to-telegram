@@ -31,6 +31,9 @@ def _help() -> str:
         "/team role <внутренний_ID> <роль> — изменить роль\n"
         "/team disable <внутренний_ID> — отключить доступ\n"
         "/team enable <внутренний_ID> — включить доступ\n\n"
+        "/team unknown [количество] — список неопределённых доставок\\n"
+        "/team resolve <job_UUID> delivered|not_delivered — сверить доставку\\n"
+        "Перед сверкой проверь целевой чат. Команда не запускает повторную отправку.\\n"
         "Admin и Moderator имеют одинаковые права управления."
     )
 
@@ -122,14 +125,14 @@ def execute_team_command(actor: dict, text: str) -> str:
                 stamp = job.get("updated_at") or job.get("created_at")
                 when = stamp.strftime("%d.%m.%Y %H:%M") if hasattr(stamp, "strftime") else str(stamp or "время неизвестно")
                 lines.append(
-                    f"UUID: {job['id']}\\n"
-                    f"Кому: {job['destination_platform']}:{job['destination_peer_id']}\\n"
-                    f"Ссылка: {job['source_url']}\\n"
-                    f"Обновлено: {when}\\n"
+                    f"UUID: {job['id']}\n"
+                    f"Кому: {job['destination_platform']}:{job['destination_peer_id']}\n"
+                    f"Ссылка: {job['source_url']}\n"
+                    f"Обновлено: {when}\n"
                     f"Причина: {str(job.get('error') or 'неизвестна')[:180]}"
                 )
             lines.append("После проверки: /team resolve UUID delivered или /team resolve UUID not_delivered.")
-            return "\\n\\n".join(lines)
+            return "\n\n".join(lines)
 
         if command == "resolve" and len(args) == 3:
             job_id, decision = args[1], args[2].lower()
