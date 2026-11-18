@@ -17,6 +17,7 @@ from vk_database import send_database_prepare_message, is_vkdb_callback, handle_
 from team_access import NotAuthorized
 from team_commands import is_team_command, execute_team_command
 from team_events import claim_incoming_event, finish_incoming_event
+from listing_history import get_previous_success, record_successful_processing, format_previous_notice
 from team_ingress import (
     team_auth_enabled, authorize_telegram_update, authorize_vk_update,
 )
@@ -849,6 +850,14 @@ def vk_callback():
                 if not event_claimed:
                     app.logger.info("Duplicate VK Youla event ignored: %s", event_key)
                     return "ok"
+                previous = None
+                try:
+                    previous = get_previous_success(resolved_url)
+                except Exception:
+                    app.logger.exception("Could not read previous Youla processing history")
+                notice = format_previous_notice(previous)
+                if notice:
+                    send_vk_message(peer_id, notice)
                 try:
                     youla_data, youla_answer, _owner_phone = _prepare_youla_listing(resolved_url)
                 except Exception:
@@ -860,6 +869,10 @@ def vk_callback():
                     finish_incoming_event("vk", event_key, "unknown")
                     raise
                 finish_incoming_event("vk", event_key, "done")
+                try:
+                    record_successful_processing(resolved_url)
+                except Exception:
+                    app.logger.exception("Could not record successful VK Youla processing")
                 app.logger.info("VK Youla parsed and delivered server-side")
                 return "ok"
             if not (_is_avito_host(resolved_url) or _is_cian_host(resolved_url)):
@@ -880,6 +893,14 @@ def vk_callback():
                 event_key = f"message:{message.get('from_id')}:{vk_message_id}"
             else:
                 raise ValueError("VK event does not contain a stable event/message ID")
+            try:
+                previous = get_previous_success(resolved_url)
+            except Exception:
+                previous = None
+                app.logger.exception("Could not read previous VK listing history")
+            notice = format_previous_notice(previous)
+            if notice:
+                send_vk_message(peer_id, notice)
             job_id = enqueue_for_user(
                 user=actor,
                 platform="vk",
@@ -1143,6 +1164,23 @@ def telegram_webhook():
                         app.logger.info("Duplicate Telegram Youla event ignored: %s", event_key)
                         return jsonify({"ok": True})
 
+                previous = None
+                if team_auth_enabled():
+                    try:
+                        previous = get_previous_success(resolved_url)
+                    except Exception:
+                        app.logger.exception("Could not read previous Telegram Youla history")
+                notice = format_previous_notice(previous)
+                if notice:
+                    try:
+                        requests.post(
+                            f"https://api.telegram.org/bot{TG_BOT_TOKEN}/sendMessage",
+                            json={"chat_id": chat_id, "text": notice},
+                            timeout=30,
+                        )
+                    except Exception:
+                        app.logger.exception("Could not send previous-listing notice")
+
                 try:
 
                     # -------------------------------------------------
@@ -1277,6 +1315,11 @@ def telegram_webhook():
                     if r.ok and telegram_result.get("ok"):
                         if event_claimed:
                             finish_incoming_event("telegram", event_key, "done")
+                        if team_auth_enabled():
+                            try:
+                                record_successful_processing(resolved_url)
+                            except Exception:
+                                app.logger.exception("Could not record successful Telegram Youla processing")
                         try:
                             prepare_response = send_prepare_message(
                                 TG_BOT_TOKEN, chat_id, youla_data
@@ -1353,6 +1396,18 @@ def telegram_webhook():
 
                 try:
                     if queue_enabled():
+                        try:
+                            previous = get_previous_success(resolved_url)
+                        except Exception:
+                            previous = None
+                            app.logger.exception("Could not read previous Telegram Cian history")
+                        notice = format_previous_notice(previous)
+                        if notice:
+                            requests.post(
+                                f"https://api.telegram.org/bot{TG_BOT_TOKEN}/sendMessage",
+                                json={"chat_id": chat_id, "text": notice},
+                                timeout=30,
+                            )
                         sender_id = (message.get("from") or {}).get("id")
                         event_key = str(data.get("update_id") or f"message:{message.get('message_id')}")
                         job_id = enqueue_for_user(
@@ -1423,6 +1478,18 @@ def telegram_webhook():
 
                 try:
                     if queue_enabled():
+                        try:
+                            previous = get_previous_success(resolved_url)
+                        except Exception:
+                            previous = None
+                            app.logger.exception("Could not read previous Telegram Avito history")
+                        notice = format_previous_notice(previous)
+                        if notice:
+                            requests.post(
+                                f"https://api.telegram.org/bot{TG_BOT_TOKEN}/sendMessage",
+                                json={"chat_id": chat_id, "text": notice},
+                                timeout=30,
+                            )
                         sender_id = (message.get("from") or {}).get("id")
                         event_key = str(data.get("update_id") or f"message:{message.get('message_id')}")
                         job_id = enqueue_for_user(
