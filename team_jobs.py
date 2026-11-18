@@ -257,7 +257,7 @@ def fail_job(
 ) -> bool:
     """Mark a definitive failure; sending jobs require confirmed external rejection."""
     worker = _worker_id(worker_id)
-    allowed_statuses = "('pending', 'processing', 'sending')" if delivery_rejected else "('pending', 'processing')"
+    allowed_statuses = "('pending', 'processing', 'sending')" if delivery_rejected else "('processing')"
 
     def operation(db):
         with db.transaction():
