@@ -82,3 +82,46 @@ def test_database_outage_returns_safe_message(monkeypatch):
     result = team_commands.execute_team_command(actor, "/team users")
     assert result == "Сервис управления временно недоступен. Повторите попытку позже."
     assert "credentials" not in result
+
+
+def test_regular_user_cannot_inspect_unknown_deliveries(monkeypatch):
+    monkeypatch.setattr(
+        team_commands, "list_unknown_jobs",
+        lambda **kwargs: (_ for _ in ()).throw(AssertionError("must not inspect jobs")),
+    )
+    actor = {"id": 7, "role": "user", "is_active": True}
+    assert "Недостаточно прав" in team_commands.execute_team_command(actor, "/team unknown")
+
+
+def test_privileged_user_can_list_unknown_deliveries(monkeypatch):
+    monkeypatch.setattr(team_commands, "list_unknown_jobs", lambda **kwargs: [{
+        "id": "job-uuid", "destination_platform": "telegram",
+        "destination_peer_id": "123", "source_url": "https://www.avito.ru/item/1",
+        "updated_at": None, "created_at": None, "error": "timeout",
+    }])
+    actor = {"id": 1, "role": "moderator", "is_active": True}
+    result = team_commands.execute_team_command(actor, "/team unknown")
+    assert "job-uuid" in result
+    assert "timeout" in result
+    assert "not_delivered" in result
+
+
+def test_resolve_delivered_updates_history_without_resending(monkeypatch):
+    calls = []
+    monkeypatch.setattr(team_commands, "get_job", lambda job_id: {"source_url": "https://www.avito.ru/item/1"})
+    monkeypatch.setattr(team_commands, "resolve_unknown_job", lambda *a, **k: calls.append((a, k)) or True)
+    monkeypatch.setattr(team_commands, "record_successful_processing", lambda *a: calls.append(("history", a)))
+    actor = {"id": 1, "role": "admin", "is_active": True}
+    result = team_commands.execute_team_command(actor, "/team resolve 12345678-1234-5678-1234-123456789abc delivered")
+    assert "доставленная" in result
+    assert calls[0][1]["decision"] == "delivered"
+    assert calls[1][0] == "history"
+
+
+def test_resolve_not_delivered_requires_new_user_message(monkeypatch):
+    calls = []
+    monkeypatch.setattr(team_commands, "resolve_unknown_job", lambda *a, **k: calls.append((a, k)) or True)
+    actor = {"id": 1, "role": "moderator", "is_active": True}
+    result = team_commands.execute_team_command(actor, "/team resolve 12345678-1234-5678-1234-123456789abc not_delivered")
+    assert "отправь исходную ссылку" in result
+    assert calls[0][1]["decision"] == "not_delivered"
