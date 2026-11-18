@@ -301,6 +301,6 @@ def test_sending_transition_does_not_persist_photo_bytes():
         connection=FakeDatabase(cursor),
     )
     persisted = cursor.params[0]
-    assert "secret-bytes" not in persisted
-    assert "more-bytes" not in persisted
+    assert "c2VjcmV0LWJ5dGVz" not in persisted
+    assert "bW9yZS1ieXRlcw==" not in persisted
     assert '"photos_count": 2' in persisted
