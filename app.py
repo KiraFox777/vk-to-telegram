@@ -16,6 +16,7 @@ from vk_workflow import send_prepare_message, is_vk_callback, handle_vk_callback
 from vk_database import send_database_prepare_message, is_vkdb_callback, handle_vkdb_callback, handle_vkdb_message
 from team_access import NotAuthorized
 from team_commands import is_team_command, execute_team_command
+from team_events import claim_incoming_event, finish_incoming_event
 from team_ingress import (
     team_auth_enabled, authorize_telegram_update, authorize_vk_update,
 )
@@ -834,17 +835,30 @@ def vk_callback():
             resolved_url = resolve_url(original_url)
             peer_id = message.get("peer_id")
             if _is_youla_host(resolved_url):
+                vk_event_id = data.get("event_id")
+                vk_message_id = message.get("id") or message.get("conversation_message_id")
+                event_key = (
+                    str(vk_event_id) if vk_event_id
+                    else f"message:{message.get('from_id')}:{vk_message_id}"
+                )
+                event_claimed = claim_incoming_event(
+                    "vk", event_key, message.get("from_id")
+                )
+                if not event_claimed:
+                    app.logger.info("Duplicate VK Youla event ignored: %s", event_key)
+                    return "ok"
                 try:
                     youla_data, youla_answer, _owner_phone = _prepare_youla_listing(resolved_url)
-                    _send_youla_to_vk(peer_id, youla_data, youla_answer, actor)
-                    app.logger.info("VK Youla parsed and delivered server-side")
                 except Exception:
-                    app.logger.exception("VK Youla processing failed")
-                    send_vk_message(
-                        peer_id,
-                        "Не удалось обработать объявление Youla. Попробуйте отправить ссылку ещё раз.",
-                        keyboard=_team_vk_keyboard(actor),
-                    )
+                    finish_incoming_event("vk", event_key, "error")
+                    raise
+                try:
+                    _send_youla_to_vk(peer_id, youla_data, youla_answer, actor)
+                except Exception:
+                    finish_incoming_event("vk", event_key, "unknown")
+                    raise
+                finish_incoming_event("vk", event_key, "done")
+                app.logger.info("VK Youla parsed and delivered server-side")
                 return "ok"
             if not (_is_avito_host(resolved_url) or _is_cian_host(resolved_url)):
                 send_vk_message(peer_id, "Поддерживаются ссылки Avito, Циан и Youla.")
@@ -1107,6 +1121,22 @@ def telegram_webhook():
                     "============================"
                 )
 
+                event_key = None
+                event_claimed = False
+                youla_stage = "parse"
+                if team_auth_enabled():
+                    event_key = str(
+                        data.get("update_id")
+                        or f"message:{message.get('message_id')}"
+                    )
+                    sender_id = (message.get("from") or {}).get("id")
+                    event_claimed = claim_incoming_event(
+                        "telegram", event_key, sender_id
+                    )
+                    if not event_claimed:
+                        app.logger.info("Duplicate Telegram Youla event ignored: %s", event_key)
+                        return jsonify({"ok": True})
+
                 try:
 
                     # -------------------------------------------------
@@ -1116,6 +1146,7 @@ def telegram_webhook():
                     youla_data, answer, owner_phone = _prepare_youla_listing(
                         resolved_url
                     )
+                    youla_stage = "delivery"
 
                     print(
                         "YOULA PHOTOS:",
@@ -1238,6 +1269,8 @@ def telegram_webhook():
                             pass
 
                     if r.ok and telegram_result.get("ok"):
+                        if event_claimed:
+                            finish_incoming_event("telegram", event_key, "done")
                         try:
                             prepare_response = send_prepare_message(
                                 TG_BOT_TOKEN, chat_id, youla_data
@@ -1265,6 +1298,8 @@ def telegram_webhook():
                             print("YOULA DATABASE PREPARE ERROR:", repr(database_error))
 
                     else:
+                        if event_claimed:
+                            finish_incoming_event("telegram", event_key, "unknown")
                         print(
                             "YOULA TELEGRAM SEND FAILED; VK BUTTON NOT SENT:",
                             r.status_code,
@@ -1272,6 +1307,15 @@ def telegram_webhook():
                         )
 
                 except Exception as e:
+                    if event_claimed:
+                        try:
+                            finish_incoming_event(
+                                "telegram",
+                                event_key,
+                                "error" if youla_stage == "parse" else "unknown",
+                            )
+                        except Exception:
+                            app.logger.exception("Could not persist Telegram Youla event outcome")
 
                     print(
                         "YOULA ERROR:",
