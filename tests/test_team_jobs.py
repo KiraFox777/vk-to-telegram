@@ -28,6 +28,9 @@ class FakeCursor:
     def fetchone(self):
         return self.row
 
+    def fetchall(self):
+        return getattr(self, "rows", [])
+
 
 class FakeDatabase:
     def __init__(self, cursor):
@@ -336,3 +339,59 @@ def test_expired_processing_lease_cannot_be_retried_or_failed_by_old_worker():
     )
     assert failed is False
     assert "lease_until > NOW()" in fail_cursor.query
+
+
+def test_list_unknown_jobs_returns_only_unknown_rows_with_limit():
+    from datetime import datetime, timezone
+    job_id = UUID("12345678-1234-5678-1234-123456789abc")
+    cursor = FakeCursor()
+    cursor.rows = [(
+        job_id, 5, "telegram", "123", "telegram", "123",
+        "https://www.avito.ru/item/1", "timeout",
+        datetime.now(timezone.utc), datetime.now(timezone.utc),
+    )]
+    jobs = team_jobs.list_unknown_jobs(limit=4, connection=FakeDatabase(cursor))
+    assert len(jobs) == 1
+    assert jobs[0]["id"] == str(job_id)
+    assert "WHERE status = 'unknown'" in cursor.query
+    assert cursor.params == (4,)
+
+
+def test_resolve_unknown_job_marks_delivered_and_audits_actor(monkeypatch):
+    job_id = "12345678-1234-5678-1234-123456789abc"
+    cursor = FakeCursor(row=(5, "telegram", "telegram"))
+    monkeypatch.setattr(team_jobs, "require_privileged", lambda actor, cursor: {"id": actor})
+    resolved = team_jobs.resolve_unknown_job(
+        job_id, decision="delivered", actor_user_id=2,
+        connection=FakeDatabase(cursor),
+    )
+    assert resolved is True
+    assert "status = 'unknown'" in cursor.query
+    assert cursor.statements[0][1][0] == "done"
+    assert cursor.statements[1][0].startswith("INSERT INTO audit_log")
+    assert cursor.statements[1][1] == (2, 5, job_id, "delivered", "telegram", "telegram")
+
+
+def test_resolve_unknown_job_not_delivered_is_terminal_error(monkeypatch):
+    job_id = "12345678-1234-5678-1234-123456789abc"
+    cursor = FakeCursor(row=(5, "vk", "vk"))
+    monkeypatch.setattr(team_jobs, "require_privileged", lambda actor, cursor: {"id": actor})
+    resolved = team_jobs.resolve_unknown_job(
+        job_id, decision="not_delivered", actor_user_id=2,
+        connection=FakeDatabase(cursor),
+    )
+    assert resolved is True
+    assert cursor.params[0] == "error"
+    assert "not_delivered" in cursor.statements[1][1]
+
+
+def test_resolve_unknown_job_rejects_invalid_decision_and_uuid():
+    with pytest.raises(ValueError, match="decision"):
+        team_jobs.resolve_unknown_job(
+            "12345678-1234-5678-1234-123456789abc",
+            decision="retry", actor_user_id=2,
+        )
+    with pytest.raises(ValueError, match="UUID"):
+        team_jobs.resolve_unknown_job(
+            "not-a-uuid", decision="delivered", actor_user_id=2,
+        )
