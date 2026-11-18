@@ -307,3 +307,12 @@
 - Миграция 002 не запускалась; CI PR #42 успешен (204 passed, 20 subtests passed, py_compile success), но live staging tests heartbeat/fencing ещё не выполнялись. Никакие Render deploys, production DB операции, реальные парсеры и live Telegram/VK отправки не выполнялись.
 - Добавлен [PROJECT_STATUS_2026-11-19.md](PROJECT_STATUS_2026-11-19.md) как актуальная контрольная точка с PR inventory, проверками, ограничениями и пошаговым планом.
 - Создан draft PR #42 из `fix/incoming-event-heartbeat` в `feature/postgres-foundation`; CI run #44412606056 успешен: 204 passed, 20 subtests passed, py_compile success. Следующий шаг: дополнительное review diff/логики, затем дождаться решения пользователя. Merge PR #42 и migration 002 требуют отдельных согласований.
+
+## 2026-11-19 — PR #43 merged; staging fencing verified; Python heartbeat tests
+
+- PR [#43](https://github.com/KiraFox777/vk-to-telegram/pull/43) слит в `feature/postgres-foundation` через Squash, merge commit `57c917173417a464c7edc0082c1246da743671af`.
+- Staging workflow run [#44417202569](https://github.com/KiraFox777/vk-to-telegram/actions/runs/44417202569) завершился Success: PostgreSQL connection OK, 4 базовых integration tests + 2 SQL-level incoming-event fencing tests passed (6/6), с rollback.
+- На staging Aiven применены миграции 001 и 002; повторный migrate подтвердил актуальную схему. Production DB не затрагивалась.
+- В ветке `test/python-heartbeat-thread` добавлены unit tests Python heartbeat loop: успешное renew/stop, потеря claim, retry после временной DB ошибки, регистрация/запуск daemon thread. Они не измеряют реальный 60-секундный timing.
+- Следующий шаг — CI этой ветки, затем PR в `feature/postgres-foundation`. Render, production, парсеры и live Telegram/VK delivery не запускались.
+

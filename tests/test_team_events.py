@@ -145,3 +145,100 @@ def test_claim_incoming_event_rejects_invalid_identity(platform, event_key, send
 def test_finish_incoming_event_rejects_unknown_outcome():
     with pytest.raises(ValueError):
         team_events.finish_incoming_event("vk", "event-1", "retry")
+
+class _SequencedStop:
+    def __init__(self, results):
+        self.results = iter(results)
+
+    def wait(self, _timeout):
+        return next(self.results)
+
+
+def test_heartbeat_loop_renews_claim_until_stop(monkeypatch):
+    calls = []
+    monkeypatch.setattr(
+        team_events, "renew_incoming_event",
+        lambda platform, event_key, token: calls.append((platform, event_key, token)) or True,
+    )
+    stop = _SequencedStop([False, True])
+
+    team_events._heartbeat_loop("vk", "event-live", "token-1", stop)
+
+    assert calls == [("vk", "event-live", "token-1")]
+
+
+def test_heartbeat_loop_drops_local_claim_when_ownership_is_lost(monkeypatch):
+    dropped = []
+    monkeypatch.setattr(team_events, "renew_incoming_event", lambda *args: False)
+    monkeypatch.setattr(
+        team_events, "_drop_local_claim",
+        lambda platform, event_key, token: dropped.append((platform, event_key, token)),
+    )
+    stop = _SequencedStop([False])
+
+    team_events._heartbeat_loop("telegram", "event-stale", "token-old", stop)
+
+    assert dropped == [("telegram", "event-stale", "token-old")]
+
+
+def test_heartbeat_loop_retries_after_transient_database_error(monkeypatch):
+    calls = []
+    dropped = []
+    def renew(*args):
+        calls.append(args)
+        if len(calls) == 1:
+            raise RuntimeError("temporary database error")
+        return False
+
+    monkeypatch.setattr(team_events, "renew_incoming_event", renew)
+    monkeypatch.setattr(
+        team_events, "_drop_local_claim",
+        lambda *args: dropped.append(args),
+    )
+    stop = _SequencedStop([False, False])
+
+    team_events._heartbeat_loop("vk", "event-retry", "token-2", stop)
+
+    assert calls == [
+        ("vk", "event-retry", "token-2"),
+        ("vk", "event-retry", "token-2"),
+    ]
+    assert dropped == [("vk", "event-retry", "token-2")]
+
+
+def test_start_heartbeat_starts_daemon_thread_and_registers_claim(monkeypatch):
+    started = []
+    class FakeThread:
+        def __init__(self, *, target, args, name, daemon):
+            self.target = target
+            self.args = args
+            self.name = name
+            self.daemon = daemon
+            self.started = False
+
+        def start(self):
+            self.started = True
+            started.append(self)
+
+        def is_alive(self):
+            return self.started
+
+        def join(self, timeout=None):
+            return None
+
+    monkeypatch.setattr(team_events.threading, "Thread", FakeThread)
+    monkeypatch.setattr(team_events, "_heartbeat_threads", {})
+    monkeypatch.setattr(team_events, "_claim_tokens", {})
+
+    team_events._start_heartbeat("telegram", "event-thread", "token-3")
+
+    assert len(started) == 1
+    thread = started[0]
+    assert thread.started is True
+    assert thread.daemon is True
+    assert thread.name == "incoming-event-heartbeat-telegram"
+    assert thread.target is team_events._heartbeat_loop
+    assert thread.args[:3] == ("telegram", "event-thread", "token-3")
+    assert ("telegram", "event-thread") in team_events._heartbeat_threads
+    team_events._stop_heartbeat("telegram", "event-thread", "token-3")
+

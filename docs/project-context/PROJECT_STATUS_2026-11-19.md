@@ -136,3 +136,14 @@ Staging содержит только подтверждённую миграц�
 
 Сначала открыть этот файл и проверить актуальные refs/PR/workflow runs в GitHub. Затем сверить [README.md](README.md), [GIT_STATE.md](GIT_STATE.md), [RISKS_AND_TODO.md](RISKS_AND_TODO.md) и [CHANGELOG.md](CHANGELOG.md). Не просить пользователя повторять уже зафиксированную информацию. Если новая проверка изменила статус, сначала обновить этот документ и CHANGELOG, затем продолжать.
 
+---
+
+## Дополнение после merge PR #43 — 19.11.2026
+
+Этот файл сохраняет исходную историческую контрольную точку. Для актуального состояния использовать [PROJECT_STATUS_2026-11-19_CURRENT.md](PROJECT_STATUS_2026-11-19_CURRENT.md).
+
+- PR #43 слит в `feature/postgres-foundation`, merge commit `57c917173417a464c7edc0082c1246da743671af`.
+- Staging workflow run #44417202569 успешен: 4 базовых + 2 SQL-level incoming-event fencing tests, всего 6/6; все staging test writes откатываются.
+- На staging Aiven применены migrations 001 и 002; production не затрагивалась.
+- Новые Python heartbeat unit tests добавлены в `test/python-heartbeat-thread`; CI ещё требуется проверить.
+

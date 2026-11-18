@@ -1,0 +1,50 @@
+# Актуальная контрольная точка — 19.11.2026 (после PR #43)
+
+## Текущее положение
+
+- Рабочая основа: `feature/postgres-foundation`.
+- PR [#43](https://github.com/KiraFox777/vk-to-telegram/pull/43) слит в `feature/postgres-foundation` через Squash.
+- Merge commit: `57c917173417a464c7edc0082c1246da743671af`.
+- PR #43 добавил rollback-safe SQL integration tests для incoming-event fencing и исправленную копию staging integration workflow в test branch.
+- PR #35 остаётся отдельным большим draft PR в `main`; merge PR #43 не переносит PostgreSQL foundation в `main`.
+
+## Подтверждённые staging PostgreSQL проверки
+
+- Миграции `001_initial_team_bot_schema.sql` и `002_incoming_event_claim_tokens.sql` применены только к staging Aiven; повторный migrate подтвердил idempotency.
+- Staging integration workflow run [#44417202569](https://github.com/KiraFox777/vk-to-telegram/actions/runs/44417202569) — Success.
+- Target validation пройдена, `PostgreSQL connection: OK`.
+- 4 базовых PostgreSQL integration tests и 2 incoming-event fencing SQL tests прошли: всего 6/6.
+- Проверены stale claim takeover, fencing старого UUID, heartbeat SQL predicate действующего claim и запрет перехвата свежего claim.
+- Все staging integration tests используют rollback.
+
+**Ограничение:** fencing suite выполняет SQL-предикаты против реальной staging schema. Она не вызывает Python `team_events.py` и не измеряет реальное расписание фонового Python thread.
+
+## Python heartbeat — текущая работа
+
+В отдельной ветке `test/python-heartbeat-thread` добавлены unit tests:
+- heartbeat loop повторяет renew и штатно останавливается по stop event;
+- при потере владения локальный claim удаляется;
+- временная ошибка БД не завершает heartbeat немедленно — следующая итерация повторяет попытку;
+- `_start_heartbeat` создаёт и запускает daemon thread с ожидаемыми target/name/args.
+
+Тесты детерминированно проверяют Python loop и запуск через fake Thread. Они **не** доказывают реальное 60-секундное wall-clock timing или длительную работу с настоящим PostgreSQL. Следующий шаг — запустить CI, проверить jobs/logs, затем при зелёном результате открыть PR в `feature/postgres-foundation`.
+
+## Безопасность и границы
+
+- Изменения идут через отдельные ветки и PR, не напрямую в `main`.
+- PR #43 не запускал deploy, production DB, production Render, парсеры, Telegram/VK API или внешние отправки.
+- Миграции 001/002 относятся только к staging Aiven; новых миграций в текущей задаче нет.
+- Не запускать реальные Youla/Avito/Cian handlers, внешнюю доставку, production deploy или production migrations в рамках unit/CI тестов.
+- Не использовать force-push/reset. Неуспешные обратимые изменения откатывать отдельным revert-коммитом.
+- Для реального Avito E2E сохраняется обязательное предупреждение об отключении VPN и ожидание подтверждения.
+- Не публиковать VK wall посты без отдельного подтверждения.
+
+## Порядок продолжения
+
+1. Проверить CI для `test/python-heartbeat-thread` и изучить все jobs/logs.
+2. Если CI зелёный — открыть PR в `feature/postgres-foundation`; если нет — исправлять только эту ветку.
+3. Проверить race conditions и остановку heartbeat при terminal outcome/потере claim.
+4. Обновить контрольную точку по фактическому результату CI.
+5. Staging rollout приложения и production rollout рассматривать отдельно.
+
+Исторические документы ниже по дате могут содержать прежние статусы. При расхождении использовать этот addendum и свежие GitHub refs.
