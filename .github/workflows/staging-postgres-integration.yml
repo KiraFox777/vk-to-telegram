@@ -17,14 +17,14 @@ concurrency:
 
 jobs:
   integration:
-    if: github.ref == 'refs/heads/test/staging-postgres-integration' && inputs.confirmation == 'RUN_STAGING_POSTGRES_INTEGRATION_TESTS'
+    if: github.ref == 'refs/heads/test/staging-incoming-event-fencing' && inputs.confirmation == 'RUN_STAGING_POSTGRES_INTEGRATION_TESTS'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - name: Checkout integration test branch
+      - name: Checkout incoming-event fencing test branch
         uses: actions/checkout@v4
         with:
-          ref: test/staging-postgres-integration
+          ref: test/staging-incoming-event-fencing
 
       - name: Set up Python
         uses: actions/setup-python@v5
@@ -69,8 +69,14 @@ jobs:
           DATABASE_CONNECT_TIMEOUT: "10"
         run: python database.py check
 
-      - name: Run PostgreSQL integration tests (transaction rollback)
+      - name: Run PostgreSQL job integration tests (transaction rollback)
         env:
           DATABASE_URL: ${{ secrets.STAGING_DATABASE_URL }}
           DATABASE_CONNECT_TIMEOUT: "10"
         run: python -m pytest -q tests/staging_postgres_integration.py
+
+      - name: Run incoming-event fencing integration tests (transaction rollback)
+        env:
+          DATABASE_URL: ${{ secrets.STAGING_DATABASE_URL }}
+          DATABASE_CONNECT_TIMEOUT: "10"
+        run: python -m pytest -q tests/staging_incoming_event_fencing.py
