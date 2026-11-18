@@ -166,7 +166,7 @@ def test_team_queue_checks_lease_before_sending_result():
     ):
         worker.process_job(job, lease_guard=Guard())
 
-    assert calls == ["ensure", "stop", "post"]
+    assert calls == ["ensure", "post"]
 
 
 def test_team_queue_does_not_send_if_lease_was_lost():
