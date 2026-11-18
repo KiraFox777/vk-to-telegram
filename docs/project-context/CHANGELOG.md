@@ -324,3 +324,10 @@
 - Добавлены три regression tests и тест с настоящим daemon thread, управляемым Event и коротким тестовым heartbeat interval.
 - CI [#44418266239](https://github.com/KiraFox777/vk-to-telegram/actions/runs/44418266239): **212 passed, 20 subtests passed in 2.99s**, py_compile success.
 - Реальный PostgreSQL long-running test и staging app rollout ещё не выполнялись.
+
+## 2026-11-19 — staging Python heartbeat test prepared
+
+- PR #49 merged: immediate local claim cleanup on ownership loss, unsuccessful finish, and heartbeat thread startup failure.
+- PR #50 merged: opt-in staging test that invokes the real Python heartbeat thread and real PostgreSQL connections, checks `received_at` renewal and stale takeover fencing, then deletes only its unique test row in `finally`.
+- Feature CI after PR #50 [#44418668711](https://github.com/KiraFox777/vk-to-telegram/actions/runs/44418668711): 212 passed, 20 subtests passed; py_compile success.
+- Manual staging workflow run still pending. It must be dispatched on `test/staging-python-heartbeat` with exact confirmation `RUN_STAGING_POSTGRES_INTEGRATION_TESTS`.

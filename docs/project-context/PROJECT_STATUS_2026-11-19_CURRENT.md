@@ -55,3 +55,13 @@ CI run [#44417830149](https://github.com/KiraFox777/vk-to-telegram/actions/runs/
 - CI run [#44418266239](https://github.com/KiraFox777/vk-to-telegram/actions/runs/44418266239) — Success: **212 passed, 20 subtests passed in 2.99s**, py_compile success.
 - Это проверяет реальный Python thread lifecycle с замоканным renew и ускоренным интервалом; не является нагрузочным тестом с PostgreSQL и не измеряет реальный 60-секундный интервал.
 - Следующий шаг: открыть PR в `feature/postgres-foundation`, провести review и после merge отдельно спланировать staging-only long-running test без внешних отправок.
+
+## Дополнение — PR #49 и staging heartbeat test
+
+- PR [#49](https://github.com/KiraFox777/vk-to-telegram/pull/49) слит в `feature/postgres-foundation`, merge commit `8cceed4f80ccd64c3943bb9f13d838a9159e2e25`. Исправлена немедленная очистка локального claim при потере ownership/неуспешном finish, а также cleanup при ошибке старта heartbeat thread.
+- CI [#44418362935](https://github.com/KiraFox777/vk-to-telegram/actions/runs/44418362935): Success, 212 passed, 20 subtests passed; py_compile success.
+- PR [#50](https://github.com/KiraFox777/vk-to-telegram/pull/50) слит в `feature/postgres-foundation`, merge commit `37c325a6d06f01e76d5c5937658ed67426f67949`.
+- Добавлен opt-in test `tests/staging_incoming_event_heartbeat.py`: реальные `team_events` functions и Python daemon thread используют настоящие staging PostgreSQL connections; проверяется обновление `received_at`, отсутствие stale takeover, finish и удаление уникальной тестовой строки в `finally`.
+- CI на feature после PR #50 [#44418668711](https://github.com/KiraFox777/vk-to-telegram/actions/runs/44418668711): Success, 212 passed, 20 subtests passed; py_compile success.
+- Отдельный staging workflow подготовлен в ветке `test/staging-python-heartbeat`, с точным confirmation `RUN_STAGING_POSTGRES_INTEGRATION_TESTS` и строгой проверкой staging Aiven host/port/db/sslmode. Сам staging heartbeat test **ещё не запускался**.
+- Для реальной проверки необходимо вручную запустить GitHub Actions workflow `Staging PostgreSQL integration tests` на ветке `test/staging-python-heartbeat` с указанным confirmation. Tooling этой сессии не позволяет выполнить workflow_dispatch; не утверждать, что staging test уже прошёл.
