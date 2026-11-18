@@ -41,3 +41,106 @@ def test_roles_are_validated_before_database_access():
             actor_user_id=1, platform="telegram", platform_user_id="123",
             role="owner", connection=object(),
         )
+
+
+
+class _FakeCursor:
+    def __init__(self, *, target_role="user", target_active=True, platform_identity=None):
+        self.target_role = target_role
+        self.target_active = target_active
+        self.platform_identity = platform_identity
+        self.row = None
+        self.statements = []
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *args):
+        return False
+
+    def execute(self, query, params=()):
+        sql = " ".join(query.split())
+        self.statements.append((sql, params))
+        if sql.startswith("SELECT id, role, display_name, is_active FROM users"):
+            self.row = (1, "admin", "Administrator", True)
+        elif sql.startswith("SELECT u.id FROM user_identities"):
+            self.row = None
+        elif sql.startswith("SELECT role, is_active FROM users"):
+            self.row = (self.target_role, self.target_active)
+        elif sql.startswith("SELECT id FROM user_identities WHERE user_id"):
+            self.row = self.platform_identity
+        else:
+            self.row = None
+
+    def fetchone(self):
+        return self.row
+
+
+class _FakeDatabase:
+    def __init__(self, cursor):
+        from contextlib import nullcontext
+        self._cursor = cursor
+        self.transaction = nullcontext
+        self.closed = False
+
+    def cursor(self):
+        return self._cursor
+
+    def close(self):
+        self.closed = True
+
+
+def test_assign_identity_links_second_platform_without_changing_role():
+    cursor = _FakeCursor(target_role="moderator")
+    db = _FakeDatabase(cursor)
+
+    user_id = team_access.assign_identity(
+        actor_user_id=1,
+        platform="vk",
+        platform_user_id=987654,
+        target_user_id=42,
+        connection=db,
+    )
+
+    assert user_id == 42
+    sql = [statement for statement, _ in cursor.statements]
+    assert any(statement.startswith("INSERT INTO user_identities") for statement in sql)
+    assert not any(statement.startswith("UPDATE users") for statement in sql)
+    assert db.closed is False
+
+
+def test_assign_identity_rejects_second_identity_for_same_platform():
+    cursor = _FakeCursor(target_role="user", platform_identity=(77,))
+    db = _FakeDatabase(cursor)
+
+    with pytest.raises(team_access.AccessControlError, match="already has an identity"):
+        team_access.assign_identity(
+            actor_user_id=1,
+            platform="vk",
+            platform_user_id=987654,
+            target_user_id=42,
+            connection=db,
+        )
+
+
+def test_assign_identity_does_not_allow_identity_relink_to_another_user():
+    class ExistingIdentityCursor(_FakeCursor):
+        def execute(self, query, params=()):
+            sql = " ".join(query.split())
+            self.statements.append((sql, params))
+            if sql.startswith("SELECT id, role, display_name, is_active FROM users"):
+                self.row = (1, "admin", "Administrator", True)
+            elif sql.startswith("SELECT u.id FROM user_identities"):
+                self.row = (55,)
+            else:
+                self.row = None
+
+    cursor = ExistingIdentityCursor()
+    with pytest.raises(team_access.AccessControlError, match="already linked"):
+        team_access.assign_identity(
+            actor_user_id=1,
+            platform="vk",
+            platform_user_id=987654,
+            target_user_id=42,
+            connection=_FakeDatabase(cursor),
+        )
