@@ -857,7 +857,10 @@ def vk_callback():
                     app.logger.exception("Could not read previous Youla processing history")
                 notice = format_previous_notice(previous)
                 if notice:
-                    send_vk_message(peer_id, notice)
+                    try:
+                        send_vk_message(peer_id, notice)
+                    except Exception:
+                        app.logger.exception("Could not send previous Youla notice to VK")
                 try:
                     youla_data, youla_answer, _owner_phone = _prepare_youla_listing(resolved_url)
                 except Exception:
@@ -900,7 +903,10 @@ def vk_callback():
                 app.logger.exception("Could not read previous VK listing history")
             notice = format_previous_notice(previous)
             if notice:
-                send_vk_message(peer_id, notice)
+                try:
+                    send_vk_message(peer_id, notice)
+                except Exception:
+                    app.logger.exception("Could not send previous listing notice to VK")
             job_id = enqueue_for_user(
                 user=actor,
                 platform="vk",
@@ -1403,11 +1409,14 @@ def telegram_webhook():
                             app.logger.exception("Could not read previous Telegram Cian history")
                         notice = format_previous_notice(previous)
                         if notice:
-                            requests.post(
-                                f"https://api.telegram.org/bot{TG_BOT_TOKEN}/sendMessage",
-                                json={"chat_id": chat_id, "text": notice},
-                                timeout=30,
-                            )
+                            try:
+                                requests.post(
+                                    f"https://api.telegram.org/bot{TG_BOT_TOKEN}/sendMessage",
+                                    json={"chat_id": chat_id, "text": notice},
+                                    timeout=30,
+                                )
+                            except Exception:
+                                app.logger.exception("Could not send previous Cian notice to Telegram")
                         sender_id = (message.get("from") or {}).get("id")
                         event_key = str(data.get("update_id") or f"message:{message.get('message_id')}")
                         job_id = enqueue_for_user(
@@ -1485,11 +1494,14 @@ def telegram_webhook():
                             app.logger.exception("Could not read previous Telegram Avito history")
                         notice = format_previous_notice(previous)
                         if notice:
-                            requests.post(
-                                f"https://api.telegram.org/bot{TG_BOT_TOKEN}/sendMessage",
-                                json={"chat_id": chat_id, "text": notice},
-                                timeout=30,
-                            )
+                            try:
+                                requests.post(
+                                    f"https://api.telegram.org/bot{TG_BOT_TOKEN}/sendMessage",
+                                    json={"chat_id": chat_id, "text": notice},
+                                    timeout=30,
+                                )
+                            except Exception:
+                                app.logger.exception("Could not send previous Avito notice to Telegram")
                         sender_id = (message.get("from") or {}).get("id")
                         event_key = str(data.get("update_id") or f"message:{message.get('message_id')}")
                         job_id = enqueue_for_user(
