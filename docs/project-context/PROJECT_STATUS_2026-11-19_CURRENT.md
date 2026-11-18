@@ -78,3 +78,14 @@ CI run [#44417830149](https://github.com/KiraFox777/vk-to-telegram/actions/runs/
 - Feature branch CI после PR #50 [#44418668711](https://github.com/KiraFox777/vk-to-telegram/actions/runs/44418668711): **212 passed, 20 subtests passed**, py_compile success.
 - Это подтверждает работу heartbeat в staging Aiven на коротком тестовом интервале; не является длительным нагрузочным тестом, проверкой реального 60-секундного cadence под нагрузкой или live app rollout.
 - Production DB, Render, live parsers и внешняя доставка Telegram/VK не затрагивались. Следующий этап — спланировать контролируемую проверку интеграции приложения с staging DB отдельно от внешних отправок.
+
+## Следующий этап — Flask webhook + staging PostgreSQL integration
+
+- PR [#53](https://github.com/KiraFox777/vk-to-telegram/pull/53) слит в `feature/postgres-foundation`, merge commit `2fb9f705f222cdd34855c49f61174afe57a5b664`.
+- Добавлен `tests/staging_app_event_integration.py`: два Flask test-client сценария проходят через реальные app routes `/telegram` и VK `/`, используют реальные `claim_incoming_event`, `ensure_incoming_event_claim`, heartbeat и `finish_incoming_event` против staging PostgreSQL.
+- Парсер, Telegram HTTP и VK delivery заглушены monkeypatch; тесты не вызывают внешние API/отправки. Оба сценария отправляют один event дважды и проверяют, что parsing/delivery выполняются ровно один раз и DB outcome становится `done`.
+- В `finally` тесты останавливают локальный heartbeat, если он ещё активен, и удаляют только свои уникальные event rows.
+- Workflow `Staging PostgreSQL integration tests` обновлён для branch guard/checkout `test/staging-app-event-integration`; target guard остаётся на точный staging Aiven host/port/db/sslmode и требует точный confirmation `RUN_STAGING_POSTGRES_INTEGRATION_TESTS`.
+- Обычный CI PR #53: [push run #44419469966](https://github.com/KiraFox777/vk-to-telegram/actions/runs/44419469966) и [PR run #44419498874](https://github.com/KiraFox777/vk-to-telegram/actions/runs/44419498874) — Success; feature branch CI после PR merge ожидается/проверяется отдельно.
+- **Новый staging app integration test ещё не запускался против staging DB.** Следующий шаг: вручную запустить workflow на ветке `test/staging-app-event-integration` с confirmation `RUN_STAGING_POSTGRES_INTEGRATION_TESTS`, затем проверить job/logs. Ожидается 2 passed для Flask webhook integration.
+- Это тест реальных app routes с заглушенными parser/delivery; не проверяет настоящие Avito/Youla парсеры, Telegram/VK API, Render runtime/deploy или production.
