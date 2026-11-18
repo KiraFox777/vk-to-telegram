@@ -14,11 +14,10 @@
 
 ## 2. Состояние PR
 
-| [#42](https://github.com/KiraFox777/vk-to-telegram/pull/42) | Heartbeat и fencing входящих событий | OPEN, DRAFT, base `feature/postgres-foundation`; CI success, не слит |
-
 | PR | Назначение | Состояние на 19.11.2026 |
 |---|---|---|
 | [#35](https://github.com/KiraFox777/vk-to-telegram/pull/35) | Большой PostgreSQL foundation и внутренний командный бот | OPEN, DRAFT, base `main`; не слит |
+| [#42](https://github.com/KiraFox777/vk-to-telegram/pull/42) | Heartbeat и fencing входящих событий | OPEN, DRAFT, base `feature/postgres-foundation`; CI кода успешен, документационные commits проверяются |
 | [#37](https://github.com/KiraFox777/vk-to-telegram/pull/37) | Backport исправленных CI expectations в тесты | MERGED в `main`, commit `c42a78b46f3968fbaa852103379a677764d51baa` |
 | [#38](https://github.com/KiraFox777/vk-to-telegram/pull/38) | Guarded staging PostgreSQL migration workflow | MERGED в `main`, commit `8567798cf10b8f31e1d57cb2d524800bc2399672` |
 | [#39](https://github.com/KiraFox777/vk-to-telegram/pull/39) | PostgreSQL schema contract checks | MERGED только в `feature/postgres-foundation`, commit `829d8b348fe09db8a5fc4d1b7fb01848a9bb866e`; не в main |
@@ -92,7 +91,7 @@ PR #35 — [feat: prepare PostgreSQL foundation for internal team bot](https://g
 - `tests/test_team_events.py`: добавлены проверки token-fencing, heartbeat renewal и завершения текущего claim.
 - `tests/test_postgres_schema_contract.py`: добавлена проверка новой миграции.
 
-Текущий head PR #42: `4deccb6c59072a6052cf3d41a0d15ae603da0b8c`.
+Основной implementation commit: `4deccb6c59072a6052cf3d41a0d15ae603da0b8c`; последующие commits обновили документацию. Актуальный PR head смотри в [PR #42](https://github.com/KiraFox777/vk-to-telegram/pull/42).
 
 **Статус этой правки: PR #42 открыт как DRAFT, CI успешно завершился.** Workflow [#44412032762](https://github.com/KiraFox777/vk-to-telegram/actions/runs/44412032762): `202 passed, 20 subtests passed`; шаг `py_compile` также успешен. Это подтверждает unit/static checks, но не live staging heartbeat/fencing. PR #42 не слит.
 
