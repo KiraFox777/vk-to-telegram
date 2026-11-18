@@ -6,7 +6,7 @@
 - PR #39 и #40 слиты только в `feature/postgres-foundation`; это не означает, что PostgreSQL app code находится в main.
 - PR #37, #38 и #41 слиты в main; они касаются тестовых ожиданий и guarded GitHub Actions workflows.
 - Staging Aiven содержит миграцию 001; миграция 002 для incoming event claim tokens ещё не применялась.
-- Ветка `fix/incoming-event-heartbeat` содержит код heartbeat/token fencing, migration 002, unit/static tests и документацию. На момент этой записи CI для неё ещё не подтверждён.
+- Ветка `fix/incoming-event-heartbeat` содержит код heartbeat/token fencing, migration 002, unit/static tests и документацию. CI для PR #42 успешно завершился: 202 passed, 20 subtests passed; py_compile прошёл. Live staging tests для incoming_events ещё не выполнялись.
 - Не запускать migration 002, не включать feature flags, не деплоить и не запускать реальные парсеры до отдельных согласований.
 - До применения migration 002 новый `team_events.py` нельзя включать на окружении, где нет `incoming_events.claim_token`.
 
