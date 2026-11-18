@@ -317,3 +317,10 @@
 - CI run [#44417830149](https://github.com/KiraFox777/vk-to-telegram/actions/runs/44417830149): **208 passed, 20 subtests passed in 3.07s**, py_compile success.
 - PR [#47](https://github.com/KiraFox777/vk-to-telegram/pull/47) слит в `feature/postgres-foundation`, merge commit `690d72cbd71dba3b1b54313e1f7d404d9d1dda5e`. Render, production, парсеры и live Telegram/VK delivery не запускались.
 
+## 2026-11-19 — heartbeat claim cleanup and real-thread test
+
+- Исправлена очистка локального claim при потере владения в `ensure_incoming_event_claim` и при неуспешном finish (SQL rowcount=0); heartbeat останавливается сразу, не ожидая следующего 60-секундного цикла.
+- При ошибке `Thread.start()` локальное состояние claim очищается.
+- Добавлены три regression tests и тест с настоящим daemon thread, управляемым Event и коротким тестовым heartbeat interval.
+- CI [#44418266239](https://github.com/KiraFox777/vk-to-telegram/actions/runs/44418266239): **212 passed, 20 subtests passed in 2.99s**, py_compile success.
+- Реальный PostgreSQL long-running test и staging app rollout ещё не выполнялись.

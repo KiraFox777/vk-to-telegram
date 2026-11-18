@@ -242,3 +242,88 @@ def test_start_heartbeat_starts_daemon_thread_and_registers_claim(monkeypatch):
     assert ("telegram", "event-thread") in team_events._heartbeat_threads
     team_events._stop_heartbeat("telegram", "event-thread", "token-3")
 
+def test_ensure_claim_loss_clears_local_token_and_stops_heartbeat(monkeypatch):
+    stop = team_events.threading.Event()
+    thread = type("FakeThread", (), {"is_alive": lambda self: False})()
+    key = ("vk", "lost-claim")
+    token = "claim-token"
+    monkeypatch.setattr(team_events, "_claim_tokens", {key: token})
+    monkeypatch.setattr(team_events, "_heartbeat_threads", {key: (stop, thread, token)})
+    monkeypatch.setattr(team_events, "renew_incoming_event", lambda *args: False)
+
+    assert team_events.ensure_incoming_event_claim(*key) is False
+
+    assert key not in team_events._claim_tokens
+    assert key not in team_events._heartbeat_threads
+    assert stop.is_set()
+
+
+def test_finish_claim_loss_clears_local_heartbeat(monkeypatch):
+    cursor = FakeCursor(rowcount=0)
+    key = ("telegram", "already-reclaimed")
+    token = "old-claim"
+    stop = team_events.threading.Event()
+    thread = type("FakeThread", (), {"is_alive": lambda self: False})()
+    monkeypatch.setattr(team_events, "connect", lambda: FakeConnection(cursor))
+    monkeypatch.setattr(team_events, "_claim_tokens", {key: token})
+    monkeypatch.setattr(team_events, "_heartbeat_threads", {key: (stop, thread, token)})
+
+    assert team_events.finish_incoming_event(*key, "done") is False
+
+    assert key not in team_events._claim_tokens
+    assert key not in team_events._heartbeat_threads
+    assert stop.is_set()
+
+
+def test_start_heartbeat_start_failure_cleans_local_claim(monkeypatch):
+    key = ("vk", "thread-start-failure")
+    token = "claim-start-failure"
+    monkeypatch.setattr(team_events, "_claim_tokens", {key: token})
+    monkeypatch.setattr(team_events, "_heartbeat_threads", {})
+
+    class BrokenThread:
+        def __init__(self, **kwargs):
+            self.kwargs = kwargs
+        def start(self):
+            raise RuntimeError("thread could not start")
+        def is_alive(self):
+            return False
+
+    monkeypatch.setattr(team_events.threading, "Thread", BrokenThread)
+
+    with pytest.raises(RuntimeError, match="thread could not start"):
+        team_events._start_heartbeat(*key, token)
+
+    assert key not in team_events._claim_tokens
+    assert key not in team_events._heartbeat_threads
+
+def test_real_heartbeat_thread_renews_and_stops(monkeypatch):
+    key = ("telegram", "real-thread")
+    token = "real-thread-token"
+    renewed_twice = team_events.threading.Event()
+    calls = []
+
+    def renew(platform, event_key, claim_token):
+        calls.append((platform, event_key, claim_token))
+        if len(calls) >= 2:
+            renewed_twice.set()
+        return True
+
+    monkeypatch.setattr(team_events, "HEARTBEAT_INTERVAL_SECONDS", 0.01)
+    monkeypatch.setattr(team_events, "renew_incoming_event", renew)
+    monkeypatch.setattr(team_events, "_claim_tokens", {key: token})
+    monkeypatch.setattr(team_events, "_heartbeat_threads", {})
+
+    team_events._start_heartbeat(*key, token)
+    active = team_events._heartbeat_threads[key][1]
+    try:
+        assert renewed_twice.wait(1.0), "heartbeat thread did not renew twice"
+    finally:
+        team_events._stop_heartbeat(*key, token)
+
+    assert len(calls) >= 2
+    assert all(call == (*key, token) for call in calls)
+    assert not active.is_alive()
+    assert key not in team_events._heartbeat_threads
+    assert key not in team_events._claim_tokens
+

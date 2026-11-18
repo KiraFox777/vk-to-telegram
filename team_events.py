@@ -70,7 +70,11 @@ def ensure_incoming_event_claim(platform, event_key) -> bool:
         claim_token = _claim_tokens.get((platform, event_key))
     if not claim_token:
         return False
-    return renew_incoming_event(platform, event_key, claim_token)
+    owned = renew_incoming_event(platform, event_key, claim_token)
+    if not owned:
+        # Do not keep a stale local claim blocking a later delivery in this process.
+        _drop_local_claim(platform, event_key, claim_token)
+    return owned
 
 def _heartbeat_loop(platform: str, event_key: str, claim_token: str, stop: threading.Event):
     while not stop.wait(HEARTBEAT_INTERVAL_SECONDS):
@@ -103,7 +107,13 @@ def _start_heartbeat(platform: str, event_key: str, claim_token: str) -> None:
         if previous:
             previous[0].set()
         _heartbeat_threads[key] = (stop, thread, claim_token)
-    thread.start()
+    try:
+        thread.start()
+    except Exception:
+        # The DB claim was committed, but no heartbeat is running to keep it alive.
+        # Release local ownership so a later delivery can recover after the DB lease expires.
+        _drop_local_claim(platform, event_key, claim_token)
+        raise
 
 
 def _drop_local_claim(platform: str, event_key: str, claim_token: str) -> None:
@@ -212,4 +222,8 @@ def finish_incoming_event(platform, event_key, outcome: str) -> bool:
                 finished = cursor.rowcount == 1
     if finished:
         _stop_heartbeat(platform, event_key, claim_token)
+    else:
+        # The DB row no longer represents this claim (or is already terminal).
+        # Stop the obsolete local heartbeat immediately rather than waiting an interval.
+        _drop_local_claim(platform, event_key, claim_token)
     return finished
