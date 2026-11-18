@@ -21,13 +21,13 @@
 
 ## Python heartbeat — текущая работа
 
-В отдельной ветке `test/python-heartbeat-thread` добавлены unit tests:
+В отдельной ветке `test/python-heartbeat-thread` добавлены и слиты в `feature/postgres-foundation` через PR [#47](https://github.com/KiraFox777/vk-to-telegram/pull/47), merge commit `690d72cbd71dba3b1b54313e1f7d404d9d1dda5e`, unit tests:
 - heartbeat loop повторяет renew и штатно останавливается по stop event;
 - при потере владения локальный claim удаляется;
 - временная ошибка БД не завершает heartbeat немедленно — следующая итерация повторяет попытку;
 - `_start_heartbeat` создаёт и запускает daemon thread с ожидаемыми target/name/args.
 
-Тесты детерминированно проверяют Python loop и запуск через fake Thread. Они **не** доказывают реальное 60-секундное wall-clock timing или длительную работу с настоящим PostgreSQL. Следующий шаг — запустить CI, проверить jobs/logs, затем при зелёном результате открыть PR в `feature/postgres-foundation`.
+CI run [#44417830149](https://github.com/KiraFox777/vk-to-telegram/actions/runs/44417830149) завершился Success: **208 passed, 20 subtests passed in 3.07s**, `py_compile` успешен. Тесты детерминированно проверяют Python loop и запуск через fake Thread. Они **не** доказывают реальное 60-секундное wall-clock timing или длительную работу с настоящим PostgreSQL.
 
 ## Безопасность и границы
 
@@ -41,10 +41,8 @@
 
 ## Порядок продолжения
 
-1. Проверить CI для `test/python-heartbeat-thread` и изучить все jobs/logs.
-2. Если CI зелёный — открыть PR в `feature/postgres-foundation`; если нет — исправлять только эту ветку.
-3. Проверить race conditions и остановку heartbeat при terminal outcome/потере claim.
-4. Обновить контрольную точку по фактическому результату CI.
-5. Staging rollout приложения и production rollout рассматривать отдельно.
+1. Проверить race conditions и остановку heartbeat при terminal outcome/потере claim.
+2. При необходимости добавить интеграционный тест реального thread с управляемыми Event/DB mocks.
+3. Отдельно планировать staging rollout приложения; production rollout не включать в этот этап.
 
 Исторические документы ниже по дате могут содержать прежние статусы. При расхождении использовать этот addendum и свежие GitHub refs.
