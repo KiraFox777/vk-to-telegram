@@ -12,6 +12,7 @@ class FakeCursor:
         self.rowcount = rowcount
         self.query = ""
         self.params = None
+        self.statements = []
 
     def __enter__(self):
         return self
@@ -22,6 +23,7 @@ class FakeCursor:
     def execute(self, query, params=()):
         self.query = " ".join(query.split())
         self.params = params
+        self.statements.append((self.query, params))
 
     def fetchone(self):
         return self.row
@@ -200,3 +202,35 @@ def test_fail_sending_requires_confirmed_delivery_rejection():
         connection=FakeDatabase(cursor),
     )
     assert "status IN ('processing')" in cursor.query
+
+
+
+def test_claim_marks_expired_sending_jobs_unknown_before_claiming():
+    expected = UUID("12345678-1234-5678-1234-567812345678")
+    row = (
+        expected, 5, "telegram", "123456", "telegram", "123456", "77",
+        "tg-event-77", "https://www.avito.ru/item/1", "avito",
+        "processing", 2, None, "worker-b",
+    )
+    cursor = FakeCursor(row=row)
+    team_jobs.claim_next_job(
+        worker_id="worker-b",
+        connection=FakeDatabase(cursor),
+    )
+    assert "status = 'unknown'" in cursor.statements[0][0]
+    assert "status = 'sending' AND lease_until <= NOW()" in cursor.statements[0][0]
+    assert "FOR UPDATE SKIP LOCKED" in cursor.statements[1][0]
+
+
+def test_get_job_returns_normalized_job_snapshot():
+    expected = UUID("12345678-1234-5678-1234-567812345678")
+    row = (
+        expected, 5, "vk", "7654321", "vk", "7654321", "55", "event-55",
+        "https://www.cian.ru/rent/flat/1/", "cian", "pending", 0,
+        None, None, None, None, None, None, None,
+    )
+    cursor = FakeCursor(row=row)
+    result = team_jobs.get_job("job-id", connection=FakeDatabase(cursor))
+    assert result["id"] == str(expected)
+    assert result["source_platform"] == "vk"
+    assert result["destination_peer_id"] == "7654321"
