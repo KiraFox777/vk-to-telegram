@@ -35,14 +35,14 @@ jobs:
           echo "event_inputs_exact_match=$EVENT_INPUTS_MATCH"
 
   integration:
-    if: github.ref == 'refs/heads/test/staging-python-heartbeat' && inputs.confirmation == 'RUN_STAGING_POSTGRES_INTEGRATION_TESTS'
+    if: github.ref == 'refs/heads/test/staging-app-event-integration' && inputs.confirmation == 'RUN_STAGING_POSTGRES_INTEGRATION_TESTS'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - name: Checkout Python heartbeat staging test branch
+      - name: Checkout App event integration staging test branch
         uses: actions/checkout@v4
         with:
-          ref: test/staging-python-heartbeat
+          ref: test/staging-app-event-integration
 
       - name: Set up Python
         uses: actions/setup-python@v5
@@ -104,3 +104,9 @@ jobs:
           DATABASE_URL: ${{ secrets.STAGING_DATABASE_URL }}
           DATABASE_CONNECT_TIMEOUT: "10"
         run: python -m pytest -q tests/staging_incoming_event_heartbeat.py
+
+      - name: Run Flask webhook integration against staging PostgreSQL (external effects stubbed)
+        env:
+          DATABASE_URL: ${{ secrets.STAGING_DATABASE_URL }}
+          DATABASE_CONNECT_TIMEOUT: "10"
+        run: python -m pytest -q tests/staging_app_event_integration.py
