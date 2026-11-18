@@ -73,7 +73,7 @@ def build_keyboard(rows, *, one_time: bool = False, inline: bool = False):
     }
 
 
-def send_message(peer_id: str | int, text: str, *, keyboard=None, random_id=None):
+def send_message(peer_id: str | int, text: str, *, keyboard=None, attachments=None, random_id=None):
     """Send a VK message to the original private peer; never logs the access token."""
     token = _token()
     if not token:
@@ -91,6 +91,8 @@ def send_message(peer_id: str | int, text: str, *, keyboard=None, random_id=None
     }
     if keyboard is not None:
         payload["keyboard"] = json.dumps(keyboard, ensure_ascii=False)
+    if attachments:
+        payload["attachment"] = ",".join(str(item) for item in attachments)
 
     try:
         response = requests.post(VK_MESSAGES_SEND_URL, data=payload, timeout=30)
@@ -103,3 +105,64 @@ def send_message(peer_id: str | int, text: str, *, keyboard=None, random_id=None
         error = body.get("error", {}) if isinstance(body, dict) else {}
         raise VKDeliveryError(str(error.get("error_msg") or "VK API returned an invalid response"))
     return body.get("response")
+
+
+
+def upload_message_photos(peer_id: str | int, photos: list[bytes]) -> list[str]:
+    """Upload photos to VK messages and return attachment identifiers."""
+    token = _token()
+    if not token:
+        raise RuntimeError("VK_ACCESS_TOKEN or VK_TOKEN is not configured")
+    peer = str(peer_id).strip()
+    if not peer.isdigit() or int(peer) <= 0:
+        raise ValueError("peer_id must be a positive numeric VK peer ID")
+    attachments = []
+    for index, photo_bytes in enumerate(photos[:10]):
+        if not isinstance(photo_bytes, bytes) or not photo_bytes:
+            continue
+        try:
+            server_response = requests.get(
+                "https://api.vk.com/method/photos.getMessagesUploadServer",
+                params={"peer_id": int(peer), "access_token": token, "v": VK_API_VERSION},
+                timeout=30,
+            )
+            server_response.raise_for_status()
+            server_body = server_response.json()
+            upload_url = (server_body.get("response") or {}).get("upload_url")
+            if not upload_url:
+                raise VKDeliveryError("VK did not return a photo upload URL")
+            upload_response = requests.post(
+                upload_url,
+                files={"photo": (f"listing_{index}.jpg", photo_bytes, "image/jpeg")},
+                timeout=60,
+            )
+            upload_response.raise_for_status()
+            upload_data = upload_response.json()
+            if not all(key in upload_data for key in ("server", "photo", "hash")):
+                raise VKDeliveryError("VK photo upload response is incomplete")
+            save_response = requests.post(
+                "https://api.vk.com/method/photos.saveMessagesPhoto",
+                data={
+                    "server": upload_data["server"],
+                    "photo": upload_data["photo"],
+                    "hash": upload_data["hash"],
+                    "access_token": token,
+                    "v": VK_API_VERSION,
+                },
+                timeout=30,
+            )
+            save_response.raise_for_status()
+            saved_body = save_response.json()
+            saved = saved_body.get("response") or []
+            if not saved:
+                raise VKDeliveryError("VK did not confirm saving the uploaded photo")
+            photo = saved[0]
+            owner_id, photo_id = photo.get("owner_id"), photo.get("id")
+            if owner_id is None or photo_id is None:
+                raise VKDeliveryError("VK returned an invalid saved photo reference")
+            attachments.append(f"photo{owner_id}_{photo_id}")
+        except VKDeliveryError:
+            raise
+        except Exception as exc:
+            raise VKDeliveryError("VK photo upload could not be confirmed") from exc
+    return attachments
