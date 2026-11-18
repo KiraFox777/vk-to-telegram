@@ -9,7 +9,7 @@ from flask import Blueprint, jsonify, request
 
 from team_jobs import (
     claim_next_job, complete_job, get_job, mark_job_sending,
-    mark_job_unknown, retry_job,
+    mark_job_unknown, renew_job_lease, retry_job,
 )
 from team_vk_adapter import (
     send_message as send_vk_message,
@@ -141,6 +141,23 @@ def team_worker_claim():
         return jsonify({"status": "ok", "job": job})
     except Exception:
         return jsonify({"status": "error", "message": "Queue unavailable"}), 503
+
+
+@team_worker_api.post("/team-worker/renew/<job_id>")
+def team_worker_renew(job_id):
+    if not queue_enabled():
+        return jsonify({"status": "error", "message": "Team queue is disabled"}), 404
+    if not _authorized():
+        return jsonify({"status": "error", "message": "Unauthorized"}), 401
+    try:
+        renewed = renew_job_lease(
+            job_id, worker_id=_worker_identity(), lease_seconds=900
+        )
+    except Exception:
+        return jsonify({"status": "error", "message": "Queue unavailable"}), 503
+    if not renewed:
+        return jsonify({"status": "error", "message": "Lease is no longer owned by this worker"}), 409
+    return jsonify({"status": "ok", "renewed": True})
 
 
 @team_worker_api.post("/team-worker/complete/<job_id>")
