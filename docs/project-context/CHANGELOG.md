@@ -339,3 +339,10 @@
 - PostgreSQL integration: 4 passed; incoming-event fencing: 2 passed; real Python heartbeat against staging PostgreSQL: 1 passed in 6.71s.
 - The real heartbeat thread renewed `received_at`, a live claim resisted stale takeover, and finish succeeded; test's unique row is cleaned up in `finally`.
 - No production DB, Render, live parsers, or Telegram/VK delivery involved.
+
+## 2026-11-19 — staging Flask webhook integration prepared
+
+- PR #53 merged: added staging tests for real Flask Telegram/VK webhook routes with real PostgreSQL event claim, heartbeat and finish lifecycle.
+- External parser and messaging calls are stubbed; duplicate webhook delivery is replayed and must not parse/deliver twice.
+- Tests clean up their own UUID-keyed staging rows in `finally`; no production, Render, parser or external messaging activity.
+- Standard CI #44419469966 and #44419498874 succeeded. Manual staging workflow run is pending on `test/staging-app-event-integration` with exact confirmation `RUN_STAGING_POSTGRES_INTEGRATION_TESTS`.
