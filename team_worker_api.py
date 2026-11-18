@@ -15,6 +15,7 @@ from team_vk_adapter import (
     send_message as send_vk_message,
     upload_message_photos as upload_vk_message_photos,
 )
+from listing_history import record_successful_processing
 
 team_worker_api = Blueprint("team_worker_api", __name__)
 
@@ -168,6 +169,11 @@ def team_worker_complete(job_id):
         # the message. Never automatically resend an ambiguous external delivery.
         mark_job_unknown(job_id, str(exc)[:1000], worker_id=worker)
         return jsonify({"status": "error", "message": "Delivery outcome unknown; no automatic resend"}), 502
+    try:
+        record_successful_processing(job["source_url"], job_id)
+    except Exception:
+        # Delivery is already confirmed; history failure must not cause a resend.
+        pass
     if not complete_job(job_id, worker_id=worker):
         return jsonify({"status": "error", "message": "Delivery accepted; completion state needs reconciliation"}), 503
     return jsonify({"status": "ok"})
