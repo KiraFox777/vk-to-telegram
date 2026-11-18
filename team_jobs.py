@@ -26,8 +26,13 @@ def _positive_numeric_id(value, field: str) -> str:
 def _validate_source_url(value: str) -> str:
     url = str(value or "").strip()
     parsed = urlsplit(url)
-    if parsed.scheme.lower() not in {"http", "https"} or not parsed.hostname:
-        raise ValueError("source_url must be an absolute HTTP(S) URL")
+    if parsed.scheme.lower() != "https" or not parsed.hostname:
+        raise ValueError("source_url must be an absolute HTTPS URL")
+    try:
+        if parsed.port not in (None, 443):
+            raise ValueError("source_url must not use a non-standard port")
+    except ValueError as exc:
+        raise ValueError("source_url contains an invalid port") from exc
     if parsed.username or parsed.password:
         raise ValueError("source_url must not contain credentials")
     host = (parsed.hostname or "").lower().rstrip(".")
