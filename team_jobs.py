@@ -208,7 +208,7 @@ def renew_job_lease(
                     UPDATE jobs
                     SET lease_until = NOW() + (%s * INTERVAL '1 second'),
                         updated_at = NOW()
-                    WHERE id = %s AND status = 'processing' AND lease_owner = %s
+                    WHERE id = %s AND status IN ('processing', 'sending') AND lease_owner = %s
                       AND lease_until > NOW()
                     RETURNING id
                     """,
@@ -263,6 +263,7 @@ def complete_job(job_id: str, *, worker_id: str, connection=None) -> bool:
                     SET status = 'done', lease_until = NULL, lease_owner = NULL,
                         completed_at = NOW(), updated_at = NOW(), error = NULL
                     WHERE id = %s AND status = 'sending' AND lease_owner = %s
+                      AND lease_until > NOW()
                     RETURNING id
                     """,
                     (job_id, worker),
