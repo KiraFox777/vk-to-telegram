@@ -65,3 +65,16 @@ CI run [#44417830149](https://github.com/KiraFox777/vk-to-telegram/actions/runs/
 - CI на feature после PR #50 [#44418668711](https://github.com/KiraFox777/vk-to-telegram/actions/runs/44418668711): Success, 212 passed, 20 subtests passed; py_compile success.
 - Отдельный staging workflow подготовлен в ветке `test/staging-python-heartbeat`, с точным confirmation `RUN_STAGING_POSTGRES_INTEGRATION_TESTS` и строгой проверкой staging Aiven host/port/db/sslmode. Сам staging heartbeat test **ещё не запускался**.
 - Для реальной проверки необходимо вручную запустить GitHub Actions workflow `Staging PostgreSQL integration tests` на ветке `test/staging-python-heartbeat` с указанным confirmation. Tooling этой сессии не позволяет выполнить workflow_dispatch; не утверждать, что staging test уже прошёл.
+
+## Итог — реальный staging Python heartbeat test пройден
+
+- Пользователь вручную запустил workflow `Staging PostgreSQL integration tests` на `test/staging-python-heartbeat` с подтверждением.
+- Run [#44418962564](https://github.com/KiraFox777/vk-to-telegram/actions/runs/44418962564): **Success**, event `workflow_dispatch`, branch `test/staging-python-heartbeat`.
+- Job `integration`: target guard подтвердил staging Aiven `defaultdb` (host/port/db/sslmode); PostgreSQL connectivity OK.
+- Базовые PostgreSQL job integration tests: **4 passed**.
+- Incoming-event fencing SQL integration tests: **2 passed**.
+- Реальный Python heartbeat + PostgreSQL test: **1 passed in 6.71s**. Тест использовал настоящий `team_events` Python daemon thread и реальные PostgreSQL connections; подтверждено обновление `received_at`, запрет stale takeover для живого claim и успешный finish. Уникальная тестовая строка удаляется в `finally`.
+- Все integration и diagnostics jobs завершились success.
+- Feature branch CI после PR #50 [#44418668711](https://github.com/KiraFox777/vk-to-telegram/actions/runs/44418668711): **212 passed, 20 subtests passed**, py_compile success.
+- Это подтверждает работу heartbeat в staging Aiven на коротком тестовом интервале; не является длительным нагрузочным тестом, проверкой реального 60-секундного cadence под нагрузкой или live app rollout.
+- Production DB, Render, live parsers и внешняя доставка Telegram/VK не затрагивались. Следующий этап — спланировать контролируемую проверку интеграции приложения с staging DB отдельно от внешних отправок.
