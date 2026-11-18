@@ -132,6 +132,15 @@ def claim_next_job(*, worker_id: str, lease_seconds: int = 180, connection=None)
             with db.cursor() as cursor:
                 cursor.execute(
                     """
+                    UPDATE jobs
+                    SET status = 'unknown',
+                        error = COALESCE(error, 'Delivery result unknown after worker lease expired'),
+                        lease_until = NULL, lease_owner = NULL, updated_at = NOW()
+                    WHERE status = 'sending' AND lease_until <= NOW()
+                    """
+                )
+                cursor.execute(
+                    """
                     WITH candidate AS (
                         SELECT id
                         FROM jobs
@@ -347,5 +356,38 @@ def mark_expired_sending_unknown(*, connection=None) -> int:
                     """
                 )
                 return cursor.rowcount
+
+    return _with_connection(connection, operation)
+
+
+
+def get_job(job_id: str, *, connection=None):
+    """Return a job snapshot for internal worker/status APIs."""
+    def operation(db):
+        with db.cursor() as cursor:
+            cursor.execute(
+                """
+                SELECT id, user_id, source_platform, sender_platform_user_id,
+                       destination_platform, destination_peer_id, original_message_id,
+                       external_event_key, source_url, source, status, attempts,
+                       lease_until, lease_owner, result, error, created_at,
+                       updated_at, completed_at
+                FROM jobs WHERE id = %s
+                """,
+                (job_id,),
+            )
+            row = cursor.fetchone()
+            if row is None:
+                return None
+            keys = (
+                "id", "user_id", "source_platform", "sender_platform_user_id",
+                "destination_platform", "destination_peer_id", "original_message_id",
+                "external_event_key", "source_url", "source", "status", "attempts",
+                "lease_until", "lease_owner", "result", "error", "created_at",
+                "updated_at", "completed_at",
+            )
+            result = dict(zip(keys, row))
+            result["id"] = str(result["id"])
+            return result
 
     return _with_connection(connection, operation)
