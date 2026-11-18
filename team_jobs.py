@@ -37,7 +37,7 @@ def _validate_source_url(value: str) -> str:
     if parsed.username or parsed.password:
         raise ValueError("source_url must not contain credentials")
     host = (parsed.hostname or "").lower().rstrip(".")
-    allowed_domains = ("avito.ru", "cian.ru", "youla.ru")
+    allowed_domains = ("avito.ru", "cian.ru")
     if not any(host == domain or host.endswith("." + domain) for domain in allowed_domains):
         raise ValueError("source_url host is not a supported listing platform")
     return url
