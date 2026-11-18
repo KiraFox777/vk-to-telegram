@@ -195,7 +195,7 @@ def test_fail_sending_requires_confirmed_delivery_rejection():
         "job-1", "VK explicitly rejected", worker_id="worker-a",
         delivery_rejected=True, connection=FakeDatabase(cursor),
     )
-    assert "status IN ('pending', 'processing', 'sending')" in cursor.query
+    assert "status IN ('processing', 'sending')" in cursor.query
 
     team_jobs.fail_job(
         "job-2", "parser failed", worker_id="worker-a",
