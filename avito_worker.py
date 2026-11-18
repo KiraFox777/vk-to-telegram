@@ -55,7 +55,7 @@ def _is_avito_host(host):
     return host == "avito.ru" or host.endswith(".avito.ru")
 
 
-def post(path, payload=None):
+def post(path, payload=None, log_response=False):
     response = requests.post(
         f"{RENDER_URL}{path}",
         headers={"X-Local-Secret": WORKER_SECRET},
@@ -63,6 +63,8 @@ def post(path, payload=None):
         timeout=180,
     )
     response.raise_for_status()
+    if log_response:
+        print(f"[Avito Worker] Render ответил: {path} HTTP {response.status_code}", flush=True)
     try:
         data = response.json()
     except ValueError as exc:
@@ -156,14 +158,29 @@ def parse_cian_listing(url):
 
 
 def parse_avito_listing(url):
+    print("[Avito Worker] ЭТАП: запуск парсера Avito", flush=True)
     listing = parse_avito(url)
+    print(
+        f"[Avito Worker] ЭТАП: парсер вернул данные; фото в результате={len(listing.get('photos') or [])}",
+        flush=True,
+    )
     photos = []
-    for photo in (listing.get("photos") or [])[:MAX_PHOTOS]:
+    source_photos = (listing.get("photos") or [])[:MAX_PHOTOS]
+    for index, photo in enumerate(source_photos, start=1):
         photo.seek(0)
         raw = photo.read()
         if raw:
             photos.append(base64.b64encode(raw).decode("ascii"))
+        print(
+            f"[Avito Worker] ЭТАП: подготовка фото для Render {index}/{len(source_photos)} "
+            f"({'OK' if raw else 'пустой файл'})",
+            flush=True,
+        )
 
+    print(
+        f"[Avito Worker] ЭТАП: данные и фото подготовлены; фото к отправке={len(photos)}",
+        flush=True,
+    )
     return {
         "source": "avito",
         "title": listing.get("title") or "",
@@ -190,6 +207,9 @@ def process_job(job):
     job_url = job["url"]
     host = _host(job_url)
 
+    print(f"[Avito Worker] ЗАДАЧА ПОЛУЧЕНА: id={job_id} host={host} url={job_url}", flush=True)
+    transfer_logger.info("JOB_PROCESSING_START id=%s host=%s url=%s", job_id, host, job_url)
+
     if _is_cian_host(host):
         result = parse_cian_listing(job_url)
     elif _is_avito_host(host):
@@ -197,6 +217,11 @@ def process_job(job):
     else:
         raise ValueError(f"Неподдерживаемый сайт объявлений: {host or 'unknown'}")
 
+    print(
+        f"[Avito Worker] ПАРСИНГ ЗАВЕРШЁН: id={job_id} source={result.get('source')} "
+        f"title={result.get('title')!r} photos={len(result.get('photos') or [])}",
+        flush=True,
+    )
     transfer_logger.info(
         "JOB_PARSED id=%s source=%s title=%r photos=%s diagnostic_only=%s",
         job_id,
@@ -205,7 +230,20 @@ def process_job(job):
         len(result.get("photos") or []),
         result.get("diagnostic_only", False),
     )
-    post(f"/worker/complete/{job_id}", {"result": result})
+    complete_path = f"/worker/complete/{job_id}"
+    print(
+        f"[Avito Worker] ОТПРАВКА НА RENDER: POST {complete_path} "
+        f"(фото={len(result.get('photos') or [])})",
+        flush=True,
+    )
+    transfer_logger.info(
+        "RENDER_COMPLETE_REQUEST_START id=%s photos=%s",
+        job_id,
+        len(result.get("photos") or []),
+    )
+    post(complete_path, {"result": result}, log_response=True)
+    transfer_logger.info("RENDER_COMPLETE_CONFIRMED id=%s", job_id)
+    print(f"[Avito Worker] RENDER ПОДТВЕРДИЛ ПРИЁМ: id={job_id}", flush=True)
 
 
 def main():
