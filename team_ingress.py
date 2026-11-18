@@ -57,3 +57,44 @@ def authorize_telegram_update(update: dict[str, Any]):
     if actor is None:
         raise NotAuthorized("Only authorized private Telegram dialogs are allowed")
     return authorize_platform_user("telegram", actor[0])
+
+
+
+def vk_private_actor(update: dict[str, Any]) -> str | None:
+    """Return the sender ID only for VK direct messages and their callbacks."""
+    if not isinstance(update, dict):
+        return None
+    event_type = update.get("type")
+    event_object = update.get("object") or {}
+    if not isinstance(event_object, dict):
+        return None
+
+    if event_type == "message_new":
+        message = event_object.get("message") or event_object
+        if not isinstance(message, dict):
+            return None
+        sender_id = message.get("from_id")
+        peer_id = message.get("peer_id")
+    elif event_type == "message_event":
+        sender_id = event_object.get("user_id")
+        peer_id = event_object.get("peer_id")
+    else:
+        return None
+
+    try:
+        sender = int(sender_id)
+        peer = int(peer_id)
+    except (TypeError, ValueError):
+        return None
+    # VK group chats use peer IDs in a separate high numeric range.
+    if sender <= 0 or peer != sender:
+        return None
+    return str(sender)
+
+
+def authorize_vk_update(update: dict[str, Any]):
+    """Authorize a VK private message or keyboard callback by numeric sender ID."""
+    actor_id = vk_private_actor(update)
+    if actor_id is None:
+        raise NotAuthorized("Only authorized private VK dialogs are allowed")
+    return authorize_platform_user("vk", actor_id)
