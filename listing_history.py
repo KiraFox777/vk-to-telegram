@@ -29,7 +29,7 @@ def get_previous_success(source_url: str):
     with connect() as db:
         with db.cursor() as cursor:
             cursor.execute(
-                "SELECT first_seen_at FROM processed_listings "
+                "SELECT last_seen_at FROM processed_listings "
                 "WHERE source = %s AND listing_key = %s",
                 (source, key),
             )
@@ -64,7 +64,7 @@ def format_previous_notice(timestamp) -> str:
         timestamp = timestamp.replace(tzinfo=ZoneInfo("UTC"))
     local = timestamp.astimezone(ZoneInfo("Europe/Moscow"))
     return (
-        "ℹ️ Это объявление уже успешно обрабатывалось ранее "
+        "ℹ️ Это объявление уже успешно обрабатывалось; последняя успешная обработка "
         f"({local:%d.%m.%Y в %H:%M} МСК). "
         "Но я всё равно обработаю ссылку заново и отправлю актуальные фотографии."
     )
