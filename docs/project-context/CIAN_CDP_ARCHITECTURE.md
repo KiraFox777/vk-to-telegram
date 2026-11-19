@@ -345,3 +345,16 @@ Observed results:
 This verifies the launcher and CDP endpoint in this Windows environment only. It does **not** verify Worker integration, `fetch_cian_page()`, real listing navigation/parsing, challenge handling, or result delivery. No real listing was parsed and no Telegram/VK API was called. Keep the running Cian Chrome instance; do not launch another process with the same profile. Close it normally before a future launcher test.
 
 The architecture's full Definition of Done remains open; this launcher check is not an end-to-end Cian test.
+
+
+## 13. Cian manual challenge timeout outcome
+
+PR #104 adds a typed readiness-timeout outcome to the local Cian loader. At the end of the manual wait:
+
+- Challenge markers present: return a diagnostic outcome with `access=challenge`.
+- No challenge markers and no listing content: return a diagnostic outcome with `access=unavailable`.
+- Both outcomes are delivered as warnings by the existing Worker completion route and are not recorded as successfully processed listings.
+- Unrelated browser/network exceptions remain on the existing retry/failure path; they are not silently reclassified as CAPTCHA.
+- The challenge tab is retained for manual work. The timeout handler does not close the browser or start another Chrome process.
+
+This is mock-tested only. It does not yet prove a live Cian challenge timeout or end-to-end Windows Worker execution.
