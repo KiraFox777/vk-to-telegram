@@ -232,9 +232,22 @@ def team_worker_complete(job_id):
     try:
         _deliver(job, result)
     except _DeliveryRejected as exc:
-        # Telegram explicitly rejected both media and the single text fallback.
-        # Let the worker's fail endpoint safely return this job to the retry queue.
-        return jsonify({"status": "error", "message": str(exc)[:500]}), 502
+        # A definitive rejection is safe to retry. Move from sending to pending
+        # here; the generic worker fail endpoint only handles parser-stage jobs.
+        status = retry_job(
+            job_id, str(exc)[:1000], worker_id=worker,
+            max_attempts=3, delivery_rejected=True,
+        )
+        if status is None:
+            return jsonify({
+                "status": "error",
+                "message": "Telegram rejected delivery but job lease was lost; reconcile manually",
+            }), 409
+        return jsonify({
+            "status": "ok",
+            "job_status": status,
+            "delivery_rejected": True,
+        })
     except Exception as exc:
         # A timeout or lost API response may occur after the remote side accepted
         # the message. Never automatically resend an ambiguous external delivery.
