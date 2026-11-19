@@ -298,7 +298,7 @@ def process_job(job, lease_guard=None):
     # Keep the heartbeat alive while Render delivers the result. The lease
     # remains renewable in both processing and sending states.
     completion = post(complete_path, {"result": result}, log_response=True)
-    if completion.get("status") == "unknown":
+    if isinstance(completion, dict) and completion.get("status") == "unknown":
         transfer_logger.warning(
             "RENDER_DELIVERY_OUTCOME_UNKNOWN id=%s; automatic resend suppressed",
             job_id,
