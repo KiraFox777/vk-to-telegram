@@ -117,3 +117,19 @@ Cian проверен после deploy на двух реальных объя�
 - В `fetch_cian_page()` Playwright подключается к уже запущенному Chrome по CDP, создаёт отдельную страницу и закрывает её в обычном `finally`; при challenge/неготовой карточке выставляется `keep_page=True`. Сохранение Chrome и ручных вкладок после завершения Playwright client не доказано локальным экспериментом.
 
 **Текущий вывод:** код, launcher и mock/static tests перенесены в feature branch, но browser lifecycle runtime verification остаётся открытой задачей. Не считать Task 009 подтверждением работающего CDP listener или безопасного detach.
+
+
+## Cian launcher — Windows runtime verification (2026-11-19)
+
+После PR #99 (`fix: make Cian Chrome launcher Unicode-safe`, merge commit `e200026567f2d865123ca739eedf97f4f10481cf`) выполнена отдельная проверка BAT на Windows:
+
+- Для проверки получена точная версия `start_cian_chrome.bat` из `feature/postgres-foundation` (blob `48381eb815feaee6de6d31947c220e95127871a8`) и сохранена под отдельным именем `start_cian_chrome_pr99_test.bat`; локальные защищённые файлы не перезаписывались.
+- Статические проверки тестового файла: ASCII-only, Unicode path construction, loopback CDP и порт 9223 — все пройдены.
+- После штатного закрытия ранее работавшего Chrome launcher был запущен. `GET http://127.0.0.1:9223/json/version` вернул Browser `Chrome/157.0.8103.39`, Protocol-Version `1.3`.
+- Это подтверждает запуск Chrome launcher-ом и доступность CDP endpoint на loopback в данном Windows окружении.
+
+Ограничения результата:
+- Это не тест Cian Worker, `fetch_cian_page()`, реальной карточки объявления, challenge flow или доставки результата.
+- Это не заменяет Task 014: Playwright detach runtime проверялся отдельно и подтвердил сохранение Chrome/ручной вкладки в конкретном эксперименте, но не весь путь парсера.
+- Реальные объявления не обрабатывались; Worker и внешние Telegram/VK API не запускались.
+- После успешной проверки Chrome оставлен работающим. Не запускать второй Chrome с тем же профилем; перед следующим запуском штатно закрыть его.
