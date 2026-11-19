@@ -1,0 +1,90 @@
+name: Read-only staging Aiven database check
+
+on:
+  workflow_dispatch:
+    inputs:
+      confirmation:
+        description: "Type CHECK_STAGING_AIVEN_READONLY to authorize a read-only database check"
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: staging-aiven-readonly-check
+  cancel-in-progress: false
+
+jobs:
+  check:
+    if: github.ref == 'refs/heads/feature/postgres-foundation' && inputs.confirmation == 'CHECK_STAGING_AIVEN_READONLY'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Checkout feature integration branch
+        uses: actions/checkout@v4
+        with:
+          ref: feature/postgres-foundation
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install database dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+
+      - name: Verify target is the approved staging Aiven database
+        env:
+          DATABASE_URL: ${{ secrets.STAGING_DATABASE_URL }}
+        run: |
+          python - <<'PY'
+          import os
+          from urllib.parse import parse_qs, urlparse
+
+          value = os.environ.get("DATABASE_URL", "")
+          parsed = urlparse(value)
+          params = parse_qs(parsed.query)
+          valid = (
+              parsed.scheme in ("postgres", "postgresql")
+              and parsed.hostname == "proba-postgres-test-proba-project.g.aivencloud.com"
+              and parsed.port == 27922
+              and parsed.path == "/defaultdb"
+              and params.get("sslmode") == ["require"]
+          )
+          if not valid:
+              raise SystemExit("Refusing to run: DATABASE_URL is not the approved staging Aiven target")
+          print("Target verified: staging Aiven defaultdb (credentials hidden)")
+          PY
+
+      - name: Check connectivity and inspect migration ledger (read-only)
+        env:
+          DATABASE_URL: ${{ secrets.STAGING_DATABASE_URL }}
+          DATABASE_CONNECT_TIMEOUT: "10"
+        run: |
+          python - <<'PY'
+          import database
+
+          if not database.check_connection():
+              raise SystemExit("PostgreSQL connectivity check failed")
+          print("PostgreSQL connection: OK")
+
+          with database.connect() as connection:
+              with connection.cursor() as cursor:
+                  cursor.execute("SET TRANSACTION READ ONLY")
+                  cursor.execute("SELECT to_regclass('public.schema_migrations')")
+                  ledger = cursor.fetchone()[0]
+                  if ledger is None:
+                      print("Migration ledger: NOT FOUND")
+                  else:
+                      cursor.execute(
+                          "SELECT version FROM schema_migrations ORDER BY version"
+                      )
+                      versions = [row[0] for row in cursor.fetchall()]
+                      print("Migration ledger: FOUND")
+                      print("Applied migration versions:")
+                      for version in versions:
+                          print(f"- {version}")
+          PY
