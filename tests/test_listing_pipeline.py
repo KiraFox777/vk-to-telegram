@@ -1,5 +1,7 @@
 from unittest.mock import Mock, patch
 
+import pytest
+
 import app as server
 
 
@@ -231,7 +233,6 @@ def test_vk_photo_download_exceptions_fall_back_to_html_escaped_text():
 def test_vk_send_photo_exception_falls_back_to_text():
     photo_response = Mock(content=b"image-bytes", headers={"Content-Type": "image/jpeg"})
     photo_response.raise_for_status.return_value = None
-    text_response = _telegram_response()
     post = {
         "text": "Объявление",
         "attachments": [
@@ -244,21 +245,19 @@ def test_vk_send_photo_exception_falls_back_to_text():
         patch.object(
             server.requests,
             "post",
-            side_effect=[server.requests.Timeout("photo send failed"), text_response],
+            side_effect=server.requests.ReadTimeout("photo send timed out"),
         ) as send,
     ):
         delivered = server.send_to_tg(post)
 
-    assert delivered is True
-    assert send.call_count == 2
+    assert delivered is None
+    assert send.call_count == 1
     assert send.call_args_list[0].args[0].endswith("/sendPhoto")
-    assert send.call_args_list[1].args[0].endswith("/sendMessage")
 
 
 def test_vk_send_media_group_exception_falls_back_to_text():
     photo_response = Mock(content=b"image-bytes", headers={"Content-Type": "image/jpeg"})
     photo_response.raise_for_status.return_value = None
-    text_response = _telegram_response()
     post = {
         "text": "Объявление",
         "attachments": [
@@ -272,15 +271,14 @@ def test_vk_send_media_group_exception_falls_back_to_text():
         patch.object(
             server.requests,
             "post",
-            side_effect=[server.requests.ConnectionError("album send failed"), text_response],
+            side_effect=server.requests.ConnectionError("album send failed"),
         ) as send,
     ):
         delivered = server.send_to_tg(post)
 
-    assert delivered is True
-    assert send.call_count == 2
+    assert delivered is None
+    assert send.call_count == 1
     assert send.call_args_list[0].args[0].endswith("/sendMediaGroup")
-    assert send.call_args_list[1].args[0].endswith("/sendMessage")
 
 
 def test_vk_media_group_json_rejection_falls_back_to_text():
@@ -309,12 +307,11 @@ def test_vk_media_group_json_rejection_falls_back_to_text():
     assert send.call_args_list[1].args[0].endswith("/sendMessage")
 
 
-def test_vk_media_http_error_falls_back_even_when_json_claims_success():
+def test_vk_media_http_json_contradiction_is_uncertain_without_text_fallback():
     photo_response = Mock(content=b"image-bytes", headers={"Content-Type": "image/jpeg"})
     photo_response.raise_for_status.return_value = None
     http_error = Mock(ok=False, status_code=500, text="server error")
     http_error.json.return_value = {"ok": True}
-    text_response = _telegram_response()
     post = {
         "text": "Объявление",
         "attachments": [
@@ -324,13 +321,13 @@ def test_vk_media_http_error_falls_back_even_when_json_claims_success():
 
     with (
         patch.object(server.requests, "get", return_value=photo_response),
-        patch.object(server.requests, "post", side_effect=[http_error, text_response]) as send,
+            patch.object(server.requests, "post", return_value=http_error) as send,
     ):
         delivered = server.send_to_tg(post)
 
-    assert delivered is True
-    assert send.call_count == 2
-    assert send.call_args_list[1].args[0].endswith("/sendMessage")
+    assert delivered is None
+    send.assert_called_once()
+    assert send.call_args.args[0].endswith("/sendPhoto")
 
 
 def test_vk_failed_text_fallback_returns_delivery_failure():
@@ -354,4 +351,95 @@ def test_vk_failed_text_fallback_returns_delivery_failure():
     assert delivered is False
     assert send.call_count == 2
     assert send.call_args_list[1].args[0].endswith("/sendMessage")
+
+
+def test_vk_media_confirmed_rejection_falls_back_to_text_once():
+    photo_response = Mock(content=b"image-bytes", headers={"Content-Type": "image/jpeg"})
+    photo_response.raise_for_status.return_value = None
+    rejected = _telegram_response(ok=False)
+    text_accepted = _telegram_response()
+    post = {
+        "text": "Объявление",
+        "attachments": [
+            {"type": "photo", "photo": {"sizes": [{"url": "https://cdn.example/photo.jpg"}]}}
+        ],
+    }
+    with (
+        patch.object(server.requests, "get", return_value=photo_response),
+        patch.object(server.requests, "post", side_effect=[rejected, text_accepted]) as send,
+    ):
+        delivered = server.send_to_tg(post)
+
+    assert delivered is True
+    assert send.call_count == 2
+    assert send.call_args_list[1].args[0].endswith("/sendMessage")
+
+
+def test_vk_successful_media_delivery_does_not_send_text_fallback():
+    photo_response = Mock(content=b"image-bytes", headers={"Content-Type": "image/jpeg"})
+    photo_response.raise_for_status.return_value = None
+    post = {
+        "text": "Объявление",
+        "attachments": [
+            {"type": "photo", "photo": {"sizes": [{"url": "https://cdn.example/photo.jpg"}]}}
+        ],
+    }
+    with (
+        patch.object(server.requests, "get", return_value=photo_response),
+        patch.object(server.requests, "post", return_value=_telegram_response()) as send,
+    ):
+        delivered = server.send_to_tg(post)
+
+    assert delivered is True
+    send.assert_called_once()
+    assert send.call_args.args[0].endswith("/sendPhoto")
+
+
+@pytest.mark.parametrize(
+    "error_type",
+    [
+        server.requests.ConnectTimeout,
+        server.requests.ReadTimeout,
+        server.requests.ConnectionError,
+    ],
+)
+def test_vk_uncertain_media_result_sends_no_text_fallback(error_type):
+    photo_response = Mock(content=b"image-bytes", headers={"Content-Type": "image/jpeg"})
+    photo_response.raise_for_status.return_value = None
+    post = {
+        "text": "Объявление",
+        "attachments": [
+            {"type": "photo", "photo": {"sizes": [{"url": "https://cdn.example/photo.jpg"}]}}
+        ],
+    }
+    with (
+        patch.object(server.requests, "get", return_value=photo_response),
+        patch.object(server.requests, "post", side_effect=error_type("network failed")) as send,
+    ):
+        delivered = server.send_to_tg(post)
+
+    assert delivered is None
+    send.assert_called_once()
+    assert send.call_args.args[0].endswith("/sendPhoto")
+
+
+def test_vk_callback_suppresses_replay_after_uncertain_delivery(monkeypatch):
+    monkeypatch.setattr(server, "VK_SECRET", "test-secret")
+    monkeypatch.setattr(server, "PROCESSED_POSTS", set())
+    monkeypatch.setattr(server, "UNCERTAIN_POSTS", set())
+    event = {
+        "type": "wall_post_new",
+        "secret": "test-secret",
+        "object": {"post_type": "post", "id": 993, "text": "Новое объявление"},
+    }
+    client = server.app.test_client()
+    with patch.object(server, "send_to_tg", return_value=None) as send:
+        first = client.post("/", json=event)
+        repeated = client.post("/", json=event)
+
+    assert first.status_code == 200
+    assert repeated.status_code == 200
+    assert 993 in server.UNCERTAIN_POSTS
+    assert 993 not in server.PROCESSED_POSTS
+    send.assert_called_once_with(event["object"])
 
