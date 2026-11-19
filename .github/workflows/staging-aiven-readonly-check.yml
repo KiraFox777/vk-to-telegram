@@ -59,32 +59,100 @@ jobs:
           print("Target verified: staging Aiven defaultdb (credentials hidden)")
           PY
 
-      - name: Check connectivity and inspect migration ledger (read-only)
+      - name: Inspect PostgreSQL schema and migration checksums (read-only)
         env:
           DATABASE_URL: ${{ secrets.STAGING_DATABASE_URL }}
           DATABASE_CONNECT_TIMEOUT: "10"
         run: |
           python - <<'PY'
+          import hashlib
+          from pathlib import Path
+
           import database
+
+          expected_tables = (
+              "users",
+              "user_identities",
+              "jobs",
+              "incoming_events",
+              "listing_drafts",
+              "processed_listings",
+              "audit_log",
+          )
 
           if not database.check_connection():
               raise SystemExit("PostgreSQL connectivity check failed")
           print("PostgreSQL connection: OK")
 
+          migration_files = sorted(database.DEFAULT_MIGRATIONS_DIR.glob("[0-9][0-9][0-9]_*.sql"))
+          expected_checksums = {
+              path.name: hashlib.sha256(path.read_bytes()).hexdigest()
+              for path in migration_files
+          }
+
           with database.connect() as connection:
               with connection.cursor() as cursor:
                   cursor.execute("SET TRANSACTION READ ONLY")
-                  cursor.execute("SELECT to_regclass('public.schema_migrations')")
-                  ledger = cursor.fetchone()[0]
-                  if ledger is None:
+
+                  cursor.execute(
+                      """
+                      SELECT table_name
+                      FROM information_schema.tables
+                      WHERE table_schema = 'public'
+                        AND table_type = 'BASE TABLE'
+                      """
+                  )
+                  existing_tables = {row[0] for row in cursor.fetchall()}
+
+                  print("Expected application tables:")
+                  for table in expected_tables:
+                      print(f"- {table}: {'FOUND' if table in existing_tables else 'MISSING'}")
+
+                  if "incoming_events" in existing_tables:
+                      cursor.execute(
+                          """
+                          SELECT EXISTS (
+                              SELECT 1
+                              FROM information_schema.columns
+                              WHERE table_schema = 'public'
+                                AND table_name = 'incoming_events'
+                                AND column_name = 'claim_token'
+                          )
+                          """
+                      )
+                      print(
+                          "incoming_events.claim_token: "
+                          + ("FOUND" if cursor.fetchone()[0] else "MISSING")
+                      )
+                  else:
+                      print("incoming_events.claim_token: TABLE_MISSING")
+
+                  if "schema_migrations" not in existing_tables:
                       print("Migration ledger: NOT FOUND")
+                      recorded = {}
                   else:
                       cursor.execute(
-                          "SELECT version FROM schema_migrations ORDER BY version"
+                          "SELECT version, checksum FROM public.schema_migrations ORDER BY version"
                       )
-                      versions = [row[0] for row in cursor.fetchall()]
+                      recorded = {row[0]: row[1] for row in cursor.fetchall()}
                       print("Migration ledger: FOUND")
-                      print("Applied migration versions:")
-                      for version in versions:
-                          print(f"- {version}")
+                      print("Migration records:")
+                      if not recorded:
+                          print("- EMPTY")
+                      for version, checksum in sorted(recorded.items()):
+                          expected = expected_checksums.get(version)
+                          if expected is None:
+                              status = "UNKNOWN_VERSION"
+                          elif checksum != expected:
+                              status = "CHECKSUM_MISMATCH"
+                          else:
+                              status = "CHECKSUM_MATCH"
+                          print(f"- {version}: {status}")
+
+                  print("Expected migration files:")
+                  for version in sorted(expected_checksums):
+                      print(
+                          f"- {version}: "
+                          + ("RECORDED" if version in recorded else "NOT_RECORDED")
+                      )
           PY
