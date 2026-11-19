@@ -278,6 +278,30 @@ def _telegram_delivery_state(response):
     return None
 
 
+def _telegram_post_state(endpoint, **kwargs):
+    """Send once and classify confirmed rejection vs uncertain transport outcome."""
+    try:
+        response = requests.post(endpoint, **kwargs)
+    except requests.exceptions.ConnectTimeout:
+        app.logger.warning("Telegram request was not sent: connection was not established")
+        return False, None
+    except Exception as error:
+        app.logger.error(
+            "Telegram delivery outcome is unknown: %s",
+            type(error).__name__,
+        )
+        return None, None
+
+    try:
+        return _telegram_delivery_state(response), response
+    except Exception as error:
+        app.logger.error(
+            "Telegram response could not be classified: %s",
+            type(error).__name__,
+        )
+        return None, response
+
+
 def resolve_url(url):
     """Resolve redirect links, but never request an Avito or Cian listing on Render."""
     current = str(url or "").strip()
@@ -853,6 +877,7 @@ def telegram_webhook():
                     "============================"
                 )
 
+                delivery_attempted = False
                 try:
 
                     # -------------------------------------------------
@@ -946,46 +971,48 @@ def telegram_webhook():
                     # ЕСТЬ ФОТОГРАФИИ
                     # =================================================
 
-                    if photos:
+                    delivery_attempted = True
+                    delivery_state = None
+                    response = None
 
+                    if photos:
                         if len(photos) == 1:
-                            r = requests.post(
-                                f"https://api.telegram.org/bot{TG_BOT_TOKEN}/sendPhoto",
-                                json={
+                            endpoint = f"https://api.telegram.org/bot{TG_BOT_TOKEN}/sendPhoto"
+                            send_kwargs = {
+                                "json": {
                                     "chat_id": chat_id,
                                     "photo": photos[0],
                                     "caption": answer[:1024],
                                     "parse_mode": "HTML",
                                 },
-                                timeout=60,
-                            )
+                                "timeout": 60,
+                            }
                         else:
                             media = []
-
                             for i, photo_url in enumerate(photos[:10]):
-                                item = {
-                                    "type": "photo",
-                                    "media": photo_url,
-                                }
+                                item = {"type": "photo", "media": photo_url}
                                 if i == 0:
                                     item["caption"] = answer[:1024]
                                     item["parse_mode"] = "HTML"
                                 media.append(item)
-
-                            r = requests.post(
-                                f"https://api.telegram.org/bot{TG_BOT_TOKEN}/sendMediaGroup",
-                                data={
+                            endpoint = f"https://api.telegram.org/bot{TG_BOT_TOKEN}/sendMediaGroup"
+                            send_kwargs = {
+                                "data": {
                                     "chat_id": chat_id,
                                     "media": json.dumps(media),
                                 },
-                                timeout=60,
-                            )
+                                "timeout": 60,
+                            }
 
-                        if not _telegram_send_succeeded(r):
-                            app.logger.error(
-                                "YOULA PHOTO DELIVERY FAILED; retrying as text"
+                        delivery_state, response = _telegram_post_state(
+                            endpoint, **send_kwargs
+                        )
+                        if delivery_state is False:
+                            app.logger.warning(
+                                "YOULA media delivery was definitively rejected; "
+                                "trying one text fallback"
                             )
-                            r = requests.post(
+                            delivery_state, response = _telegram_post_state(
                                 f"https://api.telegram.org/bot{TG_BOT_TOKEN}/sendMessage",
                                 json={
                                     "chat_id": chat_id,
@@ -994,103 +1021,74 @@ def telegram_webhook():
                                 },
                                 timeout=60,
                             )
-
-                        print(
-                            "YOULA SEND MEDIA:",
-                            r.status_code
-                        )
-
-                        print(
-                            r.text
-                        )
-
-                    # =================================================
-                    # НЕТ ФОТОГРАФИЙ
-                    # =================================================
-
                     else:
-
-                        r = requests.post(
-                            f"https://api.telegram.org/"
-                            f"bot{TG_BOT_TOKEN}/sendMessage",
+                        delivery_state, response = _telegram_post_state(
+                            f"https://api.telegram.org/bot{TG_BOT_TOKEN}/sendMessage",
                             json={
                                 "chat_id": chat_id,
                                 "text": answer[:4096],
-                                "parse_mode": "HTML"
+                                "parse_mode": "HTML",
                             },
-                            timeout=60
+                            timeout=60,
                         )
 
-                        print(
-                            "YOULA SEND TEXT:",
-                            r.status_code
-                        )
-
-                        print(
-                            r.text
-                        )
-
-                    # Предлагаем подготовить VK-черновик только после успешной отправки Youla в Telegram.
-                    telegram_result = {}
-                    if r.ok:
-                        try:
-                            telegram_result = r.json()
-                        except ValueError:
-                            pass
-
-                    if r.ok and telegram_result.get("ok"):
+                    if delivery_state is True:
                         try:
                             prepare_response = send_prepare_message(
                                 TG_BOT_TOKEN, chat_id, youla_data
                             )
                             if not prepare_response.ok:
-                                print(
-                                    "YOULA VK PREPARE FAILED:",
+                                app.logger.error(
+                                    "YOULA VK PREPARE FAILED: HTTP %s; response=%s",
                                     prepare_response.status_code,
                                     prepare_response.text[:500],
                                 )
-                        except Exception as prepare_error:
-                            print("YOULA VK PREPARE ERROR:", repr(prepare_error))
+                        except Exception:
+                            app.logger.exception("YOULA VK PREPARE ERROR")
 
                         try:
                             database_response = send_database_prepare_message(
                                 TG_BOT_TOKEN, chat_id, youla_data
                             )
                             if not database_response.ok:
-                                print(
-                                    "YOULA DATABASE PREPARE FAILED:",
+                                app.logger.error(
+                                    "YOULA DATABASE PREPARE FAILED: HTTP %s; response=%s",
                                     database_response.status_code,
                                     database_response.text[:500],
                                 )
-                        except Exception as database_error:
-                            print("YOULA DATABASE PREPARE ERROR:", repr(database_error))
-
+                        except Exception:
+                            app.logger.exception("YOULA DATABASE PREPARE ERROR")
+                    elif delivery_state is None:
+                        app.logger.error(
+                            "YOULA Telegram delivery outcome is unknown; "
+                            "suppressing every secondary notification"
+                        )
                     else:
-                        print(
-                            "YOULA TELEGRAM SEND FAILED; VK BUTTON NOT SENT:",
-                            r.status_code,
-                            r.text[:500],
+                        app.logger.error(
+                            "YOULA Telegram delivery was rejected; "
+                            "no VK preparation actions were sent"
                         )
 
                 except Exception as e:
-
-                    print(
-                        "YOULA ERROR:",
-                        repr(e)
-                    )
-
-                    r = requests.post(
-                        f"https://api.telegram.org/"
-                        f"bot{TG_BOT_TOKEN}/sendMessage",
-                        json={
-                            "chat_id": chat_id,
-                            "text": (
-                                "Не удалось обработать "
-                                "объявление Youla."
-                            )
-                        },
-                        timeout=60
-                    )
+                    app.logger.exception("YOULA processing failed")
+                    if not delivery_attempted:
+                        # Parsing/formatting failed before any listing send was attempted.
+                        _telegram_post_state(
+                            f"https://api.telegram.org/bot{TG_BOT_TOKEN}/sendMessage",
+                            json={
+                                "chat_id": chat_id,
+                                "text": "Не удалось обработать объявление Youla.",
+                            },
+                            timeout=60,
+                        )
+                    else:
+                        # A Telegram request may already have been accepted.
+                        # Never send a second error message after that point.
+                        app.logger.error(
+                            "YOULA delivery was already attempted; "
+                            "suppressing secondary error notification (%s)",
+                            type(e).__name__,
+                        )
 
             # ==================================================
             # CIAN: объявление открывает локальный Playwright worker.
@@ -1206,15 +1204,6 @@ def telegram_webhook():
                     timeout=60
                 )
 
-        print(
-            "TELEGRAM SEND:",
-            r.status_code
-        )
-
-        print(
-            r.text
-        )
-
     return jsonify({
         "ok": True
     })
@@ -1264,6 +1253,8 @@ def worker_complete(job_id):
             "message": "Job is not available for sending",
         }), 409
 
+    delivery_attempted = False
+
     if result.get("diagnostic_only"):
         diagnostic_text = (
             "⚠️ Не удалось получить данные объявления.\n"
@@ -1271,29 +1262,24 @@ def worker_complete(job_id):
             f"Доступ: {result.get('access') or 'не определён'}\n"
             f"Ссылка: {result.get('url') or job.get('url') or ''}"
         )
-        try:
-            diagnostic_response = requests.post(
-                f"https://api.telegram.org/bot{TG_BOT_TOKEN}/sendMessage",
-                json={"chat_id": job["chat_id"], "text": diagnostic_text},
-                timeout=30,
-            )
-            try:
-                diagnostic_payload = diagnostic_response.json()
-            except ValueError:
-                diagnostic_payload = {}
-            if not diagnostic_response.ok or not diagnostic_payload.get("ok"):
-                app.logger.error(
-                    "Diagnostic Telegram send failed: HTTP %s; response=%s",
-                    diagnostic_response.status_code,
-                    diagnostic_response.text[:1000],
-                )
-                release_send(job_id)
-                return jsonify({"status": "error", "message": "Diagnostic send failed"}), 502
-            complete(job_id, {"sent": True, "diagnostic": True})
-            return jsonify({"status": "ok", "diagnostic": True})
-        except Exception as diagnostic_error:
-            app.logger.exception("Diagnostic notification failed")
-            return jsonify({"status": "error", "message": str(diagnostic_error)[:500]}), 500
+        delivery_attempted = True
+        delivery_state, diagnostic_response = _telegram_post_state(
+            f"https://api.telegram.org/bot{TG_BOT_TOKEN}/sendMessage",
+            json={"chat_id": job["chat_id"], "text": diagnostic_text},
+            timeout=30,
+        )
+        if delivery_state is None:
+            complete(job_id, {
+                "sent": None,
+                "delivery_state": "unknown",
+                "diagnostic": True,
+            })
+            return jsonify({"status": "unknown", "delivery_state": "unknown"}), 200
+        if delivery_state is False:
+            release_send(job_id)
+            return jsonify({"status": "error", "message": "Diagnostic send rejected"}), 502
+        complete(job_id, {"sent": True, "diagnostic": True})
+        return jsonify({"status": "ok", "diagnostic": True})
 
     parts = []
     if result.get("title"):
@@ -1365,13 +1351,15 @@ def worker_complete(job_id):
 
     try:
         if photos:
-            decoded_photos = [base64.b64decode(encoded, validate=True) for encoded in photos[:10]]
+            decoded_photos = [
+                base64.b64decode(encoded, validate=True)
+                for encoded in photos[:10]
+            ]
             caption = answer.replace("<b>", "").replace("</b>", "")
             caption = re.sub(r'<a href="([^"]*)">.*?</a>', r'\1', caption, flags=re.DOTALL)
             caption = html.unescape(caption)
 
             caption_lines = caption.splitlines()
-
             financial_lines = [
                 line for line in caption_lines
                 if line.startswith(("Залог:", "Предоплата:"))
@@ -1380,15 +1368,11 @@ def worker_complete(job_id):
                 line for line in caption_lines
                 if not line.startswith(("Залог:", "Предоплата:"))
             ]
-
             financial_block = "\n".join(financial_lines)
             other_text = "\n".join(other_lines).rstrip()
-
             separator = "\n\n" if financial_block and other_text else ""
             available = 1024 - len(financial_block) - len(separator)
-
             caption = other_text[:max(0, available)].rstrip()
-
             if financial_block:
                 caption = (
                     f"{caption}{separator}{financial_block}"
@@ -1396,18 +1380,18 @@ def worker_complete(job_id):
                 )
 
             if len(decoded_photos) == 1:
-                response = requests.post(
-                    f"https://api.telegram.org/bot{TG_BOT_TOKEN}/sendPhoto",
-                    data={"chat_id": job["chat_id"], "caption": caption},
-                    files={
+                endpoint = f"https://api.telegram.org/bot{TG_BOT_TOKEN}/sendPhoto"
+                send_kwargs = {
+                    "data": {"chat_id": job["chat_id"], "caption": caption},
+                    "files": {
                         "photo": (
                             "listing_photo_0.jpg",
                             BytesIO(decoded_photos[0]),
                             "image/jpeg",
                         )
                     },
-                    timeout=120,
-                )
+                    "timeout": 120,
+                }
             else:
                 media, files = [], []
                 for i, photo_bytes in enumerate(decoded_photos):
@@ -1418,33 +1402,60 @@ def worker_complete(job_id):
                     if i == 0:
                         item["caption"] = caption
                     media.append(item)
+                endpoint = f"https://api.telegram.org/bot{TG_BOT_TOKEN}/sendMediaGroup"
+                send_kwargs = {
+                    "data": {
+                        "chat_id": job["chat_id"],
+                        "media": json.dumps(media),
+                    },
+                    "files": files,
+                    "timeout": 120,
+                }
 
-                response = requests.post(
-                    f"https://api.telegram.org/bot{TG_BOT_TOKEN}/sendMediaGroup",
-                    data={"chat_id": job["chat_id"], "media": json.dumps(media)},
-                    files=files,
-                    timeout=120,
+            delivery_attempted = True
+            delivery_state, response = _telegram_post_state(endpoint, **send_kwargs)
+            if delivery_state is False:
+                app.logger.warning(
+                    "Worker media delivery was definitively rejected; "
+                    "trying one text fallback"
+                )
+                delivery_state, response = _telegram_post_state(
+                    f"https://api.telegram.org/bot{TG_BOT_TOKEN}/sendMessage",
+                    json={
+                        "chat_id": job["chat_id"],
+                        "text": answer[:4096],
+                        "parse_mode": "HTML",
+                    },
+                    timeout=60,
                 )
         else:
-            response = requests.post(
+            delivery_attempted = True
+            delivery_state, response = _telegram_post_state(
                 f"https://api.telegram.org/bot{TG_BOT_TOKEN}/sendMessage",
-                json={"chat_id": job["chat_id"], "text": answer[:4096], "parse_mode": "HTML"},
+                json={
+                    "chat_id": job["chat_id"],
+                    "text": answer[:4096],
+                    "parse_mode": "HTML",
+                },
                 timeout=60,
             )
 
-        try:
-            telegram_payload = response.json()
-        except ValueError:
-            telegram_payload = {}
-
-        if not response.ok or not telegram_payload.get("ok"):
+        if delivery_state is None:
             app.logger.error(
-                "Telegram send failed: HTTP %s; response=%s",
-                response.status_code,
-                response.text[:1000],
+                "Worker job %s has unknown Telegram delivery outcome; "
+                "suppressing automatic retry",
+                job_id,
+            )
+            complete(job_id, {"sent": None, "delivery_state": "unknown"})
+            return jsonify({"status": "unknown", "delivery_state": "unknown"}), 200
+
+        if delivery_state is False:
+            app.logger.error(
+                "Worker job %s Telegram delivery was definitively rejected",
+                job_id,
             )
             release_send(job_id)
-            return jsonify({"status": "error", "message": "Telegram send failed"}), 502
+            return jsonify({"status": "error", "message": "Telegram send rejected"}), 502
 
         complete(job_id, {"sent": True})
         if WORKER_VK_ACTIONS_ENABLED:
@@ -1481,6 +1492,12 @@ def worker_complete(job_id):
         return jsonify({"status": "ok"})
     except Exception as exc:
         app.logger.exception("Worker completion failed")
+        if delivery_attempted:
+            # Once a Telegram request was attempted, its outcome must not be
+            # retried automatically unless a confirmed rejection was received.
+            complete(job_id, {"sent": None, "delivery_state": "unknown"})
+            return jsonify({"status": "unknown", "delivery_state": "unknown"}), 200
+        release_send(job_id)
         return jsonify({"status": "error", "message": str(exc)[:500]}), 500
 
 @app.post("/worker/fail/<job_id>")

@@ -467,3 +467,59 @@ def test_vk_callback_suppresses_replay_after_uncertain_delivery(monkeypatch):
     assert 993 in server.UNCERTAIN_POSTS
     assert 993 not in server.PROCESSED_POSTS
     send.assert_called_once_with(event["object"])
+
+
+def test_youla_read_timeout_does_not_send_text_or_error_duplicate():
+    message = {"chat": {"id": 701}, "text": YOULA_URL}
+    photo_url = "https://cdn.example/photo.jpg"
+    with (
+        patch.object(server, "handle_vkdb_message", return_value=None),
+        patch.object(server, "handle_vk_message", return_value=None),
+        patch.object(server, "resolve_url", return_value=YOULA_URL),
+        patch.object(server, "parse_youla", return_value={"photos": [photo_url], "state": {}}),
+        patch.object(server, "find_phone_number", return_value=None),
+        patch.object(server, "format_youla_text", return_value="<b>Объявление</b>"),
+        patch.object(
+            server.requests,
+            "post",
+            side_effect=server.requests.ReadTimeout("Telegram response timed out"),
+        ) as send,
+        patch.object(server, "send_prepare_message") as prepare,
+        patch.object(server, "send_database_prepare_message") as database,
+    ):
+        response = server.app.test_client().post("/telegram", json={"message": message})
+
+    assert response.status_code == 200
+    send.assert_called_once()
+    assert send.call_args.args[0].endswith("/sendPhoto")
+    prepare.assert_not_called()
+    database.assert_not_called()
+
+
+def test_youla_connect_timeout_allows_one_safe_text_fallback():
+    message = {"chat": {"id": 702}, "text": YOULA_URL}
+    photo_url = "https://cdn.example/photo.jpg"
+    accepted = _telegram_response()
+    with (
+        patch.object(server, "handle_vkdb_message", return_value=None),
+        patch.object(server, "handle_vk_message", return_value=None),
+        patch.object(server, "resolve_url", return_value=YOULA_URL),
+        patch.object(server, "parse_youla", return_value={"photos": [photo_url], "state": {}}),
+        patch.object(server, "find_phone_number", return_value=None),
+        patch.object(server, "format_youla_text", return_value="<b>Объявление</b>"),
+        patch.object(
+            server.requests,
+            "post",
+            side_effect=[server.requests.ConnectTimeout("connection not established"), accepted],
+        ) as send,
+        patch.object(server, "send_prepare_message", return_value=Mock(ok=True)) as prepare,
+        patch.object(server, "send_database_prepare_message", return_value=Mock(ok=True)) as database,
+    ):
+        response = server.app.test_client().post("/telegram", json={"message": message})
+
+    assert response.status_code == 200
+    assert send.call_count == 2
+    assert send.call_args_list[0].args[0].endswith("/sendPhoto")
+    assert send.call_args_list[1].args[0].endswith("/sendMessage")
+    prepare.assert_called_once()
+    database.assert_called_once()
