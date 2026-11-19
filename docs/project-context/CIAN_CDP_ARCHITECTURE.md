@@ -328,3 +328,20 @@ CDP — способ управлять уже запущенным Chrome, а �
 - Runtime detach safety не доказана: нельзя утверждать, что Chrome и ручные вкладки гарантированно остаются открытыми после завершения Playwright client.
 
 **Следующий обязательный шаг — контролируемый локальный эксперимент на Windows**, после проверки, что профиль Cian свободен: подтвердить PID Chrome, открыть ручную вкладку, создать/закрыть отдельную тестовую вкладку через CDP, завершить только Playwright client и повторно проверить PID и ручную вкладку. Не запускать Worker и реальные объявления в рамках этого эксперимента.
+
+
+## 12. Windows runtime verification of launcher — 2026-11-19
+
+PR #99 (`fix: make Cian Chrome launcher Unicode-safe`) was merged into `feature/postgres-foundation` with squash merge commit `e200026567f2d865123ca739eedf97f4f10481cf`.
+
+A Windows runtime check was then completed using the exact repository launcher content (blob `48381eb815feaee6de6d31947c220e95127871a8`), copied to a separate local test filename so protected local files were not overwritten.
+
+Observed results:
+- Static checks passed: ASCII-only file, Unicode path construction, loopback CDP address, port 9223.
+- The previously running Cian Chrome was closed normally before the test.
+- The tested BAT launched Chrome successfully.
+- `http://127.0.0.1:9223/json/version` returned Browser `Chrome/157.0.8103.39` and Protocol-Version `1.3`.
+
+This verifies the launcher and CDP endpoint in this Windows environment only. It does **not** verify Worker integration, `fetch_cian_page()`, real listing navigation/parsing, challenge handling, or result delivery. No real listing was parsed and no Telegram/VK API was called. Keep the running Cian Chrome instance; do not launch another process with the same profile. Close it normally before a future launcher test.
+
+The architecture's full Definition of Done remains open; this launcher check is not an end-to-end Cian test.
