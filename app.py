@@ -244,6 +244,18 @@ def extract_listing_url(message):
     return None
 
 
+def _telegram_send_succeeded(response):
+    try:
+        payload = response.json()
+    except ValueError:
+        payload = {}
+    return (
+        response.ok
+        and isinstance(payload, dict)
+        and payload.get("ok") is True
+    )
+
+
 def resolve_url(url):
     """Resolve redirect links, but never request an Avito or Cian listing on Render."""
     current = str(url or "").strip()
@@ -523,26 +535,14 @@ def send_to_tg(post):
                 timeout=120,
             )
 
-        try:
-            telegram_payload = response.json()
-        except ValueError:
-            telegram_payload = {}
-        accepted = response.ok and isinstance(telegram_payload, dict) and telegram_payload.get("ok") is True
+        accepted = _telegram_send_succeeded(response)
 
         # Telegram rejects a malformed or inaccessible album as a whole. Keep
         # the VK post deliverable by retrying its text once without attachments.
         if not accepted and len(media) >= 1:
             print("VK PHOTO DELIVERY FAILED; retrying post as text")
             response = send_text()
-            try:
-                telegram_payload = response.json()
-            except ValueError:
-                telegram_payload = {}
-            accepted = (
-                response.ok
-                and isinstance(telegram_payload, dict)
-                and telegram_payload.get("ok") is True
-            )
+            accepted = _telegram_send_succeeded(response)
 
         if not accepted:
             print(
@@ -895,40 +895,52 @@ def telegram_webhook():
 
                     if photos:
 
-                        media = []
+                        if len(photos) == 1:
+                            r = requests.post(
+                                f"https://api.telegram.org/bot{TG_BOT_TOKEN}/sendPhoto",
+                                json={
+                                    "chat_id": chat_id,
+                                    "photo": photos[0],
+                                    "caption": answer[:1024],
+                                    "parse_mode": "HTML",
+                                },
+                                timeout=60,
+                            )
+                        else:
+                            media = []
 
-                        for i, photo_url in enumerate(
-                            photos[:10]
-                        ):
+                            for i, photo_url in enumerate(photos[:10]):
+                                item = {
+                                    "type": "photo",
+                                    "media": photo_url,
+                                }
+                                if i == 0:
+                                    item["caption"] = answer[:1024]
+                                    item["parse_mode"] = "HTML"
+                                media.append(item)
 
-                            item = {
-                                "type": "photo",
-                                "media": photo_url
-                            }
+                            r = requests.post(
+                                f"https://api.telegram.org/bot{TG_BOT_TOKEN}/sendMediaGroup",
+                                data={
+                                    "chat_id": chat_id,
+                                    "media": json.dumps(media),
+                                },
+                                timeout=60,
+                            )
 
-                            if i == 0:
-
-                                item["caption"] = (
-                                    answer[:1024]
-                                )
-
-                                item["parse_mode"] = (
-                                    "HTML"
-                                )
-
-                            media.append(item)
-
-                        r = requests.post(
-                            f"https://api.telegram.org/"
-                            f"bot{TG_BOT_TOKEN}/sendMediaGroup",
-                            data={
-                                "chat_id": chat_id,
-                                "media": json.dumps(
-                                    media
-                                )
-                            },
-                            timeout=60
-                        )
+                        if not _telegram_send_succeeded(r):
+                            app.logger.error(
+                                "YOULA PHOTO DELIVERY FAILED; retrying as text"
+                            )
+                            r = requests.post(
+                                f"https://api.telegram.org/bot{TG_BOT_TOKEN}/sendMessage",
+                                json={
+                                    "chat_id": chat_id,
+                                    "text": answer[:4096],
+                                    "parse_mode": "HTML",
+                                },
+                                timeout=60,
+                            )
 
                         print(
                             "YOULA SEND MEDIA:",
