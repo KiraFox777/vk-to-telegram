@@ -67,6 +67,14 @@ Avito loader ожидает заголовок страницы объявлен
 - Не запускать два worker одновременно: они могут конфликтовать за один persistent Chrome profile.
 - Если Chrome занят другим процессом, сначала разобраться, какой процесс использует профиль; не удалять lock/profile-файлы наугад.
 
+## Cian CDP detach runtime verification — 2026-11-19
+
+- Локальный Windows Task 014 подтвердил: после `connect_over_cdp()`, создания/закрытия только тестовой `about:blank` вкладки и `playwright.stop()` Chrome PID `24320` остался запущен, listener `127.0.0.1:9223` и CDP endpoint продолжили отвечать, ручная вкладка `about:blank` сохранилась.
+- `browser.close()` и `context.close()` не вызывались; безопасными для этого сценария подтверждены только закрытие собственной вкладки и `playwright.stop()`.
+- Это изолированный browser-lifecycle тест, не live Cian parse и не интеграция Worker.
+- Важно: committed BAT launcher пока не подтверждён. Из-за кириллического пути он вывел ошибку; локальный временный workaround запустил Chrome, но тоже напечатал ложный ERROR после старта. Требуется отдельный repository fix и проверка launcher.
+- Подробный отчёт: `docs/agent-tasks/reports/014-cian-cdp-detach-runtime-verification.md` (PR #97).
+
 ## Фото
 
 - Worker передаёт максимум 10 фото.
