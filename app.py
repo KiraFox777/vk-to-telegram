@@ -175,6 +175,20 @@ def _is_avito_host(url):
         return False
 
 
+def _is_youla_host(url):
+    try:
+        parsed = urlparse(str(url or ""))
+        host = (parsed.hostname or "").lower().rstrip(".")
+        return (
+            parsed.scheme.lower() in ("http", "https")
+            and not parsed.username
+            and not parsed.password
+            and (host == "youla.ru" or host.endswith(".youla.ru"))
+        )
+    except Exception:
+        return False
+
+
 def _is_supported_worker_url(url):
     parsed = urlparse(str(url or "").strip())
     return (
@@ -199,6 +213,49 @@ def _normalize_avito_url(url):
     return str(url or "").strip()
 
 
+def _normalize_youla_url(url):
+    parsed = urlparse(str(url or "").strip())
+    if _is_youla_host(url):
+        return parsed._replace(scheme="https").geturl()
+    return str(url or "").strip()
+
+
+def extract_listing_url(message):
+    """Return the first visible URL, or the target of a Telegram text link."""
+    if not isinstance(message, dict):
+        return None
+
+    for text in (message.get("text"), message.get("caption")):
+        if not isinstance(text, str):
+            continue
+        match = re.search(r"https?://[^\s]+", text, re.IGNORECASE)
+        if match:
+            return match.group(0).rstrip(".,!?)]}>")
+
+    for entities_key in ("entities", "caption_entities"):
+        entities = message.get(entities_key) or []
+        for entity in entities:
+            if not isinstance(entity, dict) or entity.get("type") != "text_link":
+                continue
+            url = str(entity.get("url") or "").strip()
+            if url.lower().startswith(("http://", "https://")):
+                return url.rstrip(".,!?)]}>")
+
+    return None
+
+
+def _telegram_send_succeeded(response):
+    try:
+        payload = response.json()
+    except ValueError:
+        payload = {}
+    return (
+        response.ok
+        and isinstance(payload, dict)
+        and payload.get("ok") is True
+    )
+
+
 def resolve_url(url):
     """Resolve redirect links, but never request an Avito or Cian listing on Render."""
     current = str(url or "").strip()
@@ -210,6 +267,8 @@ def resolve_url(url):
         return _normalize_cian_url(current)
     if _is_avito_host(current):
         return _normalize_avito_url(current)
+    if _is_youla_host(current):
+        return _normalize_youla_url(current)
 
     redirect_codes = {301, 302, 303, 307, 308}
     headers = {
@@ -245,6 +304,10 @@ def resolve_url(url):
                 if _is_avito_host(next_url):
                     resolved = _normalize_avito_url(next_url)
                     print("AVITO TARGET: handing off without requesting listing")
+                    return resolved
+                if _is_youla_host(next_url):
+                    resolved = _normalize_youla_url(next_url)
+                    print("YOULA TARGET: handing off without requesting listing")
                     return resolved
                 current = next_url
                 continue
@@ -372,197 +435,125 @@ def find_phone_number(obj):
 # ============================================================
 
 def send_to_tg(post):
-
-    raw_text = post.get(
-        "text",
-        ""
-    )
-
-    text = (
-        clean_text(raw_text)
-        + FOOTER
-    )
-
-    attachments = post.get(
-        "attachments",
-        []
-    )
-
+    raw_text = post.get("text", "")
+    text = html.escape(clean_text(raw_text)) + FOOTER
     photos = []
 
-    for att in attachments:
-
-        if att.get("type") != "photo":
+    for attachment in post.get("attachments", []):
+        if not isinstance(attachment, dict) or attachment.get("type") != "photo":
             continue
+        sizes = (attachment.get("photo") or {}).get("sizes") or []
+        if sizes and isinstance(sizes[-1], dict) and sizes[-1].get("url"):
+            photos.append(sizes[-1]["url"])
 
-        sizes = (
-            att.get(
-                "photo",
-                {}
-            ).get(
-                "sizes",
-                []
-            )
-        )
+    print("VK PHOTOS:", len(photos))
 
-        if sizes:
-            photos.append(
-                sizes[-1]["url"]
-            )
-
-    print(
-        "VK PHOTOS:",
-        len(photos)
-    )
-
-    try:
-
-        if photos:
-
-            media = []
-            files = []
-
-            selected_photos = photos[:10]
-
-            for i, photo_url in enumerate(
-                selected_photos
-            ):
-
-                print(
-                    f"Скачиваем фото "
-                    f"{i + 1}/{len(selected_photos)}"
-                )
-
-                photo_response = None
-
-                for attempt in range(1, 4):
-                    try:
-                        response = requests.get(
-                            photo_url,
-                            timeout=(5, 10),
-                            headers={
-                                "User-Agent": "Mozilla/5.0"
-                            }
-                        )
-                        response.raise_for_status()
-
-                        content_type = response.headers.get(
-                            "Content-Type", ""
-                        ).lower()
-
-                        if not content_type.startswith("image/"):
-                            raise ValueError(
-                                f"URL returned non-image content: {content_type}"
-                            )
-
-                        photo_response = response
-                        print(f"Фото {i + 1}: скачано успешно")
-                        break
-
-                    except Exception as photo_error:
-                        print(
-                            f"Фото {i + 1}, попытка {attempt}/3: "
-                            f"{repr(photo_error)}"
-                        )
-
-                        if attempt < 3:
-                            time.sleep(attempt)
-
-                if photo_response is None:
-                    print(
-                        f"Фото {i + 1}: пропускаем после 3 попыток"
-                    )
-                    continue
-
-                file_name = f"photo{len(files)}.jpg"
-
-                files.append(
-                    (
-                        f"photo{len(files)}",
-                        (
-                            file_name,
-                            photo_response.content,
-                            "image/jpeg"
-                        )
-                    )
-                )
-
-                item = {
-                    "type": "photo",
-                    "media": f"attach://photo{len(files) - 1}"
-                }
-
-                if not media:
-
-                    item["caption"] = text[:1024]
-                    item["parse_mode"] = "HTML"
-
-                media.append(item)
-
-            url = (
-                f"https://api.telegram.org/"
-                f"bot{TG_BOT_TOKEN}/sendMediaGroup"
-            )
-
-            payload = {
-                "chat_id": TG_CHANNEL_ID,
-                "media": json.dumps(media),
-                "reply_to_message_id": PINNED_MESSAGE_ID,
-                "allow_sending_without_reply": True
-            }
-
-            r = requests.post(
-                url,
-                data=payload,
-                files=files,
-                timeout=120
-            )
-
-            print(
-                "sendMediaGroup:",
-                r.status_code
-            )
-
-            print(
-                r.text
-            )
-
-        else:
-
-            url = (
-                f"https://api.telegram.org/"
-                f"bot{TG_BOT_TOKEN}/sendMessage"
-            )
-
-            payload = {
+    def send_text():
+        return requests.post(
+            f"https://api.telegram.org/bot{TG_BOT_TOKEN}/sendMessage",
+            data={
                 "chat_id": TG_CHANNEL_ID,
                 "text": text[:4096],
                 "parse_mode": "HTML",
                 "reply_to_message_id": PINNED_MESSAGE_ID,
-                "allow_sending_without_reply": True
-            }
-
-            r = requests.post(
-                url,
-                data=payload,
-                timeout=60
-            )
-
-            print(
-                "sendMessage:",
-                r.status_code
-            )
-
-            print(
-                r.text
-            )
-
-    except Exception as e:
-
-        print(
-            "Ошибка TG:",
-            repr(e)
+                "allow_sending_without_reply": True,
+            },
+            timeout=60,
         )
+
+    try:
+        media = []
+        files = []
+        selected_photos = photos[:10]
+
+        for index, photo_url in enumerate(selected_photos, start=1):
+            photo_response = None
+            for attempt in range(1, 4):
+                try:
+                    response = requests.get(
+                        photo_url,
+                        timeout=(5, 10),
+                        headers={"User-Agent": "Mozilla/5.0"},
+                    )
+                    response.raise_for_status()
+                    content_type = response.headers.get("Content-Type", "").lower()
+                    if not content_type.startswith("image/"):
+                        raise ValueError(
+                            f"URL returned non-image content: {content_type}"
+                        )
+                    photo_response = response
+                    break
+                except Exception as photo_error:
+                    print(
+                        f"Фото {index}, попытка {attempt}/3: {repr(photo_error)}"
+                    )
+                    if attempt < 3:
+                        time.sleep(attempt)
+
+            if photo_response is None:
+                print(f"Фото {index}: пропускаем после 3 попыток")
+                continue
+
+            photo_index = len(files)
+            file_name = f"photo{photo_index}.jpg"
+            file_data = (file_name, photo_response.content, "image/jpeg")
+            files.append((f"photo{photo_index}", file_data))
+            item = {
+                "type": "photo",
+                "media": f"attach://photo{photo_index}",
+            }
+            if not media:
+                item["caption"] = text[:1024]
+                item["parse_mode"] = "HTML"
+            media.append(item)
+
+        if not media:
+            response = send_text()
+        elif len(media) == 1:
+            response = requests.post(
+                f"https://api.telegram.org/bot{TG_BOT_TOKEN}/sendPhoto",
+                data={
+                    "chat_id": TG_CHANNEL_ID,
+                    "caption": media[0]["caption"],
+                    "parse_mode": "HTML",
+                    "reply_to_message_id": PINNED_MESSAGE_ID,
+                    "allow_sending_without_reply": True,
+                },
+                files={"photo": files[0][1]},
+                timeout=120,
+            )
+        else:
+            response = requests.post(
+                f"https://api.telegram.org/bot{TG_BOT_TOKEN}/sendMediaGroup",
+                data={
+                    "chat_id": TG_CHANNEL_ID,
+                    "media": json.dumps(media),
+                    "reply_to_message_id": PINNED_MESSAGE_ID,
+                    "allow_sending_without_reply": True,
+                },
+                files=files,
+                timeout=120,
+            )
+
+        accepted = _telegram_send_succeeded(response)
+
+        # Telegram rejects a malformed or inaccessible album as a whole. Keep
+        # the VK post deliverable by retrying its text once without attachments.
+        if not accepted and len(media) >= 1:
+            print("VK PHOTO DELIVERY FAILED; retrying post as text")
+            response = send_text()
+            accepted = _telegram_send_succeeded(response)
+
+        if not accepted:
+            print(
+                "VK TELEGRAM DELIVERY FAILED:",
+                response.status_code,
+                response.text[:500],
+            )
+        return accepted
+    except Exception as e:
+        print("Ошибка TG:", repr(e))
+        return False
 
 
 # ============================================================
@@ -668,18 +659,16 @@ def vk_callback():
 
             return "ok"
 
-        PROCESSED_POSTS.add(
-            post_id
-        )
-
         print(
-            f"✅ Отправляем опубликованную "
+            f"✅ Передаём опубликованную "
             f"запись {post_id} в Telegram"
         )
 
-        send_to_tg(
-            post
-        )
+        if not send_to_tg(post):
+            app.logger.error("VK post %s was not accepted by Telegram; allowing retry", post_id)
+            return "retry", 503
+
+        PROCESSED_POSTS.add(post_id)
 
         return "ok"
 
@@ -780,39 +769,18 @@ def telegram_webhook():
             # ИЩЕМ URL В СООБЩЕНИИ
             # ==================================================
 
-            url_match = re.search(
-                r"https?://[^\s]+",
-                text,
-                re.IGNORECASE
-            )
-
             original_url = None
             resolved_url = None
 
-            if url_match:
-
-                original_url = (
-                    url_match
-                    .group(0)
-                    .rstrip(
-                        ".,!?)]}>"
-                    )
-                )
-
-                resolved_url = resolve_url(
-                    original_url
-                )
+            original_url = extract_listing_url(message)
+            if original_url:
+                resolved_url = resolve_url(original_url)
 
             # ==================================================
             # YOULA
             # ==================================================
 
-            if (
-                resolved_url
-                and
-                "youla.ru"
-                in resolved_url.lower()
-            ):
+            if resolved_url and _is_youla_host(resolved_url):
 
                 print(
                     "========== YOULA =========="
@@ -927,40 +895,52 @@ def telegram_webhook():
 
                     if photos:
 
-                        media = []
+                        if len(photos) == 1:
+                            r = requests.post(
+                                f"https://api.telegram.org/bot{TG_BOT_TOKEN}/sendPhoto",
+                                json={
+                                    "chat_id": chat_id,
+                                    "photo": photos[0],
+                                    "caption": answer[:1024],
+                                    "parse_mode": "HTML",
+                                },
+                                timeout=60,
+                            )
+                        else:
+                            media = []
 
-                        for i, photo_url in enumerate(
-                            photos[:10]
-                        ):
+                            for i, photo_url in enumerate(photos[:10]):
+                                item = {
+                                    "type": "photo",
+                                    "media": photo_url,
+                                }
+                                if i == 0:
+                                    item["caption"] = answer[:1024]
+                                    item["parse_mode"] = "HTML"
+                                media.append(item)
 
-                            item = {
-                                "type": "photo",
-                                "media": photo_url
-                            }
+                            r = requests.post(
+                                f"https://api.telegram.org/bot{TG_BOT_TOKEN}/sendMediaGroup",
+                                data={
+                                    "chat_id": chat_id,
+                                    "media": json.dumps(media),
+                                },
+                                timeout=60,
+                            )
 
-                            if i == 0:
-
-                                item["caption"] = (
-                                    answer[:1024]
-                                )
-
-                                item["parse_mode"] = (
-                                    "HTML"
-                                )
-
-                            media.append(item)
-
-                        r = requests.post(
-                            f"https://api.telegram.org/"
-                            f"bot{TG_BOT_TOKEN}/sendMediaGroup",
-                            data={
-                                "chat_id": chat_id,
-                                "media": json.dumps(
-                                    media
-                                )
-                            },
-                            timeout=60
-                        )
+                        if not _telegram_send_succeeded(r):
+                            app.logger.error(
+                                "YOULA PHOTO DELIVERY FAILED; retrying as text"
+                            )
+                            r = requests.post(
+                                f"https://api.telegram.org/bot{TG_BOT_TOKEN}/sendMessage",
+                                json={
+                                    "chat_id": chat_id,
+                                    "text": answer[:4096],
+                                    "parse_mode": "HTML",
+                                },
+                                timeout=60,
+                            )
 
                         print(
                             "YOULA SEND MEDIA:",
