@@ -1,3 +1,11 @@
+## 2026-11-20 — integration branch: Task 014 documentation reconciliation
+
+- Перенесены процедура и фактический отчёт Task 014 по detach локального Playwright-клиента от уже запущенного Cian Chrome.
+- Зафиксирован ограниченный положительный результат: после `playwright.stop()` Chrome PID `24320`, исходная вкладка `about:blank` и loopback CDP endpoint `127.0.0.1:9223` сохранились.
+- Отдельно отмечено расхождение в истории launcher: Task 014 описывает неудачную первоначальную попытку и временный локальный workaround, тогда как проверка PR #99 ранее подтвердила запуск точного репозиторного BAT. Перед любым изменением launcher нужно сверить использованный blob; не объявлять текущий launcher сломанным на основании одного отчёта.
+- Обновлены `AVITO_CIAN.md` и `CIAN_CDP_ARCHITECTURE.md`; в актуальной инструкции Avito VPN должен оставаться включённым.
+- Только документация. Парсеры, Worker, очереди, базы, Render, Telegram/VK API и production не запускались и не менялись.
+
 ## 2026-11-19 — Telegram delivery reliability: Tasks 010–013 and PostgreSQL integration PR #80
 
 - Tasks #010–#013 (PRs #75–#78) harden Telegram URL extraction, Youla hostname routing, VK-to-Telegram delivery, media fallback and uncertain-send handling; the four detailed reports are in `docs/agent-tasks/reports/`.
