@@ -1,3 +1,7 @@
+import builtins
+from unittest.mock import MagicMock, Mock, patch
+
+import avito_parser_playwright as cian_loader
 from avito_parser_playwright import _cian_page_ready
 
 
@@ -114,3 +118,122 @@ def test_servicepipe_script_alone_does_not_block_loaded_listing():
     assert markers == []
     assert debug["servicepipe_present"] is True
     assert debug["content_ready"] is True
+
+
+class FakeCianLoadPage:
+    def __init__(self):
+        self.url = "https://penza.cian.ru/rent/flat/123/"
+        self.on = Mock()
+        self.set_extra_http_headers = Mock()
+        self.goto = Mock(return_value=Mock(status=200))
+        self.wait_for_timeout = Mock()
+        self.content = Mock(return_value="<html>" + ("x" * 1000) + "</html>")
+        self.title = Mock(return_value="Объявление Cian")
+        self.locator = Mock(return_value=Mock(inner_text=Mock(return_value="")))
+        self.add_init_script = Mock()
+        self.close = Mock()
+
+
+def _fake_cdp(page):
+    context = Mock()
+    context.new_page.return_value = page
+    browser = Mock(contexts=[context])
+    playwright = Mock()
+    playwright.chromium.connect_over_cdp.return_value = browser
+    manager = MagicMock()
+    manager.__enter__ = Mock(return_value=playwright)
+    manager.__exit__ = Mock(return_value=False)
+    return manager, context, playwright
+
+
+def test_cian_fetch_does_not_import_solver_or_modify_browser_fingerprint():
+    page = FakeCianLoadPage()
+    manager, context, playwright = _fake_cdp(page)
+    real_import = builtins.__import__
+    imported_names = []
+
+    def track_import(name, *args, **kwargs):
+        imported_names.append(name)
+        if name == "servicepipe_solver":
+            raise AssertionError("Cian loader must not import the solver")
+        return real_import(name, *args, **kwargs)
+
+    with (
+        patch.object(cian_loader, "sync_playwright", return_value=manager),
+        patch.object(cian_loader, "_cian_page_ready", return_value=(True, [], {})),
+        patch.object(cian_loader.time, "monotonic", side_effect=[0.0, 0.5]),
+        patch.object(cian_loader.random, "randint", return_value=0),
+        patch("builtins.__import__", side_effect=track_import),
+    ):
+        result = cian_loader.fetch_cian_page(
+            "https://penza.cian.ru/rent/flat/123/", timeout_seconds=1
+        )
+
+    assert result[1:4] == (
+        "Объявление Cian",
+        page.url,
+        200,
+    )
+    assert "servicepipe_solver" not in imported_names
+    page.add_init_script.assert_not_called()
+    context.add_cookies.assert_not_called()
+    playwright.chromium.connect_over_cdp.assert_called_once_with(
+        "http://127.0.0.1:9223"
+    )
+    page.close.assert_called_once()
+
+
+def test_cian_fetch_returns_listing_after_manual_challenge_resolution():
+    page = FakeCianLoadPage()
+    manager, context, _ = _fake_cdp(page)
+
+    with (
+        patch.object(cian_loader, "sync_playwright", return_value=manager),
+        patch.object(
+            cian_loader,
+            "_cian_page_ready",
+            side_effect=[
+                (False, ["active:js-challenge-loader"], {"content_ready": False}),
+                (True, [], {"content_ready": True}),
+            ],
+        ),
+        patch.object(cian_loader.time, "monotonic", side_effect=[0.0, 0.5, 0.5]),
+        patch.object(cian_loader.random, "randint", return_value=0),
+    ):
+        result = cian_loader.fetch_cian_page(
+            "https://penza.cian.ru/rent/flat/123/", timeout_seconds=1
+        )
+
+    assert result[1] == "Объявление Cian"
+    assert page.wait_for_timeout.call_count == 3
+    page.add_init_script.assert_not_called()
+    context.add_cookies.assert_not_called()
+    page.close.assert_called_once()
+
+
+def test_cian_fetch_keeps_challenge_tab_open_after_timeout():
+    page = FakeCianLoadPage()
+    manager, context, _ = _fake_cdp(page)
+
+    with (
+        patch.object(cian_loader, "sync_playwright", return_value=manager),
+        patch.object(
+            cian_loader,
+            "_cian_page_ready",
+            return_value=(False, ["active:js-challenge-loader"], {"content_ready": False}),
+        ),
+        patch.object(cian_loader.time, "monotonic", side_effect=[0.0, 0.5, 2.0]),
+        patch.object(cian_loader.random, "randint", return_value=0),
+    ):
+        try:
+            cian_loader.fetch_cian_page(
+                "https://penza.cian.ru/rent/flat/123/", timeout_seconds=1
+            )
+        except RuntimeError as exc:
+            assert "did not become ready" in str(exc)
+        else:
+            raise AssertionError("An unresolved challenge must time out")
+
+    page.close.assert_not_called()
+    page.add_init_script.assert_not_called()
+    context.add_cookies.assert_not_called()
