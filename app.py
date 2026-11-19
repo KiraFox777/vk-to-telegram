@@ -1204,15 +1204,6 @@ def telegram_webhook():
                     timeout=60
                 )
 
-        print(
-            "TELEGRAM SEND:",
-            r.status_code
-        )
-
-        print(
-            r.text
-        )
-
     return jsonify({
         "ok": True
     })
