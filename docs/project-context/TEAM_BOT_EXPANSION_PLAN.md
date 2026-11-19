@@ -570,3 +570,16 @@ CI PR #80: **265 passed, 20 subtests passed**, Python compile check успеше
 4. Реальный Avito E2E проводить только после явного согласования и подтверждения, что VPN выключен.
 
 Текущие staging-проверки не нужно повторять без конкретного изменения кода, схемы или конфигурации, которое делает повторную проверку необходимой.
+
+
+## 21. Cian diagnostic-only results in PostgreSQL team queue (2026-11-19)
+
+PR [#101](https://github.com/KiraFox777/vk-to-telegram/pull/101) closes a gap in the PostgreSQL team-worker completion path:
+
+- Results marked `diagnostic_only` (for example, a Cian challenge that was not resolved or a page whose listing content was not recognized) are formatted as an explicit warning with reason, access state and source URL.
+- The warning is delivered through the same destination adapter as normal results, so Telegram and VK use the same confirmed/rejected/unknown delivery semantics.
+- A confirmed diagnostic delivery completes the queue job, but does **not** call `record_successful_processing` and does not enter successful listing history.
+- An ambiguous external delivery still becomes `unknown`; automatic resend remains prohibited.
+- The legacy `/worker/complete` already had a separate diagnostic-only branch; PR #101 brings the PostgreSQL `/team-worker/complete` path into alignment.
+
+PR #101 CI passed (Python tests and compile step). The tests mock delivery and repository operations; no live parsers, Chrome, PostgreSQL, Telegram/VK APIs or Render deployment were involved. Queue/auth feature flags remain disabled.

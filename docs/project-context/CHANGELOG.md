@@ -376,3 +376,12 @@
 - Windows runtime test used the exact repository BAT content in a separate local file; protected local working-copy files were not overwritten.
 - ASCII/Unicode-path/loopback/port static checks passed. Launcher started Chrome and CDP `/json/version` returned `Chrome/157.0.8103.39`, protocol `1.3`.
 - This verifies launcher startup and local CDP availability only. Worker, real Cian listing, challenge handling, parser and delivery were not tested. No real listing or Telegram/VK API calls occurred. Chrome remains open; close it normally before another launch with the same profile.
+
+
+## 2026-11-19 — Cian diagnostic results in PostgreSQL team queue
+
+- PR [#101](https://github.com/KiraFox777/vk-to-telegram/pull/101) merged into `feature/postgres-foundation` (merge commit `d7c7d470d389fd89f53deeb471602c25f8ef0602`).
+- PostgreSQL team-worker completion now formats `diagnostic_only` results as a clear warning and sends them through the existing Telegram/VK delivery path.
+- Confirmed diagnostic delivery completes the job but is excluded from successful listing history; ambiguous delivery remains `unknown` with no automatic resend.
+- Added mock-only formatter and completion tests. CI Python tests and compile step passed.
+- No live Cian/Avito parsing, Chrome, PostgreSQL, Telegram/VK API, Render deploy, migration or queue flag changes.
