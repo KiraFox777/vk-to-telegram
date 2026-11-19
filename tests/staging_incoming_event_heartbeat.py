@@ -79,13 +79,31 @@ def test_real_python_heartbeat_renews_staging_postgres_claim(monkeypatch):
                     WHERE incoming_events.outcome = 'error'
                        OR (
                             incoming_events.outcome = 'processing'
-                            AND incoming_events.received_at < NOW() - INTERVAL '5 minutes'
+                            AND incoming_events.received_at <= NOW() - INTERVAL '300 seconds'
                        )
                     RETURNING claim_token
                     """,
                     (platform, event_key, sender_id, replacement_token),
                 )
                 assert cursor.fetchone() is None
+
+        assert team_events.begin_incoming_event_sending(platform, event_key) is True
+        sending_started = _read_claim(platform, event_key)
+        assert sending_started is not None
+        assert sending_started[1] == "sending"
+
+        # The same real heartbeat thread also renews the sending lease.
+        sending_received_at = sending_started[0]
+        deadline = time.monotonic() + 5
+        sending_renewed = None
+        while time.monotonic() < deadline:
+            current = _read_claim(platform, event_key)
+            if current and current[0] > sending_received_at:
+                sending_renewed = current
+                break
+            time.sleep(0.05)
+        assert sending_renewed is not None, "heartbeat did not renew the sending row"
+        assert sending_renewed[1] == "sending"
 
         assert team_events.finish_incoming_event(platform, event_key, "done") is True
         finished = _read_claim(platform, event_key)

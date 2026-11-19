@@ -146,7 +146,7 @@ def answer_message_event(event_id: str, user_id: str | int, peer_id: str | int, 
 
 
 
-def upload_message_photos(peer_id: str | int, photos: list[bytes]) -> list[str]:
+def upload_message_photos(peer_id: str | int, photos: list[bytes], *, claim_check=None) -> list[str]:
     """Upload photos to VK messages and return attachment identifiers."""
     token = _token()
     if not token:
@@ -159,6 +159,8 @@ def upload_message_photos(peer_id: str | int, photos: list[bytes]) -> list[str]:
         if not isinstance(photo_bytes, bytes) or not photo_bytes:
             continue
         try:
+            if claim_check:
+                claim_check()
             server_response = requests.get(
                 "https://api.vk.com/method/photos.getMessagesUploadServer",
                 params={"peer_id": int(peer), "access_token": token, "v": VK_API_VERSION},
@@ -169,6 +171,8 @@ def upload_message_photos(peer_id: str | int, photos: list[bytes]) -> list[str]:
             upload_url = (server_body.get("response") or {}).get("upload_url")
             if not upload_url:
                 raise VKDeliveryError("VK did not return a photo upload URL")
+            if claim_check:
+                claim_check()
             upload_response = requests.post(
                 upload_url,
                 files={"photo": (f"listing_{index}.jpg", photo_bytes, "image/jpeg")},
@@ -178,6 +182,8 @@ def upload_message_photos(peer_id: str | int, photos: list[bytes]) -> list[str]:
             upload_data = upload_response.json()
             if not all(key in upload_data for key in ("server", "photo", "hash")):
                 raise VKDeliveryError("VK photo upload response is incomplete")
+            if claim_check:
+                claim_check()
             save_response = requests.post(
                 "https://api.vk.com/method/photos.saveMessagesPhoto",
                 data={

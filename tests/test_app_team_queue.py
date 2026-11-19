@@ -71,6 +71,7 @@ def test_telegram_listing_uses_persistent_queue_when_enabled(monkeypatch):
     monkeypatch.setattr(app_module, "authorize_telegram_update", lambda update: user)
     monkeypatch.setattr(app_module, "claim_incoming_event", lambda *args: True)
     monkeypatch.setattr(app_module, "ensure_incoming_event_claim", lambda *args: True)
+    monkeypatch.setattr(app_module, "begin_incoming_event_sending", lambda *args: True)
     monkeypatch.setattr(app_module, "finish_incoming_event", lambda *args: True)
     monkeypatch.setattr(app_module, "handle_vkdb_message", lambda *args: None)
     monkeypatch.setattr(app_module, "handle_vk_message", lambda *args: None)
@@ -215,10 +216,13 @@ def test_telegram_youla_stays_server_side_when_shared_queue_is_enabled(monkeypat
     monkeypatch.setattr(app_module, "authorize_telegram_update", lambda update: user)
     monkeypatch.setattr(app_module, "claim_incoming_event", lambda *args: True)
     monkeypatch.setattr(app_module, "ensure_incoming_event_claim", lambda *args: True)
+    monkeypatch.setattr(app_module, "begin_incoming_event_sending", lambda *args: True)
     monkeypatch.setattr(app_module, "finish_incoming_event", lambda *args: True)
     monkeypatch.setattr(app_module, "handle_vkdb_message", lambda *args: None)
     monkeypatch.setattr(app_module, "handle_vk_message", lambda *args: None)
     monkeypatch.setattr(app_module, "resolve_url", lambda url: "https://youla.ru/item/42")
+    monkeypatch.setattr(app_module, "get_previous_success", lambda url: None)
+    monkeypatch.setattr(app_module, "record_successful_processing", lambda url: None)
 
     parsed = []
     monkeypatch.setattr(
@@ -279,8 +283,11 @@ def test_vk_youla_is_parsed_on_render_without_local_queue(monkeypatch):
     actor = {"id": 14, "role": "user", "is_active": True}
     monkeypatch.setattr(app_module, "authorize_vk_update", lambda update: actor)
     monkeypatch.setattr(app_module, "resolve_url", lambda url: "https://youla.ru/item/42")
+    monkeypatch.setattr(app_module, "get_previous_success", lambda url: None)
+    monkeypatch.setattr(app_module, "record_successful_processing", lambda url: None)
     monkeypatch.setattr(app_module, "claim_incoming_event", lambda *args: True)
     monkeypatch.setattr(app_module, "ensure_incoming_event_claim", lambda *args: True)
+    monkeypatch.setattr(app_module, "begin_incoming_event_sending", lambda *args: True)
     monkeypatch.setattr(app_module, "finish_incoming_event", lambda *args: True)
     prepared = {
         "photos": ["https://cdn1.youla.io/files/images/orig/listing/photo.jpg"],
@@ -424,3 +431,359 @@ def test_telegram_youla_duplicate_event_is_ignored(monkeypatch):
     assert response.status_code == 200
     assert response.json == {"ok": True}
 
+
+def test_telegram_youla_parse_failure_is_retryable_without_external_reply(monkeypatch):
+    monkeypatch.setattr(app_module, "queue_enabled", lambda: True)
+    monkeypatch.setattr(app_module, "team_auth_enabled", lambda: True)
+    monkeypatch.setattr(app_module, "authorize_telegram_update", lambda update: {"id": 8})
+    monkeypatch.setattr(app_module, "claim_incoming_event", lambda *args: True)
+    monkeypatch.setattr(app_module, "ensure_incoming_event_claim", lambda *args: True)
+    monkeypatch.setattr(app_module, "resolve_url", lambda url: "https://youla.ru/item/42")
+    monkeypatch.setattr(app_module, "get_previous_success", lambda url: None)
+    monkeypatch.setattr(app_module, "format_previous_notice", lambda previous: "")
+    monkeypatch.setattr(
+        app_module, "_prepare_youla_listing",
+        lambda url: (_ for _ in ()).throw(RuntimeError("parser failed")),
+    )
+    outcomes = []
+    monkeypatch.setattr(
+        app_module, "finish_incoming_event",
+        lambda platform, event_key, outcome: outcomes.append(outcome) or True,
+    )
+    monkeypatch.setattr(
+        app_module, "requests.post",
+        lambda *args, **kwargs: pytest.fail("claimed pre-send parse failure must not send a message"),
+    )
+
+    response = app_module.app.test_client().post("/telegram", json={
+        "update_id": 558,
+        "message": {
+            "message_id": 91,
+            "from": {"id": 123456},
+            "chat": {"id": 123456, "type": "private"},
+            "text": "https://youla.ru/item/42",
+        },
+    })
+
+    assert response.status_code == 200
+    assert outcomes == ["error"]
+
+
+def test_telegram_youla_sets_sending_before_early_notice_and_delivery(monkeypatch):
+    monkeypatch.setattr(app_module, "queue_enabled", lambda: True)
+    monkeypatch.setattr(app_module, "team_auth_enabled", lambda: True)
+    monkeypatch.setattr(app_module, "authorize_telegram_update", lambda update: {"id": 8})
+    claims = []
+    monkeypatch.setattr(
+        app_module, "claim_incoming_event",
+        lambda *args: claims.append(args) is None and len(claims) == 1,
+    )
+    monkeypatch.setattr(app_module, "ensure_incoming_event_claim", lambda *args: True)
+    events = []
+    monkeypatch.setattr(
+        app_module, "begin_incoming_event_sending",
+        lambda *args: events.append("sending") or True,
+    )
+    monkeypatch.setattr(app_module, "resolve_url", lambda url: "https://youla.ru/item/42")
+    monkeypatch.setattr(app_module, "get_previous_success", lambda url: {"previous": True})
+    monkeypatch.setattr(app_module, "format_previous_notice", lambda previous: "previous notice")
+    monkeypatch.setattr(app_module, "record_successful_processing", lambda url: None)
+    monkeypatch.setattr(
+        app_module, "_prepare_youla_listing",
+        lambda url: ({"photos": [], "state": {}}, "listing result", None),
+    )
+
+    class Response:
+        ok = True
+        status_code = 200
+        text = "ok"
+        def json(self):
+            return {"ok": True}
+
+    def post(url, **kwargs):
+        text = kwargs.get("json", {}).get("text")
+        events.append("notice" if text == "previous notice" else "delivery")
+        return Response()
+
+    monkeypatch.setattr(app_module.requests, "post", post)
+    monkeypatch.setattr(
+        app_module, "finish_incoming_event",
+        lambda platform, event_key, outcome: events.append(outcome) or True,
+    )
+    monkeypatch.setattr(app_module, "send_prepare_message", lambda *args: Response())
+    monkeypatch.setattr(app_module, "send_database_prepare_message", lambda *args: Response())
+
+    client = app_module.app.test_client()
+    update = {
+        "update_id": 559,
+        "message": {
+            "message_id": 92,
+            "from": {"id": 123456},
+            "chat": {"id": 123456, "type": "private"},
+            "text": "https://youla.ru/item/42",
+        },
+    }
+    response = client.post("/telegram", json=update)
+
+    assert response.status_code == 200
+    assert events == ["sending", "notice", "delivery", "done"]
+    duplicate = client.post("/telegram", json=update)
+    assert duplicate.status_code == 200
+    assert events == ["sending", "notice", "delivery", "done"]
+
+
+def test_telegram_youla_crash_after_external_acceptance_leaves_event_sending(monkeypatch):
+    monkeypatch.setattr(app_module, "queue_enabled", lambda: True)
+    monkeypatch.setattr(app_module, "team_auth_enabled", lambda: True)
+    monkeypatch.setattr(app_module, "authorize_telegram_update", lambda update: {"id": 8})
+    monkeypatch.setattr(app_module, "claim_incoming_event", lambda *args: True)
+    monkeypatch.setattr(app_module, "ensure_incoming_event_claim", lambda *args: True)
+    monkeypatch.setattr(app_module, "begin_incoming_event_sending", lambda *args: True)
+    monkeypatch.setattr(app_module, "resolve_url", lambda url: "https://youla.ru/item/42")
+    monkeypatch.setattr(app_module, "get_previous_success", lambda url: None)
+    monkeypatch.setattr(app_module, "format_previous_notice", lambda previous: "")
+    monkeypatch.setattr(
+        app_module, "_prepare_youla_listing",
+        lambda url: ({"photos": [], "state": {}}, "listing result", None),
+    )
+    finished = []
+    monkeypatch.setattr(
+        app_module, "finish_incoming_event",
+        lambda platform, event_key, outcome: finished.append(outcome) or True,
+    )
+
+    class AcceptedThenProcessCrash:
+        ok = True
+        status_code = 200
+        text = "accepted"
+        def json(self):
+            raise SystemExit("simulated process death before done write")
+
+    sent = []
+    monkeypatch.setattr(
+        app_module.requests, "post",
+        lambda *args, **kwargs: sent.append("accepted") or AcceptedThenProcessCrash(),
+    )
+
+    with pytest.raises(SystemExit, match="simulated process death"):
+        app_module.app.test_client().post("/telegram", json={
+            "update_id": 560,
+            "message": {
+                "message_id": 93,
+                "from": {"id": 123456},
+                "chat": {"id": 123456, "type": "private"},
+                "text": "https://youla.ru/item/42",
+            },
+        })
+
+    assert sent == ["accepted"]
+    assert finished == []
+
+
+def test_vk_youla_enters_sending_before_previous_notice(monkeypatch):
+    monkeypatch.setattr(app_module, "VK_SECRET", "secret")
+    monkeypatch.setattr(app_module, "queue_enabled", lambda: False)
+    monkeypatch.setattr(app_module, "team_auth_enabled", lambda: True)
+    monkeypatch.setattr(app_module, "authorize_vk_update", lambda update: {"id": 14})
+    monkeypatch.setattr(app_module, "resolve_url", lambda url: "https://youla.ru/item/42")
+    monkeypatch.setattr(app_module, "claim_incoming_event", lambda *args: True)
+    monkeypatch.setattr(app_module, "ensure_incoming_event_claim", lambda *args: True)
+    events = []
+    monkeypatch.setattr(
+        app_module, "_prepare_youla_listing",
+        lambda url: events.append("parse") or ({"photos": []}, "result", None),
+    )
+    monkeypatch.setattr(
+        app_module, "begin_incoming_event_sending",
+        lambda *args: events.append("sending") or True,
+    )
+    monkeypatch.setattr(app_module, "get_previous_success", lambda url: {"previous": True})
+    monkeypatch.setattr(app_module, "format_previous_notice", lambda previous: "previous notice")
+    monkeypatch.setattr(app_module, "record_successful_processing", lambda url: None)
+    monkeypatch.setattr(
+        app_module, "send_vk_message",
+        lambda peer, text, **kwargs: events.append("notice" if text == "previous notice" else "message"),
+    )
+    monkeypatch.setattr(
+        app_module, "_send_youla_to_vk",
+        lambda *args, **kwargs: events.append("delivery"),
+    )
+    monkeypatch.setattr(
+        app_module, "finish_incoming_event",
+        lambda platform, event_key, outcome: events.append(outcome) or True,
+    )
+
+    response = app_module.app.test_client().post("/", json={
+        "type": "message_new",
+        "secret": "secret",
+        "event_id": "vk-yoola-ordering",
+        "object": {"message": {
+            "from_id": 7654321,
+            "peer_id": 7654321,
+            "id": 102,
+            "text": "https://youla.ru/item/42",
+        }},
+    })
+
+    assert response.status_code == 200
+    assert events == ["parse", "sending", "notice", "delivery", "done"]
+
+
+
+@pytest.mark.parametrize("platform", ["telegram", "vk"])
+@pytest.mark.parametrize("refusal", ["ensure", "begin"])
+def test_youla_claim_refusal_never_calls_external_api(monkeypatch, platform, refusal):
+    monkeypatch.setattr(app_module, "queue_enabled", lambda: True)
+    monkeypatch.setattr(app_module, "team_auth_enabled", lambda: True)
+    monkeypatch.setattr(app_module, "resolve_url", lambda url: "https://youla.ru/item/42")
+    monkeypatch.setattr(app_module, "_prepare_youla_listing", lambda url: ({"photos": []}, "result", None))
+    monkeypatch.setattr(app_module, "claim_incoming_event", lambda *args: True)
+    monkeypatch.setattr(app_module, "ensure_incoming_event_claim", lambda *args: refusal != "ensure")
+    monkeypatch.setattr(app_module, "begin_incoming_event_sending", lambda *args: refusal != "begin")
+    monkeypatch.setattr(app_module, "get_previous_success", lambda url: {"previous": True})
+    monkeypatch.setattr(app_module, "format_previous_notice", lambda previous: "notice")
+    monkeypatch.setattr(app_module.requests, "post", lambda *a, **k: pytest.fail("Telegram API called"))
+    monkeypatch.setattr(app_module, "send_vk_message", lambda *a, **k: pytest.fail("VK API called"))
+    monkeypatch.setattr(app_module, "_send_youla_to_vk", lambda *a, **k: pytest.fail("VK delivery called"))
+
+    if platform == "telegram":
+        monkeypatch.setattr(app_module, "authorize_telegram_update", lambda update: {"id": 8})
+        response = app_module.app.test_client().post("/telegram", json={
+            "update_id": 900, "message": {"message_id": 900, "from": {"id": 123456},
+            "chat": {"id": 123456, "type": "private"}, "text": "https://youla.ru/item/42"},
+        })
+    else:
+        monkeypatch.setattr(app_module, "VK_SECRET", "secret")
+        monkeypatch.setattr(app_module, "authorize_vk_update", lambda update: {"id": 14})
+        response = app_module.app.test_client().post("/", json={
+            "type": "message_new", "secret": "secret", "event_id": "vk-900",
+            "object": {"message": {"from_id": 7654321, "peer_id": 7654321,
+            "id": 900, "text": "https://youla.ru/item/42"}},
+        })
+    assert response.status_code == 200
+
+
+def test_vk_formatting_exception_after_sending_becomes_unknown(monkeypatch):
+    monkeypatch.setattr(app_module, "VK_SECRET", "secret")
+    monkeypatch.setattr(app_module, "queue_enabled", lambda: False)
+    monkeypatch.setattr(app_module, "team_auth_enabled", lambda: True)
+    monkeypatch.setattr(app_module, "authorize_vk_update", lambda update: {"id": 14})
+    monkeypatch.setattr(app_module, "resolve_url", lambda url: "https://youla.ru/item/42")
+    monkeypatch.setattr(app_module, "claim_incoming_event", lambda *args: True)
+    monkeypatch.setattr(app_module, "ensure_incoming_event_claim", lambda *args: True)
+    monkeypatch.setattr(app_module, "_prepare_youla_listing", lambda url: ({"photos": []}, "result", None))
+    monkeypatch.setattr(app_module, "begin_incoming_event_sending", lambda *args: True)
+    monkeypatch.setattr(app_module, "get_previous_success", lambda url: {"previous": True})
+    monkeypatch.setattr(app_module, "format_previous_notice", lambda previous: (_ for _ in ()).throw(RuntimeError("format failed")))
+    sent = []
+    monkeypatch.setattr(app_module, "send_vk_message", lambda *a, **k: sent.append("notice"))
+    monkeypatch.setattr(app_module, "_send_youla_to_vk", lambda *a, **k: sent.append("delivery"))
+    outcomes = []
+    monkeypatch.setattr(app_module, "finish_incoming_event", lambda p, e, o: outcomes.append(o) or True)
+
+    response = app_module.app.test_client().post("/", json={
+        "type": "message_new", "secret": "secret", "event_id": "vk-format-error",
+        "object": {"message": {"from_id": 7654321, "peer_id": 7654321,
+        "id": 901, "text": "https://youla.ru/item/42"}},
+    })
+    assert response.status_code == 200
+    assert sent == []
+    assert outcomes == ["unknown"]
+
+
+def test_telegram_claim_loss_after_begin_stops_before_notice_send(monkeypatch):
+    monkeypatch.setattr(app_module, "queue_enabled", lambda: True)
+    monkeypatch.setattr(app_module, "team_auth_enabled", lambda: True)
+    monkeypatch.setattr(app_module, "authorize_telegram_update", lambda update: {"id": 8})
+    monkeypatch.setattr(app_module, "claim_incoming_event", lambda *args: True)
+    checks = iter([True, False])
+    monkeypatch.setattr(app_module, "ensure_incoming_event_claim", lambda *args: next(checks))
+    monkeypatch.setattr(app_module, "begin_incoming_event_sending", lambda *args: True)
+    monkeypatch.setattr(app_module, "resolve_url", lambda url: "https://youla.ru/item/42")
+    monkeypatch.setattr(app_module, "get_previous_success", lambda url: {"previous": True})
+    monkeypatch.setattr(app_module, "format_previous_notice", lambda previous: "notice")
+    monkeypatch.setattr(app_module, "_prepare_youla_listing", lambda url: ({"photos": []}, "result", None))
+    monkeypatch.setattr(app_module.requests, "post", lambda *a, **k: pytest.fail("send after claim loss"))
+    outcomes = []
+    monkeypatch.setattr(app_module, "finish_incoming_event", lambda p, e, o: outcomes.append(o) or False)
+
+    response = app_module.app.test_client().post("/telegram", json={
+        "update_id": 902, "message": {"message_id": 902, "from": {"id": 123456},
+        "chat": {"id": 123456, "type": "private"}, "text": "https://youla.ru/item/42"},
+    })
+    assert response.status_code == 200
+    assert outcomes == ["unknown"]
+
+
+def test_telegram_pre_sending_exception_after_parse_is_retryable_without_send(monkeypatch):
+    monkeypatch.setattr(app_module, "queue_enabled", lambda: True)
+    monkeypatch.setattr(app_module, "team_auth_enabled", lambda: True)
+    monkeypatch.setattr(app_module, "authorize_telegram_update", lambda update: {"id": 8})
+    monkeypatch.setattr(app_module, "claim_incoming_event", lambda *args: True)
+    monkeypatch.setattr(app_module, "ensure_incoming_event_claim", lambda *args: (_ for _ in ()).throw(RuntimeError("db check failed")))
+    monkeypatch.setattr(app_module, "begin_incoming_event_sending", lambda *args: pytest.fail("sending must not begin"))
+    monkeypatch.setattr(app_module, "resolve_url", lambda url: "https://youla.ru/item/42")
+    monkeypatch.setattr(app_module, "get_previous_success", lambda url: None)
+    monkeypatch.setattr(app_module, "_prepare_youla_listing", lambda url: ({"photos": []}, "result", None))
+    monkeypatch.setattr(app_module.requests, "post", lambda *a, **k: pytest.fail("pre-send external call"))
+    outcomes = []
+    monkeypatch.setattr(app_module, "finish_incoming_event", lambda p, e, o: outcomes.append(o) or True)
+
+    response = app_module.app.test_client().post("/telegram", json={
+        "update_id": 903, "message": {"message_id": 903, "from": {"id": 123456},
+        "chat": {"id": 123456, "type": "private"}, "text": "https://youla.ru/item/42"},
+    })
+    assert response.status_code == 200
+    assert outcomes == ["error"]
+
+
+
+def test_vk_claim_loss_after_sending_prevents_notice_and_delivery(monkeypatch):
+    monkeypatch.setattr(app_module, "VK_SECRET", "secret")
+    monkeypatch.setattr(app_module, "queue_enabled", lambda: False)
+    monkeypatch.setattr(app_module, "team_auth_enabled", lambda: True)
+    monkeypatch.setattr(app_module, "authorize_vk_update", lambda update: {"id": 14})
+    monkeypatch.setattr(app_module, "resolve_url", lambda url: "https://youla.ru/item/42")
+    monkeypatch.setattr(app_module, "claim_incoming_event", lambda *args: True)
+    checks = iter([True, False])
+    monkeypatch.setattr(app_module, "ensure_incoming_event_claim", lambda *args: next(checks))
+    monkeypatch.setattr(app_module, "_prepare_youla_listing", lambda url: ({"photos": []}, "result", None))
+    monkeypatch.setattr(app_module, "begin_incoming_event_sending", lambda *args: True)
+    monkeypatch.setattr(app_module, "get_previous_success", lambda url: {"previous": True})
+    monkeypatch.setattr(app_module, "format_previous_notice", lambda previous: "notice")
+    monkeypatch.setattr(app_module, "send_vk_message", lambda *a, **k: pytest.fail("VK send after claim loss"))
+    monkeypatch.setattr(app_module, "_send_youla_to_vk", lambda *a, **k: pytest.fail("VK delivery after claim loss"))
+    outcomes = []
+    monkeypatch.setattr(app_module, "finish_incoming_event", lambda p, e, o: outcomes.append(o) or False)
+
+    response = app_module.app.test_client().post("/", json={
+        "type": "message_new", "secret": "secret", "event_id": "vk-lost-after-sending",
+        "object": {"message": {"from_id": 7654321, "peer_id": 7654321,
+        "id": 904, "text": "https://youla.ru/item/42"}},
+    })
+    assert response.status_code == 200
+    assert outcomes == []
+
+
+
+def test_telegram_exception_during_delivery_finishes_unknown(monkeypatch):
+    monkeypatch.setattr(app_module, "queue_enabled", lambda: True)
+    monkeypatch.setattr(app_module, "team_auth_enabled", lambda: True)
+    monkeypatch.setattr(app_module, "authorize_telegram_update", lambda update: {"id": 8})
+    monkeypatch.setattr(app_module, "claim_incoming_event", lambda *args: True)
+    monkeypatch.setattr(app_module, "ensure_incoming_event_claim", lambda *args: True)
+    monkeypatch.setattr(app_module, "begin_incoming_event_sending", lambda *args: True)
+    monkeypatch.setattr(app_module, "resolve_url", lambda url: "https://youla.ru/item/42")
+    monkeypatch.setattr(app_module, "get_previous_success", lambda url: None)
+    monkeypatch.setattr(app_module, "_prepare_youla_listing", lambda url: ({"photos": []}, "result", None))
+    monkeypatch.setattr(app_module, "format_previous_notice", lambda previous: "")
+    monkeypatch.setattr(app_module.requests, "post", lambda *a, **k: (_ for _ in ()).throw(TimeoutError("uncertain delivery")))
+    outcomes = []
+    monkeypatch.setattr(app_module, "finish_incoming_event", lambda p, e, o: outcomes.append(o) or True)
+
+    response = app_module.app.test_client().post("/telegram", json={
+        "update_id": 905, "message": {"message_id": 905, "from": {"id": 123456},
+        "chat": {"id": 123456, "type": "private"}, "text": "https://youla.ru/item/42"},
+    })
+    assert response.status_code == 200
+    assert outcomes == ["unknown"]

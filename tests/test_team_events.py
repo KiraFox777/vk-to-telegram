@@ -4,11 +4,13 @@ import team_events
 
 
 class FakeCursor:
-    def __init__(self, returned=True, rowcount=1):
-        self.returned = returned
+    def __init__(self, returned=True, rowcount=1, expired_token=None):
+        self.returned = returned and rowcount != 0
         self.rowcount = rowcount
+        self.expired_token = expired_token
         self.query = ""
         self.params = None
+        self.queries = []
 
     def __enter__(self):
         return self
@@ -19,9 +21,26 @@ class FakeCursor:
     def execute(self, query, params):
         self.query = query
         self.params = params
+        self.queries.append((query, params))
+        if "SET outcome = 'unknown'" in query:
+            self.rowcount = 1 if self.expired_token else 0
+        elif "received_at <= NOW()" in query:
+            self.rowcount = 0
+        elif (
+            "SET received_at = NOW()" in query
+            or "SET outcome = 'sending'" in query
+            or "SET processed_at = NOW(), outcome = %s" in query
+        ):
+            self.rowcount = 1 if self.returned else 0
 
     def fetchone(self):
-        return (self.params[1], self.params[3]) if self.returned else None
+        if "SELECT claim_token" in self.query:
+            return (self.expired_token,) if self.expired_token else None
+        if "RETURNING event_key, claim_token" in self.query:
+            return (self.params[1], self.params[3]) if self.returned else None
+        if "RETURNING event_key" in self.query:
+            return (self.params[1],) if self.rowcount == 1 else None
+        return None
 
 
 class FakeTransaction:
@@ -60,7 +79,8 @@ def test_claim_incoming_event_uses_atomic_insert_stale_recovery_and_claim_token(
 
     assert team_events.claim_incoming_event("vk", "event-1", 12345) is True
     assert "ON CONFLICT (platform, event_key) DO UPDATE" in cursor.query
-    assert "INTERVAL '5 minutes'" in cursor.query
+    assert "INTERVAL '1 second'" in cursor.query
+    assert cursor.params[-1] == team_events.EVENT_LEASE_SECONDS
     assert "claim_token = EXCLUDED.claim_token" in cursor.query
     assert "RETURNING event_key, claim_token" in cursor.query
     assert cursor.params[:3] == ("vk", "event-1", "12345")
@@ -76,6 +96,10 @@ def test_claim_incoming_event_returns_false_for_duplicate(monkeypatch):
     _disable_heartbeat(monkeypatch)
 
     assert team_events.claim_incoming_event("telegram", "42", "12345") is False
+    assert "incoming_events.outcome = 'error'" in cursor.query
+    assert "incoming_events.outcome = 'processing'" in cursor.query
+    assert "outcome = 'sending'" not in cursor.query
+    assert "outcome = 'unknown'" not in cursor.query
 
 
 
@@ -112,8 +136,39 @@ def test_renew_incoming_event_is_scoped_to_current_claim_token(monkeypatch):
     assert team_events.renew_incoming_event("telegram", "42", "claim-uuid") is True
     assert "SET received_at = NOW()" in cursor.query
     assert "claim_token = %s::uuid" in cursor.query
-    assert "outcome = 'processing'" in cursor.query
-    assert cursor.params == ("telegram", "42", "claim-uuid")
+    assert "outcome IN ('processing', 'sending')" in cursor.query
+    assert "claim_token = %s::uuid" in cursor.query
+    assert cursor.params == ("telegram", "42", "claim-uuid", team_events.EVENT_LEASE_SECONDS)
+
+
+def test_expired_sending_is_quarantined_with_its_exact_token_before_duplicate_claim(monkeypatch):
+    cursor = FakeCursor(returned=False, expired_token="expired-token")
+    monkeypatch.setattr(team_events, "connect", lambda: FakeConnection(cursor))
+    _disable_heartbeat(monkeypatch)
+
+    assert team_events.claim_incoming_event("vk", "expired-send", 12345) is False
+    quarantine = next(query for query, _ in cursor.queries if "SET outcome = 'unknown'" in query)
+    params = next(params for query, params in cursor.queries if "SET outcome = 'unknown'" in query)
+    assert "claim_token = %s::uuid" in quarantine
+    assert "outcome = 'sending'" in quarantine
+    assert params == ("vk", "expired-send", "expired-token", team_events.EVENT_LEASE_SECONDS)
+
+
+def test_fresh_sending_is_not_claimed_by_a_duplicate_webhook(monkeypatch):
+    cursor = FakeCursor(returned=True)
+    monkeypatch.setattr(team_events, "connect", lambda: FakeConnection(cursor))
+    _disable_heartbeat(monkeypatch)
+
+    assert team_events.claim_incoming_event("vk", "fresh-send", 12345) is True
+    assert team_events.begin_incoming_event_sending("vk", "fresh-send") is True
+    team_events._drop_local_claim("vk", "fresh-send", team_events._claim_tokens[("vk", "fresh-send")])
+    cursor.returned = False  # represents a second process with no local token
+
+    assert team_events.claim_incoming_event("vk", "fresh-send", 12345) is False
+    assert "incoming_events.outcome = 'error'" in cursor.query
+    assert "incoming_events.outcome = 'processing'" in cursor.query
+    assert "incoming_events.outcome = 'sending'" not in cursor.query
+    assert "incoming_events.outcome = 'unknown'" not in cursor.query
 
 
 def test_finish_incoming_event_persists_only_current_claim(monkeypatch):
@@ -122,11 +177,61 @@ def test_finish_incoming_event_persists_only_current_claim(monkeypatch):
     _disable_heartbeat(monkeypatch)
 
     assert team_events.claim_incoming_event("telegram", "finish-42", "12345") is True
+    assert team_events.begin_incoming_event_sending("telegram", "finish-42") is True
     assert team_events.finish_incoming_event("telegram", "finish-42", "done") is True
     assert "processed_at = NOW(), outcome = %s" in cursor.query
     assert "claim_token = %s::uuid" in cursor.query
+    assert "outcome = %s" in cursor.query
     assert cursor.params[0:3] == ("done", "telegram", "finish-42")
     assert cursor.params[3]
+
+
+def test_pre_delivery_error_can_only_finish_processing_claim(monkeypatch):
+    cursor = FakeCursor()
+    monkeypatch.setattr(team_events, "connect", lambda: FakeConnection(cursor))
+    _disable_heartbeat(monkeypatch)
+
+    assert team_events.claim_incoming_event("telegram", "parse-error", "12345") is True
+    assert team_events.finish_incoming_event("telegram", "parse-error", "error") is True
+    assert "outcome = %s" in cursor.query
+    assert cursor.params[0] == "error"
+    assert cursor.params[4] == "processing"
+
+
+def test_unknown_finishes_only_sending_claim(monkeypatch):
+    cursor = FakeCursor()
+    monkeypatch.setattr(team_events, "connect", lambda: FakeConnection(cursor))
+    _disable_heartbeat(monkeypatch)
+
+    assert team_events.claim_incoming_event("vk", "unknown-send", "12345") is True
+    assert team_events.begin_incoming_event_sending("vk", "unknown-send") is True
+    assert team_events.finish_incoming_event("vk", "unknown-send", "unknown") is True
+    assert cursor.params[0] == "unknown"
+    assert cursor.params[4] == "sending"
+
+
+def test_begin_sending_requires_current_claim_token_and_processing_state(monkeypatch):
+    cursor = FakeCursor(returned=True)
+    monkeypatch.setattr(team_events, "connect", lambda: FakeConnection(cursor))
+    monkeypatch.setattr(team_events, "_claim_tokens", {("vk", "send-1"): "token-current"})
+
+    assert team_events.begin_incoming_event_sending("vk", "send-1") is True
+    assert "claim_token = %s::uuid" in cursor.query
+    assert "outcome = 'processing'" in cursor.query
+    assert cursor.params == ("vk", "send-1", "token-current", team_events.EVENT_LEASE_SECONDS)
+
+
+def test_begin_sending_fails_closed_for_stale_local_token(monkeypatch):
+    cursor = FakeCursor(returned=False)
+    monkeypatch.setattr(team_events, "connect", lambda: FakeConnection(cursor))
+    key = ("vk", "send-stale")
+    monkeypatch.setattr(team_events, "_claim_tokens", {key: "old-token"})
+    monkeypatch.setattr(team_events, "_heartbeat_threads", {})
+
+    assert team_events.begin_incoming_event_sending(*key) is False
+    assert "claim_token = %s::uuid" in cursor.query
+    assert "outcome = 'processing'" in cursor.query
+    assert key not in team_events._claim_tokens
 
 
 @pytest.mark.parametrize(
@@ -327,3 +432,38 @@ def test_real_heartbeat_thread_renews_and_stops(monkeypatch):
     assert key not in team_events._heartbeat_threads
     assert key not in team_events._claim_tokens
 
+
+
+
+def test_heartbeat_signals_claim_loss_to_handler(monkeypatch):
+    stop = team_events.threading.Event()
+    lost = team_events.threading.Event()
+    monkeypatch.setattr(team_events, "HEARTBEAT_INTERVAL_SECONDS", 0)
+    monkeypatch.setattr(team_events, "renew_incoming_event", lambda *args: False)
+    key = ("vk", "lost-signal")
+    token = "lost-signal-token"
+    monkeypatch.setattr(team_events, "_claim_tokens", {key: token})
+    monkeypatch.setattr(team_events, "_heartbeat_threads", {})
+
+    team_events._heartbeat_loop(*key, token, stop, lost)
+
+    assert lost.is_set()
+    assert stop.is_set()
+    assert key not in team_events._claim_tokens
+
+
+
+def test_finishing_unknown_stops_the_active_heartbeat(monkeypatch):
+    cursor = FakeCursor()
+    key = ("vk", "unknown-stops-heartbeat")
+    token = "unknown-terminal-token"
+    stop = team_events.threading.Event()
+    thread = type("FakeThread", (), {"is_alive": lambda self: False})()
+    monkeypatch.setattr(team_events, "connect", lambda: FakeConnection(cursor))
+    monkeypatch.setattr(team_events, "_claim_tokens", {key: token})
+    monkeypatch.setattr(team_events, "_heartbeat_threads", {key: (stop, thread, token)})
+
+    assert team_events.finish_incoming_event(*key, "unknown") is True
+    assert stop.is_set()
+    assert key not in team_events._claim_tokens
+    assert key not in team_events._heartbeat_threads
