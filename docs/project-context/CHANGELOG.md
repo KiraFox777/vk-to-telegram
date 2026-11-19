@@ -1,3 +1,11 @@
+## 2026-11-19 — Cian CDP detach runtime verification (Task 014)
+
+- Локальный Windows-эксперимент подтвердил, что `playwright.stop()` после `connect_over_cdp()` не завершает Chrome PID `24320`, не закрывает ручную вкладку `about:blank` и не отключает CDP `127.0.0.1:9223`.
+- Скрипт закрыл только созданную им тестовую вкладку; `browser.close()` и `context.close()` не вызывались.
+- Это проверка browser lifecycle на `about:blank`, не реальный Cian parse и не Worker E2E.
+- Зафиксирован launcher blocker: committed BAT не корректно передаёт кириллический путь; временный локальный workaround стартовал Chrome, но вывел ложный ERROR. Нужен отдельный repository fix.
+- Подробный отчёт добавлен в PR #97: `docs/agent-tasks/reports/014-cian-cdp-detach-runtime-verification.md`. PR #97 остаётся Draft и не слит.
+
 ## 2026-11-19 — Telegram delivery reliability: Tasks 010–013 and PostgreSQL integration PR #80
 
 - Tasks #010–#013 (PRs #75–#78) harden Telegram URL extraction, Youla hostname routing, VK-to-Telegram delivery, media fallback and uncertain-send handling; the four detailed reports are in `docs/agent-tasks/reports/`.
