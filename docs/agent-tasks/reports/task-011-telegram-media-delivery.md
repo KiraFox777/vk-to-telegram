@@ -1,21 +1,21 @@
-# Task 012 — неопределённый результат доставки Telegram
+# Task 011 — VK-to-Telegram media delivery resilience
 
-## Классификация и поведение
+## Findings and changes
 
-- **Успех**: HTTP успешен, тело JSON — объект с булевым `ok: true`.
-- **Подтверждённый отказ**: получен JSON-ответ Telegram с булевым `ok: false`. Только в этом состоянии отправка фото/альбома разрешает одну попытку текстового fallback.
-- **Неопределённый результат**: сетевое исключение, нечитаемый/некорректный ответ или противоречие HTTP и JSON. Fallback не отправляется, успех не засчитывается. В лог записывается тип исключения или состояние и ID VK-поста; URL Telegram API и тело ответа не логируются.
+- `requests.get()` failures during photo download were already caught and retried up to three times per photo. If all photos were unavailable, the post went through the text-only send path. Added a mock regression for this fallback and HTML escaping.
+- An exception from `sendPhoto` or `sendMediaGroup` escaped to the outer handler, which returned `False` without trying the post text. Media-send exceptions now trigger exactly one text-only attempt in the same Telegram channel.
+- HTTP failures and Telegram JSON `{"ok": false}` already selected the text fallback; tests now cover HTTP failure even when the body claims success, JSON rejection on an album, and a rejected text fallback.
+- Delivery returns success only when HTTP is successful and Telegram JSON has `ok: true`. If text fallback is rejected or raises, `send_to_tg()` returns `False`; the VK callback responds 503 and leaves the post unprocessed. After confirmed delivery, the post is marked processed and duplicate callbacks are ignored.
+- User supplied VK text remains escaped for Telegram HTML (`<` and `&` become entities), while the existing bold contact footer remains formatted.
 
-При неопределённом результате callback возвращает HTTP 200, чтобы VK не запускал автоматические повторные попытки доставки. ID помещается в `UNCERTAIN_POSTS`, поэтому повтор того же callback в течение жизни процесса подтверждается без повторной отправки. Это in-memory защита: после перезапуска процесса набор теряется, и повторное событие может привести к повторной отправке. Без долговременного журнала состояния и механизма согласования результата Telegram нельзя гарантировать exactly-once; такие инфраструктурные изменения в задачу не включались. Неопределённые события требуют отдельной ручной сверки с каналом перед повторным запуском.
+## Tests
 
-Подтверждённый отказ без успешного текстового fallback возвращает ошибку callback (503), оставляя событие доступным для повторной обработки.
+Python: `D:\БОТ\GITgabClone\vk-to-telegram-main\.venv\Scripts\python.exe`, Python 3.14.6. No dependency changes.
 
-## Проверки
+- `python -m py_compile app.py tests/test_listing_pipeline.py` — exit 0.
+- `pytest -q tests/test_listing_pipeline.py tests/test_worker_routing.py tests/test_avito_worker.py tests/test_worker_api.py` — **42 passed, 17 subtests passed**.
+- Default suite, `pytest -q` — **75 passed, 20 subtests passed**.
 
-Python 3.14.6 из существующего `.venv`. Только mock/unit-тесты на временной копии исходников PR #76; зависимости не менялись.
+Tests ran on a temporary source copy because importing the worker creates `logs`. The copy excluded `.env*`, `.venv`, Git metadata, logs, backups, safety copies and archives. Bytecode/cache output was redirected to temporary paths. The temporary copy was removed after testing.
 
-- `python -m py_compile app.py tests/test_listing_pipeline.py` — успешно.
-- `python -m pytest -q tests/test_listing_pipeline.py` — **22 passed**.
-- `python -m pytest -q` — **81 passed, 20 subtests passed**.
-
-Регрессии покрывают `ConnectTimeout`, `ReadTimeout`, `ConnectionError`, подтверждённый отказ с текстовым fallback, успешное медиа без fallback, неопределённый результат без текстового дубля и повтор callback после неопределённой отправки. Worker, реальные парсеры, Chrome, сайты и внешние API не запускались. БД, окружения развёртывания и секреты не использовались.
+No Worker loop, live parser, Chrome, website, CAPTCHA, or external API was run. No database, deployment environment, secrets, safety copy, backup, or stash was accessed.
