@@ -230,7 +230,7 @@ def test_vk_photo_download_exceptions_fall_back_to_html_escaped_text():
     assert "<b>Контакты:</b>" in sent_text
 
 
-def test_vk_send_photo_exception_falls_back_to_text():
+def test_vk_send_photo_read_timeout_is_uncertain_without_fallback():
     photo_response = Mock(content=b"image-bytes", headers={"Content-Type": "image/jpeg"})
     photo_response.raise_for_status.return_value = None
     post = {
@@ -255,7 +255,7 @@ def test_vk_send_photo_exception_falls_back_to_text():
     assert send.call_args_list[0].args[0].endswith("/sendPhoto")
 
 
-def test_vk_send_media_group_exception_falls_back_to_text():
+def test_vk_send_media_group_connection_error_is_uncertain_without_fallback():
     photo_response = Mock(content=b"image-bytes", headers={"Content-Type": "image/jpeg"})
     photo_response.raise_for_status.return_value = None
     post = {
