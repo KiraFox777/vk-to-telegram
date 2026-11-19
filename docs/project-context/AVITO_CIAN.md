@@ -1,6 +1,6 @@
 # Avito и Cian: парсинг, Chrome, Playwright, фотографии
 
-Дата актуализации: **2026-11-17**. Описан код GitHub main после PR #30.
+Дата актуализации: **2026-11-19**. Описан код GitHub main после PR #30.
 
 ## Общий путь
 
@@ -57,6 +57,8 @@ Cian использует `fetch_cian_page(url, timeout_seconds=300)` и под�
 Challenge handling — **только ручной**: пользователь проходит проверку в видимом Chrome. Loader не использует solver, автоматически не получает и не внедряет challenge cookies, не подменяет fingerprint и не маскирует автоматизацию.
 
 Avito loader ожидает заголовок страницы объявления и признаки готовности. HTML и screenshot сохраняются для диагностики.
+
+Для запуска отдельного видимого Cian Chrome используйте `start_cian_chrome.bat`. Он задаёт профиль `D:\БОТ\CianParserProfile` и CDP `127.0.0.1:9223`; Avito продолжает использовать `D:\БОТ\AvitoParserProfile`. Перед запуском нужно штатно закрыть Chrome, если он уже использует Cian profile. Наличие launcher в репозитории не подтверждает, что браузер запущен или endpoint доступен.
 
 ## CAPTCHA и профиль
 
