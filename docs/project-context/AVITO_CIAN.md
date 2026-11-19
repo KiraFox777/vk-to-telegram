@@ -1,6 +1,6 @@
 # Avito и Cian: парсинг, Chrome, Playwright, фотографии
 
-Дата актуализации: **2026-11-17**. Описан код GitHub main после PR #30.
+Дата актуализации: **2026-11-19**. Описан код GitHub main после PR #30.
 
 ## Общий путь
 
@@ -42,7 +42,7 @@ Worker нормализует source=cian, total_floors из floors, финан�
 
 ## Chrome / Playwright
 
-Текущая конфигурация browser loader:
+Текущая конфигурация Avito browser loader:
 - Chrome executable: C:\Program Files\Google\Chrome\Application\chrome.exe;
 - Avito persistent profile: D:\БОТ\AvitoParserProfile;
 - headless=False, видимое окно Chrome;
@@ -50,11 +50,15 @@ Worker нормализует source=cian, total_floors из floors, финан�
 - navigation wait_until=domcontentloaded;
 - начальный navigation timeout 100000 ms;
 - ожидание страницы/CAPTCHA до 300 секунд;
-- профили Avito и Cian не следует считать общими: для Cian предусмотрен отдельный `D:\БОТ\CianParserProfile`; не запускать два процесса Chrome с одним и тем же профилем.
+- Для Cian отдельный Chrome должен быть подготовлен отдельно; `fetch_cian_page()` не запускает Chrome и не выбирает его профиль.
 
-Cian использует fetch_cian_page(url, timeout_seconds=300). Loader проверяет наличие h1 и содержимого body, а также признаки CAPTCHA/challenge. HTTP 200 сам по себе не доказывает, что загружена карточка объявления.
+Cian использует `fetch_cian_page(url, timeout_seconds=300)` и подключается к уже запущенному Chrome через CDP `http://127.0.0.1:9223`. Наличие launcher в репозитории не подтверждено. Loader проверяет содержимое карточки и признаки CAPTCHA/challenge; HTTP 200 сам по себе не доказывает, что загружена карточка объявления. Если challenge не разрешён до timeout, вкладка остаётся открытой для ручного вмешательства.
+
+Challenge handling — **только ручной**: пользователь проходит проверку в видимом Chrome. Loader не использует solver, автоматически не получает и не внедряет challenge cookies, не подменяет fingerprint и не маскирует автоматизацию.
 
 Avito loader ожидает заголовок страницы объявления и признаки готовности. HTML и screenshot сохраняются для диагностики.
+
+Для запуска отдельного видимого Cian Chrome используйте `start_cian_chrome.bat`. Он задаёт профиль `D:\БОТ\CianParserProfile` и CDP `127.0.0.1:9223`; Avito продолжает использовать `D:\БОТ\AvitoParserProfile`. Перед запуском нужно штатно закрыть Chrome, если он уже использует Cian profile. Наличие launcher в репозитории не подтверждает, что браузер запущен или endpoint доступен.
 
 ## CAPTCHA и профиль
 
