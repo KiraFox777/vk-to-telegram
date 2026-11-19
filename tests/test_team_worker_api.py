@@ -62,7 +62,8 @@ def test_complete_marks_ambiguous_delivery_unknown_and_does_not_retry(client, mo
     )
 
     response = client.post("/team-worker/complete/job-1", json={"result": {"title": "Test"}})
-    assert response.status_code == 502
+    assert response.status_code == 200
+    assert response.get_json()["delivery_state"] == "unknown"
     assert transitions == [("unknown", "job-1", "worker-test")]
 
 
