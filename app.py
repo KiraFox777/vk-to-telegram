@@ -819,9 +819,7 @@ def telegram_webhook():
 
             original_url = extract_listing_url(message)
             if original_url:
-                resolved_url = resolve_url(
-                    original_url
-                )
+                resolved_url = resolve_url(original_url)
 
             # ==================================================
             # YOULA
