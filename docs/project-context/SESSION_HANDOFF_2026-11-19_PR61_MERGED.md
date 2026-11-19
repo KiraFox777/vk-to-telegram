@@ -58,3 +58,8 @@ The task has not yet been executed by Codex. ChatGPT cannot send instructions di
 ## Where to resume
 
 Start with this handoff, then verify live PR/branch/CI state in GitHub. The next concrete development item is the staging VK test-stub `claim_check` compatibility fix. Do not resume the broad PostgreSQL foundation merge into `main`; PR #35 remains a separate review/reconciliation effort.
+
+
+## Ready-to-run Codex task
+
+A scoped task file has been added: [docs/agent-tasks/inbox/004-staging-vk-claim-check-test-harness.md](../agent-tasks/inbox/004-staging-vk-claim-check-test-harness.md). It contains scope, required tests, safety constraints, and PR delivery requirements. It has not been executed.
