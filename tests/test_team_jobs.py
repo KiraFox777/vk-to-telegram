@@ -189,7 +189,8 @@ def test_retry_is_limited_to_processing_jobs_owned_by_worker():
         max_attempts=3, connection=FakeDatabase(cursor),
     )
     assert status == "pending"
-    assert "status = 'processing' AND lease_owner = %s" in cursor.query
+    assert "status = %s AND lease_owner = %s" in cursor.query
+    assert cursor.params[-2:] == ("processing", "worker-a")
     assert "status = CASE WHEN attempts >= %s" in cursor.query
 
 
