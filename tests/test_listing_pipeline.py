@@ -398,7 +398,6 @@ def test_vk_successful_media_delivery_does_not_send_text_fallback():
 @pytest.mark.parametrize(
     "error_type",
     [
-        server.requests.ConnectTimeout,
         server.requests.ReadTimeout,
         server.requests.ConnectionError,
     ],
@@ -421,6 +420,32 @@ def test_vk_uncertain_media_result_sends_no_text_fallback(error_type):
     assert delivered is None
     send.assert_called_once()
     assert send.call_args.args[0].endswith("/sendPhoto")
+
+
+def test_vk_connect_timeout_is_definitely_not_sent_and_allows_text_fallback():
+    photo_response = Mock(content=b"image-bytes", headers={"Content-Type": "image/jpeg"})
+    photo_response.raise_for_status.return_value = None
+    text_accepted = _telegram_response()
+    post = {
+        "text": "Объявление",
+        "attachments": [
+            {"type": "photo", "photo": {"sizes": [{"url": "https://cdn.example/photo.jpg"}]}}
+        ],
+    }
+    with (
+        patch.object(server.requests, "get", return_value=photo_response),
+        patch.object(
+            server.requests,
+            "post",
+            side_effect=[server.requests.ConnectTimeout("connection not established"), text_accepted],
+        ) as send,
+    ):
+        delivered = server.send_to_tg(post)
+
+    assert delivered is True
+    assert send.call_count == 2
+    assert send.call_args_list[0].args[0].endswith("/sendPhoto")
+    assert send.call_args_list[1].args[0].endswith("/sendMessage")
 
 
 def test_vk_callback_suppresses_replay_after_uncertain_delivery(monkeypatch):
