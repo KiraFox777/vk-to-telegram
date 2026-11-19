@@ -1,3 +1,20 @@
+## 2026-11-20 — audit main → feature integration
+
+- Добавлен [отчёт аудита main/feature](../agent-tasks/reports/main-feature-integration-audit-2026-11-20.md): сверены 52 main-only commits, кодовые различия PR #79, staging integration workflow и наличие Task 010–013 reports.
+- Подтверждено, что переносить код из PR #79 не нужно: feature содержит более развитый webhook/Worker и более полное staging integration workflow. PR #79 остаётся устаревшим Draft на старой staging-базе и не является кандидатом на merge.
+- Зафиксирован отдельный долг legacy VK wall delivery: process-local dedup/uncertain state не переживает рестарт; exactly-once не гарантируется.
+- PR #107 на момент аудита: 10 commits ahead / 0 behind; GitHub Actions run #932 прошёл tests и compile. Это mock/CI проверка, не live E2E.
+- Никакие кодовые файлы в рамках самого аудита не менялись; merge, deploy, миграции, live API/парсеры и включение queue/auth flags не выполнялись.
+
+## 2026-11-20 — integration branch: Task 014 documentation reconciliation
+
+- Перенесены процедура и фактический отчёт Task 014 по detach локального Playwright-клиента от уже запущенного Cian Chrome.
+- Зафиксирован ограниченный положительный результат: после `playwright.stop()` Chrome PID `24320`, исходная вкладка `about:blank` и loopback CDP endpoint `127.0.0.1:9223` сохранились.
+- Отдельно отмечено расхождение в истории launcher: Task 014 описывает неудачную первоначальную попытку и временный локальный workaround, тогда как проверка PR #99 ранее подтвердила запуск точного репозиторного BAT. Перед любым изменением launcher нужно сверить использованный blob; не объявлять текущий launcher сломанным на основании одного отчёта.
+- Обновлены `AVITO_CIAN.md` и `CIAN_CDP_ARCHITECTURE.md`; в актуальной инструкции Avito VPN должен оставаться включённым.
+- Дополнительно изолированы ошибки двух вторичных Youla-действий после подтверждённой доставки: сбой VK-подготовки не блокирует подготовку базы, и наоборот. Mock-регрессии проверяют оба сбоя и потерю event claim.
+- Только mock-тесты и код webhook. Парсеры, Worker, очереди, базы, Render, Telegram/VK live API и production не запускались и не менялись.
+
 ## 2026-11-19 — Telegram delivery reliability: Tasks 010–013 and PostgreSQL integration PR #80
 
 - Tasks #010–#013 (PRs #75–#78) harden Telegram URL extraction, Youla hostname routing, VK-to-Telegram delivery, media fallback and uncertain-send handling; the four detailed reports are in `docs/agent-tasks/reports/`.

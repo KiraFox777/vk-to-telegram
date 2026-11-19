@@ -90,7 +90,7 @@ Cian проверен после deploy на двух реальных объя�
 
 Второй listing title содержал «студия», но поле комнат было выведено как «1-комнатная квартира». Это наблюдение для отдельной проверки нормализации комнат, не доказательство, на каком слое возникает преобразование.
 
-Следующий тест — Avito. Перед ним пользователь должен выключить VPN; тест запускать только после явного подтверждения.
+Следующий тест — Avito. VPN должен оставаться включённым; любые реальные проверки запускать только после отдельного явного подтверждения.
 
 
 ## Диагностика Cian / ServicePipe — 2026-11-14—2026-11-17
@@ -153,3 +153,12 @@ The Cian loader raises the typed `CianPageNotReadyError` only when its explicit 
 - The timed-out Cian page is still retained for manual inspection/resolution; this change does not close or relaunch Chrome.
 
 PR #104 CI passed (Python tests and compile). Mock tests cover challenge classification, non-challenge missing content and Worker conversion. No live browser, listing, queue, DB or external messaging was exercised. Queue/auth flags remain disabled.
+
+
+## Cian CDP detach runtime verification — Task 014 (2026-11-19)
+
+- В контролируемом Windows-эксперименте `playwright.stop()` после `chromium.connect_over_cdp()` не завершил Chrome PID `24320`, не закрыл исходную ручную вкладку `about:blank` и не отключил CDP endpoint `127.0.0.1:9223`.
+- Скрипт закрыл только созданную им тестовую вкладку; `browser.close()` и `context.close()` не вызывались. Chrome оставили работающим.
+- Это подтверждает только проверенный сценарий detach для использованной версии Chrome/Playwright. Это не Worker E2E, не тест реальной карточки Cian и не подтверждение всей цепочки парсинга.
+- В отчёте Task 014 также записана неудачная первоначальная попытка запуска BAT и временный локальный workaround. При этом отдельная проверка PR #99 ранее подтвердила запуск точного репозиторного launcher. Перед изменением BAT необходимо сверить фактически использованный в Task 014 blob/версию; не считать отчёт доказательством дефекта текущего PR #99 launcher.
+- Подробности и ограничения: [Task 014 report](../agent-tasks/reports/014-cian-cdp-detach-runtime-verification.md). Задание и отчёт перенесены отдельной интеграционной веткой.

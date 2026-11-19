@@ -1413,27 +1413,41 @@ def telegram_webhook():
                         )
 
                     if delivery_state is True:
-                        require_telegram_claim()
-                        prepare_response = send_prepare_message(
-                            TG_BOT_TOKEN, chat_id, youla_data
-                        )
-                        if not prepare_response.ok:
-                            app.logger.error(
-                                "YOULA VK PREPARE FAILED: HTTP %s; response=%s",
-                                prepare_response.status_code,
-                                prepare_response.text[:500],
+                        try:
+                            require_telegram_claim()
+                            prepare_response = send_prepare_message(
+                                TG_BOT_TOKEN, chat_id, youla_data
                             )
+                            if not prepare_response.ok:
+                                app.logger.error(
+                                    "YOULA VK PREPARE FAILED: HTTP %s; response=%s",
+                                    prepare_response.status_code,
+                                    prepare_response.text[:500],
+                                )
+                        except _IncomingEventClaimLost:
+                            raise
+                        except Exception:
+                            # Listing delivery is already confirmed. A failed
+                            # VK preparation notice must not suppress the
+                            # independent database preparation action.
+                            app.logger.exception("YOULA VK PREPARE ERROR")
 
-                        require_telegram_claim()
-                        database_response = send_database_prepare_message(
-                            TG_BOT_TOKEN, chat_id, youla_data
-                        )
-                        if not database_response.ok:
-                            app.logger.error(
-                                "YOULA DATABASE PREPARE FAILED: HTTP %s; response=%s",
-                                database_response.status_code,
-                                database_response.text[:500],
+                        try:
+                            require_telegram_claim()
+                            database_response = send_database_prepare_message(
+                                TG_BOT_TOKEN, chat_id, youla_data
                             )
+                            if not database_response.ok:
+                                app.logger.error(
+                                    "YOULA DATABASE PREPARE FAILED: HTTP %s; response=%s",
+                                    database_response.status_code,
+                                    database_response.text[:500],
+                                )
+                        except _IncomingEventClaimLost:
+                            raise
+                        except Exception:
+                            app.logger.exception("YOULA DATABASE PREPARE ERROR")
+
                         if event_claimed and not finish_incoming_event("telegram", event_key, "done"):
                             return jsonify({"ok": True})
                         if team_auth_enabled():
