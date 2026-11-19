@@ -1,3 +1,11 @@
+## 2026-11-20 — audit main → feature integration
+
+- Добавлен [отчёт аудита main/feature](../agent-tasks/reports/main-feature-integration-audit-2026-11-20.md): сверены 52 main-only commits, кодовые различия PR #79, staging integration workflow и наличие Task 010–013 reports.
+- Подтверждено, что переносить код из PR #79 не нужно: feature содержит более развитый webhook/Worker и более полное staging integration workflow. PR #79 остаётся устаревшим Draft на старой staging-базе и не является кандидатом на merge.
+- Зафиксирован отдельный долг legacy VK wall delivery: process-local dedup/uncertain state не переживает рестарт; exactly-once не гарантируется.
+- PR #107 на момент аудита: 10 commits ahead / 0 behind; GitHub Actions run #932 прошёл tests и compile. Это mock/CI проверка, не live E2E.
+- Никакие кодовые файлы в рамках самого аудита не менялись; merge, deploy, миграции, live API/парсеры и включение queue/auth flags не выполнялись.
+
 ## 2026-11-20 — integration branch: Task 014 documentation reconciliation
 
 - Перенесены процедура и фактический отчёт Task 014 по detach локального Playwright-клиента от уже запущенного Cian Chrome.
