@@ -1261,6 +1261,8 @@ def worker_complete(job_id):
             "message": "Job is not available for sending",
         }), 409
 
+    delivery_attempted = False
+
     if result.get("diagnostic_only"):
         diagnostic_text = (
             "⚠️ Не удалось получить данные объявления.\n"
@@ -1268,29 +1270,24 @@ def worker_complete(job_id):
             f"Доступ: {result.get('access') or 'не определён'}\n"
             f"Ссылка: {result.get('url') or job.get('url') or ''}"
         )
-        try:
-            diagnostic_response = requests.post(
-                f"https://api.telegram.org/bot{TG_BOT_TOKEN}/sendMessage",
-                json={"chat_id": job["chat_id"], "text": diagnostic_text},
-                timeout=30,
-            )
-            try:
-                diagnostic_payload = diagnostic_response.json()
-            except ValueError:
-                diagnostic_payload = {}
-            if not diagnostic_response.ok or not diagnostic_payload.get("ok"):
-                app.logger.error(
-                    "Diagnostic Telegram send failed: HTTP %s; response=%s",
-                    diagnostic_response.status_code,
-                    diagnostic_response.text[:1000],
-                )
-                release_send(job_id)
-                return jsonify({"status": "error", "message": "Diagnostic send failed"}), 502
-            complete(job_id, {"sent": True, "diagnostic": True})
-            return jsonify({"status": "ok", "diagnostic": True})
-        except Exception as diagnostic_error:
-            app.logger.exception("Diagnostic notification failed")
-            return jsonify({"status": "error", "message": str(diagnostic_error)[:500]}), 500
+        delivery_attempted = True
+        delivery_state, diagnostic_response = _telegram_post_state(
+            f"https://api.telegram.org/bot{TG_BOT_TOKEN}/sendMessage",
+            json={"chat_id": job["chat_id"], "text": diagnostic_text},
+            timeout=30,
+        )
+        if delivery_state is None:
+            complete(job_id, {
+                "sent": None,
+                "delivery_state": "unknown",
+                "diagnostic": True,
+            })
+            return jsonify({"status": "unknown", "delivery_state": "unknown"}), 200
+        if delivery_state is False:
+            release_send(job_id)
+            return jsonify({"status": "error", "message": "Diagnostic send rejected"}), 502
+        complete(job_id, {"sent": True, "diagnostic": True})
+        return jsonify({"status": "ok", "diagnostic": True})
 
     parts = []
     if result.get("title"):
@@ -1362,13 +1359,15 @@ def worker_complete(job_id):
 
     try:
         if photos:
-            decoded_photos = [base64.b64decode(encoded, validate=True) for encoded in photos[:10]]
+            decoded_photos = [
+                base64.b64decode(encoded, validate=True)
+                for encoded in photos[:10]
+            ]
             caption = answer.replace("<b>", "").replace("</b>", "")
             caption = re.sub(r'<a href="([^"]*)">.*?</a>', r'\1', caption, flags=re.DOTALL)
             caption = html.unescape(caption)
 
             caption_lines = caption.splitlines()
-
             financial_lines = [
                 line for line in caption_lines
                 if line.startswith(("Залог:", "Предоплата:"))
@@ -1377,15 +1376,11 @@ def worker_complete(job_id):
                 line for line in caption_lines
                 if not line.startswith(("Залог:", "Предоплата:"))
             ]
-
             financial_block = "\n".join(financial_lines)
             other_text = "\n".join(other_lines).rstrip()
-
             separator = "\n\n" if financial_block and other_text else ""
             available = 1024 - len(financial_block) - len(separator)
-
             caption = other_text[:max(0, available)].rstrip()
-
             if financial_block:
                 caption = (
                     f"{caption}{separator}{financial_block}"
@@ -1393,18 +1388,18 @@ def worker_complete(job_id):
                 )
 
             if len(decoded_photos) == 1:
-                response = requests.post(
-                    f"https://api.telegram.org/bot{TG_BOT_TOKEN}/sendPhoto",
-                    data={"chat_id": job["chat_id"], "caption": caption},
-                    files={
+                endpoint = f"https://api.telegram.org/bot{TG_BOT_TOKEN}/sendPhoto"
+                send_kwargs = {
+                    "data": {"chat_id": job["chat_id"], "caption": caption},
+                    "files": {
                         "photo": (
                             "listing_photo_0.jpg",
                             BytesIO(decoded_photos[0]),
                             "image/jpeg",
                         )
                     },
-                    timeout=120,
-                )
+                    "timeout": 120,
+                }
             else:
                 media, files = [], []
                 for i, photo_bytes in enumerate(decoded_photos):
@@ -1415,33 +1410,60 @@ def worker_complete(job_id):
                     if i == 0:
                         item["caption"] = caption
                     media.append(item)
+                endpoint = f"https://api.telegram.org/bot{TG_BOT_TOKEN}/sendMediaGroup"
+                send_kwargs = {
+                    "data": {
+                        "chat_id": job["chat_id"],
+                        "media": json.dumps(media),
+                    },
+                    "files": files,
+                    "timeout": 120,
+                }
 
-                response = requests.post(
-                    f"https://api.telegram.org/bot{TG_BOT_TOKEN}/sendMediaGroup",
-                    data={"chat_id": job["chat_id"], "media": json.dumps(media)},
-                    files=files,
-                    timeout=120,
+            delivery_attempted = True
+            delivery_state, response = _telegram_post_state(endpoint, **send_kwargs)
+            if delivery_state is False:
+                app.logger.warning(
+                    "Worker media delivery was definitively rejected; "
+                    "trying one text fallback"
+                )
+                delivery_state, response = _telegram_post_state(
+                    f"https://api.telegram.org/bot{TG_BOT_TOKEN}/sendMessage",
+                    json={
+                        "chat_id": job["chat_id"],
+                        "text": answer[:4096],
+                        "parse_mode": "HTML",
+                    },
+                    timeout=60,
                 )
         else:
-            response = requests.post(
+            delivery_attempted = True
+            delivery_state, response = _telegram_post_state(
                 f"https://api.telegram.org/bot{TG_BOT_TOKEN}/sendMessage",
-                json={"chat_id": job["chat_id"], "text": answer[:4096], "parse_mode": "HTML"},
+                json={
+                    "chat_id": job["chat_id"],
+                    "text": answer[:4096],
+                    "parse_mode": "HTML",
+                },
                 timeout=60,
             )
 
-        try:
-            telegram_payload = response.json()
-        except ValueError:
-            telegram_payload = {}
-
-        if not response.ok or not telegram_payload.get("ok"):
+        if delivery_state is None:
             app.logger.error(
-                "Telegram send failed: HTTP %s; response=%s",
-                response.status_code,
-                response.text[:1000],
+                "Worker job %s has unknown Telegram delivery outcome; "
+                "suppressing automatic retry",
+                job_id,
+            )
+            complete(job_id, {"sent": None, "delivery_state": "unknown"})
+            return jsonify({"status": "unknown", "delivery_state": "unknown"}), 200
+
+        if delivery_state is False:
+            app.logger.error(
+                "Worker job %s Telegram delivery was definitively rejected",
+                job_id,
             )
             release_send(job_id)
-            return jsonify({"status": "error", "message": "Telegram send failed"}), 502
+            return jsonify({"status": "error", "message": "Telegram send rejected"}), 502
 
         complete(job_id, {"sent": True})
         if WORKER_VK_ACTIONS_ENABLED:
@@ -1478,6 +1500,12 @@ def worker_complete(job_id):
         return jsonify({"status": "ok"})
     except Exception as exc:
         app.logger.exception("Worker completion failed")
+        if delivery_attempted:
+            # Once a Telegram request was attempted, its outcome must not be
+            # retried automatically unless a confirmed rejection was received.
+            complete(job_id, {"sent": None, "delivery_state": "unknown"})
+            return jsonify({"status": "unknown", "delivery_state": "unknown"}), 200
+        release_send(job_id)
         return jsonify({"status": "error", "message": str(exc)[:500]}), 500
 
 @app.post("/worker/fail/<job_id>")
