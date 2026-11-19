@@ -484,6 +484,9 @@ def send_to_tg(post):
                 timeout=60,
             )
             return _telegram_delivery_state(response)
+        except requests.exceptions.ConnectTimeout:
+            print("VK TEXT DELIVERY NOT SENT: connection was not established")
+            return False
         except Exception as error:
             print("VK TEXT DELIVERY UNCERTAIN:", type(error).__name__)
             return None
@@ -564,6 +567,11 @@ def send_to_tg(post):
                         timeout=120,
                     )
                 delivery = _telegram_delivery_state(response)
+            except requests.exceptions.ConnectTimeout:
+                # No connection was established, so Telegram could not have
+                # accepted the media request. A text fallback is safe.
+                print("VK MEDIA DELIVERY NOT SENT: connection was not established")
+                delivery = False
             except Exception as media_error:
                 # Telegram may have accepted the upload before the response
                 # was lost. Never send a text copy in this state.
