@@ -1,3 +1,13 @@
+## 2026-11-19 — Telegram delivery reliability: Tasks 010–013 and PostgreSQL integration PR #80
+
+- Tasks #010–#013 (PRs #75–#78) harden Telegram URL extraction, Youla hostname routing, VK-to-Telegram delivery, media fallback and uncertain-send handling; the four detailed reports are in `docs/agent-tasks/reports/`.
+- PR [#80](https://github.com/KiraFox777/vk-to-telegram/pull/80) merged the same delivery safeguards into `feature/postgres-foundation` (merge commit `1e15cb60775d8dae1312b039aaab44f24c3bfba9`), preserving team authorization and incoming-event fencing.
+- Confirmed success requires HTTP success plus Telegram JSON `ok: true`. A confirmed rejection or `ConnectTimeout` permits one text fallback; ambiguous outcomes (including `ReadTimeout` and general `ConnectionError`) become `unknown` and are not retried automatically.
+- Legacy Youla/Worker and PostgreSQL team Worker both suppress duplicate sends after ambiguous delivery. VK callback uncertainty in the legacy flow uses process-local `UNCERTAIN_POSTS`; this is not durable and does not provide exactly-once delivery. PostgreSQL team jobs retain `unknown` for explicit admin reconciliation.
+- PR #80 CI: **265 passed, 20 subtests passed**; Python compile check passed.
+- Validation was mock/unit/CI only. No live parsers, Chrome, Telegram/VK API, production DB, migrations, or Render deploy were run as part of Tasks #010–#013 / PR #80.
+- See [TELEGRAM_DELIVERY_RELIABILITY.md](TELEGRAM_DELIVERY_RELIABILITY.md) for behavior and boundaries.
+
 ## 2026-11-18 — PostgreSQL foundation (PR #35, draft)
 
 - В feature-ветке `feature/postgres-foundation` добавлены необязательный PostgreSQL connector `database.py`, начальная схема `migrations/001_initial_team_bot_schema.sql`, зависимость psycopg 3 и тесты конфигурации.
