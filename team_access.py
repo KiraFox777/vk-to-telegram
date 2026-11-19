@@ -127,7 +127,7 @@ def bootstrap_initial_admin(*, connection=None, telegram_user_id: str | int | No
                 cursor.execute(
                     """
                     INSERT INTO audit_log (actor_user_id, action, target_user_id, details)
-                    VALUES (%s, 'bootstrap_initial_admin', %s, jsonb_build_object('platform', %s))
+                    VALUES (%s, 'bootstrap_initial_admin', %s, jsonb_build_object('platform', %s::text))
                     """,
                     (user_id, user_id, platform),
                 )
@@ -244,7 +244,7 @@ def assign_identity(
                 cursor.execute(
                     """
                     INSERT INTO audit_log (actor_user_id, action, target_user_id, details)
-                    VALUES (%s, %s, %s, jsonb_build_object('platform', %s, 'platform_user_id', %s, 'role', %s))
+                    VALUES (%s, %s, %s, jsonb_build_object('platform', %s::text, 'platform_user_id', %s::text, 'role', %s::text))
                     """,
                     (actor_user_id, action, user_id, platform, identity, role),
                 )
