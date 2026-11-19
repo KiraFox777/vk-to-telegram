@@ -17,14 +17,14 @@ concurrency:
 
 jobs:
   check:
-    if: github.ref == 'refs/heads/codex/staging-aiven-readonly-check' && inputs.confirmation == 'CHECK_STAGING_AIVEN_READONLY'
+    if: github.ref == 'refs/heads/feature/postgres-foundation' && inputs.confirmation == 'CHECK_STAGING_AIVEN_READONLY'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - name: Checkout isolated check branch
+      - name: Checkout feature integration branch
         uses: actions/checkout@v4
         with:
-          ref: codex/staging-aiven-readonly-check
+          ref: feature/postgres-foundation
 
       - name: Set up Python
         uses: actions/setup-python@v5
