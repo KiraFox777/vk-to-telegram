@@ -1,4 +1,5 @@
-import pytest\nimport base64
+import pytest
+import base64
 
 import team_worker_api as api
 
