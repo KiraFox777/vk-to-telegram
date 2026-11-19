@@ -342,9 +342,13 @@ class WorkerApiTests(unittest.TestCase):
                 json={"result": {"title": "Test listing"}},
             )
 
-        self.assertEqual(response.status_code, 500)
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.get_json()["delivery_state"], "unknown")
         release_send_mock.assert_not_called()
-        complete_mock.assert_not_called()
+        complete_mock.assert_called_once_with(
+            "test-job",
+            {"sent": None, "delivery_state": "unknown"},
+        )
 
     def test_complete_with_vk_actions_disabled(self):
         job = {"id": "test-job", "url": "https://www.cian.ru/rent/flat/123/", "chat_id": "42"}
@@ -390,6 +394,134 @@ class WorkerApiTests(unittest.TestCase):
         self.assertEqual(response.status_code, 409)
         telegram_mock.assert_not_called()
 
+
+
+    def test_complete_media_read_timeout_marks_unknown_without_retry(self):
+        job = {
+            "id": "test-job",
+            "url": "https://www.avito.ru/item/123",
+            "chat_id": "42",
+        }
+
+        with (
+            patch.object(server, "get_job", return_value=job),
+            patch.object(server, "begin_send", return_value=True),
+            patch.object(server, "complete") as complete_mock,
+            patch.object(server, "release_send") as release_mock,
+            patch.object(
+                server.requests,
+                "post",
+                side_effect=server.requests.ReadTimeout("Telegram response timed out"),
+            ) as telegram_mock,
+            patch.object(server, "WORKER_VK_ACTIONS_ENABLED", False),
+        ):
+            response = self.client.post(
+                "/worker/complete/test-job",
+                headers={"X-Local-Secret": "test-local-secret"},
+                json={
+                    "result": {
+                        "title": "Test listing",
+                        "source": "avito",
+                        "photos": ["aW1hZ2U="],
+                    }
+                },
+            )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.get_json()["delivery_state"], "unknown")
+        complete_mock.assert_called_once_with(
+            "test-job",
+            {"sent": None, "delivery_state": "unknown"},
+        )
+        release_mock.assert_not_called()
+        telegram_mock.assert_called_once()
+        self.assertTrue(telegram_mock.call_args.args[0].endswith("/sendPhoto"))
+
+    def test_complete_media_connect_timeout_allows_one_safe_text_fallback(self):
+        job = {
+            "id": "test-job",
+            "url": "https://www.avito.ru/item/123",
+            "chat_id": "42",
+        }
+        accepted = Mock(ok=True, status_code=200, text="OK")
+        accepted.json.return_value = {"ok": True}
+
+        with (
+            patch.object(server, "get_job", return_value=job),
+            patch.object(server, "begin_send", return_value=True),
+            patch.object(server, "complete") as complete_mock,
+            patch.object(server, "release_send") as release_mock,
+            patch.object(
+                server.requests,
+                "post",
+                side_effect=[
+                    server.requests.ConnectTimeout("connection not established"),
+                    accepted,
+                ],
+            ) as telegram_mock,
+            patch.object(server, "WORKER_VK_ACTIONS_ENABLED", False),
+        ):
+            response = self.client.post(
+                "/worker/complete/test-job",
+                headers={"X-Local-Secret": "test-local-secret"},
+                json={
+                    "result": {
+                        "title": "Test listing",
+                        "source": "avito",
+                        "photos": ["aW1hZ2U="],
+                    }
+                },
+            )
+
+        self.assertEqual(response.status_code, 200)
+        complete_mock.assert_called_once_with("test-job", {"sent": True})
+        release_mock.assert_not_called()
+        self.assertEqual(telegram_mock.call_count, 2)
+        self.assertTrue(telegram_mock.call_args_list[0].args[0].endswith("/sendPhoto"))
+        self.assertTrue(telegram_mock.call_args_list[1].args[0].endswith("/sendMessage"))
+
+
+    def test_complete_media_confirmed_rejection_falls_back_to_text_once(self):
+        job = {
+            "id": "test-job",
+            "url": "https://www.avito.ru/item/123",
+            "chat_id": "42",
+        }
+        rejected = Mock(ok=False, status_code=400, text="rejected")
+        rejected.json.return_value = {"ok": False}
+        accepted = Mock(ok=True, status_code=200, text="OK")
+        accepted.json.return_value = {"ok": True}
+
+        with (
+            patch.object(server, "get_job", return_value=job),
+            patch.object(server, "begin_send", return_value=True),
+            patch.object(server, "complete") as complete_mock,
+            patch.object(server, "release_send") as release_mock,
+            patch.object(
+                server.requests,
+                "post",
+                side_effect=[rejected, accepted],
+            ) as telegram_mock,
+            patch.object(server, "WORKER_VK_ACTIONS_ENABLED", False),
+        ):
+            response = self.client.post(
+                "/worker/complete/test-job",
+                headers={"X-Local-Secret": "test-local-secret"},
+                json={
+                    "result": {
+                        "title": "Test listing",
+                        "source": "avito",
+                        "photos": ["aW1hZ2U="],
+                    }
+                },
+            )
+
+        self.assertEqual(response.status_code, 200)
+        complete_mock.assert_called_once_with("test-job", {"sent": True})
+        release_mock.assert_not_called()
+        self.assertEqual(telegram_mock.call_count, 2)
+        self.assertTrue(telegram_mock.call_args_list[0].args[0].endswith("/sendPhoto"))
+        self.assertTrue(telegram_mock.call_args_list[1].args[0].endswith("/sendMessage"))
 
 if __name__ == "__main__":
     unittest.main()
