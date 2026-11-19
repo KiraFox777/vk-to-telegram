@@ -132,3 +132,26 @@ def test_worker_identity_ignores_invalid_header(client, monkeypatch):
         headers={"X-Worker-ID": "bad worker id"}
     ):
         assert api._worker_identity() == "configured-worker"
+
+
+def test_complete_retries_only_after_confirmed_telegram_rejection(client, monkeypatch):
+    job = {
+        "id": "job-1",
+        "destination_platform": "telegram",
+        "destination_peer_id": "123",
+    }
+    transitions = []
+    monkeypatch.setattr(api, "get_job", lambda job_id: job)
+    monkeypatch.setattr(api, "mark_job_sending", lambda *a, **k: True)
+    monkeypatch.setattr(api, "_deliver", lambda *a, **k: (_ for _ in ()).throw(api._DeliveryRejected("Telegram rejected")))
+    monkeypatch.setattr(
+        api, "retry_job",
+        lambda *a, **k: transitions.append((a, k)) or "pending",
+    )
+    response = client.post(
+        "/team-worker/complete/job-1",
+        json={"result": {"title": "Flat"}},
+    )
+    assert response.status_code == 200
+    assert response.get_json()["job_status"] == "pending"
+    assert transitions[0][1]["delivery_rejected"] is True

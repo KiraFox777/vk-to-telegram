@@ -189,7 +189,8 @@ def test_retry_is_limited_to_processing_jobs_owned_by_worker():
         max_attempts=3, connection=FakeDatabase(cursor),
     )
     assert status == "pending"
-    assert "status = 'processing' AND lease_owner = %s" in cursor.query
+    assert "status = %s AND lease_owner = %s" in cursor.query
+    assert cursor.params[-2:] == ("processing", "worker-a")
     assert "status = CASE WHEN attempts >= %s" in cursor.query
 
 
@@ -396,3 +397,26 @@ def test_resolve_unknown_job_rejects_invalid_decision_and_uuid():
         team_jobs.resolve_unknown_job(
             "not-a-uuid", decision="delivered", actor_user_id=2,
         )
+
+
+def test_confirmed_delivery_rejection_can_retry_sending_job():
+    cursor = FakeCursor(row=("pending",))
+    status = team_jobs.retry_job(
+        "job-1", "Telegram explicitly rejected the message",
+        worker_id="worker-a", delivery_rejected=True,
+        connection=FakeDatabase(cursor),
+    )
+    assert status == "pending"
+    assert "status = %s" in cursor.query
+    assert cursor.params[-2:] == ("sending", "worker-a")
+
+
+def test_ordinary_retry_cannot_retry_sending_job():
+    cursor = FakeCursor(row=None)
+    status = team_jobs.retry_job(
+        "job-1", "ambiguous delivery",
+        worker_id="worker-a",
+        connection=FakeDatabase(cursor),
+    )
+    assert status is None
+    assert cursor.params[-2:] == ("processing", "worker-a")
