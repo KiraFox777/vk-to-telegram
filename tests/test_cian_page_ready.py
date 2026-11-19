@@ -262,6 +262,7 @@ def test_cian_fetch_classifies_missing_listing_without_challenge_separately():
             )
         except cian_loader.CianPageNotReadyError as exc:
             assert exc.access == "unavailable"
+            assert exc.url == page.url
             assert "did not become ready" in exc.reason
         else:
             raise AssertionError("A page without listing content must time out")

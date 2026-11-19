@@ -198,6 +198,7 @@ def test_cian_manual_challenge_timeout_becomes_terminal_diagnostic_result():
     with (
         patch.object(worker, "fetch_cian_page", side_effect=error),
         patch.object(worker, "parse_cian_html") as parse_html,
+        patch.object(worker.requests, "get") as photo_request,
     ):
         result = worker.parse_cian_listing(CIAN_URL)
 
@@ -208,6 +209,7 @@ def test_cian_manual_challenge_timeout_becomes_terminal_diagnostic_result():
     assert result["url"] == CIAN_URL
     assert result["photos"] == []
     parse_html.assert_not_called()
+    photo_request.assert_not_called()
 
 
 def test_cian_missing_content_timeout_is_diagnostic_not_a_challenge():
