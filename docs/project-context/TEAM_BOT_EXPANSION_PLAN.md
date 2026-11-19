@@ -1,7 +1,7 @@
 # План расширения внутреннего бота: Telegram + VK
 
-Дата фиксации решений: **2026-11-18**  
-Статус: **частичная реализация в feature-ветке; production не переключён, БД не создана, PR #35 остаётся draft**.
+Дата фиксации решений: **2026-11-18**; статус актуализирован **2026-11-19**.  
+Статус: **PostgreSQL foundation, team access, persistent queue API и staging-проверки реализованы в `feature/postgres-foundation`; Aiven staging и первый Admin настроены и проверены. Production-переключение не выполнялось; `TEAM_BOT_AUTH_ENABLED` и `TEAM_BOT_QUEUE_ENABLED` остаются выключенными. PR #35 остаётся draft и не готов к слиянию в `main` без отдельной стратегии интеграции.**
 
 > Этот документ — точка восстановления контекста для следующего чата, разработчика или Codex. Он фиксирует, что уже согласовано, что пока является рекомендацией, какие части текущего проекта нельзя ломать и в каком порядке двигаться. Само наличие этого плана не означает, что БД, VK webhook, роли или новая очередь уже созданы.
 
@@ -539,3 +539,34 @@ PR [#80](https://github.com/KiraFox777/vk-to-telegram/pull/80) перенёс в
 CI PR #80: **265 passed, 20 subtests passed**, Python compile check успешен. Проверки использовали mocks/unit tests; реальные парсеры, внешние Telegram/VK API, production, миграции и Render deploy не запускались.
 
 Статус переключения не меняется: `TEAM_BOT_AUTH_ENABLED` и `TEAM_BOT_QUEUE_ENABLED` не включать без отдельного решения и staging/production плана. Для `unknown` требуется ручная сверка через административные команды; автоматический retry запрещён.
+
+
+## 20. Контрольная точка staging и интеграции — 2026-11-19
+
+### Что уже сделано и проверено
+
+- Создана отдельная staging PostgreSQL база на Aiven; это не Render-managed PostgreSQL.
+- Миграции 001 и 002 применены. Read-only workflow проверил 7 прикладных таблиц, `incoming_events.claim_token`, журнал миграций и контрольные суммы.
+- Первый staging Admin создан отдельным workflow; следующий read-only workflow подтвердил, что настроенная Telegram identity соответствует ровно одной активной записи с ролью Admin. Секретные значения в документации не хранятся.
+- Staging PostgreSQL integration workflow run #7 завершился успешно. Он проверял транзакционные откаты, event fencing/heartbeat и Flask Telegram/VK webhook integration с внешними эффектами под mock. Это не live Telegram/VK delivery и не запуск парсеров.
+- PR #80 перенёс надёжную Telegram delivery semantics в PostgreSQL/team-bot worker.
+- PR #93 исправил mock `claim_check` в staging integration test.
+- PR #94 добавил документацию Tasks 010–013.
+- PR #95 перенёс Cian Tasks 006–009 в feature branch. Эти PR #93–#95 слиты именно в `feature/postgres-foundation`, а не в `main`.
+
+### Что остаётся выключенным
+
+- `TEAM_BOT_AUTH_ENABLED` и `TEAM_BOT_QUEUE_ENABLED` не включены ни в production, ни как часть этого документационного изменения.
+- Legacy `/worker/*` продолжает использовать прежнюю in-memory очередь. PostgreSQL team queue обслуживается отдельным `/team-worker/*` API и не становится активной только из-за наличия БД или миграций.
+- Production Render, production database, webhook settings и реальные Telegram/VK integrations этим этапом не переключались.
+- Реальные Avito/Cian парсеры, локальный Worker и внешняя доставка в staging integration run не запускались.
+- Render Shell недоступен на текущем Free compute plan; не планировать работу с Shell как обязательный шаг.
+
+### Следующие безопасные этапы
+
+1. Завершить локальную проверку Cian Chrome/CDP lifecycle: Task 009 подтвердил только Python-тесты и compile check; процесс Chrome, профиль и listener 9223 проверить не удалось.
+2. Сверить текущий `feature/postgres-foundation` с `main` отдельным планом интеграции. Не сливать draft PR #35 целиком и не делать force-push.
+3. До включения новой очереди подготовить отдельный staging rollout plan: точные env flags, target service, health checks, rollback и проверка маршрутов с заглушенными внешними эффектами.
+4. Реальный Avito E2E проводить только после явного согласования и подтверждения, что VPN выключен.
+
+Текущие staging-проверки не нужно повторять без конкретного изменения кода, схемы или конфигурации, которое делает повторную проверку необходимой.
