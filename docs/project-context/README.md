@@ -44,6 +44,7 @@
 | **Свежая диагностика Cian / ServicePipe, 14–17 ноября** | [CIAN_SERVICEPIPE_DIAGNOSTICS_2026-11-17.md](CIAN_SERVICEPIPE_DIAGNOSTICS_2026-11-17.md) |
 | Как устроена интеграция shared worker | [LOCAL_WORKER_INTEGRATION.md](LOCAL_WORKER_INTEGRATION.md) |
 | Render API, очередь и статусы | [QUEUE_WORKER.md](QUEUE_WORKER.md) |
+| **Безопасная Telegram-доставка, fallback и статус unknown (Tasks 010–013, PR #80)** | [TELEGRAM_DELIVERY_RELIABILITY.md](TELEGRAM_DELIVERY_RELIABILITY.md) |
 | Две независимые VK-панели | [VK_WORKFLOWS.md](VK_WORKFLOWS.md) |
 | Локальные Windows-пути, процессы и команды | [LOCAL_SETUP.md](LOCAL_SETUP.md) |
 | Ветки, PR, merge, локальная папка и Render | [GIT_STATE.md](GIT_STATE.md) |
@@ -70,7 +71,7 @@
 
 ## Локальная структура и важные пути
 
-- Основной локальный каталог: D:\БОТ\GITgabClone\vk-to-telegram-main. Прежний каталог D:\БОТ\GITgabClone\vk-to-telegram оставлен резервной копией. После последних документационных commits локальный clone нужно fast-forward обновить с origin/main перед следующей работой.
+- Основной локальный каталог: D:\БОТ\GITgabClone\vk-to-telegram-main. Прежний каталог D:\БОТ\GITgabClone\vk-to-telegram оставлен как резервная копия. После последних документационных commits локальный clone нужно fast-forward обновить с origin/main перед следующей работой.
 - Виртуальное окружение: .venv\Scripts\python.exe.
 - Секреты и адреса локального worker: корневой .env (не публиковать).
 - Запуск worker: start_worker.bat; остановка: stop_worker.bat.
@@ -99,4 +100,3 @@
 ## Важное замечание о старых документах
 
 Handoff от 6, 7 и 11 ноября описывают промежуточные локальные этапы. В них встречается утверждение, что worker-код ещё не опубликован в GitHub main. Это было верно на момент тех записей, но устарело после merge PR #30 11 ноября. Текущая контрольная точка — [PROJECT_STATUS_2026-11-19.md](PROJECT_STATUS_2026-11-19.md); старые handoff и этот исторический раздел использовать только как историю.
-
