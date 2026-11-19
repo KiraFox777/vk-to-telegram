@@ -104,3 +104,5 @@ CI run [#44417830149](https://github.com/KiraFox777/vk-to-telegram/actions/runs/
 - Следующая задача: Codex task на совместимость staging VK stub с `claim_check`, отдельный PR в `feature/postgres-foundation`, независимое ревью и CI.
 - Подробная передача: [SESSION_HANDOFF_2026-11-19_PR61_MERGED.md](SESSION_HANDOFF_2026-11-19_PR61_MERGED.md).
 - После завершения этого узкого этапа вернуться к основной цели — полноценному потоку Avito/Cian/Youla, фотографиям, дедупликации и надёжной доставке в Telegram/VK. Не запускать реальные Avito tests без предупреждения об отключении VPN и подтверждения пользователя.
+
+- Подготовлено отдельное задание Codex: [004-staging-vk-claim-check-test-harness.md](../agent-tasks/inbox/004-staging-vk-claim-check-test-harness.md). Оно фиксирует узкий scope, тесты и запреты; исполнение ещё не начиналось.
