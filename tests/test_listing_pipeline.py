@@ -82,6 +82,63 @@ def test_telegram_hidden_youla_link_reaches_parser_and_replies_to_source_chat():
     assert send.call_args.kwargs["json"]["text"] == "<b>Объявление</b>"
 
 
+def test_telegram_youla_single_photo_uses_send_photo():
+    photo_url = "https://cdn.example/photo.jpg"
+    message = {"chat": {"id": 654}, "text": YOULA_URL}
+    telegram_response = _telegram_response()
+    with (
+        patch.object(server, "handle_vkdb_message", return_value=None),
+        patch.object(server, "handle_vk_message", return_value=None),
+        patch.object(server, "resolve_url", return_value=YOULA_URL),
+        patch.object(
+            server, "parse_youla", return_value={"photos": [photo_url], "state": {}}
+        ),
+        patch.object(server, "find_phone_number", return_value=None),
+        patch.object(server, "format_youla_text", return_value="<b>Объявление</b>"),
+        patch.object(server.requests, "post", return_value=telegram_response) as send,
+        patch.object(server, "send_prepare_message", return_value=Mock(ok=True)),
+        patch.object(server, "send_database_prepare_message", return_value=Mock(ok=True)),
+    ):
+        response = server.app.test_client().post("/telegram", json={"message": message})
+
+    assert response.status_code == 200
+    assert send.call_count == 1
+    assert send.call_args.args[0].endswith("/sendPhoto")
+    assert send.call_args.kwargs["json"]["chat_id"] == 654
+    assert send.call_args.kwargs["json"]["photo"] == photo_url
+
+
+def test_telegram_youla_album_rejection_falls_back_to_text():
+    message = {"chat": {"id": 655}, "text": YOULA_URL}
+    album_rejected = _telegram_response(ok=False)
+    text_accepted = _telegram_response()
+    with (
+        patch.object(server, "handle_vkdb_message", return_value=None),
+        patch.object(server, "handle_vk_message", return_value=None),
+        patch.object(server, "resolve_url", return_value=YOULA_URL),
+        patch.object(
+            server,
+            "parse_youla",
+            return_value={"photos": ["https://cdn.example/1.jpg", "https://cdn.example/2.jpg"], "state": {}},
+        ),
+        patch.object(server, "find_phone_number", return_value=None),
+        patch.object(server, "format_youla_text", return_value="<b>Объявление</b>"),
+        patch.object(
+            server.requests, "post", side_effect=[album_rejected, text_accepted]
+        ) as send,
+        patch.object(server, "send_prepare_message", return_value=Mock(ok=True)),
+        patch.object(server, "send_database_prepare_message", return_value=Mock(ok=True)),
+    ):
+        response = server.app.test_client().post("/telegram", json={"message": message})
+
+    assert response.status_code == 200
+    assert send.call_count == 2
+    assert send.call_args_list[0].args[0].endswith("/sendMediaGroup")
+    assert send.call_args_list[1].args[0].endswith("/sendMessage")
+    assert send.call_args_list[1].kwargs["json"]["chat_id"] == 655
+    assert send.call_args_list[1].kwargs["json"]["text"] == "<b>Объявление</b>"
+
+
 def test_vk_wall_post_is_not_marked_processed_when_telegram_rejects_it(monkeypatch):
     monkeypatch.setattr(server, "VK_SECRET", "test-secret")
     monkeypatch.setattr(server, "PROCESSED_POSTS", set())
