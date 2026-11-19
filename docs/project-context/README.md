@@ -1,6 +1,6 @@
 # Актуальная контрольная точка — 2026-11-20
 
-- Текущая интеграционная ветка: feature/postgres-foundation, HEAD e536066f4d4b791707fe3c2fe0cb7079b6c5569e (после документационных обновлений).
+- Текущая интеграционная ветка: feature/postgres-foundation; актуальный HEAD проверять непосредственно в GitHub. Последний функциональный интеграционный commit PR #107: 9218c8f54baf09e0e340a3ceffc23072b0a61488.
 - Основная ветка main: HEAD 980e07fceb0a522202394a6719e122a40a41d4d5.
 - PR #107 слит только в feature. PR #35 открыт как Draft, GitHub сообщает mergeable=false; в main ничего не влито.
 - До слияния feature → main следовать [MAIN_INTEGRATION_READINESS_2026-11-20.md](MAIN_INTEGRATION_READINESS_2026-11-20.md). Сначала получить и разобрать конфликтный diff, затем проверить результирующее дерево и CI.
