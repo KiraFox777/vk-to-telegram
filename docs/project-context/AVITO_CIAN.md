@@ -140,3 +140,16 @@ Cian проверен после deploy на двух реальных объя�
 Cian parser results with `diagnostic_only=true` are not treated as successfully parsed listings. The PostgreSQL team-worker API sends a warning containing the failure reason, access state and source URL through the user's original Telegram/VK destination. If that warning is confirmed delivered, the queue job completes, but the URL is not added to successful listing history. If delivery is ambiguous, the job remains `unknown` and is not automatically resent.
 
 This path is covered by mock-only tests in PR #101. It does not verify a live Cian challenge, browser session, real Worker or external message delivery.
+
+
+## Cian manual challenge timeout handling (PR #104)
+
+The Cian loader raises the typed `CianPageNotReadyError` only when its explicit page-readiness wait expires. It carries an access classification, reason and URL:
+
+- Active challenge markers at timeout produce `access=challenge`.
+- No challenge markers and no recognized listing content produce `access=unavailable`.
+- `parse_cian_listing()` converts this typed readiness timeout into `diagnostic_only=true`; the Worker sends it through the existing completion route. After confirmed warning delivery the job completes without successful listing history. Ambiguous delivery remains `unknown` and is not resent automatically.
+- Other browser/network/parser exceptions are not converted by this handler and retain the existing Worker failure/retry behavior.
+- The timed-out Cian page is still retained for manual inspection/resolution; this change does not close or relaunch Chrome.
+
+PR #104 CI passed (Python tests and compile). Mock tests cover challenge classification, non-challenge missing content and Worker conversion. No live browser, listing, queue, DB or external messaging was exercised. Queue/auth flags remain disabled.
