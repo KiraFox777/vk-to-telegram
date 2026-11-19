@@ -36,6 +36,9 @@ VK_SECRET = os.getenv("VK_SECRET")
 # ============================================================
 
 PROCESSED_POSTS = set()
+# Media requests with a lost/ambiguous response must not be sent again when
+# VK retries the callback during this process lifetime.
+UNCERTAIN_POSTS = set()
 
 
 # ============================================================
@@ -256,6 +259,25 @@ def _telegram_send_succeeded(response):
     )
 
 
+def _telegram_delivery_state(response):
+    """Classify a Telegram API response as True, False, or None (uncertain)."""
+    try:
+        payload = response.json()
+    except (ValueError, AttributeError):
+        return None
+
+    if not isinstance(payload, dict):
+        return None
+    telegram_ok = payload.get("ok")
+    if telegram_ok is False:
+        return False
+    if telegram_ok is True and response.ok:
+        return True
+    # Contradictory HTTP and JSON results do not establish whether delivery
+    # happened, so do not risk sending a second copy.
+    return None
+
+
 def resolve_url(url):
     """Resolve redirect links, but never request an Avito or Cian listing on Render."""
     current = str(url or "").strip()
@@ -449,17 +471,22 @@ def send_to_tg(post):
     print("VK PHOTOS:", len(photos))
 
     def send_text():
-        return requests.post(
-            f"https://api.telegram.org/bot{TG_BOT_TOKEN}/sendMessage",
-            data={
-                "chat_id": TG_CHANNEL_ID,
-                "text": text[:4096],
-                "parse_mode": "HTML",
-                "reply_to_message_id": PINNED_MESSAGE_ID,
-                "allow_sending_without_reply": True,
-            },
-            timeout=60,
-        )
+        try:
+            response = requests.post(
+                f"https://api.telegram.org/bot{TG_BOT_TOKEN}/sendMessage",
+                data={
+                    "chat_id": TG_CHANNEL_ID,
+                    "text": text[:4096],
+                    "parse_mode": "HTML",
+                    "reply_to_message_id": PINNED_MESSAGE_ID,
+                    "allow_sending_without_reply": True,
+                },
+                timeout=60,
+            )
+            return _telegram_delivery_state(response)
+        except Exception as error:
+            print("VK TEXT DELIVERY UNCERTAIN:", type(error).__name__)
+            return None
 
     try:
         media = []
@@ -508,8 +535,7 @@ def send_to_tg(post):
             media.append(item)
 
         if not media:
-            response = send_text()
-            accepted = _telegram_send_succeeded(response)
+            delivery = send_text()
         else:
             try:
                 if len(media) == 1:
@@ -537,28 +563,24 @@ def send_to_tg(post):
                         files=files,
                         timeout=120,
                     )
-                accepted = _telegram_send_succeeded(response)
+                delivery = _telegram_delivery_state(response)
             except Exception as media_error:
-                print("VK MEDIA SEND EXCEPTION:", repr(media_error))
-                response = None
-                accepted = False
+                # Telegram may have accepted the upload before the response
+                # was lost. Never send a text copy in this state.
+                print("VK MEDIA DELIVERY UNCERTAIN:", type(media_error).__name__)
+                return None
 
-            # A rejected response or media transport exception can leave a
-            # post without usable text; try the text once in the same channel.
-            if not accepted:
-                print("VK PHOTO DELIVERY FAILED; retrying post as text")
-                response = send_text()
-                accepted = _telegram_send_succeeded(response)
+            if delivery is False:
+                print("VK MEDIA DELIVERY REJECTED; trying one text fallback")
+                delivery = send_text()
+            elif delivery is None:
+                print("VK MEDIA DELIVERY UNCERTAIN; suppressing text fallback")
 
-        if not accepted:
-            print(
-                "VK TELEGRAM DELIVERY FAILED:",
-                response.status_code,
-                response.text[:500],
-            )
-        return accepted
-    except Exception as e:
-        print("Ошибка TG:", repr(e))
+        if delivery is False:
+            print("VK TELEGRAM DELIVERY REJECTED")
+        return delivery
+    except Exception as error:
+        print("VK TELEGRAM DELIVERY ERROR:", type(error).__name__)
         return False
 
 
@@ -665,12 +687,29 @@ def vk_callback():
 
             return "ok"
 
+        if post_id in UNCERTAIN_POSTS:
+            app.logger.error(
+                "VK post %s has an uncertain Telegram delivery result; "
+                "suppressing automatic resend",
+                post_id,
+            )
+            return "ok"
+
         print(
             f"✅ Передаём опубликованную "
             f"запись {post_id} в Telegram"
         )
 
-        if not send_to_tg(post):
+        delivery = send_to_tg(post)
+        if delivery is None:
+            UNCERTAIN_POSTS.add(post_id)
+            app.logger.error(
+                "VK post %s has an uncertain Telegram delivery result; "
+                "suppressing automatic retries",
+                post_id,
+            )
+            return "ok"
+        if delivery is False:
             app.logger.error("VK post %s was not accepted by Telegram; allowing retry", post_id)
             return "retry", 503
 
@@ -780,7 +819,9 @@ def telegram_webhook():
 
             original_url = extract_listing_url(message)
             if original_url:
-                resolved_url = resolve_url(original_url)
+                resolved_url = resolve_url(
+                    original_url
+                )
 
             # ==================================================
             # YOULA
