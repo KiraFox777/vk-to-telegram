@@ -877,6 +877,7 @@ def telegram_webhook():
                     "============================"
                 )
 
+                delivery_attempted = False
                 try:
 
                     # -------------------------------------------------
@@ -1070,7 +1071,7 @@ def telegram_webhook():
 
                 except Exception as e:
                     app.logger.exception("YOULA processing failed")
-                    if not locals().get("delivery_attempted", False):
+                    if not delivery_attempted:
                         # Parsing/formatting failed before any listing send was attempted.
                         _telegram_post_state(
                             f"https://api.telegram.org/bot{TG_BOT_TOKEN}/sendMessage",
