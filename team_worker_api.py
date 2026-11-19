@@ -42,6 +42,19 @@ def _authorized() -> bool:
 
 
 def _format_listing(result: dict) -> str:
+    if result.get("diagnostic_only"):
+        reason = str(result.get("reason") or "Неизвестная ошибка").strip()
+        access = str(result.get("access") or "не определён").strip()
+        url = str(result.get("url") or "").strip()
+        parts = [
+            "⚠️ Не удалось получить данные объявления.",
+            f"Причина: {reason}",
+            f"Доступ: {access}",
+        ]
+        if url:
+            parts.append(f"Ссылка: {url}")
+        return "\n".join(parts)[:3900]
+
     parts = []
     title = str(result.get("title") or "").strip()
     if title:
@@ -257,11 +270,12 @@ def team_worker_complete(job_id):
             "delivery_state": "unknown",
             "message": "Delivery outcome unknown; no automatic resend",
         }), 200
-    try:
-        record_successful_processing(job["source_url"], job_id)
-    except Exception:
-        # Delivery is already confirmed; history failure must not cause a resend.
-        pass
+    if not result.get("diagnostic_only"):
+        try:
+            record_successful_processing(job["source_url"], job_id)
+        except Exception:
+            # Delivery is already confirmed; history failure must not cause a resend.
+            pass
     if not complete_job(job_id, worker_id=worker):
         return jsonify({"status": "error", "message": "Delivery accepted; completion state needs reconciliation"}), 503
     return jsonify({"status": "ok"})
