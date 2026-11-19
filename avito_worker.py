@@ -71,6 +71,11 @@ def post(path, payload=None, log_response=False):
         raise RuntimeError(f"Render вернул не JSON для {path}") from exc
     if not isinstance(data, dict):
         raise RuntimeError(f"Render вернул неожиданный JSON для {path}")
+    if data.get("status") == "unknown":
+        # Telegram may already have accepted the listing. Treat this as a
+        # terminal handoff result so the worker does not report it as a
+        # processing failure or attempt another delivery.
+        return data
     if data.get("status") != "ok":
         raise RuntimeError(data.get("message") or f"Render вернул ошибку для {path}")
     return data
@@ -241,7 +246,19 @@ def process_job(job):
         job_id,
         len(result.get("photos") or []),
     )
-    post(complete_path, {"result": result}, log_response=True)
+    completion = post(complete_path, {"result": result}, log_response=True)
+    if completion.get("status") == "unknown":
+        transfer_logger.warning(
+            "RENDER_DELIVERY_OUTCOME_UNKNOWN id=%s; automatic resend suppressed",
+            job_id,
+        )
+        print(
+            f"[Avito Worker] РЕЗУЛЬТАТ ДОСТАВКИ НЕИЗВЕСТЕН: id={job_id}; "
+            "повторная отправка подавлена",
+            flush=True,
+        )
+        return
+
     transfer_logger.info("RENDER_COMPLETE_CONFIRMED id=%s", job_id)
     print(f"[Avito Worker] RENDER ПОДТВЕРДИЛ ПРИЁМ: id={job_id}", flush=True)
 
