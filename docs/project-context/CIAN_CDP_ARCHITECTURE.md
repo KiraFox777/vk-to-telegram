@@ -358,3 +358,22 @@ PR #104 adds a typed readiness-timeout outcome to the local Cian loader. At the 
 - The challenge tab is retained for manual work. The timeout handler does not close the browser or start another Chrome process.
 
 This is mock-tested only. It does not yet prove a live Cian challenge timeout or end-to-end Windows Worker execution.
+
+
+## 14. Task 014 — подтверждённый Playwright detach (2026-11-19)
+
+В контролируемом Windows runtime-эксперименте проверен следующий сценарий: подключение через `chromium.connect_over_cdp()`, создание отдельной `about:blank` страницы, закрытие только этой страницы и вызов `playwright.stop()`.
+
+Наблюдения после detach:
+- Chrome PID `24320` продолжал работать.
+- Исходная ручная вкладка `about:blank` сохранилась.
+- CDP endpoint `127.0.0.1:9223` продолжал отвечать.
+- `browser.close()` и `context.close()` не вызывались.
+
+**Вывод:** `playwright.stop()` подтверждён для данного сценария и протестированной комбинации Chrome/Playwright. Это снимает прежнюю неопределённость Task 009 только в отношении detach клиента. Это не подтверждает последовательную работу Worker jobs, переходы по реальным карточкам, Cian parsing, CAPTCHA flow или end-to-end доставку.
+
+### Ограничение по launcher — требуется сверка артефакта
+
+В отчёте Task 014 записано, что первоначальный запуск BAT завершился сообщением об ошибке, после чего для самого эксперимента использовался временный локальный workaround. При этом отдельный отчёт PR #99 зафиксировал успешный запуск точного repository launcher и доступность CDP. Эти записи нельзя объединять в утверждение, что текущий launcher неисправен: перед исправлением нужно сопоставить SHA/blob BAT, использованный в каждом эксперименте. До такой сверки launcher не менять.
+
+Подробный первичный отчёт: [014-cian-cdp-detach-runtime-verification.md](../agent-tasks/reports/014-cian-cdp-detach-runtime-verification.md).
