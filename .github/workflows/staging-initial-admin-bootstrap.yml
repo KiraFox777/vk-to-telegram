@@ -17,7 +17,10 @@ concurrency:
 
 jobs:
   bootstrap:
-    if: github.ref == 'refs/heads/feature/postgres-foundation' && inputs.confirmation == 'BOOTSTRAP_STAGING_INITIAL_ADMIN'
+    # The workflow must be dispatched from the default branch, where this
+    # workflow file exists. The actual application code is checked out below
+    # from the feature integration branch.
+    if: github.ref == 'refs/heads/main' && inputs.confirmation == 'BOOTSTRAP_STAGING_INITIAL_ADMIN'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
