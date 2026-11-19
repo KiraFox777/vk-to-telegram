@@ -108,6 +108,7 @@ def test_vk_webhook_uses_real_staging_claim_and_ignores_duplicate(monkeypatch):
     actor = {"id": 802, "role": "user", "is_active": True}
     parsed = []
     deliveries = []
+    claim_checks = []
 
     monkeypatch.setattr(app_module, "VK_SECRET", "staging-test-secret")
     monkeypatch.setattr(app_module, "queue_enabled", lambda: False)
@@ -122,11 +123,13 @@ def test_vk_webhook_uses_real_staging_claim_and_ignores_duplicate(monkeypatch):
         "_prepare_youla_listing",
         lambda url: parsed.append(url) or ({"photos": [], "title": "Staging"}, "STAGING-TEST-RESULT", None),
     )
-    monkeypatch.setattr(
-        app_module,
-        "_send_youla_to_vk",
-        lambda *args: deliveries.append(args),
-    )
+    def _send_youla_stub(*args, claim_check=None):
+        assert callable(claim_check)
+        claim_check()
+        claim_checks.append(True)
+        deliveries.append(args)
+
+    monkeypatch.setattr(app_module, "_send_youla_to_vk", _send_youla_stub)
 
     update = {
         "type": "message_new",
@@ -150,11 +153,13 @@ def test_vk_webhook_uses_real_staging_claim_and_ignores_duplicate(monkeypatch):
         assert _read_outcome("vk", event_key) == "done"
         assert parsed == ["https://youla.ru/item/staging-test"]
         assert len(deliveries) == 1
+        assert claim_checks == [True]
 
         second = client.post("/", json=update)
         assert second.status_code == 200
         assert second.get_data(as_text=True) == "ok"
         assert parsed == ["https://youla.ru/item/staging-test"]
         assert len(deliveries) == 1
+        assert claim_checks == [True]
     finally:
         _cleanup_event("vk", event_key)
