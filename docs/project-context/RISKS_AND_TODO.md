@@ -1,3 +1,15 @@
+# Актуальное дополнение — 2026-11-20: интеграция feature → main
+
+- PR #107 слит в feature/postgres-foundation; merge commit 9218c8f54baf09e0e340a3ceffc23072b0a61488.
+- Сравнение main и feature: 230 commits ahead / 52 behind, 76 changed files, merge base fe2cdb9b8991ed04965bd6ccac73cd6db5ff27e2.
+- PR #35 остаётся Draft, mergeable=false. Это блокер для слияния: требуется конкретный conflict report и ручное разрешение конфликтов с сохранением поведения обеих веток.
+- Следующий приоритет — безопасный GitHub-only integration review и mock CI. Не менять main и не сливать PR #35 до отдельного подтверждения.
+- Не запускать staging workflows, миграции, Render deploy, live parsers/Chrome/Worker loop, реальные Telegram/VK API. TEAM_BOT_AUTH_ENABLED и TEAM_BOT_QUEUE_ENABLED выключены.
+- VPN для Avito/Cian должен оставаться включённым.
+- Подробный план: [MAIN_INTEGRATION_READINESS_2026-11-20.md](MAIN_INTEGRATION_READINESS_2026-11-20.md).
+
+---
+
 # Актуальное дополнение — 19.11.2026
 
 **Главная текущая задача — heartbeat/fencing входящих Telegram/VK событий**, а не E2E Avito/Cian. Перед следующей работой обязательно открыть [PROJECT_STATUS_2026-11-19.md](PROJECT_STATUS_2026-11-19.md): там указаны актуальные ветки, PR, staging schema и последовательность rollout.
