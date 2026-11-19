@@ -133,3 +133,10 @@ Cian проверен после deploy на двух реальных объя�
 - Это не заменяет Task 014: Playwright detach runtime проверялся отдельно и подтвердил сохранение Chrome/ручной вкладки в конкретном эксперименте, но не весь путь парсера.
 - Реальные объявления не обрабатывались; Worker и внешние Telegram/VK API не запускались.
 - После успешной проверки Chrome оставлен работающим. Не запускать второй Chrome с тем же профилем; перед следующим запуском штатно закрыть его.
+
+
+## Diagnostic-only results in the team queue
+
+Cian parser results with `diagnostic_only=true` are not treated as successfully parsed listings. The PostgreSQL team-worker API sends a warning containing the failure reason, access state and source URL through the user's original Telegram/VK destination. If that warning is confirmed delivered, the queue job completes, but the URL is not added to successful listing history. If delivery is ambiguous, the job remains `unknown` and is not automatically resent.
+
+This path is covered by mock-only tests in PR #101. It does not verify a live Cian challenge, browser session, real Worker or external message delivery.
