@@ -368,3 +368,11 @@
 - Документирован результат Cian Tasks 006–009: manual-only challenge, отдельный Chrome launcher, 7 целевых тестов и успешный compile check.
 - Зафиксировано, что локальный Chrome/profile/CDP listener и Playwright detach safety не подтверждены; следующий шаг — контролируемый Windows эксперимент.
 - Подтверждено, что `TEAM_BOT_AUTH_ENABLED` и `TEAM_BOT_QUEUE_ENABLED` остаются выключенными, а legacy `/worker/*` не заменён PostgreSQL team queue.
+
+
+## 2026-11-19 — Cian launcher PR #99 and Windows runtime check
+
+- PR #99 (`fix: make Cian Chrome launcher Unicode-safe`) merged into `feature/postgres-foundation` via squash; merge commit `e200026567f2d865123ca739eedf97f4f10481cf`.
+- Windows runtime test used the exact repository BAT content in a separate local file; protected local working-copy files were not overwritten.
+- ASCII/Unicode-path/loopback/port static checks passed. Launcher started Chrome and CDP `/json/version` returned `Chrome/157.0.8103.39`, protocol `1.3`.
+- This verifies launcher startup and local CDP availability only. Worker, real Cian listing, challenge handling, parser and delivery were not tested. No real listing or Telegram/VK API calls occurred. Chrome remains open; close it normally before another launch with the same profile.
