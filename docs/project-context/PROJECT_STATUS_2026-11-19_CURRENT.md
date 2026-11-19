@@ -89,3 +89,18 @@ CI run [#44417830149](https://github.com/KiraFox777/vk-to-telegram/actions/runs/
 - Последние доступные Render error logs пусты. Запрос Render URL через web fetch недоступен, поэтому HTTP readiness не подтверждена. Состояние env vars (включая наличие DATABASE_URL) намеренно не раскрывалось/не проверялось.
 - В `database.py` подключение PostgreSQL опционально и не выполняется при импорте; `team_events.py` открывает соединение при работе incoming-event claim. Перед staging deploy необходимо отдельно подтвердить наличие правильного staging `DATABASE_URL`, наличие миграций 001/002 в staging Aiven и отсутствие production credentials в test service.
 - Deploy не запускался, env vars не менялись, migrations не запускались, Render Start Command не менялся. Следующий шаг — подготовить staging-only deploy checklist и затем отдельным явным подтверждением запустить deploy конкретного feature commit.
+
+
+## Дополнение — PR #61 merged (19.11.2026)
+
+- PR [#61 — Harden incoming Telegram/VK event sending state](https://github.com/KiraFox777/vk-to-telegram/pull/61) уже слит в `feature/postgres-foundation`.
+- Merge commit: [49949bff9d21e035634055465d4f9286a22ec2c5](https://github.com/KiraFox777/vk-to-telegram/commit/49949bff9d21e035634055465d4f9286a22ec2c5).
+- CI run [#44437623040](https://github.com/KiraFox777/vk-to-telegram/actions/runs/44437623040), workflow #638 — Success.
+- PR #61 усилил переходы `processing → sending → done/unknown`, heartbeat lease и проверки владения claim перед Telegram/VK отправкой и VK photo upload. Неопределённый исход фиксируется как `unknown`, автоматической повторной отправки нет.
+- Независимое ревью не выявило blocking correctness issues. Review COMMENT опубликован; формальный APPROVE GitHub запретил, так как ревью выполнялось от имени автора PR.
+- Ограничение: Telegram/VK не принимают DB claim token, поэтому узкое окно гонки между последней проверкой владения и внешним сетевым вызовом остаётся; exactly-once не гарантируется.
+- Известная задача перед staging Flask integration: VK test stub не принимает новый keyword `claim_check`. Требуется узко поправить только test harness/mocks, затем запустить тесты с внешними API заглушками.
+- PR [#35](https://github.com/KiraFox777/vk-to-telegram/pull/35) остаётся OPEN/DRAFT, base `main`, mergeable=false. Его head теперь включает merge commit PR #61. Не сливать PR #35.
+- Следующая задача: Codex task на совместимость staging VK stub с `claim_check`, отдельный PR в `feature/postgres-foundation`, независимое ревью и CI.
+- Подробная передача: [SESSION_HANDOFF_2026-11-19_PR61_MERGED.md](SESSION_HANDOFF_2026-11-19_PR61_MERGED.md).
+- После завершения этого узкого этапа вернуться к основной цели — полноценному потоку Avito/Cian/Youla, фотографиям, дедупликации и надёжной доставке в Telegram/VK. Не запускать реальные Avito tests без предупреждения об отключении VPN и подтверждения пользователя.
