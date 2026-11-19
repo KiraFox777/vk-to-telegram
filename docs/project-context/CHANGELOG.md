@@ -385,3 +385,12 @@
 - Confirmed diagnostic delivery completes the job but is excluded from successful listing history; ambiguous delivery remains `unknown` with no automatic resend.
 - Added mock-only formatter and completion tests. CI Python tests and compile step passed.
 - No live Cian/Avito parsing, Chrome, PostgreSQL, Telegram/VK API, Render deploy, migration or queue flag changes.
+
+
+## 2026-11-19 — Cian manual challenge timeout handling
+
+- PR [#104](https://github.com/KiraFox777/vk-to-telegram/pull/104) merged into `feature/postgres-foundation` (merge commit `fa99379131c3ea8cf9180229186feee95b2bcd7b`).
+- Cian readiness-wait expiry now raises a typed error with explicit `challenge` vs `unavailable` classification.
+- Worker converts only this typed timeout into a diagnostic-only completion, avoiding automatic re-claim/retry of the same unresolved manual challenge after confirmed warning delivery.
+- Unrelated browser/network/parser exceptions retain the existing retry/failure path. Challenge tab retention is unchanged.
+- Added mock tests; GitHub Actions run #905 passed Python tests and compile. No live browser, listing, DB, external APIs, Render deploy or queue flags were involved.
