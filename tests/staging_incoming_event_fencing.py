@@ -66,7 +66,7 @@ def test_stale_claim_is_replaced_and_old_token_is_fenced(staging_connection):
             WHERE incoming_events.outcome = 'error'
                OR (
                     incoming_events.outcome = 'processing'
-                    AND incoming_events.received_at < NOW() - INTERVAL '5 minutes'
+                    AND incoming_events.received_at <= NOW() - INTERVAL '300 seconds'
                )
             RETURNING claim_token
             """,
@@ -74,13 +74,15 @@ def test_stale_claim_is_replaced_and_old_token_is_fenced(staging_connection):
         )
         assert str(cursor.fetchone()[0]) == new_token
 
-    # An old worker cannot renew or finish after the claim was taken over.
+    # An old worker cannot renew or begin sending after the claim was taken over.
     with connection.cursor() as cursor:
         cursor.execute(
             """
             UPDATE incoming_events SET received_at = NOW()
             WHERE platform = 'telegram' AND event_key = %s
-              AND claim_token = %s::uuid AND outcome = 'processing'
+              AND claim_token = %s::uuid
+              AND outcome IN ('processing', 'sending')
+              AND received_at > NOW() - INTERVAL '300 seconds'
             """,
             (event_key, old_token),
         )
@@ -89,9 +91,10 @@ def test_stale_claim_is_replaced_and_old_token_is_fenced(staging_connection):
         cursor.execute(
             """
             UPDATE incoming_events
-            SET processed_at = NOW(), outcome = 'done'
+            SET outcome = 'sending', received_at = NOW()
             WHERE platform = 'telegram' AND event_key = %s
               AND claim_token = %s::uuid AND outcome = 'processing'
+              AND received_at > NOW() - INTERVAL '300 seconds'
             """,
             (event_key, old_token),
         )
@@ -128,7 +131,7 @@ def test_current_claim_can_heartbeat_and_finish_but_cannot_be_reclaimed(staging_
             WHERE incoming_events.outcome = 'error'
                OR (
                     incoming_events.outcome = 'processing'
-                    AND incoming_events.received_at < NOW() - INTERVAL '5 minutes'
+                    AND incoming_events.received_at <= NOW() - INTERVAL '300 seconds'
                )
             RETURNING claim_token
             """,
@@ -136,16 +139,52 @@ def test_current_claim_can_heartbeat_and_finish_but_cannot_be_reclaimed(staging_
         )
         assert cursor.fetchone() is None
 
-        # The rightful claim can refresh its lease timestamp.
+        # The rightful claim can refresh a processing lease and enter sending.
         cursor.execute(
             """
             UPDATE incoming_events SET received_at = NOW()
             WHERE platform = 'vk' AND event_key = %s
-              AND claim_token = %s::uuid AND outcome = 'processing'
+              AND claim_token = %s::uuid
+              AND outcome IN ('processing', 'sending')
+              AND received_at > NOW() - INTERVAL '300 seconds'
             """,
             (event_key, token),
         )
         assert cursor.rowcount == 1
+
+        cursor.execute(
+            """
+            UPDATE incoming_events
+            SET outcome = 'sending', received_at = NOW()
+            WHERE platform = 'vk' AND event_key = %s
+              AND claim_token = %s::uuid AND outcome = 'processing'
+              AND received_at > NOW() - INTERVAL '300 seconds'
+            """,
+            (event_key, token),
+        )
+        assert cursor.rowcount == 1
+
+        # Fresh sending is not eligible for a duplicate event claim.
+        cursor.execute(
+            """
+            INSERT INTO incoming_events (
+                platform, event_key, sender_platform_user_id,
+                received_at, processed_at, outcome, claim_token
+            )
+            VALUES ('vk', %s, '900000003', NOW(), NULL, 'processing', %s::uuid)
+            ON CONFLICT (platform, event_key) DO UPDATE
+            SET received_at = NOW(), outcome = 'processing',
+                processed_at = NULL, claim_token = EXCLUDED.claim_token
+            WHERE incoming_events.outcome = 'error'
+               OR (
+                    incoming_events.outcome = 'processing'
+                    AND incoming_events.received_at <= NOW() - INTERVAL '300 seconds'
+               )
+            RETURNING claim_token
+            """,
+            (event_key, replacement_token),
+        )
+        assert cursor.fetchone() is None
 
         # And only that same token can finish it.
         cursor.execute(
@@ -153,7 +192,8 @@ def test_current_claim_can_heartbeat_and_finish_but_cannot_be_reclaimed(staging_
             UPDATE incoming_events
             SET processed_at = NOW(), outcome = 'done'
             WHERE platform = 'vk' AND event_key = %s
-              AND claim_token = %s::uuid AND outcome = 'processing'
+              AND claim_token = %s::uuid AND outcome = 'sending'
+              AND received_at > NOW() - INTERVAL '300 seconds'
             """,
             (event_key, token),
         )
@@ -164,3 +204,70 @@ def test_current_claim_can_heartbeat_and_finish_but_cannot_be_reclaimed(staging_
             (event_key,),
         )
         assert cursor.fetchone()[0] == "done"
+
+
+def test_expired_sending_is_quarantined_and_never_reclaimed(staging_connection):
+    connection = staging_connection
+    event_key = f"integration-expired-sending-{uuid4()}"
+    token = str(uuid4())
+    replacement_token = str(uuid4())
+    with connection.cursor() as cursor:
+        cursor.execute(
+            """
+            INSERT INTO incoming_events (
+                platform, event_key, sender_platform_user_id,
+                received_at, processed_at, outcome, claim_token
+            )
+            VALUES ('telegram', %s, '900000004', NOW() - INTERVAL '6 minutes', NULL, 'sending', %s::uuid)
+            """,
+            (event_key, token),
+        )
+        cursor.execute(
+            """
+            SELECT claim_token
+            FROM incoming_events
+            WHERE platform = 'telegram' AND event_key = %s AND outcome = 'sending'
+              AND received_at <= NOW() - INTERVAL '300 seconds'
+            FOR UPDATE
+            """,
+            (event_key,),
+        )
+        expired_token = cursor.fetchone()[0]
+        cursor.execute(
+            """
+            UPDATE incoming_events
+            SET outcome = 'unknown', processed_at = NOW()
+            WHERE platform = 'telegram' AND event_key = %s
+              AND claim_token = %s::uuid AND outcome = 'sending'
+              AND received_at <= NOW() - INTERVAL '300 seconds'
+            """,
+            (event_key, expired_token),
+        )
+        assert cursor.rowcount == 1
+        cursor.execute(
+            """
+            INSERT INTO incoming_events (
+                platform, event_key, sender_platform_user_id,
+                received_at, processed_at, outcome, claim_token
+            )
+            VALUES ('telegram', %s, '900000004', NOW(), NULL, 'processing', %s::uuid)
+            ON CONFLICT (platform, event_key) DO UPDATE
+            SET received_at = NOW(), outcome = 'processing',
+                processed_at = NULL, claim_token = EXCLUDED.claim_token
+            WHERE incoming_events.outcome = 'error'
+               OR (
+                    incoming_events.outcome = 'processing'
+                    AND incoming_events.received_at <= NOW() - INTERVAL '300 seconds'
+               )
+            RETURNING claim_token
+            """,
+            (event_key, replacement_token),
+        )
+        assert cursor.fetchone() is None
+        cursor.execute(
+            "SELECT claim_token, outcome FROM incoming_events WHERE platform = 'telegram' AND event_key = %s",
+            (event_key,),
+        )
+        stored_token, outcome = cursor.fetchone()
+        assert str(stored_token) == token
+        assert outcome == "unknown"

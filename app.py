@@ -17,7 +17,8 @@ from vk_database import send_database_prepare_message, is_vkdb_callback, handle_
 from team_access import NotAuthorized
 from team_commands import is_team_command, execute_team_command
 from team_events import (
-    claim_incoming_event, finish_incoming_event, ensure_incoming_event_claim,
+    claim_incoming_event, begin_incoming_event_sending,
+    finish_incoming_event, ensure_incoming_event_claim,
 )
 from listing_history import get_previous_success, record_successful_processing, format_previous_notice
 from team_ingress import (
@@ -410,18 +411,33 @@ def _download_youla_photos(photo_urls):
     return downloaded
 
 
-def _send_youla_to_vk(peer_id, youla_data, answer, actor):
+class _IncomingEventClaimLost(RuntimeError):
+    """Stop delivery when this process no longer owns its incoming-event claim."""
+
+
+def _send_youla_to_vk(peer_id, youla_data, answer, actor, claim_check=None):
     """Deliver a Youla result and its photos directly to the originating VK DM."""
     attachments = []
+    if claim_check:
+        claim_check()
     photo_bytes = _download_youla_photos(youla_data.get("photos", []))
     if photo_bytes:
         try:
-            attachments = upload_vk_message_photos(peer_id, photo_bytes)
+            if claim_check:
+                claim_check()
+            attachments = upload_vk_message_photos(peer_id, photo_bytes, claim_check=claim_check)
+        except _IncomingEventClaimLost:
+            raise
         except Exception as exc:
+            # Upload/save may have partially succeeded; never proceed as if it
+            # were a definite no-op when the resulting delivery is uncertain.
             print("YOULA VK PHOTO UPLOAD FAILED:", repr(exc))
+            raise
     message_text = _format_youla_for_vk(answer)
     if youla_data.get("photos") and not attachments:
         message_text += "\n\nФотографии не удалось прикрепить."
+    if claim_check:
+        claim_check()
     return send_vk_message(
         peer_id,
         message_text,
@@ -852,17 +868,6 @@ def vk_callback():
                 if not event_claimed:
                     app.logger.info("Duplicate VK Youla event ignored: %s", event_key)
                     return "ok"
-                previous = None
-                try:
-                    previous = get_previous_success(resolved_url)
-                except Exception:
-                    app.logger.exception("Could not read previous Youla processing history")
-                notice = format_previous_notice(previous)
-                if notice:
-                    try:
-                        send_vk_message(peer_id, notice)
-                    except Exception:
-                        app.logger.exception("Could not send previous Youla notice to VK")
                 try:
                     youla_data, youla_answer, _owner_phone = _prepare_youla_listing(resolved_url)
                 except Exception:
@@ -871,12 +876,40 @@ def vk_callback():
                 if not ensure_incoming_event_claim("vk", event_key):
                     app.logger.warning("VK Youla event claim lost before delivery: %s", event_key)
                     return "ok"
+                if not begin_incoming_event_sending("vk", event_key):
+                    app.logger.warning("VK Youla event could not enter sending: %s", event_key)
+                    return "ok"
+                def require_vk_claim():
+                    # This narrows the race; VK does not accept our DB claim token,
+                    # so ownership can still change after this check and before HTTP.
+                    if not ensure_incoming_event_claim("vk", event_key):
+                        raise _IncomingEventClaimLost(event_key)
+
                 try:
-                    _send_youla_to_vk(peer_id, youla_data, youla_answer, actor)
+                    previous = None
+                    try:
+                        previous = get_previous_success(resolved_url)
+                    except Exception:
+                        app.logger.exception("Could not read previous Youla processing history")
+                    notice = format_previous_notice(previous)
+                    if notice:
+                        require_vk_claim()
+                        send_vk_message(peer_id, notice)
+                    _send_youla_to_vk(
+                        peer_id, youla_data, youla_answer, actor,
+                        claim_check=require_vk_claim,
+                    )
+                    if not finish_incoming_event("vk", event_key, "done"):
+                        return "ok"
+                except _IncomingEventClaimLost:
+                    app.logger.warning("VK Youla delivery stopped after claim loss: %s", event_key)
+                    return "ok"
                 except Exception:
-                    finish_incoming_event("vk", event_key, "unknown")
+                    try:
+                        finish_incoming_event("vk", event_key, "unknown")
+                    except Exception:
+                        app.logger.exception("Could not persist unknown VK Youla outcome")
                     raise
-                finish_incoming_event("vk", event_key, "done")
                 try:
                     record_successful_processing(resolved_url)
                 except Exception:
@@ -1181,17 +1214,6 @@ def telegram_webhook():
                         previous = get_previous_success(resolved_url)
                     except Exception:
                         app.logger.exception("Could not read previous Telegram Youla history")
-                notice = format_previous_notice(previous)
-                if notice:
-                    try:
-                        requests.post(
-                            f"https://api.telegram.org/bot{TG_BOT_TOKEN}/sendMessage",
-                            json={"chat_id": chat_id, "text": notice},
-                            timeout=30,
-                        )
-                    except Exception:
-                        app.logger.exception("Could not send previous-listing notice")
-
                 try:
 
                     # -------------------------------------------------
@@ -1201,7 +1223,6 @@ def telegram_webhook():
                     youla_data, answer, owner_phone = _prepare_youla_listing(
                         resolved_url
                     )
-                    youla_stage = "delivery"
 
                     print(
                         "YOULA PHOTOS:",
@@ -1240,9 +1261,41 @@ def telegram_webhook():
                     )
 
                     if event_claimed and not ensure_incoming_event_claim("telegram", event_key):
-                        raise RuntimeError(
-                            "Telegram Youla event claim was lost; refusing duplicate delivery"
+                        app.logger.warning(
+                            "Telegram Youla event claim lost before delivery: %s", event_key
                         )
+                        return jsonify({"ok": True})
+                    if event_claimed and not begin_incoming_event_sending(
+                        "telegram", event_key
+                    ):
+                        app.logger.warning(
+                            "Telegram Youla event could not enter sending: %s", event_key
+                        )
+                        return jsonify({"ok": True})
+                    if event_claimed:
+                        youla_stage = "delivery"
+
+                    def require_telegram_claim():
+                        # Telegram's API has no claim-token fencing; this check
+                        # reduces, but cannot eliminate, the check-to-request race.
+                        if event_claimed and not ensure_incoming_event_claim("telegram", event_key):
+                            raise _IncomingEventClaimLost(event_key)
+
+                    notice = format_previous_notice(previous)
+                    if notice:
+                        try:
+                            require_telegram_claim()
+                            requests.post(
+                                f"https://api.telegram.org/bot{TG_BOT_TOKEN}/sendMessage",
+                                json={"chat_id": chat_id, "text": notice},
+                                timeout=30,
+                            )
+                        except _IncomingEventClaimLost:
+                            raise
+                        except Exception:
+                            # The outcome of a timed-out/failed notice is uncertain.
+                            # Stop here; the event will be quarantined as unknown.
+                            raise
 
                     # =================================================
                     # ЕСТЬ ФОТОГРАФИИ
@@ -1273,6 +1326,7 @@ def telegram_webhook():
 
                             media.append(item)
 
+                        require_telegram_claim()
                         r = requests.post(
                             f"https://api.telegram.org/"
                             f"bot{TG_BOT_TOKEN}/sendMediaGroup",
@@ -1300,6 +1354,7 @@ def telegram_webhook():
 
                     else:
 
+                        require_telegram_claim()
                         r = requests.post(
                             f"https://api.telegram.org/"
                             f"bot{TG_BOT_TOKEN}/sendMessage",
@@ -1329,38 +1384,34 @@ def telegram_webhook():
                             pass
 
                     if r.ok and telegram_result.get("ok"):
-                        if event_claimed:
-                            finish_incoming_event("telegram", event_key, "done")
+                        require_telegram_claim()
+                        prepare_response = send_prepare_message(
+                            TG_BOT_TOKEN, chat_id, youla_data
+                        )
+                        if not prepare_response.ok:
+                            print(
+                                "YOULA VK PREPARE FAILED:",
+                                prepare_response.status_code,
+                                prepare_response.text[:500],
+                            )
+
+                        require_telegram_claim()
+                        database_response = send_database_prepare_message(
+                            TG_BOT_TOKEN, chat_id, youla_data
+                        )
+                        if not database_response.ok:
+                            print(
+                                "YOULA DATABASE PREPARE FAILED:",
+                                database_response.status_code,
+                                database_response.text[:500],
+                            )
+                        if event_claimed and not finish_incoming_event("telegram", event_key, "done"):
+                            return jsonify({"ok": True})
                         if team_auth_enabled():
                             try:
                                 record_successful_processing(resolved_url)
                             except Exception:
                                 app.logger.exception("Could not record successful Telegram Youla processing")
-                        try:
-                            prepare_response = send_prepare_message(
-                                TG_BOT_TOKEN, chat_id, youla_data
-                            )
-                            if not prepare_response.ok:
-                                print(
-                                    "YOULA VK PREPARE FAILED:",
-                                    prepare_response.status_code,
-                                    prepare_response.text[:500],
-                                )
-                        except Exception as prepare_error:
-                            print("YOULA VK PREPARE ERROR:", repr(prepare_error))
-
-                        try:
-                            database_response = send_database_prepare_message(
-                                TG_BOT_TOKEN, chat_id, youla_data
-                            )
-                            if not database_response.ok:
-                                print(
-                                    "YOULA DATABASE PREPARE FAILED:",
-                                    database_response.status_code,
-                                    database_response.text[:500],
-                                )
-                        except Exception as database_error:
-                            print("YOULA DATABASE PREPARE ERROR:", repr(database_error))
 
                     else:
                         if event_claimed:
@@ -1387,18 +1438,28 @@ def telegram_webhook():
                         repr(e)
                     )
 
-                    r = requests.post(
-                        f"https://api.telegram.org/"
-                        f"bot{TG_BOT_TOKEN}/sendMessage",
-                        json={
-                            "chat_id": chat_id,
-                            "text": (
-                                "Не удалось обработать "
-                                "объявление Youla."
-                            )
-                        },
-                        timeout=60
-                    )
+                    # A parser failure remains retryable only if no external
+                    # reply is sent. In claimed mode, sending an error notice
+                    # would require entering `sending` and would consume that
+                    # retry opportunity; preserve the explicit pre-send error.
+                    if not event_claimed:
+                        r = requests.post(
+                            f"https://api.telegram.org/"
+                            f"bot{TG_BOT_TOKEN}/sendMessage",
+                            json={
+                                "chat_id": chat_id,
+                                "text": (
+                                    "Не удалось обработать "
+                                    "объявление Youla."
+                                )
+                            },
+                            timeout=60
+                        )
+
+                # Youla manages its own delivery response; do not fall through
+                # to the generic Telegram `r.status_code` logger, because no
+                # response object exists after a handled delivery exception.
+                return jsonify({"ok": True})
 
             # ==================================================
             # CIAN: объявление открывает локальный Playwright worker.
