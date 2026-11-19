@@ -52,7 +52,7 @@ Worker нормализует source=cian, total_floors из floors, финан�
 - ожидание страницы/CAPTCHA до 300 секунд;
 - Для Cian отдельный Chrome должен быть подготовлен отдельно; `fetch_cian_page()` не запускает Chrome и не выбирает его профиль.
 
-Cian использует `fetch_cian_page(url, timeout_seconds=300)` и подключается к уже запущенному Chrome через CDP `http://127.0.0.1:9223`. Наличие launcher в репозитории не подтверждено. Loader проверяет содержимое карточки и признаки CAPTCHA/challenge; HTTP 200 сам по себе не доказывает, что загружена карточка объявления. Если challenge не разрешён до timeout, вкладка остаётся открытой для ручного вмешательства.
+Cian использует `fetch_cian_page(url, timeout_seconds=300)` и подключается к уже запущенному Chrome через CDP `http://127.0.0.1:9223`. Launcher добавлен в `feature/postgres-foundation` через интеграцию PR #95. Loader проверяет содержимое карточки и признаки CAPTCHA/challenge; HTTP 200 сам по себе не доказывает, что загружена карточка объявления. Если challenge не разрешён до timeout, вкладка остаётся открытой для ручного вмешательства.
 
 Challenge handling — **только ручной**: пользователь проходит проверку в видимом Chrome. Loader не использует solver, автоматически не получает и не внедряет challenge cookies, не подменяет fingerprint и не маскирует автоматизацию.
 
@@ -106,3 +106,14 @@ Cian проверен после deploy на двух реальных объя�
 - Пользователь подтвердил, что Avito в итоге работает; прежняя тревога по Avito была ложной. Не считать Avito-парсер сломанным.
 
 Эти наблюдения не означают, что исходники изменены, CDP настроен, solver запущен или Render обновлён.
+
+
+## Cian Tasks 006–009 — состояние на 2026-11-19
+
+- Task 006 интегрирован в `feature/postgres-foundation` через PR #95: Cian challenge обрабатывается вручную; Cian-specific solver, cookie injection и fingerprint masking удалены. Автоматическое прохождение CAPTCHA не используется.
+- Task 008 интегрирован через PR #95: `start_cian_chrome.bat` запускает видимый Chrome с отдельным профилем `D:\БОТ\CianParserProfile` и CDP, ограниченным `127.0.0.1:9223`. Профиль Avito остаётся отдельным.
+- Task 009: целевые тесты `tests/test_cian_chrome_launcher.py` и `tests/test_cian_page_ready.py` — **7 passed**; `py_compile avito_parser_playwright.py` — успешно.
+- Локальная проверка процессов Chrome завершилась отказом Windows в доступе к CIM/tasklist; безопасно подтвердить, свободен ли профиль, не удалось. Поэтому Chrome не запускался, launcher не исполнялся, listener 9223 и `/json/version` не проверялись.
+- В `fetch_cian_page()` Playwright подключается к уже запущенному Chrome по CDP, создаёт отдельную страницу и закрывает её в обычном `finally`; при challenge/неготовой карточке выставляется `keep_page=True`. Сохранение Chrome и ручных вкладок после завершения Playwright client не доказано локальным экспериментом.
+
+**Текущий вывод:** код, launcher и mock/static tests перенесены в feature branch, но browser lifecycle runtime verification остаётся открытой задачей. Не считать Task 009 подтверждением работающего CDP listener или безопасного detach.
