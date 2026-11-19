@@ -15,7 +15,7 @@
 Python 3.14.6 из существующего `.venv`. Только mock/unit-тесты на временной копии исходников PR #76; зависимости не менялись.
 
 - `python -m py_compile app.py tests/test_listing_pipeline.py` — успешно.
-- `python -m pytest -q tests/test_listing_pipeline.py` — **23 passed**.
-- `python -m pytest -q` — **82 passed, 20 subtests passed**.
+- `python -m pytest -q tests/test_listing_pipeline.py` — **22 passed**.
+- `python -m pytest -q` — **81 passed, 20 subtests passed**.
 
 Регрессии подтверждают безопасный текстовый fallback при `ConnectTimeout` (соединение не установлено), отсутствие fallback при `ReadTimeout` и общем `ConnectionError`, успешное медиа без fallback, неопределённый результат без текстового дубля и повтор callback после неопределённой отправки. Worker, реальные парсеры, Chrome, сайты и внешние API не запускались. БД, окружения развёртывания и секреты не использовались.
