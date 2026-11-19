@@ -491,6 +491,17 @@ def _cian_page_ready(page, html: str, title: str, url: str):
     return ready, markers, debug
 
 
+class CianPageNotReadyError(RuntimeError):
+    """Cian page stayed behind a challenge or never exposed listing content."""
+
+    def __init__(self, *, access: str, reason: str, url: str, title: str = ""):
+        super().__init__(reason)
+        self.access = access
+        self.reason = reason
+        self.url = url
+        self.title = title
+
+
 def fetch_cian_page(url, timeout_seconds=300):
     """Open and read a Cian listing in the shared Chrome CDP session."""
     print("=" * 60)
@@ -593,8 +604,21 @@ def fetch_cian_page(url, timeout_seconds=300):
                     )
                 except Exception as debug_error:
                     print("CIAN DEBUG BODY ERROR:", repr(debug_error))
-                raise RuntimeError(
-                    "Cian page did not become ready (challenge, missing content, or timeout)."
+                challenge_detected = any(
+                    marker.startswith(("active:", "visible:", "iframe_captcha", "text:"))
+                    for marker in markers
+                )
+                access = "challenge" if challenge_detected else "unavailable"
+                reason = (
+                    f"Cian challenge was not resolved within {timeout_seconds} seconds."
+                    if challenge_detected
+                    else f"Cian listing page did not become ready within {timeout_seconds} seconds."
+                )
+                raise CianPageNotReadyError(
+                    access=access,
+                    reason=reason,
+                    url=final_url or url,
+                    title=final_title,
                 )
 
             status_code = response.status if response else 200

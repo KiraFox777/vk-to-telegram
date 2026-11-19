@@ -229,11 +229,39 @@ def test_cian_fetch_keeps_challenge_tab_open_after_timeout():
             cian_loader.fetch_cian_page(
                 "https://penza.cian.ru/rent/flat/123/", timeout_seconds=1
             )
-        except RuntimeError as exc:
-            assert "did not become ready" in str(exc)
+        except cian_loader.CianPageNotReadyError as exc:
+            assert "challenge was not resolved" in str(exc)
+            assert exc.access == "challenge"
+            assert exc.url == page.url
         else:
             raise AssertionError("An unresolved challenge must time out")
 
     page.close.assert_not_called()
     page.add_init_script.assert_not_called()
     context.add_cookies.assert_not_called()
+
+
+
+def test_cian_fetch_classifies_missing_listing_without_challenge_separately():
+    page = FakeCianLoadPage()
+    manager, _context, _ = _fake_cdp(page)
+
+    with (
+        patch.object(cian_loader, "sync_playwright", return_value=manager),
+        patch.object(
+            cian_loader,
+            "_cian_page_ready",
+            return_value=(False, [], {"content_ready": False}),
+        ),
+        patch.object(cian_loader.time, "monotonic", side_effect=[0.0, 0.5, 2.0]),
+        patch.object(cian_loader.random, "randint", return_value=0),
+    ):
+        try:
+            cian_loader.fetch_cian_page(
+                "https://penza.cian.ru/rent/flat/123/", timeout_seconds=1
+            )
+        except cian_loader.CianPageNotReadyError as exc:
+            assert exc.access == "unavailable"
+            assert "did not become ready" in exc.reason
+        else:
+            raise AssertionError("A page without listing content must time out")

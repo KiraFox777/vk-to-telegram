@@ -12,7 +12,7 @@ import requests
 from dotenv import load_dotenv
 
 from avito_parser import parse_avito
-from avito_parser_playwright import fetch_cian_page
+from avito_parser_playwright import CianPageNotReadyError, fetch_cian_page
 from cian_parser import crop_cian_photo, parse_cian_html
 from worker_config import resolve_render_url
 
@@ -130,7 +130,37 @@ class _LeaseHeartbeat:
 
 def parse_cian_listing(url):
     """Открывает Циан в локальном Chrome, разбирает HTML и переносит фото."""
-    html, page_title, final_url, status_code, content_type = fetch_cian_page(url)
+    try:
+        html, page_title, final_url, status_code, content_type = fetch_cian_page(url)
+    except CianPageNotReadyError as exc:
+        # A manual challenge timeout is a terminal diagnostic outcome, not a
+        # transient parser failure. Deliver the warning instead of re-claiming
+        # the same URL and opening another challenge tab automatically.
+        return {
+            "source": "cian",
+            "title": "",
+            "price": "",
+            "description": "",
+            "address": "",
+            "district": "",
+            "latitude": "",
+            "longitude": "",
+            "url": exc.url or url,
+            "photos": [],
+            "characteristics": [],
+            "rooms": "",
+            "area": "",
+            "deposit": "",
+            "prepayment": "",
+            "utilities": "",
+            "floor": "",
+            "total_floors": "",
+            "phone": "",
+            "access": exc.access,
+            "reason": exc.reason,
+            "diagnostic_only": True,
+        }
+
     listing = parse_cian_html(
         html=html,
         url=final_url,
