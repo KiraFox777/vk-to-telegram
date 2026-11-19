@@ -1,3 +1,5 @@
+> **Актуальный статус на 2026-11-20:** PR #107 (Task 014 docs + Youla delivery resilience + main/feature audit) слит в feature/postgres-foundation: 9218c8f54baf09e0e340a3ceffc23072b0a61488. PR #35 по-прежнему Draft, GitHub сообщает mergeable=false; feature отличается от main на 230 commits ahead / 52 behind и 76 файлов. Следующий этап — ручной разбор интеграционных конфликтов, затем полный mock CI. Никакого merge в main, deploy, DB migration или включения TEAM_BOT_AUTH_ENABLED / TEAM_BOT_QUEUE_ENABLED не было. План: [MAIN_INTEGRATION_READINESS_2026-11-20.md](MAIN_INTEGRATION_READINESS_2026-11-20.md).
+
 # План расширения внутреннего бота: Telegram + VK
 
 Дата фиксации решений: **2026-11-18**; статус актуализирован **2026-11-19**.  
