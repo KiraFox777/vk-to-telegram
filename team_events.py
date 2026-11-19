@@ -132,9 +132,11 @@ def _heartbeat_loop(
     while not stop.wait(HEARTBEAT_INTERVAL_SECONDS):
         try:
             if not renew_incoming_event(platform, event_key, claim_token):
-                # The claim was completed or reclaimed with a different UUID.
+                # Signal both the handler and the local heartbeat immediately.
+                # The lost Event is the same instance registered for this claim.
                 lost.set()
-                _drop_local_claim(platform, event_key, claim_token, lost=True)
+                stop.set()
+                _drop_local_claim(platform, event_key, claim_token)
                 return
         except Exception:
             # A transient DB error must not immediately abandon a live claim.

@@ -302,7 +302,9 @@ def test_vk_youla_is_parsed_on_render_without_local_queue(monkeypatch):
     uploaded = []
     monkeypatch.setattr(
         app_module, "upload_vk_message_photos",
-        lambda peer, photos: uploaded.append((peer, photos)) or ["photo-1"],
+        lambda peer, photos, *, claim_check: (
+            claim_check(), uploaded.append((peer, photos, callable(claim_check)))
+        ) and ["photo-1"],
     )
     sent = []
     monkeypatch.setattr(
@@ -328,7 +330,7 @@ def test_vk_youla_is_parsed_on_render_without_local_queue(monkeypatch):
 
     assert response.status_code == 200
     assert parsed == ["https://youla.ru/item/42"]
-    assert uploaded == [(7654321, [b"jpeg-bytes"])]
+    assert uploaded == [(7654321, [b"jpeg-bytes"], True)]
     assert sent[0][0] == 7654321
     assert "Квартира" in sent[0][1]
     assert "<b>" not in sent[0][1]
@@ -451,7 +453,7 @@ def test_telegram_youla_parse_failure_is_retryable_without_external_reply(monkey
         lambda platform, event_key, outcome: outcomes.append(outcome) or True,
     )
     monkeypatch.setattr(
-        app_module, "requests.post",
+        app_module.requests, "post",
         lambda *args, **kwargs: pytest.fail("claimed pre-send parse failure must not send a message"),
     )
 

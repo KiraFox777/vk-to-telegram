@@ -254,8 +254,14 @@ def test_finish_incoming_event_rejects_unknown_outcome():
 class _SequencedStop:
     def __init__(self, results):
         self.results = iter(results)
+        self.set_called = False
+
+    def set(self):
+        self.set_called = True
 
     def wait(self, _timeout):
+        if self.set_called:
+            return True
         return next(self.results)
 
 
@@ -284,6 +290,7 @@ def test_heartbeat_loop_drops_local_claim_when_ownership_is_lost(monkeypatch):
     team_events._heartbeat_loop("telegram", "event-stale", "token-old", stop)
 
     assert dropped == [("telegram", "event-stale", "token-old")]
+    assert stop.set_called is True
 
 
 def test_heartbeat_loop_retries_after_transient_database_error(monkeypatch):
@@ -309,6 +316,7 @@ def test_heartbeat_loop_retries_after_transient_database_error(monkeypatch):
         ("vk", "event-retry", "token-2"),
     ]
     assert dropped == [("vk", "event-retry", "token-2")]
+    assert stop.set_called is True
 
 
 def test_start_heartbeat_starts_daemon_thread_and_registers_claim(monkeypatch):

@@ -1456,6 +1456,11 @@ def telegram_webhook():
                             timeout=60
                         )
 
+                # Youla manages its own delivery response; do not fall through
+                # to the generic Telegram `r.status_code` logger, because no
+                # response object exists after a handled delivery exception.
+                return jsonify({"ok": True})
+
             # ==================================================
             # CIAN: объявление открывает локальный Playwright worker.
             # ==================================================
