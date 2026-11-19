@@ -2,7 +2,6 @@ import re
 import logging
 import time
 import random
-import asyncio
 from pathlib import Path
 from bs4 import BeautifulSoup
 from playwright.sync_api import sync_playwright
@@ -492,56 +491,6 @@ def _cian_page_ready(page, html: str, title: str, url: str):
     return ready, markers, debug
 
 
-def _arm_cian_session(context, url, logger):
-    """Использовать servicepipe-solver для получения сессионных cookies и внедрения их в контекст Playwright.
-    Возвращает True в случае успеха, False в случае неудачи."""
-    try:
-        from servicepipe_solver import solve
-    except ImportError:
-        logger.warning("CIAN_ARM_SKIP reason=servicepipe_solver_not_installed")
-        return False
-
-    try:
-        res = asyncio.run(solve(url))
-    except Exception as exc:
-        logger.warning("CIAN_ARM_ERROR err=%r", exc)
-        return False
-
-    if not res.ok:
-        logger.warning(
-            "CIAN_ARM_FAILED flow=%s url=%s",
-            getattr(res, "flow", "unknown"),
-            url,
-        )
-        return False
-
-    cookies = []
-    for name, value in (res.cookies or {}).items():
-        cookies.append({
-            "name": name,
-            "value": value,
-            "domain": ".cian.ru",
-            "path": "/",
-        })
-
-    if not cookies:
-        logger.warning("CIAN_ARM_EMPTY url=%s", url)
-        return False
-
-    try:
-        context.add_cookies(cookies)
-    except Exception as exc:
-        logger.warning("CIAN_ARM_ADD_COOKIES_ERROR err=%r", exc)
-        return False
-
-    logger.info(
-        "CIAN_ARM_OK cookies=%s flow=%s",
-        ",".join(res.cookies.keys()),
-        getattr(res, "flow", "unknown"),
-    )
-    return True
-
-
 def fetch_cian_page(url, timeout_seconds=300):
     """Open and read a Cian listing in the shared Chrome CDP session."""
     print("=" * 60)
@@ -552,52 +501,6 @@ def fetch_cian_page(url, timeout_seconds=300):
     started_at = time.time()
     page = None
     keep_page = False
-
-    # --- Stealth init script (runs before any page script) ---
-    stealth_init = r"""
-        (() => {
-            try {
-                Object.defineProperty(navigator, 'webdriver', { get: () => undefined });
-            } catch (e) {}
-
-            try {
-                Object.defineProperty(navigator, 'languages', {
-                    get: () => ['ru-RU', 'ru', 'en-US', 'en'],
-                });
-            } catch (e) {}
-
-            if (!window.chrome) window.chrome = {};
-            if (!window.chrome.runtime) window.chrome.runtime = {};
-
-            try {
-                const origQuery = window.navigator.permissions && window.navigator.permissions.query;
-                if (origQuery) {
-                    window.navigator.permissions.query = (parameters) => (
-                        parameters && parameters.name === 'notifications'
-                            ? Promise.resolve({ state: Notification.permission })
-                            : origQuery(parameters)
-                    );
-                }
-            } catch (e) {}
-
-            try {
-                const getParam = WebGLRenderingContext.prototype.getParameter;
-                WebGLRenderingContext.prototype.getParameter = function(p) {
-                    if (p === 37445) return 'Google Inc. (NVIDIA)';
-                    if (p === 37446) return 'ANGLE (NVIDIA, NVIDIA GeForce RTX 3060 Direct3D11 vs_5_0 ps_5_0, D3D11)';
-                    return getParam.apply(this, [p]);
-                };
-            } catch (e) {}
-
-            try {
-                Object.defineProperty(navigator, 'hardwareConcurrency', { get: () => 8 });
-            } catch (e) {}
-
-            try {
-                Object.defineProperty(navigator, 'deviceMemory', { get: () => 8 });
-            } catch (e) {}
-        })();
-    """
 
     with sync_playwright() as p:
         try:
@@ -633,13 +536,7 @@ def fetch_cian_page(url, timeout_seconds=300):
             except Exception as exc:
                 logger.warning("CIAN_RESPONSE_HOOK_ERROR err=%r", exc)
 
-            # Маскировка применяется ДО навигации
-            try:
-                page.add_init_script(stealth_init)
-            except Exception as e:
-                logger.warning("CIAN_INIT_SCRIPT_ERROR err=%r", e)
-
-            # Реалистичные HTTP-заголовки
+            # Нормальные языковые и содержательные заголовки без fingerprint-маскировки.
             try:
                 page.set_extra_http_headers({
                     "Accept-Language": "ru-RU,ru;q=0.9,en-US;q=0.8,en;q=0.7",
@@ -648,12 +545,6 @@ def fetch_cian_page(url, timeout_seconds=300):
                 })
             except Exception as e:
                 logger.warning("CIAN_HEADERS_ERROR err=%r", e)
-
-            # Получить сессионные cookies Servicepipe и внедрить их до навигации
-            _arm_cian_session(context, url, logger)
-
-            # Небольшая человеческая пауза перед переходом
-            page.wait_for_timeout(random.randint(800, 2200))
 
             response = page.goto(
                 url,
