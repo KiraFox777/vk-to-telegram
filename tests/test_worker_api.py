@@ -342,9 +342,13 @@ class WorkerApiTests(unittest.TestCase):
                 json={"result": {"title": "Test listing"}},
             )
 
-        self.assertEqual(response.status_code, 500)
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.get_json()["delivery_state"], "unknown")
         release_send_mock.assert_not_called()
-        complete_mock.assert_not_called()
+        complete_mock.assert_called_once_with(
+            "test-job",
+            {"sent": None, "delivery_state": "unknown"},
+        )
 
     def test_complete_with_vk_actions_disabled(self):
         job = {"id": "test-job", "url": "https://www.cian.ru/rent/flat/123/", "chat_id": "42"}
