@@ -185,3 +185,40 @@ def test_team_queue_does_not_send_if_lease_was_lost():
         with pytest.raises(RuntimeError, match="lease lost"):
             worker.process_job(job, lease_guard=LostGuard())
     post_mock.assert_not_called()
+
+
+
+def test_cian_manual_challenge_timeout_becomes_terminal_diagnostic_result():
+    error = worker.CianPageNotReadyError(
+        access="challenge",
+        reason="Cian challenge was not resolved within 300 seconds.",
+        url=CIAN_URL,
+        title="Проверка безопасности",
+    )
+    with (
+        patch.object(worker, "fetch_cian_page", side_effect=error),
+        patch.object(worker, "parse_cian_html") as parse_html,
+    ):
+        result = worker.parse_cian_listing(CIAN_URL)
+
+    assert result["source"] == "cian"
+    assert result["diagnostic_only"] is True
+    assert result["access"] == "challenge"
+    assert result["reason"] == str(error)
+    assert result["url"] == CIAN_URL
+    assert result["photos"] == []
+    parse_html.assert_not_called()
+
+
+def test_cian_missing_content_timeout_is_diagnostic_not_a_challenge():
+    error = worker.CianPageNotReadyError(
+        access="unavailable",
+        reason="Cian listing page did not become ready within 300 seconds.",
+        url=CIAN_URL,
+    )
+    with patch.object(worker, "fetch_cian_page", side_effect=error):
+        result = worker.parse_cian_listing(CIAN_URL)
+
+    assert result["diagnostic_only"] is True
+    assert result["access"] == "unavailable"
+    assert result["reason"] == str(error)
