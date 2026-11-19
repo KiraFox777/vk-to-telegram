@@ -321,7 +321,7 @@ def test_vk_media_http_json_contradiction_is_uncertain_without_text_fallback():
 
     with (
         patch.object(server.requests, "get", return_value=photo_response),
-            patch.object(server.requests, "post", return_value=http_error) as send,
+        patch.object(server.requests, "post", return_value=http_error) as send,
     ):
         delivered = server.send_to_tg(post)
 
@@ -442,4 +442,3 @@ def test_vk_callback_suppresses_replay_after_uncertain_delivery(monkeypatch):
     assert 993 in server.UNCERTAIN_POSTS
     assert 993 not in server.PROCESSED_POSTS
     send.assert_called_once_with(event["object"])
-
