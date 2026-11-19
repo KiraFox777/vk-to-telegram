@@ -228,7 +228,7 @@ def extract_listing_url(message):
     for text in (message.get("text"), message.get("caption")):
         if not isinstance(text, str):
             continue
-        match = re.search(r"https?://[^\\s]+", text, re.IGNORECASE)
+        match = re.search(r"https?://[^\s]+", text, re.IGNORECASE)
         if match:
             return match.group(0).rstrip(".,!?)]}>")
 
