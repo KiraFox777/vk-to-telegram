@@ -1,3 +1,12 @@
+## 2026-11-20 — подготовка feature → main
+
+- PR #107 проверен и слит в feature/postgres-foundation (squash commit 9218c8f54baf09e0e340a3ceffc23072b0a61488); GitHub Actions #936 прошёл tests и compile.
+- Создан MAIN_INTEGRATION_READINESS_2026-11-20.md с контрольными SHA, результатом compare и безопасным планом интеграции в main.
+- На момент аудита main = 980e07fceb0a522202394a6719e122a40a41d4d5; feature = 9218c8f54baf09e0e340a3ceffc23072b0a61488; общий base = fe2cdb9b8991ed04965bd6ccac73cd6db5ff27e2.
+- Compare показывает diverged: feature ahead 230 / behind 52, 76 файлов. PR #35 остаётся Draft и GitHub сообщает mergeable=false. Merge в main запрещён до разбора конфликтов и полного CI результирующего дерева.
+- Кодовые изменения main не выполнялись; staging workflows, миграции, Render, Worker, парсеры и live Telegram/VK API не запускались. Queue/auth flags остаются выключенными.
+- Актуальное правило: VPN для Avito/Cian должен оставаться включённым.
+
 ## 2026-11-20 — audit main → feature integration
 
 - Добавлен [отчёт аудита main/feature](../agent-tasks/reports/main-feature-integration-audit-2026-11-20.md): сверены 52 main-only commits, кодовые различия PR #79, staging integration workflow и наличие Task 010–013 reports.
