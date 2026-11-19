@@ -1,3 +1,10 @@
+## 2026-11-20 — повторная сверка после документационных обновлений
+
+- Последняя проверка GitHub compare перед этим документальным commit: main 980e07fceb0a522202394a6719e122a40a41d4d5; feature 1dac9dfb48714462921092c90886767e733e2f04; общий base fe2cdb9b8991ed04965bd6ccac73cd6db5ff27e2.
+- Состояние: diverged, feature ahead 239 / behind 52, 77 файлов. В это число входят documentation-only commits после merge PR #107; функциональная точка PR #107 — 9218c8f54baf09e0e340a3ceffc23072b0a61488.
+- PR #35 по-прежнему Draft и mergeable=false. Не сливать; сначала получить и разобрать конфликты.
+- VPN для Avito/Cian остаётся включённым. Никаких live действий или изменений main не было.
+
 ## 2026-11-20 — подготовка feature → main
 
 - PR #107 проверен и слит в feature/postgres-foundation (squash commit 9218c8f54baf09e0e340a3ceffc23072b0a61488); GitHub Actions #936 прошёл tests и compile.
