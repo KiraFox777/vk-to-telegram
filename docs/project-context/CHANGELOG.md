@@ -358,3 +358,13 @@
 - PR #55 documentation merged at `c3b2440db978528d7392272bbd0b8bdf77c9cd02`; CI #44420098670 succeeded.
 - Read-only Render preflight: staging service `vk-to-telegram-test` is on `feature/postgres-foundation`, Auto Deploy OFF, Free Oregon. Current live deploy is still old commit `8a7f9a7c734a31d4955f9a4907691acca8656430`. No recent error logs were returned; public HTTP readiness and environment-variable presence were not verified.
 - No Render deploy, environment update, migration, parser, production, or real messaging action was performed. Next step is a guarded staging-only deploy after verifying staging DATABASE_URL and target commit.
+
+
+## 2026-11-19 — актуализация staging и Cian CDP статуса
+
+- Зафиксировано, что staging Aiven существует, миграции 001/002 применены, первичный Admin создан и проверен read-only workflow.
+- Записан успешный staging PostgreSQL integration workflow run #7; отмечено, что он использовал mock внешних эффектов и не является live E2E.
+- Отражены слияния PR #93–#95 в `feature/postgres-foundation`, без изменений `main` и production.
+- Документирован результат Cian Tasks 006–009: manual-only challenge, отдельный Chrome launcher, 7 целевых тестов и успешный compile check.
+- Зафиксировано, что локальный Chrome/profile/CDP listener и Playwright detach safety не подтверждены; следующий шаг — контролируемый Windows эксперимент.
+- Подтверждено, что `TEAM_BOT_AUTH_ENABLED` и `TEAM_BOT_QUEUE_ENABLED` остаются выключенными, а legacy `/worker/*` не заменён PostgreSQL team queue.
