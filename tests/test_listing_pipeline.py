@@ -174,7 +174,7 @@ def test_vk_wall_post_is_deduplicated_after_confirmed_telegram_delivery(monkeypa
     send.assert_called_once_with(event["object"])
 
 
-def test_vk_photo_album_rejection_falls_back_to_text_delivery():
+def test_vk_photo_json_rejection_falls_back_to_text_delivery():
     photo_response = Mock(content=b"image-bytes", headers={"Content-Type": "image/jpeg"})
     photo_response.raise_for_status.return_value = None
     album_rejected = _telegram_response(ok=False)
@@ -197,4 +197,161 @@ def test_vk_photo_album_rejection_falls_back_to_text_delivery():
     assert send.call_args_list[0].args[0].endswith("/sendPhoto")
     assert send.call_args_list[1].args[0].endswith("/sendMessage")
     assert "&lt;" in send.call_args_list[1].kwargs["data"]["text"]
+
+
+def test_vk_photo_download_exceptions_fall_back_to_html_escaped_text():
+    text_response = _telegram_response()
+    post = {
+        "text": "Новое < объявление & ремонт",
+        "attachments": [
+            {"type": "photo", "photo": {"sizes": [{"url": "https://cdn.example/photo.jpg"}]}}
+        ],
+    }
+
+    with (
+        patch.object(
+            server.requests,
+            "get",
+            side_effect=server.requests.ConnectionError("download failed"),
+        ) as download,
+        patch.object(server.time, "sleep"),
+        patch.object(server.requests, "post", return_value=text_response) as send,
+    ):
+        delivered = server.send_to_tg(post)
+
+    assert delivered is True
+    assert download.call_count == 3
+    assert send.call_count == 1
+    assert send.call_args.args[0].endswith("/sendMessage")
+    sent_text = send.call_args.kwargs["data"]["text"]
+    assert "Новое &lt; объявление &amp; ремонт" in sent_text
+    assert "<b>Контакты:</b>" in sent_text
+
+
+def test_vk_send_photo_exception_falls_back_to_text():
+    photo_response = Mock(content=b"image-bytes", headers={"Content-Type": "image/jpeg"})
+    photo_response.raise_for_status.return_value = None
+    text_response = _telegram_response()
+    post = {
+        "text": "Объявление",
+        "attachments": [
+            {"type": "photo", "photo": {"sizes": [{"url": "https://cdn.example/photo.jpg"}]}}
+        ],
+    }
+
+    with (
+        patch.object(server.requests, "get", return_value=photo_response),
+        patch.object(
+            server.requests,
+            "post",
+            side_effect=[server.requests.Timeout("photo send failed"), text_response],
+        ) as send,
+    ):
+        delivered = server.send_to_tg(post)
+
+    assert delivered is True
+    assert send.call_count == 2
+    assert send.call_args_list[0].args[0].endswith("/sendPhoto")
+    assert send.call_args_list[1].args[0].endswith("/sendMessage")
+
+
+def test_vk_send_media_group_exception_falls_back_to_text():
+    photo_response = Mock(content=b"image-bytes", headers={"Content-Type": "image/jpeg"})
+    photo_response.raise_for_status.return_value = None
+    text_response = _telegram_response()
+    post = {
+        "text": "Объявление",
+        "attachments": [
+            {"type": "photo", "photo": {"sizes": [{"url": "https://cdn.example/1.jpg"}]}},
+            {"type": "photo", "photo": {"sizes": [{"url": "https://cdn.example/2.jpg"}]}},
+        ],
+    }
+
+    with (
+        patch.object(server.requests, "get", return_value=photo_response),
+        patch.object(
+            server.requests,
+            "post",
+            side_effect=[server.requests.ConnectionError("album send failed"), text_response],
+        ) as send,
+    ):
+        delivered = server.send_to_tg(post)
+
+    assert delivered is True
+    assert send.call_count == 2
+    assert send.call_args_list[0].args[0].endswith("/sendMediaGroup")
+    assert send.call_args_list[1].args[0].endswith("/sendMessage")
+
+
+def test_vk_media_group_json_rejection_falls_back_to_text():
+    photo_response = Mock(content=b"image-bytes", headers={"Content-Type": "image/jpeg"})
+    photo_response.raise_for_status.return_value = None
+    group_rejected = _telegram_response(ok=True)
+    group_rejected.json.return_value = {"ok": False}
+    text_response = _telegram_response()
+    post = {
+        "text": "Объявление",
+        "attachments": [
+            {"type": "photo", "photo": {"sizes": [{"url": "https://cdn.example/1.jpg"}]}},
+            {"type": "photo", "photo": {"sizes": [{"url": "https://cdn.example/2.jpg"}]}},
+        ],
+    }
+
+    with (
+        patch.object(server.requests, "get", return_value=photo_response),
+        patch.object(server.requests, "post", side_effect=[group_rejected, text_response]) as send,
+    ):
+        delivered = server.send_to_tg(post)
+
+    assert delivered is True
+    assert send.call_count == 2
+    assert send.call_args_list[0].args[0].endswith("/sendMediaGroup")
+    assert send.call_args_list[1].args[0].endswith("/sendMessage")
+
+
+def test_vk_media_http_error_falls_back_even_when_json_claims_success():
+    photo_response = Mock(content=b"image-bytes", headers={"Content-Type": "image/jpeg"})
+    photo_response.raise_for_status.return_value = None
+    http_error = Mock(ok=False, status_code=500, text="server error")
+    http_error.json.return_value = {"ok": True}
+    text_response = _telegram_response()
+    post = {
+        "text": "Объявление",
+        "attachments": [
+            {"type": "photo", "photo": {"sizes": [{"url": "https://cdn.example/photo.jpg"}]}}
+        ],
+    }
+
+    with (
+        patch.object(server.requests, "get", return_value=photo_response),
+        patch.object(server.requests, "post", side_effect=[http_error, text_response]) as send,
+    ):
+        delivered = server.send_to_tg(post)
+
+    assert delivered is True
+    assert send.call_count == 2
+    assert send.call_args_list[1].args[0].endswith("/sendMessage")
+
+
+def test_vk_failed_text_fallback_returns_delivery_failure():
+    photo_response = Mock(content=b"image-bytes", headers={"Content-Type": "image/jpeg"})
+    photo_response.raise_for_status.return_value = None
+    media_error = _telegram_response(ok=False)
+    text_error = _telegram_response(ok=False)
+    post = {
+        "text": "Объявление",
+        "attachments": [
+            {"type": "photo", "photo": {"sizes": [{"url": "https://cdn.example/photo.jpg"}]}}
+        ],
+    }
+
+    with (
+        patch.object(server.requests, "get", return_value=photo_response),
+        patch.object(server.requests, "post", side_effect=[media_error, text_error]) as send,
+    ):
+        delivered = server.send_to_tg(post)
+
+    assert delivered is False
+    assert send.call_count == 2
+    assert send.call_args_list[1].args[0].endswith("/sendMessage")
 

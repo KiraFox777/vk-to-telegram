@@ -509,40 +509,46 @@ def send_to_tg(post):
 
         if not media:
             response = send_text()
-        elif len(media) == 1:
-            response = requests.post(
-                f"https://api.telegram.org/bot{TG_BOT_TOKEN}/sendPhoto",
-                data={
-                    "chat_id": TG_CHANNEL_ID,
-                    "caption": media[0]["caption"],
-                    "parse_mode": "HTML",
-                    "reply_to_message_id": PINNED_MESSAGE_ID,
-                    "allow_sending_without_reply": True,
-                },
-                files={"photo": files[0][1]},
-                timeout=120,
-            )
-        else:
-            response = requests.post(
-                f"https://api.telegram.org/bot{TG_BOT_TOKEN}/sendMediaGroup",
-                data={
-                    "chat_id": TG_CHANNEL_ID,
-                    "media": json.dumps(media),
-                    "reply_to_message_id": PINNED_MESSAGE_ID,
-                    "allow_sending_without_reply": True,
-                },
-                files=files,
-                timeout=120,
-            )
-
-        accepted = _telegram_send_succeeded(response)
-
-        # Telegram rejects a malformed or inaccessible album as a whole. Keep
-        # the VK post deliverable by retrying its text once without attachments.
-        if not accepted and len(media) >= 1:
-            print("VK PHOTO DELIVERY FAILED; retrying post as text")
-            response = send_text()
             accepted = _telegram_send_succeeded(response)
+        else:
+            try:
+                if len(media) == 1:
+                    response = requests.post(
+                        f"https://api.telegram.org/bot{TG_BOT_TOKEN}/sendPhoto",
+                        data={
+                            "chat_id": TG_CHANNEL_ID,
+                            "caption": media[0]["caption"],
+                            "parse_mode": "HTML",
+                            "reply_to_message_id": PINNED_MESSAGE_ID,
+                            "allow_sending_without_reply": True,
+                        },
+                        files={"photo": files[0][1]},
+                        timeout=120,
+                    )
+                else:
+                    response = requests.post(
+                        f"https://api.telegram.org/bot{TG_BOT_TOKEN}/sendMediaGroup",
+                        data={
+                            "chat_id": TG_CHANNEL_ID,
+                            "media": json.dumps(media),
+                            "reply_to_message_id": PINNED_MESSAGE_ID,
+                            "allow_sending_without_reply": True,
+                        },
+                        files=files,
+                        timeout=120,
+                    )
+                accepted = _telegram_send_succeeded(response)
+            except Exception as media_error:
+                print("VK MEDIA SEND EXCEPTION:", repr(media_error))
+                response = None
+                accepted = False
+
+            # A rejected response or media transport exception can leave a
+            # post without usable text; try the text once in the same channel.
+            if not accepted:
+                print("VK PHOTO DELIVERY FAILED; retrying post as text")
+                response = send_text()
+                accepted = _telegram_send_succeeded(response)
 
         if not accepted:
             print(
