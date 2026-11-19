@@ -476,5 +476,48 @@ class WorkerApiTests(unittest.TestCase):
         self.assertTrue(telegram_mock.call_args_list[0].args[0].endswith("/sendPhoto"))
         self.assertTrue(telegram_mock.call_args_list[1].args[0].endswith("/sendMessage"))
 
+
+    def test_complete_media_confirmed_rejection_falls_back_to_text_once(self):
+        job = {
+            "id": "test-job",
+            "url": "https://www.avito.ru/item/123",
+            "chat_id": "42",
+        }
+        rejected = Mock(ok=False, status_code=400, text="rejected")
+        rejected.json.return_value = {"ok": False}
+        accepted = Mock(ok=True, status_code=200, text="OK")
+        accepted.json.return_value = {"ok": True}
+
+        with (
+            patch.object(server, "get_job", return_value=job),
+            patch.object(server, "begin_send", return_value=True),
+            patch.object(server, "complete") as complete_mock,
+            patch.object(server, "release_send") as release_mock,
+            patch.object(
+                server.requests,
+                "post",
+                side_effect=[rejected, accepted],
+            ) as telegram_mock,
+            patch.object(server, "WORKER_VK_ACTIONS_ENABLED", False),
+        ):
+            response = self.client.post(
+                "/worker/complete/test-job",
+                headers={"X-Local-Secret": "test-local-secret"},
+                json={
+                    "result": {
+                        "title": "Test listing",
+                        "source": "avito",
+                        "photos": ["aW1hZ2U="],
+                    }
+                },
+            )
+
+        self.assertEqual(response.status_code, 200)
+        complete_mock.assert_called_once_with("test-job", {"sent": True})
+        release_mock.assert_not_called()
+        self.assertEqual(telegram_mock.call_count, 2)
+        self.assertTrue(telegram_mock.call_args_list[0].args[0].endswith("/sendPhoto"))
+        self.assertTrue(telegram_mock.call_args_list[1].args[0].endswith("/sendMessage"))
+
 if __name__ == "__main__":
     unittest.main()
