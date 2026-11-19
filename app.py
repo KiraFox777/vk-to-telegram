@@ -228,7 +228,7 @@ def extract_listing_url(message):
     for text in (message.get("text"), message.get("caption")):
         if not isinstance(text, str):
             continue
-        match = re.search(r"https?://[^\s]+", text, re.IGNORECASE)
+        match = re.search(r"https?://[^\\s]+", text, re.IGNORECASE)
         if match:
             return match.group(0).rstrip(".,!?)]}>")
 
@@ -774,9 +774,7 @@ def telegram_webhook():
 
             original_url = extract_listing_url(message)
             if original_url:
-                resolved_url = resolve_url(
-                    original_url
-                )
+                resolved_url = resolve_url(original_url)
 
             # ==================================================
             # YOULA
@@ -1471,4 +1469,3 @@ if __name__ == "__main__":
         host="0.0.0.0",
         port=port
     )
-
