@@ -6,16 +6,17 @@
 |---|---|---|
 | main | 980e07fceb0a522202394a6719e122a40a41d4d5 | Не изменён |
 | feature/postgres-foundation | 316a553d747f09303c41ae629248246b4918ce9b | Источник интеграции |
-| integration/main-preserving-20261120 | ce0e591f694564a381ff046298a39da9da41a9da (последний проверенный тестами кодовый HEAD; после него — только документационные commits) | Подготовленная интеграционная ветка |
+| integration/main-preserving-20261120 | 8f961818a62ed5043bbef9c09c9ef1f13240a211 (актуальный HEAD; последние commits — только документационные) | Подготовленная интеграционная ветка |
 | merge commit | 840168c287cde08fa5c2e1d97d68c48e0bfaf38c | Родители: main + feature |
 
 PR #108: https://github.com/KiraFox777/vk-to-telegram/pull/108
 - открыт как Draft, base main, head integration/main-preserving-20261120;
 - GitHub сообщает mergeable=true;
-- 265 commits, 66 changed files, 9,405 additions, 283 deletions;
-- GitHub Actions run #985 завершился success на HEAD ce0e591f694564a381ff046298a39da9da41a9da: pytest и py_compile прошли.
-- Дополнительный privacy regression test в tests/test_app_team_auth.py также прошёл в run #961 (pytest + py_compile).
-- CI run #985: https://github.com/KiraFox777/vk-to-telegram/actions/runs/44643532569
+- 273 commits, 66 changed files, 9,425 additions, 283 deletions;
+- GitHub Actions run #997 завершился success на документационном HEAD 46fd9a77006f9353ffa9dd2ba510e13161b994fb: pytest и py_compile прошли.
+- Последний полный code/test checkpoint ce0e591f694564a381ff046298a39da9da41a9da также прошёл run #985.
+- Privacy regression test в tests/test_app_team_auth.py прошёл в run #961.
+- CI run #997: https://github.com/KiraFox777/vk-to-telegram/actions/runs/44643755382
 
 PR #35 остаётся открытым Draft с head feature/postgres-foundation и mergeable=false. Он больше не является рекомендуемой интеграционной веткой; PR #108 — проверяемый кандидат, потому что его ветка содержит merge commit с обоими родителями и GitHub сообщает mergeable=true. PR #35 пока не закрывался.
 
