@@ -1,7 +1,7 @@
 ## 2026-11-20 — PR #112: strict read-only staging Aiven schema audit prepared
 
-- Создан Draft PR [#112](https://github.com/KiraFox777/vk-to-telegram/pull/112), ветка `audit/staging-aiven-schema-contract-20261120`, HEAD `a716cb83c331b5ced2a0e72ad47540a45fec6857`, base main `f15e306eef8a7e2cc401771e4ea62934df5d6424`.
-- CI [#44648051829](https://github.com/KiraFox777/vk-to-telegram/actions/runs/44648051829), run 1039: success на точном HEAD (pytest + py_compile).
+- Создан Draft PR [#112](https://github.com/KiraFox777/vk-to-telegram/pull/112), ветка `audit/staging-aiven-schema-contract-20261120`, base main `f15e306eef8a7e2cc401771e4ea62934df5d6424`. Кодовый checkpoint до финальной сверки документации: `a716cb83c331b5ced2a0e72ad47540a45fec6857`.
+- CI [#44648051829](https://github.com/KiraFox777/vk-to-telegram/actions/runs/44648051829), run 1039: success на кодовом checkpoint `a716cb83...` (pytest + py_compile). Последующий snapshot `98d8a7df77ddb980bead43551541f57da7da79ed` также прошёл оба CI на точном SHA: [#44648700477](https://github.com/KiraFox777/vk-to-telegram/actions/runs/44648700477) и [#44648703118](https://github.com/KiraFox777/vk-to-telegram/actions/runs/44648703118), оба success.
 - Добавлены ручной main-only workflow с exact confirmation и read-only schema contract checker; проверяются таблицы/колонки, PK/FK/UNIQUE/CHECK, индексы, migration ledger/checksums. Credentials не выводятся, миграции/DDL/DML не выполняются.
 - Review исправил NULL handling для FK target columns у не-FK constraints; correction включена в CI-проверенный HEAD.
 - Добавлен подробный отчёт [STRICT_STAGING_AIVEN_SCHEMA_AUDIT_2026-11-20.md](STRICT_STAGING_AIVEN_SCHEMA_AUDIT_2026-11-20.md). CHECK/index semantic matching имеет оговорённое ограничение: fragment comparison, не полный SQL AST proof.
