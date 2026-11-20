@@ -1,10 +1,20 @@
+## 2026-11-20 — Telegram webhook origin-authentication guard identified and prepared
+
+- Readiness review found that `/telegram` did not validate Telegram's `X-Telegram-Bot-Api-Secret-Token` header; trusting `from.id` from request JSON alone is insufficient to authenticate webhook origin.
+- Added `TELEGRAM_WEBHOOK_SECRET` format validation, constant-time header comparison, HTTP 401 for a missing/wrong configured header, and fail-closed HTTP 503 when team auth/queue is enabled without a valid secret. Legacy behavior is unchanged when both flags are off and no secret is configured.
+- Added regression tests for secret validation and spoofed/missing-header rejection. Official reference: https://core.telegram.org/bots/api#setwebhook
+- PR [#115](https://github.com/KiraFox777/vk-to-telegram/pull/115), tested HEAD `b5aa42a02aeec74c8c310d7b5342191d75b3472f`; CI [#44653076054](https://github.com/KiraFox777/vk-to-telegram/actions/runs/44653076054) and [#44653080023](https://github.com/KiraFox777/vk-to-telegram/actions/runs/44653080023) passed: 291 tests + 20 subtests and py_compile.
+- Implementation and validation: branch `fix/telegram-webhook-secret-guard-20261120`; see [TEAM_BOT_STAGING_READINESS_REVIEW_2026-11-20.md](TEAM_BOT_STAGING_READINESS_REVIEW_2026-11-20.md). Feature flags remain disabled; no Render secret or Telegram webhook was changed. A dedicated staging Render service and separate staging Telegram bot must be confirmed before any real webhook test.
+
+---
+
 ## 2026-11-20 — strict read-only staging Aiven schema audit passed; PR #113 fix verified
 
 - Strict audit workflow [#44650719051](https://github.com/KiraFox777/vk-to-telegram/actions/runs/44650719051) завершился success на `main` SHA `a93c4c6de166a20ef6263e92941a2673a256922d`; checker подключился к staging Aiven `defaultdb` и выполнил запросы в транзакции `READ ONLY`.
 - Проверены 8 таблиц и 60 колонок; найдено 68 constraints и 20 indexes. Missing/mismatched required constraints/indexes: 0; migration ledger: 2 entries, pending/unknown: 0/0, checksum mismatches: 0. Итог: `PASS: staging schema matches the repository contract`.
 - Первый запуск [#44649654963](https://github.com/KiraFox777/vk-to-telegram/actions/runs/44649654963) остановился до DB connection из-за импорта `database` при standalone запуске скрипта. PR [#113](https://github.com/KiraFox777/vk-to-telegram/pull/113) исправил sys.path и добавил regression test; CI [#44649920955](https://github.com/KiraFox777/vk-to-telegram/actions/runs/44649920955) passed; merge SHA `a93c4c6de166a20ef6263e92941a2673a256922d`. Aiven credentials не менялись.
 - Ограничение checker сохраняется: CHECK/index definitions сопоставляются по нормализованным semantic fragments, не через полный SQL AST / formal equivalence.
-- Документальный итоговый отчёт: [STRICT_STAGING_AIVEN_SCHEMA_AUDIT_2026-11-20.md](STRICT_STAGING_AIVEN_SCHEMA_AUDIT_2026-11-20.md). PR [#114](https://github.com/KiraFox777/vk-to-telegram/pull/114) содержит обновление отчёта и синхронизацию проектной документации; CI для финального PR head `1cb95cdca09e724fbb36d386fd7881cec8832da6`: [#44651102544](https://github.com/KiraFox777/vk-to-telegram/actions/runs/44651102544) и [#44651110752](https://github.com/KiraFox777/vk-to-telegram/actions/runs/44651110752), оба success.
+- Документальный итоговый отчёт: [STRICT_STAGING_AIVEN_SCHEMA_AUDIT_2026-11-20.md](STRICT_STAGING_AIVEN_SCHEMA_AUDIT_2026-11-20.md). PR [#114](https://github.com/KiraFox777/vk-to-telegram/pull/114) содержит обновление отчёта и синхронизацию проектной документации; CI для финального PR head `ca5d95c77c32dff51d3364b9905fd4bb48a38586`: [#44651464697](https://github.com/KiraFox777/vk-to-telegram/actions/runs/44651464697) и [#44651470723](https://github.com/KiraFox777/vk-to-telegram/actions/runs/44651470723), оба success. PR #114 merged; merge SHA `e0b1641f86e55ef50ffd04dbaf6a36522ea005d4`.
 - No DDL/DML, migrations, schema repair, production DB, Render deploy, live parsers/Chrome/Worker loop, external Telegram/VK API, or public VK wall posts. `TEAM_BOT_QUEUE_ENABLED` and `TEAM_BOT_AUTH_ENABLED` remain disabled. Staging schema PASS is not rollout approval.
 
 ---

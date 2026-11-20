@@ -3,6 +3,13 @@ import pytest
 import app as app_module
 from team_access import NotAuthorized
 
+@pytest.fixture(autouse=True)
+def _trust_telegram_webhook_in_queue_route_tests(monkeypatch):
+    # These tests exercise queue routing, not the Telegram secret-header guard.
+    monkeypatch.setattr(app_module, "telegram_webhook_secret_configured", lambda: True)
+    monkeypatch.setattr(app_module, "verify_telegram_webhook_secret", lambda supplied: True)
+
+
 
 def test_vk_private_message_is_authorized_and_queued(monkeypatch):
     monkeypatch.setattr(app_module, "VK_SECRET", "secret")

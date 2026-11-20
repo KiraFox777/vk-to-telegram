@@ -1,12 +1,23 @@
+## 2026-11-20 — rollout blocker: Telegram webhook origin authentication
+
+- **BLOCKER:** Before the webhook-secret guard, `/telegram` trusted the sender ID from request JSON and did not verify Telegram's `X-Telegram-Bot-Api-Secret-Token`. This could allow forged updates to impersonate an allowlisted Telegram account if the public endpoint is reachable.
+- Fix prepared in PR [#115](https://github.com/KiraFox777/vk-to-telegram/pull/115): validate `TELEGRAM_WEBHOOK_SECRET` (Telegram's 1–256 character allowlist), constant-time header comparison, reject missing/wrong header, and fail closed if team auth/queue is enabled without a valid configured secret. Final tested HEAD `b5aa42a02aeec74c8c310d7b5342191d75b3472f`; CI [#44653076054](https://github.com/KiraFox777/vk-to-telegram/actions/runs/44653076054) and [#44653080023](https://github.com/KiraFox777/vk-to-telegram/actions/runs/44653080023) passed: 291 tests + 20 subtests and py_compile. Do not enable flags until PR is merged, a dedicated staging Render service and separate staging Telegram bot are confirmed, and that bot's `setWebhook.secret_token` matches the staging Render secret. Never repoint the production bot to staging.
+- When no webhook secret is configured and both team flags are off, legacy behavior remains unchanged. If the secret is configured, all Telegram webhook requests must carry it.
+- No secret value is stored in source or docs. No Telegram API call, Render config change, deploy, staging DB write, migration, parser, Chrome or Worker loop was performed.
+- Official reference: https://core.telegram.org/bots/api#setwebhook
+- Full review and rollout gates: [TEAM_BOT_STAGING_READINESS_REVIEW_2026-11-20.md](TEAM_BOT_STAGING_READINESS_REVIEW_2026-11-20.md).
+
+---
+
 ## 2026-11-20 — актуальный результат строгого read-only аудита staging Aiven
 
 - Строгий аудит [workflow run #44650719051](https://github.com/KiraFox777/vk-to-telegram/actions/runs/44650719051) прошёл на `main` SHA `a93c4c6de166a20ef6263e92941a2673a256922d`; target guard и подключение к staging Aiven `defaultdb` успешны, транзакция `READ ONLY`.
 - Проверены 8 таблиц / 60 колонок, 68 constraints, 20 indexes; отсутствующие или mismatched обязательные constraints/indexes: 0; migration ledger: 2, pending/unknown: 0, checksum mismatch: 0. Checker завершился `PASS: staging schema matches the repository contract`.
 - Предыдущий запуск [#44649654963](https://github.com/KiraFox777/vk-to-telegram/actions/runs/44649654963) завершился до DB connection из-за standalone Python import path. Исправление вошло через PR [#113](https://github.com/KiraFox777/vk-to-telegram/pull/113), merge SHA `a93c4c6de166a20ef6263e92941a2673a256922d`; CI [#44649920955](https://github.com/KiraFox777/vk-to-telegram/actions/runs/44649920955) passed. Секреты Aiven не менялись.
 - Известное ограничение: CHECK/index definitions сравниваются по нормализованным semantic fragments, не по полному PostgreSQL SQL AST; полная Boolean equivalence не доказана.
-- Отчёт: [STRICT_STAGING_AIVEN_SCHEMA_AUDIT_2026-11-20.md](STRICT_STAGING_AIVEN_SCHEMA_AUDIT_2026-11-20.md). Документальная синхронизация PR [#114](https://github.com/KiraFox777/vk-to-telegram/pull/114); финальный head `1cb95cdca09e724fbb36d386fd7881cec8832da6`, оба CI success: [#44651102544](https://github.com/KiraFox777/vk-to-telegram/actions/runs/44651102544), [#44651110752](https://github.com/KiraFox777/vk-to-telegram/actions/runs/44651110752).
+- Отчёт: [STRICT_STAGING_AIVEN_SCHEMA_AUDIT_2026-11-20.md](STRICT_STAGING_AIVEN_SCHEMA_AUDIT_2026-11-20.md). Документальная синхронизация PR [#114](https://github.com/KiraFox777/vk-to-telegram/pull/114); финальный PR head `ca5d95c77c32dff51d3364b9905fd4bb48a38586`, CI success: [#44651464697](https://github.com/KiraFox777/vk-to-telegram/actions/runs/44651464697), [#44651470723](https://github.com/KiraFox777/vk-to-telegram/actions/runs/44651470723). PR #114 merged; merge SHA `e0b1641f86e55ef50ffd04dbaf6a36522ea005d4`.
 - Аудит не менял схему или данные: DDL/DML/migrations не выполнялись. Production DB, Render, парсеры, Chrome, Worker loop, реальные Telegram/VK API и wall posts не затрагивались.
-- **Следующий безопасный этап:** review документального PR #114 и затем отдельный архитектурный/readiness review переключения team queue/auth. Не включать `TEAM_BOT_QUEUE_ENABLED` или `TEAM_BOT_AUTH_ENABLED` без отдельного плана и явного решения. PASS staging schema не равен разрешению на rollout.
+- **Следующий безопасный этап:** устранить Telegram webhook-origin blocker через PR #115, затем отдельно согласовать конфигурацию `TELEGRAM_WEBHOOK_SECRET` в Render и Telegram `setWebhook.secret_token` и провести approved staging verification. Queue/auth flags не включать до прохождения этих gates.
 - VPN для Avito/Cian должен оставаться включённым.
 
 ---
