@@ -193,12 +193,12 @@ def main() -> int:
                         ) AS local_columns,
                         CASE WHEN c.confrelid = 0 THEN NULL ELSE
                             (SELECT relname FROM pg_class WHERE oid = c.confrelid) END AS foreign_table,
-                        ARRAY(
+                        CASE WHEN c.confrelid = 0 THEN NULL ELSE ARRAY(
                             SELECT a.attname
                             FROM unnest(c.confkey) WITH ORDINALITY AS k(attnum, ord)
                             JOIN pg_attribute a ON a.attrelid = c.confrelid AND a.attnum = k.attnum
                             ORDER BY k.ord
-                        ) AS foreign_columns,
+                        ) END AS foreign_columns,
                         c.confdeltype
                     FROM pg_constraint c
                     JOIN pg_class t ON t.oid = c.conrelid
