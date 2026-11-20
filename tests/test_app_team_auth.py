@@ -15,6 +15,7 @@ def _private_message_update():
 
 
 def test_telegram_webhook_stops_unauthorized_update_before_workflows(monkeypatch):
+    monkeypatch.setenv("TELEGRAM_WEBHOOK_SECRET", "test_webhook_secret_2026")
     monkeypatch.setattr(app_module, "team_auth_enabled", lambda: True)
 
     def deny(_update):
@@ -35,7 +36,8 @@ def test_telegram_webhook_stops_unauthorized_update_before_workflows(monkeypatch
     )
 
     response = app_module.app.test_client().post(
-        "/telegram", json=_private_message_update()
+        "/telegram", json=_private_message_update(),
+        headers={"X-Telegram-Bot-Api-Secret-Token": "test_webhook_secret_2026"},
     )
 
     assert response.status_code == 200
@@ -43,6 +45,7 @@ def test_telegram_webhook_stops_unauthorized_update_before_workflows(monkeypatch
 
 
 def test_telegram_webhook_fails_closed_when_authorization_backend_is_unavailable(monkeypatch):
+    monkeypatch.setenv("TELEGRAM_WEBHOOK_SECRET", "test_webhook_secret_2026")
     monkeypatch.setattr(app_module, "team_auth_enabled", lambda: True)
 
     def unavailable(_update):
@@ -55,7 +58,8 @@ def test_telegram_webhook_fails_closed_when_authorization_backend_is_unavailable
     )
 
     response = app_module.app.test_client().post(
-        "/telegram", json=_private_message_update()
+        "/telegram", json=_private_message_update(),
+        headers={"X-Telegram-Bot-Api-Secret-Token": "test_webhook_secret_2026"},
     )
 
     assert response.status_code == 503
@@ -64,6 +68,7 @@ def test_telegram_webhook_fails_closed_when_authorization_backend_is_unavailable
 def test_telegram_webhook_does_not_log_private_message_payload(monkeypatch, caplog):
     import logging
 
+    monkeypatch.delenv("TELEGRAM_WEBHOOK_SECRET", raising=False)
     monkeypatch.setattr(app_module, "team_auth_enabled", lambda: False)
     monkeypatch.setattr(app_module, "queue_enabled", lambda: False)
     monkeypatch.setattr(app_module, "handle_vkdb_message", lambda *args: None)
@@ -89,4 +94,32 @@ def test_telegram_webhook_does_not_log_private_message_payload(monkeypatch, capl
     assert private_marker not in caplog.text
     assert "987654321" not in caplog.text
     assert "456789" not in caplog.text
+
+
+def test_telegram_webhook_rejects_spoofed_update_without_secret_header(monkeypatch):
+    monkeypatch.setenv("TELEGRAM_WEBHOOK_SECRET", "test_webhook_secret_2026")
+    monkeypatch.setattr(app_module, "team_auth_enabled", lambda: True)
+    monkeypatch.setattr(
+        app_module, "authorize_telegram_update",
+        lambda *_: pytest.fail("spoofed webhook must be rejected before identity lookup"),
+    )
+    response = app_module.app.test_client().post(
+        "/telegram", json=_private_message_update()
+    )
+    assert response.status_code == 401
+    assert response.get_json()["error"] == "webhook_authentication_failed"
+
+
+def test_telegram_webhook_team_mode_fails_closed_without_secret_configuration(monkeypatch):
+    monkeypatch.delenv("TELEGRAM_WEBHOOK_SECRET", raising=False)
+    monkeypatch.setattr(app_module, "team_auth_enabled", lambda: True)
+    monkeypatch.setattr(
+        app_module, "authorize_telegram_update",
+        lambda *_: pytest.fail("identity lookup must not run without webhook secret config"),
+    )
+    response = app_module.app.test_client().post(
+        "/telegram", json=_private_message_update()
+    )
+    assert response.status_code == 503
+    assert response.get_json()["error"] == "telegram_webhook_secret_not_configured"
 
