@@ -4,9 +4,9 @@
 
 - PR #112: [ci: add strict read-only staging Aiven schema audit](https://github.com/KiraFox777/vk-to-telegram/pull/112), OPEN / DRAFT; not merged.
 - Branch: `audit/staging-aiven-schema-contract-20261120`.
-- PR head: `7a51573ad6c9be7989ab05b5ced19cafa6ff64c8`.
+- PR head: `a716cb83c331b5ced2a0e72ad47540a45fec6857`.
 - Base: `main` at `f15e306eef8a7e2cc401771e4ea62934df5d6424`.
-- CI run [#44648058966](https://github.com/KiraFox777/vk-to-telegram/actions/runs/44648058966), run number 1039: **success**; pytest and compile step passed on the exact head above.
+- CI run [#44648051829](https://github.com/KiraFox777/vk-to-telegram/actions/runs/44648051829), run for the final PR HEAD: **success**; pytest and compile step passed on the exact head above.
 - The earlier CI run [#44648051829](https://github.com/KiraFox777/vk-to-telegram/actions/runs/44648051829) also passed on the preceding commit.
 
 ## What the PR adds
