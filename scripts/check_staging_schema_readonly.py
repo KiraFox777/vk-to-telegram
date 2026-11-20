@@ -138,25 +138,36 @@ def main() -> int:
                     print(f"Columns {table}: {len(actual_cols)} inspected")
 
                 cursor.execute("""
-                    SELECT conname
+                    SELECT conname, convalidated
                     FROM pg_constraint c
                     JOIN pg_class t ON t.oid = c.conrelid
                     JOIN pg_namespace n ON n.oid = t.relnamespace
                     WHERE n.nspname = 'public'
                 """)
-                actual_constraints = {row[0] for row in cursor.fetchall()}
+                constraint_rows = cursor.fetchall()
+                actual_constraints = {row[0] for row in constraint_rows}
+                invalid_constraints = sorted(name for name, valid in constraint_rows if not valid)
                 missing_constraints = sorted(EXPECTED_CONSTRAINTS - actual_constraints)
+                if invalid_constraints:
+                    problems.append(f"unvalidated constraints: {invalid_constraints}")
                 if missing_constraints:
                     problems.append(f"missing constraints: {missing_constraints}")
                 print(f"Constraints: {len(actual_constraints)} found; {len(missing_constraints)} required missing")
 
                 cursor.execute("""
-                    SELECT indexname
-                    FROM pg_indexes
-                    WHERE schemaname = 'public'
+                    SELECT i.relname, x.indisvalid, x.indisready
+                    FROM pg_index x
+                    JOIN pg_class i ON i.oid = x.indexrelid
+                    JOIN pg_class t ON t.oid = x.indrelid
+                    JOIN pg_namespace n ON n.oid = t.relnamespace
+                    WHERE n.nspname = 'public'
                 """)
-                actual_indexes = {row[0] for row in cursor.fetchall()}
+                index_rows = cursor.fetchall()
+                actual_indexes = {row[0] for row in index_rows}
+                invalid_indexes = sorted(name for name, valid, ready in index_rows if not valid or not ready)
                 missing_indexes = sorted(EXPECTED_INDEXES - actual_indexes)
+                if invalid_indexes:
+                    problems.append(f"invalid or not-ready indexes: {invalid_indexes}")
                 if missing_indexes:
                     problems.append(f"missing indexes: {missing_indexes}")
                 print(f"Indexes: {len(actual_indexes)} found; {len(missing_indexes)} required missing")
