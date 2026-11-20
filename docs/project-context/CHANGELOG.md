@@ -1,3 +1,15 @@
+## 2026-11-20 — PR #108 merged into main
+
+- PR #108 успешно слит в `main` методом Merge commit.
+- Merge commit и проверенный HEAD main: `76cb4974aa35070a35b24db27152ec717fadcdc2`.
+- Родители: прежний main `980e07fceb0a522202394a6719e122a40a41d4d5` и PR HEAD `f35c9914aeeb90528b7940efed251c6c9350fdf1`; squash/rebase не применялись.
+- PR: 274 commits, 66 files, +9,426 / -283; сохранён `.github/workflows/staging-initial-admin-bootstrap.yml`.
+- CI #999 и #1000 прошли на точном PR HEAD `f35c9914...` (pytest + compile application/database modules). Post-merge CI на merge SHA отдельно не подтверждался.
+- В интеграцию вошли приватизационный logging fix Telegram webhook и regression test, устранение дублирующего `_is_youla_host`, а также предшествующие улучшения Youla delivery из PR #107.
+- PR #104/#105/#106 по Cian challenge timeout ранее merged; история и проверки описаны в нижних записях changelog.
+- Не запускались staging dispatch, migrations на реальной БД, live API, парсеры, Chrome, Worker loop или Render deploy. `TEAM_BOT_QUEUE_ENABLED` и `TEAM_BOT_AUTH_ENABLED` остаются выключенными.
+- Подробный отчёт: [POST_MERGE_MAIN_2026-11-20.md](POST_MERGE_MAIN_2026-11-20.md).
+
 ## 2026-11-20 — PR #108 latest CI green
 
 - Актуальный интеграционный HEAD перед этой записью: f2c9a81ef522cd2570c79425d7bd5732c43541df.
