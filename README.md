@@ -2,9 +2,9 @@
 
 Автоматизация обработки объявлений недвижимости с Youla, Avito и Cian, Telegram и VK.
 
-## Актуальная интеграционная контрольная точка
+## Актуальная контрольная точка — main интегрирован
 
-На 20.11.2026 подготовлен Draft [PR #108](https://github.com/KiraFox777/vk-to-telegram/pull/108) для интеграции feature/postgres-foundation в main. Последняя проверенная версия интеграционной ветки прошла GitHub Actions #985 (pytest + py_compile). PR не слит; main не изменялась. Перед продолжением сначала читать [отчёт готовности интеграции](docs/project-context/MAIN_INTEGRATION_READINESS_2026-11-20.md) и [навигацию по документации](docs/project-context/README.md).
+На 20.11.2026 PR [#108](https://github.com/KiraFox777/vk-to-telegram/pull/108) успешно слит в `main` методом Merge commit. Текущий HEAD: `76cb4974aa35070a35b24db27152ec717fadcdc2`; сохранены оба родителя (прежний main и интеграционная ветка), а также main-only staging bootstrap workflow. CI #999 и #1000 прошли на PR HEAD до merge. Live staging/DB/API проверки и deploy не выполнялись; queue/auth flags выключены. Полный отчёт: [docs/project-context/POST_MERGE_MAIN_2026-11-20.md](docs/project-context/POST_MERGE_MAIN_2026-11-20.md).
 
 ## Важные правила
 
