@@ -1,12 +1,16 @@
 # Актуальная контрольная точка — 2026-11-20
 
-- main остаётся на SHA 980e07fceb0a522202394a6719e122a40a41d4d5 и не изменялась.
-- Интеграционная ветка: integration/main-preserving-20261120; актуальный HEAD и CI смотреть в [PR #108](https://github.com/KiraFox777/vk-to-telegram/pull/108). Добавлен mock regression test на отсутствие персональных данных в Telegram webhook logs.
-- Draft PR #108 — текущий кандидат на объединение feature/postgres-foundation в main. GitHub сообщает mergeable=true; актуальный CI #966 прошёл pytest и py_compile. PR ещё не слит.
-- PR #35 остаётся историческим Draft с mergeable=false; ориентироваться на PR #108.
-- Подробности, состав дерева, сохранение 52 main-only commits и оставшиеся риски: [MAIN_INTEGRATION_READINESS_2026-11-20.md](MAIN_INTEGRATION_READINESS_2026-11-20.md).
-- TEAM_BOT_AUTH_ENABLED и TEAM_BOT_QUEUE_ENABLED остаются выключенными. Нет разрешения на миграции, live API тесты, запуск Worker, Render deploy или production changes.
-- Для Avito/Cian VPN должен быть включён.
+- main: 980e07fceb0a522202394a6719e122a40a41d4d5, не изменялась.
+- feature/postgres-foundation: 316a553d747f09303c41ae629248246b4918ce9b — источник интеграции.
+- integration/main-preserving-20261120: HEAD 06af29346fa42784e88303b6379f5445d274a32d.
+- Draft PR #108: mergeable=true, 255 commits, 66 files, +9,378 / -283. CI #970 (pytest + py_compile) прошёл: https://github.com/KiraFox777/vk-to-telegram/actions/runs/44643042435
+- Privacy regression test на Telegram webhook logging также прошёл в CI #961.
+- PR #35 остаётся открытым Draft, mergeable=false; не использовать его как интеграционный кандидат.
+- Уникальный staging initial-admin bootstrap workflow из main сохранён.
+- main не менялась, PR #108 не слит. Миграции, staging workflow dispatch, Render deploy, live API, parsers, Chrome и Worker loop не запускались. Queue/auth flags выключены.
+- Подробный аудит и оставшиеся риски: [MAIN_INTEGRATION_READINESS_2026-11-20.md](MAIN_INTEGRATION_READINESS_2026-11-20.md).
+
+---
 
 # Project Context — навигация для следующих сессий
 
