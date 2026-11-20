@@ -159,9 +159,15 @@ def main() -> int:
                 for table, column, data_type, nullable in cursor.fetchall():
                     actual.setdefault(table, {})[column] = (data_type, nullable)
 
+                missing_tables = sorted(set(EXPECTED_COLUMNS) - set(actual))
+                extra_tables = sorted(set(actual) - set(EXPECTED_COLUMNS))
+                if missing_tables:
+                    problems.append(f"missing tables: {missing_tables}")
+                if extra_tables:
+                    problems.append(f"unexpected public tables: {extra_tables}")
+
                 for table, expected_cols in EXPECTED_COLUMNS.items():
                     if table not in actual:
-                        problems.append(f"missing table: {table}")
                         continue
                     actual_cols = actual[table]
                     for column, expected in expected_cols.items():
@@ -174,7 +180,26 @@ def main() -> int:
                     print(f"Columns {table}: {len(actual_cols)} inspected")
 
                 cursor.execute("""
-                    SELECT c.conname, c.convalidated, pg_get_constraintdef(c.oid)
+                    SELECT
+                        c.conname,
+                        c.contype,
+                        c.convalidated,
+                        pg_get_constraintdef(c.oid),
+                        ARRAY(
+                            SELECT a.attname
+                            FROM unnest(c.conkey) WITH ORDINALITY AS k(attnum, ord)
+                            JOIN pg_attribute a ON a.attrelid = c.conrelid AND a.attnum = k.attnum
+                            ORDER BY k.ord
+                        ) AS local_columns,
+                        CASE WHEN c.confrelid = 0 THEN NULL ELSE
+                            (SELECT relname FROM pg_class WHERE oid = c.confrelid) END AS foreign_table,
+                        ARRAY(
+                            SELECT a.attname
+                            FROM unnest(c.confkey) WITH ORDINALITY AS k(attnum, ord)
+                            JOIN pg_attribute a ON a.attrelid = c.confrelid AND a.attnum = k.attnum
+                            ORDER BY k.ord
+                        ) AS foreign_columns,
+                        c.confdeltype
                     FROM pg_constraint c
                     JOIN pg_class t ON t.oid = c.conrelid
                     JOIN pg_namespace n ON n.oid = t.relnamespace
@@ -182,8 +207,40 @@ def main() -> int:
                 """)
                 constraint_rows = cursor.fetchall()
                 actual_constraints = {row[0] for row in constraint_rows}
-                invalid_constraints = sorted(name for name, valid, _ in constraint_rows if not valid)
-                constraint_definitions = {name: normalized_definition(definition) for name, _, definition in constraint_rows}
+                invalid_constraints = sorted(row[0] for row in constraint_rows if not row[2])
+                constraint_definitions = {row[0]: normalized_definition(row[3]) for row in constraint_rows}
+                # Compare key columns and FK targets/actions, not just generated names.
+                expected_key_contract = {
+                    "users_pkey": ("p", ["id"], None, None, None),
+                    "user_identities_pkey": ("p", ["id"], None, None, None),
+                    "jobs_pkey": ("p", ["id"], None, None, None),
+                    "incoming_events_pkey": ("p", ["platform", "event_key"], None, None, None),
+                    "listing_drafts_pkey": ("p", ["id"], None, None, None),
+                    "processed_listings_pkey": ("p", ["id"], None, None, None),
+                    "audit_log_pkey": ("p", ["id"], None, None, None),
+                    "schema_migrations_pkey": ("p", ["version"], None, None, None),
+                    "user_identities_user_id_fkey": ("f", ["user_id"], "users", ["id"], "c"),
+                    "jobs_user_id_fkey": ("f", ["user_id"], "users", ["id"], "n"),
+                    "listing_drafts_user_id_fkey": ("f", ["user_id"], "users", ["id"], "c"),
+                    "listing_drafts_job_id_fkey": ("f", ["job_id"], "jobs", ["id"], "n"),
+                    "processed_listings_first_job_id_fkey": ("f", ["first_job_id"], "jobs", ["id"], "n"),
+                    "audit_log_actor_user_id_fkey": ("f", ["actor_user_id"], "users", ["id"], "n"),
+                    "audit_log_target_user_id_fkey": ("f", ["target_user_id"], "users", ["id"], "n"),
+                    "user_identities_platform_platform_user_id_key": ("u", ["platform", "platform_user_id"], None, None, None),
+                    "user_identities_user_id_platform_key": ("u", ["user_id", "platform"], None, None, None),
+                    "processed_listings_source_listing_key_key": ("u", ["source", "listing_key"], None, None, None),
+                }
+                key_mismatches = []
+                for row in constraint_rows:
+                    name, kind, _, _, local, foreign_table, foreign, delete_action = row
+                    expected = expected_key_contract.get(name)
+                    if expected and (kind, list(local or []), foreign_table, list(foreign or []) if foreign is not None else None, delete_action if kind == "f" else None) != expected:
+                        key_mismatches.append(name)
+                missing_keys = sorted(set(expected_key_contract) - actual_constraints)
+                if missing_keys:
+                    problems.append(f"missing key constraints: {missing_keys}")
+                if key_mismatches:
+                    problems.append(f"key constraint signature mismatches: {sorted(key_mismatches)}")
                 missing_constraints = sorted(EXPECTED_CONSTRAINTS - actual_constraints)
                 definition_mismatches = sorted(
                     name for name, fragments in EXPECTED_CONSTRAINT_FRAGMENTS.items()
