@@ -1,3 +1,10 @@
+## 2026-11-20 — PR #108 latest CI green
+
+- Актуальный интеграционный HEAD перед этой записью: f2c9a81ef522cd2570c79425d7bd5732c43541df.
+- GitHub Actions run #966 завершился success; pytest и py_compile прошли на актуальном PR head.
+- Privacy regression test для Telegram webhook payload включён в прошедший pytest.
+- PR #108 остаётся Draft, mergeable=true; merge в main не выполнялся.
+
 ## 2026-11-20 — privacy regression test
 
 - Добавлен тест test_telegram_webhook_does_not_log_private_message_payload в tests/test_app_team_auth.py: проверяет отсутствие тела сообщения, update_id и sender ID в логах Telegram webhook.
