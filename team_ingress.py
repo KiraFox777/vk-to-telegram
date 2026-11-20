@@ -1,0 +1,100 @@
+"""Fail-closed authentication helpers for private team-bot ingress.
+
+The helpers are inert until TEAM_BOT_AUTH_ENABLED is explicitly enabled.
+They do not open a database connection at import time.
+"""
+from __future__ import annotations
+
+import os
+from typing import Any
+
+from database import is_database_configured
+from team_access import NotAuthorized, resolve_user
+
+
+def team_auth_enabled() -> bool:
+    return os.getenv("TEAM_BOT_AUTH_ENABLED", "false").strip().lower() in {
+        "1", "true", "yes", "on",
+    }
+
+
+def telegram_actor(update: dict[str, Any]) -> tuple[str, str] | None:
+    """Return (numeric sender ID, chat type) for a private message/callback only."""
+    callback = update.get("callback_query")
+    if isinstance(callback, dict):
+        sender = callback.get("from") or {}
+        message = callback.get("message") or {}
+        chat = message.get("chat") or {}
+    else:
+        message = update.get("message") or {}
+        sender = message.get("from") or {}
+        chat = message.get("chat") or {}
+
+    if not isinstance(sender, dict) or not isinstance(chat, dict):
+        return None
+    sender_id = str(sender.get("id") or "").strip()
+    chat_type = str(chat.get("type") or "").strip().lower()
+    if not sender_id.isdigit() or chat_type != "private":
+        return None
+    return sender_id, chat_type
+
+
+def authorize_platform_user(platform: str, platform_user_id: str | int):
+    """Resolve an active allowlisted user or raise; DB outages never grant access."""
+    if not is_database_configured():
+        raise RuntimeError(
+            "TEAM_BOT_AUTH_ENABLED requires DATABASE_URL; refusing unauthenticated access"
+        )
+    user = resolve_user(platform, platform_user_id)
+    if user is None:
+        raise NotAuthorized("This account is not authorized")
+    return user
+
+
+def authorize_telegram_update(update: dict[str, Any]):
+    """Authorize a Telegram private message or callback by sender ID."""
+    actor = telegram_actor(update)
+    if actor is None:
+        raise NotAuthorized("Only authorized private Telegram dialogs are allowed")
+    return authorize_platform_user("telegram", actor[0])
+
+
+
+def vk_private_actor(update: dict[str, Any]) -> str | None:
+    """Return the sender ID only for VK direct messages and their callbacks."""
+    if not isinstance(update, dict):
+        return None
+    event_type = update.get("type")
+    event_object = update.get("object") or {}
+    if not isinstance(event_object, dict):
+        return None
+
+    if event_type == "message_new":
+        message = event_object.get("message") or event_object
+        if not isinstance(message, dict):
+            return None
+        sender_id = message.get("from_id")
+        peer_id = message.get("peer_id")
+    elif event_type == "message_event":
+        sender_id = event_object.get("user_id")
+        peer_id = event_object.get("peer_id")
+    else:
+        return None
+
+    try:
+        sender = int(sender_id)
+        peer = int(peer_id)
+    except (TypeError, ValueError):
+        return None
+    # VK group chats use peer IDs in a separate high numeric range.
+    if sender <= 0 or peer != sender:
+        return None
+    return str(sender)
+
+
+def authorize_vk_update(update: dict[str, Any]):
+    """Authorize a VK private message or keyboard callback by numeric sender ID."""
+    actor_id = vk_private_actor(update)
+    if actor_id is None:
+        raise NotAuthorized("Only authorized private VK dialogs are allowed")
+    return authorize_platform_user("vk", actor_id)

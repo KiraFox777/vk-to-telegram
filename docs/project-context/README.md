@@ -1,10 +1,21 @@
+# Актуальная контрольная точка — 2026-11-20
+
+- Текущая интеграционная ветка: feature/postgres-foundation; актуальный HEAD проверять непосредственно в GitHub. Последний функциональный интеграционный commit PR #107: 9218c8f54baf09e0e340a3ceffc23072b0a61488.
+- Основная ветка main: HEAD 980e07fceb0a522202394a6719e122a40a41d4d5.
+- PR #107 слит только в feature. PR #35 открыт как Draft, GitHub сообщает mergeable=false; в main ничего не влито.
+- До слияния feature → main следовать [MAIN_INTEGRATION_READINESS_2026-11-20.md](MAIN_INTEGRATION_READINESS_2026-11-20.md). Сначала получить и разобрать конфликтный diff, затем проверить результирующее дерево и CI.
+- TEAM_BOT_AUTH_ENABLED и TEAM_BOT_QUEUE_ENABLED остаются выключенными. Нет разрешения на миграции, live API тесты, запуск Worker, Render deploy или production changes.
+- Для задач Avito/Cian VPN должен быть включён. Не использовать устаревшие инструкции об отключении VPN в исторических handoff.
+
 # Project Context — навигация для следующих сессий
 
-Дата актуализации: **2026-11-18**.
+Дата актуализации: **2026-11-20**.
+
+> **Сначала читать [PROJECT_STATUS_2026-11-19_CURRENT.md](PROJECT_STATUS_2026-11-19_CURRENT.md).** Это актуальная контрольная точка после merge PR #43 и #47, staging run #5 и успешного CI Python heartbeat. [PROJECT_STATUS_2026-11-19.md](PROJECT_STATUS_2026-11-19.md) и старые handoff ниже сохраняются как история.
 
 Эта папка — единая техническая документация проекта. Начинать с этого README, затем открывать тематические документы. При расхождении старых handoff и текущего состояния приоритет у актуального GitHub main, затем у текущего кода и свежих проверок.
 
-## Текущая контрольная точка
+## Историческая контрольная точка до 19.11.2026
 
 - Репозиторий: [KiraFox777/vk-to-telegram](https://github.com/KiraFox777/vk-to-telegram).
 - **Главная и авторитетная ветка: main.**
@@ -42,6 +53,7 @@
 | **Свежая диагностика Cian / ServicePipe, 14–17 ноября** | [CIAN_SERVICEPIPE_DIAGNOSTICS_2026-11-17.md](CIAN_SERVICEPIPE_DIAGNOSTICS_2026-11-17.md) |
 | Как устроена интеграция shared worker | [LOCAL_WORKER_INTEGRATION.md](LOCAL_WORKER_INTEGRATION.md) |
 | Render API, очередь и статусы | [QUEUE_WORKER.md](QUEUE_WORKER.md) |
+| **Безопасная Telegram-доставка, fallback и статус unknown (Tasks 010–013, PR #80)** | [TELEGRAM_DELIVERY_RELIABILITY.md](TELEGRAM_DELIVERY_RELIABILITY.md) |
 | Две независимые VK-панели | [VK_WORKFLOWS.md](VK_WORKFLOWS.md) |
 | Локальные Windows-пути, процессы и команды | [LOCAL_SETUP.md](LOCAL_SETUP.md) |
 | Ветки, PR, merge, локальная папка и Render | [GIT_STATE.md](GIT_STATE.md) |
@@ -49,7 +61,8 @@
 | История изменений | [CHANGELOG.md](CHANGELOG.md) |
 | **План внутреннего бота Telegram + VK, роли, БД и безопасная миграция** | [TEAM_BOT_EXPANSION_PLAN.md](TEAM_BOT_EXPANSION_PLAN.md) |
 | Предыдущий этап интеграции Avito/Cian | [SESSION_HANDOFF_2026-11-12.md](SESSION_HANDOFF_2026-11-12.md) |
-| **Последний этап: новая папка, desktop panel, EXE и GitHub push** | [SESSION_HANDOFF_2026-11-12_LOCAL_DESKTOP_MIGRATION.md](SESSION_HANDOFF_2026-11-12_LOCAL_DESKTOP_MIGRATION.md) |
+| **Последний этап: PR #61 merged, incoming-event hardening и следующий шаг** | [SESSION_HANDOFF_2026-11-19_PR61_MERGED.md](SESSION_HANDOFF_2026-11-19_PR61_MERGED.md) |
+| Предыдущий этап: новая папка, desktop panel, EXE и GitHub push | [SESSION_HANDOFF_2026-11-12_LOCAL_DESKTOP_MIGRATION.md](SESSION_HANDOFF_2026-11-12_LOCAL_DESKTOP_MIGRATION.md) |
 
 ## Что вошло в интеграцию PR #30
 
@@ -67,7 +80,7 @@
 
 ## Локальная структура и важные пути
 
-- Основной локальный каталог: D:\БОТ\GITgabClone\vk-to-telegram-main. Прежний каталог D:\БОТ\GITgabClone\vk-to-telegram оставлен резервной копией. После последних документационных commits локальный clone нужно fast-forward обновить с origin/main перед следующей работой.
+- Основной локальный каталог: D:\БОТ\GITgabClone\vk-to-telegram-main. Прежний каталог D:\БОТ\GITgabClone\vk-to-telegram оставлен как резервная копия. После последних документационных commits локальный clone нужно fast-forward обновить с origin/main перед следующей работой.
 - Виртуальное окружение: .venv\Scripts\python.exe.
 - Секреты и адреса локального worker: корневой .env (не публиковать).
 - Запуск worker: start_worker.bat; остановка: stop_worker.bat.
@@ -91,8 +104,8 @@
 - Не раскрывать .env, токены, секреты и персональные данные.
 - Не публиковать пост на стену VK без отдельного подтверждения пользователя.
 - Не запускать production worker, реальные внешние отправки и Render deploy без явного разрешения.
-- Перед реальным тестом Avito обязательно сказать: **«⚠️ Перед запуском теста Avito — ВЫРУБИ VPN!»** и дождаться подтверждения пользователя.
+- Перед реальным тестом Avito обязательно сказать: **VPN должен оставаться включённым во время работы с Avito/Cian.** и дождаться подтверждения пользователя.
 
 ## Важное замечание о старых документах
 
-Handoff от 6, 7 и 11 ноября описывают промежуточные локальные этапы. В них встречается утверждение, что worker-код ещё не опубликован в GitHub main. Это было верно на момент тех записей, но устарело после merge PR #30 11 ноября. Текущая контрольная точка — этот README и SESSION_HANDOFF_2026-11-12_LOCAL_DESKTOP_MIGRATION.md.
+Handoff от 6, 7 и 11 ноября описывают промежуточные локальные этапы. В них встречается утверждение, что worker-код ещё не опубликован в GitHub main. Это было верно на момент тех записей, но устарело после merge PR #30 11 ноября. Текущая контрольная точка — [PROJECT_STATUS_2026-11-19.md](PROJECT_STATUS_2026-11-19.md); старые handoff и этот исторический раздел использовать только как историю.

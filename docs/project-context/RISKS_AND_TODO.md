@@ -1,3 +1,29 @@
+# Актуальное дополнение — 2026-11-20: интеграция feature → main
+
+- PR #107 слит в feature/postgres-foundation; merge commit 9218c8f54baf09e0e340a3ceffc23072b0a61488; актуальный feature HEAD после документационных обновлений e536066f4d4b791707fe3c2fe0cb7079b6c5569e.
+- Сравнение main и feature: 235 commits ahead / 52 behind, 77 changed files, merge base fe2cdb9b8991ed04965bd6ccac73cd6db5ff27e2.
+- PR #35 остаётся Draft, mergeable=false. Это блокер для слияния: требуется конкретный conflict report и ручное разрешение конфликтов с сохранением поведения обеих веток.
+- Следующий приоритет — безопасный GitHub-only integration review и mock CI. Не менять main и не сливать PR #35 до отдельного подтверждения.
+- Не запускать staging workflows, миграции, Render deploy, live parsers/Chrome/Worker loop, реальные Telegram/VK API. TEAM_BOT_AUTH_ENABLED и TEAM_BOT_QUEUE_ENABLED выключены.
+- VPN для Avito/Cian должен оставаться включённым.
+- Подробный план: [MAIN_INTEGRATION_READINESS_2026-11-20.md](MAIN_INTEGRATION_READINESS_2026-11-20.md).
+
+---
+
+# Актуальное дополнение — 19.11.2026
+
+**Главная текущая задача — heartbeat/fencing входящих Telegram/VK событий**, а не E2E Avito/Cian. Перед следующей работой обязательно открыть [PROJECT_STATUS_2026-11-19.md](PROJECT_STATUS_2026-11-19.md): там указаны актуальные ветки, PR, staging schema и последовательность rollout.
+
+- PR #35 остаётся OPEN/DRAFT и не слит в main.
+- PR #39 и #40 слиты только в `feature/postgres-foundation`; это не означает, что PostgreSQL app code находится в main.
+- PR #37, #38 и #41 слиты в main; они касаются тестовых ожиданий и guarded GitHub Actions workflows.
+- Staging Aiven содержит миграцию 001; миграция 002 для incoming event claim tokens ещё не применялась.
+- Ветка `fix/incoming-event-heartbeat` содержит код heartbeat/token fencing, migration 002, unit/static tests и документацию. CI для PR #42 успешно завершился: 204 passed, 20 subtests passed; py_compile прошёл. Live staging tests для incoming_events ещё не выполнялись.
+- Не запускать migration 002, не включать feature flags, не деплоить и не запускать реальные парсеры до отдельных согласований.
+- До применения migration 002 новый `team_events.py` нельзя включать на окружении, где нет `incoming_events.claim_token`.
+
+---
+
 # Риски, известные ограничения и следующие шаги
 
 Дата актуализации: **2026-11-17**.
@@ -69,3 +95,41 @@
 - Не запускать два worker на одном Chrome profile.
 - Не менять Youla в рамках Avito/Cian задач.
 - Не делать production deploy без явного разрешения пользователя.
+
+## Актуальное дополнение — 19.11.2026, после PR #43
+
+- PR #43 слит в `feature/postgres-foundation` (commit `57c917173417a464c7edc0082c1246da743671af`).
+- Staging run #44417202569: 6/6 tests passed. Два incoming-event fencing теста проверяют SQL-предикаты на реальной staging schema с rollback; это не проверка Python thread timing.
+- Миграции 001 и 002 применены только к staging Aiven. Production DB, Render и production code не менялись.
+- Unit tests Python heartbeat loop и thread startup слиты через PR #47 в `feature/postgres-foundation` (commit `690d72cbd71dba3b1b54313e1f7d404d9d1dda5e`); CI run #44417830149: 208 passed, 20 subtests passed, py_compile success.
+- Тесты используют fake Thread и не проверяют реальное 60-секундное wall-clock timing. Следующий шаг — дополнительный review race conditions и проектирование интеграционной проверки длительного claim. Не запускать live handlers, парсеры, внешнюю доставку или deploy в рамках этих тестов.
+- Актуальная контрольная точка: [PROJECT_STATUS_2026-11-19_CURRENT.md](PROJECT_STATUS_2026-11-19_CURRENT.md).
+
+## Дополнение — 19.11.2026: heartbeat cleanup
+
+- Локальное состояние claim теперь очищается сразу, если renew подтверждает потерю владения или finish обновил 0 строк; ошибка старта daemon thread также очищает local state.
+- CI run #44418266239 успешен: 212 passed, 20 subtests passed; включает тест настоящего Python thread с mocked renew и ускоренным интервалом.
+- Ограничение: это не проверка PostgreSQL under load и не измерение реального 60-second cadence. Следующий этап — изолированный staging-only test длительной обработки/renew без реальных парсеров и внешней доставки.
+
+## Актуальное дополнение — staging Python heartbeat
+
+- PR #49 и #50 слиты в `feature/postgres-foundation`; CI feature branch после PR #50 успешен: 212 passed, 20 subtests passed, py_compile success.
+- Подготовлен `tests/staging_incoming_event_heartbeat.py`, который использует реальные Python event claim/heartbeat functions и staging PostgreSQL. Он создаёт уникальную строку и удаляет её в `finally`; если workflow будет принудительно прерван до cleanup, одна строка с UUID может остаться.
+- Staging test ещё не запускался. Следующий шаг: вручную dispatch `Staging PostgreSQL integration tests` на `test/staging-python-heartbeat` с точным confirmation `RUN_STAGING_POSTGRES_INTEGRATION_TESTS`, затем проверить jobs/logs и убедиться, что test завершился с 1 passed.
+- Production, Render, parsers и external messaging не включать.
+
+## Обновление — 19.11.2026: staging Python heartbeat подтверждён
+
+- Workflow #44418962564 успешно завершён: staging Aiven target guard и DB connection OK; базовые PostgreSQL tests 4/4, fencing SQL tests 2/2, реальный Python heartbeat PostgreSQL test 1/1 (6.71s).
+- Подтверждено обновление claim heartbeat реальным Python daemon thread против staging PostgreSQL, защита от stale takeover и успешное завершение.
+- Ограничение остаётся: короткий тестовый интервал, без длительного нагрузочного теста и без проверки live application rollout/60-second cadence под нагрузкой.
+- Следующий шаг: спланировать отдельный staging app integration test без парсеров и внешней доставки; production/Render/live messaging не включать.
+
+
+## Дополнение — staging Render preflight (19.11.2026)
+
+- Staging service `vk-to-telegram-test` read-only проверен: branch `feature/postgres-foundation`, Auto Deploy OFF, Free Oregon, Start Command прежний `gunicorn app:app --timeout 240`; live deploy пока на старом commit `8a7f9a7c734a31d4955f9a4907691acca8656430`.
+- Error logs на момент проверки пусты. HTTP readiness не подтверждена; health check path не настроен. Наличие/значение `DATABASE_URL` не проверялось, секреты не читались.
+- До staging deploy обязательно подтвердить, что `DATABASE_URL` в test service указывает только на Aiven staging `defaultdb`, что схема 001/002 актуальна, и что test service не содержит production credentials. Не запускать миграции из приложения: `database.py` явно не мигрирует автоматически.
+- Auto Deploy выключен, поэтому Git push сам по себе не обновляет сервис. Следующий deploy должен быть отдельным ручным deploy точного feature commit после review diff и отдельного подтверждения пользователя. Production service не трогать.
+- Не включать реальные webhook deliveries, парсеры или Telegram/VK отправку в smoke test; использовать только read-only readiness check либо отдельный безопасный тестовый путь с заглушенными внешними эффектами.

@@ -1,4 +1,5 @@
 ﻿import os
+import pytest
 from unittest.mock import patch
 
 os.environ["RENDER_SERVICE_URL"] = "http://127.0.0.1:5050"
@@ -118,3 +119,108 @@ def test_avito_listing_maps_deposit_and_prepayment_separately():
 
     assert result["deposit"] == "30000"
     assert result["prepayment"] == "15000"
+
+
+
+def test_team_queue_job_uses_shared_worker_completion_endpoint():
+    parsed = {"source": "avito", "title": "Team listing", "photos": []}
+    job = {
+        "id": "team-job-1",
+        "source_url": AVITO_URL,
+        "destination_platform": "vk",
+        "destination_peer_id": "123456",
+    }
+    with (
+        patch.object(worker, "TEAM_QUEUE_MODE", True),
+        patch.object(worker, "parse_avito_listing", return_value=parsed),
+        patch.object(worker, "post") as post_mock,
+    ):
+        worker.process_job(job)
+
+    post_mock.assert_called_once_with(
+        "/team-worker/complete/team-job-1",
+        {"result": parsed},
+        log_response=True,
+    )
+
+
+
+def test_team_queue_checks_lease_before_sending_result():
+    parsed = {"source": "avito", "title": "Lease guarded", "photos": []}
+    job = {
+        "id": "team-job-lease",
+        "source_url": AVITO_URL,
+        "destination_platform": "telegram",
+        "destination_peer_id": "123",
+    }
+    calls = []
+    class Guard:
+        def ensure_owned(self):
+            calls.append("ensure")
+        def stop(self):
+            calls.append("stop")
+    with (
+        patch.object(worker, "TEAM_QUEUE_MODE", True),
+        patch.object(worker, "parse_avito_listing", return_value=parsed),
+        patch.object(worker, "post", side_effect=lambda *a, **k: calls.append("post")),
+    ):
+        worker.process_job(job, lease_guard=Guard())
+
+    assert calls == ["ensure", "post"]
+
+
+def test_team_queue_does_not_send_if_lease_was_lost():
+    parsed = {"source": "avito", "title": "Lease lost", "photos": []}
+    job = {"id": "team-job-lost", "source_url": AVITO_URL}
+    class LostGuard:
+        def ensure_owned(self):
+            raise RuntimeError("lease lost")
+        def stop(self):
+            pass
+    with (
+        patch.object(worker, "TEAM_QUEUE_MODE", True),
+        patch.object(worker, "parse_avito_listing", return_value=parsed),
+        patch.object(worker, "post") as post_mock,
+    ):
+        with pytest.raises(RuntimeError, match="lease lost"):
+            worker.process_job(job, lease_guard=LostGuard())
+    post_mock.assert_not_called()
+
+
+
+def test_cian_manual_challenge_timeout_becomes_terminal_diagnostic_result():
+    error = worker.CianPageNotReadyError(
+        access="challenge",
+        reason="Cian challenge was not resolved within 300 seconds.",
+        url=CIAN_URL,
+        title="Проверка безопасности",
+    )
+    with (
+        patch.object(worker, "fetch_cian_page", side_effect=error),
+        patch.object(worker, "parse_cian_html") as parse_html,
+        patch.object(worker.requests, "get") as photo_request,
+    ):
+        result = worker.parse_cian_listing(CIAN_URL)
+
+    assert result["source"] == "cian"
+    assert result["diagnostic_only"] is True
+    assert result["access"] == "challenge"
+    assert result["reason"] == str(error)
+    assert result["url"] == CIAN_URL
+    assert result["photos"] == []
+    parse_html.assert_not_called()
+    photo_request.assert_not_called()
+
+
+def test_cian_missing_content_timeout_is_diagnostic_not_a_challenge():
+    error = worker.CianPageNotReadyError(
+        access="unavailable",
+        reason="Cian listing page did not become ready within 300 seconds.",
+        url=CIAN_URL,
+    )
+    with patch.object(worker, "fetch_cian_page", side_effect=error):
+        result = worker.parse_cian_listing(CIAN_URL)
+
+    assert result["diagnostic_only"] is True
+    assert result["access"] == "unavailable"
+    assert result["reason"] == str(error)

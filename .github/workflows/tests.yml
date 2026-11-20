@@ -24,5 +24,6 @@ jobs:
           pip install pytest
       - name: Run tests
         run: python -m pytest -q
-      - name: Compile worker modules
-        run: python -m py_compile app.py avito_queue.py avito_worker.py
+      - name: Compile application and database modules
+        if: always()
+        run: python -m py_compile app.py avito_queue.py avito_worker.py database.py team_access.py team_commands.py team_ingress.py team_vk_adapter.py team_jobs.py team_worker_api.py team_events.py listing_history.py

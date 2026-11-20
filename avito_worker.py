@@ -2,7 +2,9 @@ import base64
 import logging
 import os
 import sys
+import threading
 import time
+from uuid import uuid4
 from pathlib import Path
 from urllib.parse import urlparse
 
@@ -10,7 +12,7 @@ import requests
 from dotenv import load_dotenv
 
 from avito_parser import parse_avito
-from avito_parser_playwright import fetch_cian_page
+from avito_parser_playwright import CianPageNotReadyError, fetch_cian_page
 from cian_parser import crop_cian_photo, parse_cian_html
 from worker_config import resolve_render_url
 
@@ -28,6 +30,8 @@ except ValueError as exc:
 WORKER_SECRET = os.getenv("LOCAL_SERVER_SECRET", "").strip()
 POLL_SECONDS = max(1, int(os.getenv("AVITO_WORKER_POLL_SECONDS", "10")))
 MAX_PHOTOS = 10
+TEAM_QUEUE_MODE = os.getenv("TEAM_BOT_QUEUE_ENABLED", "false").strip().lower() in {"1", "true", "yes", "on"}
+WORKER_INSTANCE_ID = f"{os.getenv('TEAM_BOT_WORKER_ID', 'local-listing-worker').strip() or 'local-listing-worker'}-{uuid4().hex[:12]}"
 
 LOG_DIR = Path(__file__).resolve().parent / "logs"
 LOG_DIR.mkdir(parents=True, exist_ok=True)
@@ -58,7 +62,10 @@ def _is_avito_host(host):
 def post(path, payload=None, log_response=False):
     response = requests.post(
         f"{RENDER_URL}{path}",
-        headers={"X-Local-Secret": WORKER_SECRET},
+        headers={
+            "X-Local-Secret": WORKER_SECRET,
+            **({"X-Worker-ID": WORKER_INSTANCE_ID} if TEAM_QUEUE_MODE else {}),
+        },
         json=payload or {},
         timeout=180,
     )
@@ -72,18 +79,88 @@ def post(path, payload=None, log_response=False):
     if not isinstance(data, dict):
         raise RuntimeError(f"Render вернул неожиданный JSON для {path}")
     if data.get("status") == "unknown":
-        # Telegram may already have accepted the listing. Treat this as a
-        # terminal handoff result so the worker does not report it as a
-        # processing failure or attempt another delivery.
+        # Telegram may already have accepted the listing; do not fail/retry it.
         return data
     if data.get("status") != "ok":
         raise RuntimeError(data.get("message") or f"Render вернул ошибку для {path}")
     return data
 
 
+class _LeaseHeartbeat:
+    """Keep a PostgreSQL queue lease alive while a listing is being parsed."""
+
+    def __init__(self, job_id):
+        self.job_id = str(job_id)
+        interval = int(os.getenv("AVITO_WORKER_LEASE_RENEW_SECONDS", "60"))
+        self.interval = max(10, min(interval, 300))
+        self._stop = threading.Event()
+        self._lost = threading.Event()
+        self._thread = threading.Thread(
+            target=self._run,
+            name=f"job-lease-{self.job_id}",
+            daemon=True,
+        )
+
+    def start(self):
+        self._thread.start()
+
+    def _run(self):
+        while not self._stop.wait(self.interval):
+            try:
+                post(f"/team-worker/renew/{self.job_id}")
+            except Exception:
+                self._lost.set()
+                transfer_logger.exception(
+                    "JOB_LEASE_RENEW_FAILED id=%s; result delivery will be stopped",
+                    self.job_id,
+                )
+                return
+
+    def ensure_owned(self):
+        if self._lost.is_set():
+            raise RuntimeError(
+                f"Worker lease for job {self.job_id} was lost; refusing result delivery"
+            )
+
+    def stop(self):
+        self._stop.set()
+        if self._thread.is_alive():
+            self._thread.join(timeout=2)
+
+
 def parse_cian_listing(url):
     """Открывает Циан в локальном Chrome, разбирает HTML и переносит фото."""
-    html, page_title, final_url, status_code, content_type = fetch_cian_page(url)
+    try:
+        html, page_title, final_url, status_code, content_type = fetch_cian_page(url)
+    except CianPageNotReadyError as exc:
+        # A manual challenge timeout is a terminal diagnostic outcome, not a
+        # transient parser failure. Deliver the warning instead of re-claiming
+        # the same URL and opening another challenge tab automatically.
+        return {
+            "source": "cian",
+            "title": "",
+            "price": "",
+            "description": "",
+            "address": "",
+            "district": "",
+            "latitude": "",
+            "longitude": "",
+            "url": exc.url or url,
+            "photos": [],
+            "characteristics": [],
+            "rooms": "",
+            "area": "",
+            "deposit": "",
+            "prepayment": "",
+            "utilities": "",
+            "floor": "",
+            "total_floors": "",
+            "phone": "",
+            "access": exc.access,
+            "reason": exc.reason,
+            "diagnostic_only": True,
+        }
+
     listing = parse_cian_html(
         html=html,
         url=final_url,
@@ -207,9 +284,9 @@ def parse_avito_listing(url):
     }
 
 
-def process_job(job):
+def process_job(job, lease_guard=None):
     job_id = job["id"]
-    job_url = job["url"]
+    job_url = job.get("source_url") or job["url"]
     host = _host(job_url)
 
     print(f"[Avito Worker] ЗАДАЧА ПОЛУЧЕНА: id={job_id} host={host} url={job_url}", flush=True)
@@ -235,7 +312,7 @@ def process_job(job):
         len(result.get("photos") or []),
         result.get("diagnostic_only", False),
     )
-    complete_path = f"/worker/complete/{job_id}"
+    complete_path = f"/team-worker/complete/{job_id}" if TEAM_QUEUE_MODE else f"/worker/complete/{job_id}"
     print(
         f"[Avito Worker] ОТПРАВКА НА RENDER: POST {complete_path} "
         f"(фото={len(result.get('photos') or [])})",
@@ -246,8 +323,12 @@ def process_job(job):
         job_id,
         len(result.get("photos") or []),
     )
+    if lease_guard is not None:
+        lease_guard.ensure_owned()
+    # Keep the heartbeat alive while Render delivers the result. The lease
+    # remains renewable in both processing and sending states.
     completion = post(complete_path, {"result": result}, log_response=True)
-    if completion.get("status") == "unknown":
+    if isinstance(completion, dict) and completion.get("status") == "unknown":
         transfer_logger.warning(
             "RENDER_DELIVERY_OUTCOME_UNKNOWN id=%s; automatic resend suppressed",
             job_id,
@@ -258,7 +339,6 @@ def process_job(job):
             flush=True,
         )
         return
-
     transfer_logger.info("RENDER_COMPLETE_CONFIRMED id=%s", job_id)
     print(f"[Avito Worker] RENDER ПОДТВЕРДИЛ ПРИЁМ: id={job_id}", flush=True)
 
@@ -269,26 +349,36 @@ def main():
 
     print(f"Local listing worker started. Render: {RENDER_URL}")
     print(f"Polling interval: {POLL_SECONDS}s")
+    print(f"Queue mode: {'PostgreSQL team queue' if TEAM_QUEUE_MODE else 'legacy in-memory queue'}")
 
     while True:
         try:
-            data = post("/worker/claim")
+            claim_path = "/team-worker/claim" if TEAM_QUEUE_MODE else "/worker/claim"
+            data = post(claim_path)
             job = data.get("job")
             if not job:
                 time.sleep(POLL_SECONDS)
                 continue
 
+            heartbeat = _LeaseHeartbeat(job["id"]) if TEAM_QUEUE_MODE else None
+            if heartbeat is not None:
+                heartbeat.start()
             try:
-                process_job(job)
+                process_job(job, lease_guard=heartbeat)
             except Exception as exc:
+                if heartbeat is not None:
+                    heartbeat.stop()
                 transfer_logger.exception("JOB_FAILED id=%s url=%s", job.get("id"), job.get("url"))
                 try:
                     post(
-                        f"/worker/fail/{job['id']}",
+                        f"/team-worker/fail/{job['id']}" if TEAM_QUEUE_MODE else f"/worker/fail/{job['id']}",
                         {"error": str(exc)},
                     )
                 except Exception:
                     transfer_logger.exception("JOB_FAIL_REPORT_FAILED id=%s", job.get("id"))
+            finally:
+                if heartbeat is not None:
+                    heartbeat.stop()
 
         except Exception:
             transfer_logger.exception("RENDER_CONNECTION_ERROR")

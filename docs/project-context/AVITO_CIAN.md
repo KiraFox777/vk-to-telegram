@@ -1,6 +1,6 @@
 # Avito и Cian: парсинг, Chrome, Playwright, фотографии
 
-Дата актуализации: **2026-11-17**. Описан код GitHub main после PR #30.
+Дата актуализации: **2026-11-19**. Описан код GitHub main после PR #30.
 
 ## Общий путь
 
@@ -42,7 +42,7 @@ Worker нормализует source=cian, total_floors из floors, финан�
 
 ## Chrome / Playwright
 
-Текущая конфигурация browser loader:
+Текущая конфигурация Avito browser loader:
 - Chrome executable: C:\Program Files\Google\Chrome\Application\chrome.exe;
 - Avito persistent profile: D:\БОТ\AvitoParserProfile;
 - headless=False, видимое окно Chrome;
@@ -50,11 +50,15 @@ Worker нормализует source=cian, total_floors из floors, финан�
 - navigation wait_until=domcontentloaded;
 - начальный navigation timeout 100000 ms;
 - ожидание страницы/CAPTCHA до 300 секунд;
-- профили Avito и Cian не следует считать общими: для Cian предусмотрен отдельный `D:\БОТ\CianParserProfile`; не запускать два процесса Chrome с одним и тем же профилем.
+- Для Cian отдельный Chrome должен быть подготовлен отдельно; `fetch_cian_page()` не запускает Chrome и не выбирает его профиль.
 
-Cian использует fetch_cian_page(url, timeout_seconds=300). Loader проверяет наличие h1 и содержимого body, а также признаки CAPTCHA/challenge. HTTP 200 сам по себе не доказывает, что загружена карточка объявления.
+Cian использует `fetch_cian_page(url, timeout_seconds=300)` и подключается к уже запущенному Chrome через CDP `http://127.0.0.1:9223`. Launcher добавлен в `feature/postgres-foundation` через интеграцию PR #95. Loader проверяет содержимое карточки и признаки CAPTCHA/challenge; HTTP 200 сам по себе не доказывает, что загружена карточка объявления. Если challenge не разрешён до timeout, вкладка остаётся открытой для ручного вмешательства.
+
+Challenge handling — **только ручной**: пользователь проходит проверку в видимом Chrome. Loader не использует solver, автоматически не получает и не внедряет challenge cookies, не подменяет fingerprint и не маскирует автоматизацию.
 
 Avito loader ожидает заголовок страницы объявления и признаки готовности. HTML и screenshot сохраняются для диагностики.
+
+Для запуска отдельного видимого Cian Chrome используйте `start_cian_chrome.bat`. Он задаёт профиль `D:\БОТ\CianParserProfile` и CDP `127.0.0.1:9223`; Avito продолжает использовать `D:\БОТ\AvitoParserProfile`. Перед запуском нужно штатно закрыть Chrome, если он уже использует Cian profile. Наличие launcher в репозитории не подтверждает, что браузер запущен или endpoint доступен.
 
 ## CAPTCHA и профиль
 
@@ -86,7 +90,7 @@ Cian проверен после deploy на двух реальных объя�
 
 Второй listing title содержал «студия», но поле комнат было выведено как «1-комнатная квартира». Это наблюдение для отдельной проверки нормализации комнат, не доказательство, на каком слое возникает преобразование.
 
-Следующий тест — Avito. Перед ним пользователь должен выключить VPN; тест запускать только после явного подтверждения.
+Следующий тест — Avito. VPN должен оставаться включённым; любые реальные проверки запускать только после отдельного явного подтверждения.
 
 
 ## Диагностика Cian / ServicePipe — 2026-11-14—2026-11-17
@@ -102,3 +106,59 @@ Cian проверен после deploy на двух реальных объя�
 - Пользователь подтвердил, что Avito в итоге работает; прежняя тревога по Avito была ложной. Не считать Avito-парсер сломанным.
 
 Эти наблюдения не означают, что исходники изменены, CDP настроен, solver запущен или Render обновлён.
+
+
+## Cian Tasks 006–009 — состояние на 2026-11-19
+
+- Task 006 интегрирован в `feature/postgres-foundation` через PR #95: Cian challenge обрабатывается вручную; Cian-specific solver, cookie injection и fingerprint masking удалены. Автоматическое прохождение CAPTCHA не используется.
+- Task 008 интегрирован через PR #95: `start_cian_chrome.bat` запускает видимый Chrome с отдельным профилем `D:\БОТ\CianParserProfile` и CDP, ограниченным `127.0.0.1:9223`. Профиль Avito остаётся отдельным.
+- Task 009: целевые тесты `tests/test_cian_chrome_launcher.py` и `tests/test_cian_page_ready.py` — **7 passed**; `py_compile avito_parser_playwright.py` — успешно.
+- Локальная проверка процессов Chrome завершилась отказом Windows в доступе к CIM/tasklist; безопасно подтвердить, свободен ли профиль, не удалось. Поэтому Chrome не запускался, launcher не исполнялся, listener 9223 и `/json/version` не проверялись.
+- В `fetch_cian_page()` Playwright подключается к уже запущенному Chrome по CDP, создаёт отдельную страницу и закрывает её в обычном `finally`; при challenge/неготовой карточке выставляется `keep_page=True`. Сохранение Chrome и ручных вкладок после завершения Playwright client не доказано локальным экспериментом.
+
+**Текущий вывод:** код, launcher и mock/static tests перенесены в feature branch, но browser lifecycle runtime verification остаётся открытой задачей. Не считать Task 009 подтверждением работающего CDP listener или безопасного detach.
+
+
+## Cian launcher — Windows runtime verification (2026-11-19)
+
+После PR #99 (`fix: make Cian Chrome launcher Unicode-safe`, merge commit `e200026567f2d865123ca739eedf97f4f10481cf`) выполнена отдельная проверка BAT на Windows:
+
+- Для проверки получена точная версия `start_cian_chrome.bat` из `feature/postgres-foundation` (blob `48381eb815feaee6de6d31947c220e95127871a8`) и сохранена под отдельным именем `start_cian_chrome_pr99_test.bat`; локальные защищённые файлы не перезаписывались.
+- Статические проверки тестового файла: ASCII-only, Unicode path construction, loopback CDP и порт 9223 — все пройдены.
+- После штатного закрытия ранее работавшего Chrome launcher был запущен. `GET http://127.0.0.1:9223/json/version` вернул Browser `Chrome/157.0.8103.39`, Protocol-Version `1.3`.
+- Это подтверждает запуск Chrome launcher-ом и доступность CDP endpoint на loopback в данном Windows окружении.
+
+Ограничения результата:
+- Это не тест Cian Worker, `fetch_cian_page()`, реальной карточки объявления, challenge flow или доставки результата.
+- Это не заменяет Task 014: Playwright detach runtime проверялся отдельно и подтвердил сохранение Chrome/ручной вкладки в конкретном эксперименте, но не весь путь парсера.
+- Реальные объявления не обрабатывались; Worker и внешние Telegram/VK API не запускались.
+- После успешной проверки Chrome оставлен работающим. Не запускать второй Chrome с тем же профилем; перед следующим запуском штатно закрыть его.
+
+
+## Diagnostic-only results in the team queue
+
+Cian parser results with `diagnostic_only=true` are not treated as successfully parsed listings. The PostgreSQL team-worker API sends a warning containing the failure reason, access state and source URL through the user's original Telegram/VK destination. If that warning is confirmed delivered, the queue job completes, but the URL is not added to successful listing history. If delivery is ambiguous, the job remains `unknown` and is not automatically resent.
+
+This path is covered by mock-only tests in PR #101. It does not verify a live Cian challenge, browser session, real Worker or external message delivery.
+
+
+## Cian manual challenge timeout handling (PR #104)
+
+The Cian loader raises the typed `CianPageNotReadyError` only when its explicit page-readiness wait expires. It carries an access classification, reason and URL:
+
+- Active challenge markers at timeout produce `access=challenge`.
+- No challenge markers and no recognized listing content produce `access=unavailable`.
+- `parse_cian_listing()` converts this typed readiness timeout into `diagnostic_only=true`; the Worker sends it through the existing completion route. After confirmed warning delivery the job completes without successful listing history. Ambiguous delivery remains `unknown` and is not resent automatically.
+- Other browser/network/parser exceptions are not converted by this handler and retain the existing Worker failure/retry behavior.
+- The timed-out Cian page is still retained for manual inspection/resolution; this change does not close or relaunch Chrome.
+
+PR #104 CI passed (Python tests and compile). Mock tests cover challenge classification, non-challenge missing content and Worker conversion. No live browser, listing, queue, DB or external messaging was exercised. Queue/auth flags remain disabled.
+
+
+## Cian CDP detach runtime verification — Task 014 (2026-11-19)
+
+- В контролируемом Windows-эксперименте `playwright.stop()` после `chromium.connect_over_cdp()` не завершил Chrome PID `24320`, не закрыл исходную ручную вкладку `about:blank` и не отключил CDP endpoint `127.0.0.1:9223`.
+- Скрипт закрыл только созданную им тестовую вкладку; `browser.close()` и `context.close()` не вызывались. Chrome оставили работающим.
+- Это подтверждает только проверенный сценарий detach для использованной версии Chrome/Playwright. Это не Worker E2E, не тест реальной карточки Cian и не подтверждение всей цепочки парсинга.
+- В отчёте Task 014 также записана неудачная первоначальная попытка запуска BAT и временный локальный workaround. При этом отдельная проверка PR #99 ранее подтвердила запуск точного репозиторного launcher. Перед изменением BAT необходимо сверить фактически использованный в Task 014 blob/версию; не считать отчёт доказательством дефекта текущего PR #99 launcher.
+- Подробности и ограничения: [Task 014 report](../agent-tasks/reports/014-cian-cdp-detach-runtime-verification.md). Задание и отчёт перенесены отдельной интеграционной веткой.
