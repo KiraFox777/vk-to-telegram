@@ -1,3 +1,13 @@
+## 2026-11-20 — integration PR #108 подготовлен
+
+- Создана отдельная ветка integration/main-preserving-20261120 от main SHA 980e07fceb0a522202394a6719e122a40a41d4d5.
+- Создан merge commit 840168c287cde08fa5c2e1d97d68c48e0bfaf38c с двумя родителями: main и feature/postgres-foundation SHA 316a553d747f09303c41ae629248246b4918ce9b.
+- Уникальный main-only staging bootstrap workflow сохранён в объединённом дереве; другие main-only задачи доставки/тесты проверены как представленные более новыми реализациями feature.
+- В app.py удалён дублирующий _is_youla_host и прекращено логирование полного Telegram webhook payload; оставлены только безопасные метаданные события.
+- Открыт Draft PR #108. GitHub сообщает mergeable=true; 66 файлов, 9,328 additions, 283 deletions.
+- GitHub Actions #952 прошёл: pytest и py_compile успешны. Это mock/unit CI, не live staging/DB/API verification.
+- main не менялась. Нет миграций, deploy, staging workflow dispatch, live parsers, Chrome, Worker loop, Telegram/VK API calls. Queue/auth flags выключены.
+
 ## 2026-11-20 — повторная сверка после документационных обновлений
 
 - Последняя проверка GitHub compare перед этим документальным commit: main 980e07fceb0a522202394a6719e122a40a41d4d5; feature 1dac9dfb48714462921092c90886767e733e2f04; общий base fe2cdb9b8991ed04965bd6ccac73cd6db5ff27e2.
