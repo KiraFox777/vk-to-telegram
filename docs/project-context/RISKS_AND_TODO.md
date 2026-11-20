@@ -1,7 +1,7 @@
 ## 2026-11-20 — PR #112: строгий read-only аудит схемы staging (подготовлен, не запущен)
 
-- PR #112 открыт Draft: [ссылка](https://github.com/KiraFox777/vk-to-telegram/pull/112), HEAD `7a51573ad6c9be7989ab05b5ced19cafa6ff64c8`, base main `f15e306eef8a7e2cc401771e4ea62934df5d6424`.
-- CI #1039 / run [#44648058966](https://github.com/KiraFox777/vk-to-telegram/actions/runs/44648058966) passed: tests + compile на точном HEAD.
+- PR #112 открыт Draft: [ссылка](https://github.com/KiraFox777/vk-to-telegram/pull/112), HEAD `a716cb83c331b5ced2a0e72ad47540a45fec6857`, base main `f15e306eef8a7e2cc401771e4ea62934df5d6424`.
+- CI #1039 / run [#44648051829](https://github.com/KiraFox777/vk-to-telegram/actions/runs/44648051829) passed: tests + compile на точном HEAD.
 - Новый workflow запускается только вручную из main с точным confirmation input; подключается только к проверенному staging Aiven endpoint и выполняет READ ONLY transaction. Миграции и DDL/DML отсутствуют.
 - Проверяются public tables/columns/types/nullability, key constraint signatures, FK targets/delete actions, required CHECK constraints, indexes/health и migration ledger/checksums; отсутствующие/лишние объекты и дрейф завершают workflow ошибкой.
 - Известное ограничение: CHECK и index definitions сравниваются по нормализованным семантическим фрагментам, не через полный SQL AST; полная Boolean equivalence не доказывается.
