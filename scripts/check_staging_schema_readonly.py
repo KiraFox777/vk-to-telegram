@@ -7,6 +7,13 @@ from __future__ import annotations
 
 import hashlib
 import sys
+from pathlib import Path
+
+# Running this file directly sets sys.path[0] to scripts/, not the repository
+# root. Add the root explicitly so the shared database module is importable.
+REPOSITORY_ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(REPOSITORY_ROOT))
+
 import database
 
 
