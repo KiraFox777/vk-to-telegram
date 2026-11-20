@@ -1,3 +1,16 @@
+## Дополнение — staging Aiven integration после PR #110 (2026-11-20)
+
+- После PR #110 проверен текущий `main` HEAD: `63e9e8bff509c853ed9226d4dda9875295dea40b`.
+- Staging workflow run [#44645933286](https://github.com/KiraFox777/vk-to-telegram/actions/runs/44645933286) завершился успешно: `integration` и `dispatch_diagnostics` jobs — success.
+- Разрешённый staging Aiven target guard прошёл; `python database.py check` подтвердил соединение.
+- Четыре набора integration tests: `tests/staging_postgres_integration.py` — 4 passed; `tests/staging_incoming_event_fencing.py` — 3 passed; `tests/staging_incoming_event_heartbeat.py` — 1 passed; `tests/staging_app_event_integration.py` — 2 passed. Итого 10 passed.
+- Тесты использовали transaction rollback либо явную очистку уникальной heartbeat-записи. Workflow не запускал migrations. В webhook integration внешние parser/Telegram/VK эффекты stubbed.
+- Это подтверждает staging PostgreSQL persistence/queue/event/webhook integration для текущего `main`; не подтверждает production, live Telegram/VK delivery, парсеры, Chrome, Worker loop или Render deployment.
+- Queue/auth feature flags остаются выключенными. Публичный VK wall-post dedup риск не устранён.
+- Подробности и ограничения: [STAGING_AIVEN_INTEGRATION_2026-11-20.md](STAGING_AIVEN_INTEGRATION_2026-11-20.md).
+
+---
+
 # Итоги интеграции в main — 2026-11-20
 
 ## Текущий источник истины

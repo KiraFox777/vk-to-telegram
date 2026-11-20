@@ -1,3 +1,12 @@
+## 2026-11-20 — staging Aiven integration passed on main
+
+- Проверен `main` HEAD `63e9e8bff509c853ed9226d4dda9875295dea40b` после PR #110.
+- Staging workflow [#44645933286](https://github.com/KiraFox777/vk-to-telegram/actions/runs/44645933286): оба jobs success, target guard и PostgreSQL connectivity успешны.
+- PostgreSQL integration tests: **10 passed** — 4 job lifecycle, 3 incoming-event fencing, 1 Python heartbeat, 2 Flask webhook integration.
+- Webhook tests использовали заглушки внешних эффектов; тесты выполнялись с rollback или явной очисткой. Миграции, production DB, Render, реальные парсеры, Chrome, Worker loop и внешние Telegram/VK отправки не запускались.
+- `TEAM_BOT_QUEUE_ENABLED` и `TEAM_BOT_AUTH_ENABLED` остаются выключенными.
+- Подробный отчёт: [STAGING_AIVEN_INTEGRATION_2026-11-20.md](STAGING_AIVEN_INTEGRATION_2026-11-20.md).
+
 ## 2026-11-20 — PR #108 merged into main
 
 - PR #108 успешно слит в `main` методом Merge commit.
