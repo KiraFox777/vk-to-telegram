@@ -5,7 +5,9 @@ They do not open a database connection at import time.
 """
 from __future__ import annotations
 
+import hmac
 import os
+import re
 from typing import Any
 
 from database import is_database_configured
@@ -16,6 +18,20 @@ def team_auth_enabled() -> bool:
     return os.getenv("TEAM_BOT_AUTH_ENABLED", "false").strip().lower() in {
         "1", "true", "yes", "on",
     }
+
+
+def telegram_webhook_secret_configured() -> bool:
+    """Return whether TELEGRAM_WEBHOOK_SECRET is a valid Telegram webhook secret."""
+    expected = os.getenv("TELEGRAM_WEBHOOK_SECRET", "")
+    return bool(re.fullmatch(r"[A-Za-z0-9_-]{1,256}", expected))
+
+
+def verify_telegram_webhook_secret(supplied: str | None) -> bool:
+    """Verify Telegram's webhook secret header without exposing the expected value."""
+    expected = os.getenv("TELEGRAM_WEBHOOK_SECRET", "")
+    if not telegram_webhook_secret_configured() or not isinstance(supplied, str):
+        return False
+    return hmac.compare_digest(expected, supplied)
 
 
 def telegram_actor(update: dict[str, Any]) -> tuple[str, str] | None:
