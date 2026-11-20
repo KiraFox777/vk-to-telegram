@@ -1,3 +1,14 @@
+## 2026-11-20 — rollout blocker: Telegram webhook origin authentication
+
+- **BLOCKER:** Before the webhook-secret guard, `/telegram` trusted the sender ID from request JSON and did not verify Telegram's `X-Telegram-Bot-Api-Secret-Token`. This could allow forged updates to impersonate an allowlisted Telegram account if the public endpoint is reachable.
+- Fix prepared on branch `fix/telegram-webhook-secret-guard-20261120`: validate `TELEGRAM_WEBHOOK_SECRET` (Telegram's 1–256 character allowlist), constant-time header comparison, reject missing/wrong header, and fail closed if team auth/queue is enabled without a valid configured secret. Tests added. Do not enable flags until PR CI passes, the fix is merged, and Telegram's `setWebhook.secret_token` is configured to match the Render secret.
+- When no webhook secret is configured and both team flags are off, legacy behavior remains unchanged. If the secret is configured, all Telegram webhook requests must carry it.
+- No secret value is stored in source or docs. No Telegram API call, Render config change, deploy, staging DB write, migration, parser, Chrome or Worker loop was performed.
+- Official reference: https://core.telegram.org/bots/api#setwebhook
+- Full review and rollout gates: [TEAM_BOT_STAGING_READINESS_REVIEW_2026-11-20.md](TEAM_BOT_STAGING_READINESS_REVIEW_2026-11-20.md).
+
+---
+
 ## 2026-11-20 — актуальный результат строгого read-only аудита staging Aiven
 
 - Строгий аудит [workflow run #44650719051](https://github.com/KiraFox777/vk-to-telegram/actions/runs/44650719051) прошёл на `main` SHA `a93c4c6de166a20ef6263e92941a2673a256922d`; target guard и подключение к staging Aiven `defaultdb` успешны, транзакция `READ ONLY`.
