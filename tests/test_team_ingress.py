@@ -153,4 +153,5 @@ def test_telegram_webhook_secret_accepts_valid_telegram_secret(monkeypatch):
     assert team_ingress.telegram_webhook_secret_configured() is True
     assert team_ingress.verify_telegram_webhook_secret(secret) is True
     assert team_ingress.verify_telegram_webhook_secret("wrong-secret") is False
+    assert team_ingress.verify_telegram_webhook_secret("wrong-secret-é") is False
     assert team_ingress.verify_telegram_webhook_secret(None) is False
