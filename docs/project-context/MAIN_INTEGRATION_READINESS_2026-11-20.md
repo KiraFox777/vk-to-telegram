@@ -13,8 +13,8 @@ PR #108: https://github.com/KiraFox777/vk-to-telegram/pull/108
 - открыт как Draft, base main, head integration/main-preserving-20261120;
 - GitHub сообщает mergeable=true;
 - 243 commits, 66 changed files, 9,328 additions, 283 deletions;
-- GitHub Actions run #952 завершился success: pytest и py_compile прошли на первом кодовом интеграционном commit.
-- После дополнительного privacy regression test в tests/test_app_team_auth.py запущен новый CI; его результат нужно проверить перед merge.
+- GitHub Actions run #966 завершился success на актуальном HEAD f2c9a81ef522cd2570c79425d7bd5732c43541df: pytest и py_compile прошли. Включает privacy regression test в tests/test_app_team_auth.py.
+- Дополнительные CI runs #960–#965 на промежуточных кодовых и документационных commits также завершились success.
 - CI run: https://github.com/KiraFox777/vk-to-telegram/actions/runs/44642614768
 
 PR #35 остаётся открытым Draft с head feature/postgres-foundation и mergeable=false. Он больше не является рекомендуемой интеграционной веткой; PR #108 — проверяемый кандидат, потому что его ветка содержит merge commit с обоими родителями и GitHub сообщает mergeable=true. PR #35 пока не закрывался.
@@ -55,7 +55,7 @@ PR #35 остаётся открытым Draft с head feature/postgres-foundati
 
 ## Оставшиеся риски и ограничения
 
-1. Успешный CI #952 подтверждает unit/mock тесты и compile, но не подтверждает живую PostgreSQL/Aiven интеграцию, миграции, реальные Telegram/VK private dialogs, Render deploy или работу локального Chrome/Worker.
+1. Успешный CI #966 подтверждает unit/mock тесты и compile, но не подтверждает живую PostgreSQL/Aiven интеграцию, миграции, реальные Telegram/VK private dialogs, Render deploy или работу локального Chrome/Worker.
 2. TEAM_BOT_AUTH_ENABLED и TEAM_BOT_QUEUE_ENABLED должны оставаться выключенными до отдельного staging verification и отдельного согласия.
 3. Миграции 001/002 не запускались в рамках интеграции.
 4. Не гарантируется exactly-once для legacy in-memory public VK wall flow.
