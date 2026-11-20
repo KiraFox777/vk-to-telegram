@@ -1,3 +1,8 @@
+## 2026-11-20 — privacy regression test
+
+- Добавлен тест test_telegram_webhook_does_not_log_private_message_payload в tests/test_app_team_auth.py: проверяет отсутствие тела сообщения, update_id и sender ID в логах Telegram webhook.
+- Новый CI запущен для актуального HEAD; результат будет зафиксирован после завершения.
+
 ## 2026-11-20 — integration PR #108 подготовлен
 
 - Создана отдельная ветка integration/main-preserving-20261120 от main SHA 980e07fceb0a522202394a6719e122a40a41d4d5.
