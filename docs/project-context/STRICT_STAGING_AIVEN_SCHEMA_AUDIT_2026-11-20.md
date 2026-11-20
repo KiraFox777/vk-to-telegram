@@ -2,7 +2,7 @@
 
 ## Final status
 
-<badge>PASS</badge> The strict schema contract audit completed successfully against the real staging Aiven PostgreSQL database.
+**PASS.** The strict schema contract audit completed successfully against the real staging Aiven PostgreSQL database.
 
 - Workflow run: [#44650719051](https://github.com/KiraFox777/vk-to-telegram/actions/runs/44650719051) — success.
 - Workflow: `Strict read-only staging Aiven schema audit`, manual `workflow_dispatch`.
@@ -17,7 +17,7 @@
 | Area | Result |
 |---|---:|
 | Tables inspected | 8: users, user_identities, jobs, incoming_events, listing_drafts, processed_listings, audit_log, schema_migrations |
-| Columns inspected | 6 + 5 + 19 + 7 + 8 + 6 + 6 + 3 = 60 |
+| Columns inspected | 60 across the 8 tables |
 | Constraints found | 68 |
 | Required missing constraints | 0 |
 | Constraint definition mismatches | 0 |
