@@ -32,7 +32,9 @@ Telegram's official Bot API supports `setWebhook.secret_token`; when set, Telegr
 - Preserve legacy behavior when both team flags are off and no webhook secret is configured.
 - Add unit and route regression tests for invalid configuration, wrong/missing header, and fail-closed team mode.
 
-The code and tests are being validated in the PR opened from this branch. Do not enable either feature flag until this change is merged and the webhook secret is configured in the target Render environment and in Telegram's `setWebhook` request. Never store the secret in Git or project documents.
+PR [#115](https://github.com/KiraFox777/vk-to-telegram/pull/115) is open for review. Final tested PR HEAD: `64ef400fdf98618a762b9d6e33467476e9d983b2`. CI [run #44652937881](https://github.com/KiraFox777/vk-to-telegram/actions/runs/44652937881) passed: 291 tests + 20 subtests, and py_compile. Earlier CI attempts exposed a missing route-test fixture and then a missing `pytest` import; both were corrected before the successful run. No merge has been performed.
+
+Do not enable either feature flag until this change is merged and the webhook secret is configured in a dedicated staging environment and in Telegram's `setWebhook` request. Never store the secret in Git or project documents.
 
 ## Remaining rollout gates
 
