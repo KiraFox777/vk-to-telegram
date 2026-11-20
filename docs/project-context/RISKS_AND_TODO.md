@@ -1,3 +1,17 @@
+# Актуальное дополнение — 2026-11-20: интеграционная ветка PR #108
+
+- Подготовлена integration/main-preserving-20261120 от main SHA 980e07fceb0a522202394a6719e122a40a41d4d5.
+- Merge commit имеет двух родителей: main и feature/postgres-foundation. Уникальный main-only staging bootstrap workflow сохранён.
+- Draft PR #108: mergeable=true; CI #952 success (pytest + py_compile). Это не live staging, DB, API или production verification.
+- PR #35 остаётся Draft/mergeable=false и не является кандидатом на merge.
+- В app.py удалено логирование полного Telegram webhook JSON и устранён дублирующий helper _is_youla_host.
+- Следующий этап — review PR #108; main не менять и не сливать без отдельного подтверждения.
+- Миграции, staging workflow dispatch, Render deploy, live parsers/Chrome/Worker loop и реальные Telegram/VK API не запускались. TEAM_BOT_AUTH_ENABLED и TEAM_BOT_QUEUE_ENABLED выключены.
+- VPN для Avito/Cian должен оставаться включённым.
+- Подробный отчёт: [MAIN_INTEGRATION_READINESS_2026-11-20.md](MAIN_INTEGRATION_READINESS_2026-11-20.md).
+
+---
+
 # Актуальное дополнение — 2026-11-20: интеграция feature → main
 
 - PR #107 слит в feature/postgres-foundation; merge commit 9218c8f54baf09e0e340a3ceffc23072b0a61488; актуальный feature HEAD после документационных обновлений e536066f4d4b791707fe3c2fe0cb7079b6c5569e.
