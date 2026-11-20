@@ -29,7 +29,11 @@ def telegram_webhook_secret_configured() -> bool:
 def verify_telegram_webhook_secret(supplied: str | None) -> bool:
     """Verify Telegram's webhook secret header without exposing the expected value."""
     expected = os.getenv("TELEGRAM_WEBHOOK_SECRET", "")
-    if not telegram_webhook_secret_configured() or not isinstance(supplied, str):
+    if (
+        not telegram_webhook_secret_configured()
+        or not isinstance(supplied, str)
+        or not re.fullmatch(r"[A-Za-z0-9_-]{1,256}", supplied)
+    ):
         return False
     return hmac.compare_digest(expected, supplied)
 
