@@ -1,3 +1,13 @@
+## 2026-11-20 — зафиксировано решение об изоляции staging Telegram
+
+- Пользователь уточнил: фактически сейчас один Telegram-бот; он обслуживает прежнюю функциональность через `vk-to-telegram-1`. Прежнее предположение, что тестовый бот уже существует, было ошибочным.
+- Согласовано создать второго Telegram-бота (всего два) и использовать существующие `vk-to-telegram-test` и staging Aiven `defaultdb`; третий бот, новый Render service и новая БД не нужны.
+- Основной service `vk-to-telegram-1`, его текущий бот/webhook/secrets и прежняя функциональность остаются нетронутыми. Тестовый бот будет иметь отдельные bot token и webhook secret; Telegram user ID администратора остаётся прежним.
+- Отдельная staging-конфигурация/launcher локального Windows Worker должна быть спроектирована после проверки фактических зависимостей по коду. Production launcher/config и защищённый Chrome profile не менять/не переиспользовать для staging Cian.
+- На момент фиксации второй бот не создан, конфигурации Render/Aiven/Worker не менялись, deploy, webhook changes, flags, migrations, Worker loop и live parsers не запускались. Следующая задача — read-only audit архитектуры, Render test service, staging DB target и локальной Worker конфигурации.
+
+---
+
 ## 2026-11-20 — Telegram webhook origin-authentication guard identified and prepared
 
 - Readiness review found that `/telegram` did not validate Telegram's `X-Telegram-Bot-Api-Secret-Token` header; trusting `from.id` from request JSON alone is insufficient to authenticate webhook origin.

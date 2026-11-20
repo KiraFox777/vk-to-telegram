@@ -1,3 +1,15 @@
+## 2026-11-20 — принято решение: изолированный staging на втором Telegram-боте
+
+- Фактическое состояние уточнено пользователем: сейчас **один Telegram-бот**, обслуживающий прежние функции через `vk-to-telegram-1`. Ранее записанное в документах предположение о уже существующем отдельном staging Telegram-боте было неверным; этот блок является актуальным решением и имеет приоритет.
+- Согласован безопасный план: создать **второго Telegram-бота** (итого два), использовать существующий `vk-to-telegram-test` и существующую staging Aiven `defaultdb`. Не создавать третий бот, новый Render service или новую БД.
+- `vk-to-telegram-1`, его текущий бот/webhook, env и прежняя функциональность остаются нетронутыми. Не перенаправлять основной webhook на staging.
+- Для тестового бота нужны отдельные bot token и `TELEGRAM_WEBHOOK_SECRET`; Telegram user ID администратора не меняется. Не копировать production token/secret в staging.
+- Отдельный локальный Worker staging profile/config обязателен к проектированию; точные env vars, URL/secret и фактическая зависимость Worker от Telegram credentials должны быть сначала проверены в коде. Существующий production launcher/config не переписывать. Для Cian не использовать защищённый production Chrome profile; предусмотреть отдельный профиль.
+- **Текущий стоп-пункт:** второй бот ещё не создан; сначала выполнить read-only аудит `vk-to-telegram-test`, его env var names (без значений), webhook/service wiring, staging DB target и локального Worker config. Никаких Render env/webhook mutations, deploy, DB writes/migrations, включения `TEAM_BOT_AUTH_ENABLED`/`TEAM_BOT_QUEUE_ENABLED`, запуска Worker или реальных парсеров без отдельного явного согласования.
+- Порядок: архитектурный/config audit → staging Worker isolation design → создание второго бота пользователем через BotFather → настройка только тестового Render service → mock/readiness → отдельно согласованные staging E2E → план переноса с rollback на `vk-to-telegram-1`.
+
+---
+
 ## 2026-11-20 — rollout blocker: Telegram webhook origin authentication
 
 - **BLOCKER:** Before the webhook-secret guard, `/telegram` trusted the sender ID from request JSON and did not verify Telegram's `X-Telegram-Bot-Api-Secret-Token`. This could allow forged updates to impersonate an allowlisted Telegram account if the public endpoint is reachable.
