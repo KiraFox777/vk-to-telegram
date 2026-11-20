@@ -2,11 +2,11 @@
 
 - main: 980e07fceb0a522202394a6719e122a40a41d4d5, не изменялась.
 - feature/postgres-foundation: 316a553d747f09303c41ae629248246b4918ce9b — источник интеграции.
-- integration/main-preserving-20261120: HEAD 06af29346fa42784e88303b6379f5445d274a32d.
-- Draft PR #108: mergeable=true, 255 commits, 66 files, +9,378 / -283. CI #970 (pytest + py_compile) прошёл: https://github.com/KiraFox777/vk-to-telegram/actions/runs/44643042435
-- Privacy regression test на Telegram webhook logging также прошёл в CI #961.
+- integration/main-preserving-20261120: HEAD f00ec4922d3fdb48086ce6e0aaa321701a94cd1d.
+- Draft PR #108: mergeable=true, 260 commits, 66 files, +9,389 / -283. CI #978 (pytest + py_compile) прошёл: https://github.com/KiraFox777/vk-to-telegram/actions/runs/44643376818
+- Privacy regression test Telegram webhook logging прошёл в CI #961.
+- Относительно feature изменены только 9 путей: сохранён bootstrap workflow, безопасные правки app.py, privacy test и документация.
 - PR #35 остаётся открытым Draft, mergeable=false; не использовать его как интеграционный кандидат.
-- Уникальный staging initial-admin bootstrap workflow из main сохранён.
 - main не менялась, PR #108 не слит. Миграции, staging workflow dispatch, Render deploy, live API, parsers, Chrome и Worker loop не запускались. Queue/auth flags выключены.
 - Подробный аудит и оставшиеся риски: [MAIN_INTEGRATION_READINESS_2026-11-20.md](MAIN_INTEGRATION_READINESS_2026-11-20.md).
 
