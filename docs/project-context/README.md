@@ -2,7 +2,7 @@
 
 - main остаётся на SHA 980e07fceb0a522202394a6719e122a40a41d4d5 и не изменялась.
 - Интеграционная ветка: integration/main-preserving-20261120; актуальный HEAD и CI смотреть в [PR #108](https://github.com/KiraFox777/vk-to-telegram/pull/108). Добавлен mock regression test на отсутствие персональных данных в Telegram webhook logs.
-- Draft PR #108 — текущий кандидат на объединение feature/postgres-foundation в main. GitHub сообщает mergeable=true; CI #952 прошёл pytest и py_compile. PR ещё не слит.
+- Draft PR #108 — текущий кандидат на объединение feature/postgres-foundation в main. GitHub сообщает mergeable=true; актуальный CI #966 прошёл pytest и py_compile. PR ещё не слит.
 - PR #35 остаётся историческим Draft с mergeable=false; ориентироваться на PR #108.
 - Подробности, состав дерева, сохранение 52 main-only commits и оставшиеся риски: [MAIN_INTEGRATION_READINESS_2026-11-20.md](MAIN_INTEGRATION_READINESS_2026-11-20.md).
 - TEAM_BOT_AUTH_ENABLED и TEAM_BOT_QUEUE_ENABLED остаются выключенными. Нет разрешения на миграции, live API тесты, запуск Worker, Render deploy или production changes.
