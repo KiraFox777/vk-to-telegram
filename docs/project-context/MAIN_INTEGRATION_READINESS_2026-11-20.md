@@ -6,16 +6,16 @@
 |---|---|---|
 | main | 980e07fceb0a522202394a6719e122a40a41d4d5 | Не изменён |
 | feature/postgres-foundation | 316a553d747f09303c41ae629248246b4918ce9b | Источник интеграции |
-| integration/main-preserving-20261120 | актуальный HEAD см. PR #108; кодовая правка: 1160e214ecbb92a162f16c2719b7370617d5a8b8; privacy regression test добавлен отдельным commit cf4d74bfb76de56a10b45a1be658516fbcdb193e | Подготовленная интеграционная ветка |
+| integration/main-preserving-20261120 | 06af29346fa42784e88303b6379f5445d274a32d (последняя контрольная точка на момент актуализации) | Подготовленная интеграционная ветка |
 | merge commit | 840168c287cde08fa5c2e1d97d68c48e0bfaf38c | Родители: main + feature |
 
 PR #108: https://github.com/KiraFox777/vk-to-telegram/pull/108
 - открыт как Draft, base main, head integration/main-preserving-20261120;
 - GitHub сообщает mergeable=true;
-- 243 commits, 66 changed files, 9,328 additions, 283 deletions;
-- GitHub Actions run #966 завершился success на актуальном HEAD f2c9a81ef522cd2570c79425d7bd5732c43541df: pytest и py_compile прошли. Включает privacy regression test в tests/test_app_team_auth.py.
-- Дополнительные CI runs #960–#965 на промежуточных кодовых и документационных commits также завершились success.
-- CI run: https://github.com/KiraFox777/vk-to-telegram/actions/runs/44642614768
+- 255 commits, 66 changed files, 9,378 additions, 283 deletions;
+- GitHub Actions run #970 завершился success на HEAD 06af29346fa42784e88303b6379f5445d274a32d: pytest и py_compile прошли.
+- Дополнительный privacy regression test в tests/test_app_team_auth.py также прошёл в run #961 (pytest + py_compile).
+- CI run #970: https://github.com/KiraFox777/vk-to-telegram/actions/runs/44643042435
 
 PR #35 остаётся открытым Draft с head feature/postgres-foundation и mergeable=false. Он больше не является рекомендуемой интеграционной веткой; PR #108 — проверяемый кандидат, потому что его ветка содержит merge commit с обоими родителями и GitHub сообщает mergeable=true. PR #35 пока не закрывался.
 
@@ -26,7 +26,7 @@ PR #35 остаётся открытым Draft с head feature/postgres-foundati
    - main: 980e07fceb0a522202394a6719e122a40a41d4d5;
    - feature: 316a553d747f09303c41ae629248246b4918ce9b.
 3. В основу дерева взято актуальное дерево feature, а уникальный main-only файл .github/workflows/staging-initial-admin-bootstrap.yml сохранён из main. Другие main-only workflow, тесты и задачи доставки проверены: feature уже содержит соответствующие более полные/новые версии. Поэтому bootstrap — единственный уникальный файл main, который нужно отдельно добавить к feature tree.
-4. Сравнение main → integration показывает ожидаемый набор изменений; сравнение feature → integration показывает только сохранённый bootstrap workflow и две локальные правки app.py.
+4. Сравнение main → integration показывает ожидаемый набор изменений; сравнение feature → integration показывает сохранённый bootstrap workflow, две локальные правки app.py, privacy regression test и интеграционные документы.
 
 ## Дополнительные улучшения в app.py
 
