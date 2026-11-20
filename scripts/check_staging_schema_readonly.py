@@ -79,6 +79,10 @@ EXPECTED_CONSTRAINTS = {
     "audit_log_target_user_id_fkey",
     "user_identities_platform_platform_user_id_key",
     "user_identities_user_id_platform_key", "processed_listings_source_listing_key_key",
+    "users_role_check", "user_identities_platform_check",
+    "jobs_source_platform_check", "jobs_destination_platform_check",
+    "jobs_status_check", "jobs_attempts_check", "incoming_events_platform_check",
+    "listing_drafts_platform_check",
 }
 
 EXPECTED_INDEXES = {
