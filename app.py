@@ -23,6 +23,7 @@ from team_events import (
 from listing_history import get_previous_success, record_successful_processing, format_previous_notice
 from team_ingress import (
     team_auth_enabled, authorize_telegram_update, authorize_vk_update,
+    telegram_webhook_secret_configured, verify_telegram_webhook_secret,
 )
 from team_worker_api import team_worker_api, queue_enabled, enqueue_for_user
 from team_vk_adapter import (
@@ -1100,6 +1101,19 @@ def telegram_webhook():
         return jsonify({
             "ok": True
         })
+
+    # A Telegram update's JSON sender ID is not proof of origin. When the
+    # secret is configured, enforce it for every webhook request; team auth or
+    # queue mode must never start without a valid configured secret.
+    webhook_secret_ready = telegram_webhook_secret_configured()
+    if webhook_secret_ready:
+        supplied_secret = request.headers.get("X-Telegram-Bot-Api-Secret-Token")
+        if not verify_telegram_webhook_secret(supplied_secret):
+            app.logger.warning("TELEGRAM_WEBHOOK_AUTH_DENIED: secret header missing or invalid")
+            return jsonify({"ok": False, "error": "webhook_authentication_failed"}), 401
+    elif team_auth_enabled() or queue_enabled():
+        app.logger.error("TEAM_AUTH_BLOCKED: valid TELEGRAM_WEBHOOK_SECRET is required")
+        return jsonify({"ok": False, "error": "telegram_webhook_secret_not_configured"}), 503
 
     team_user = None
     if queue_enabled() and not team_auth_enabled():
