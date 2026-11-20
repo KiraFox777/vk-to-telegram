@@ -1,14 +1,15 @@
-# Актуальное состояние после merge PR #108 — 2026-11-20
+# Актуальное состояние после staging Aiven integration — 2026-11-20
 
-- `main` HEAD: `76cb4974aa35070a35b24db27152ec717fadcdc2`; PR #108 merged методом Merge commit.
-- Родители: прежний main `980e07fceb0a522202394a6719e122a40a41d4d5` и интеграционный PR HEAD `f35c9914aeeb90528b7940efed251c6c9350fdf1`.
-- CI #999/#1000 прошли на PR HEAD до merge; отдельный CI на merge SHA ещё требуется проверить.
-- `TEAM_BOT_QUEUE_ENABLED` и `TEAM_BOT_AUTH_ENABLED` выключены. Не было live staging, DB migrations, live Telegram/VK API, парсеров, Chrome, Worker loop или Render deploy.
-- Не закрыт риск публичного VK wall-post dedup: process-local `PROCESSED_POSTS` / `UNCERTAIN_POSTS` теряются при перезапуске.
-- Следующий приоритет: CI merge SHA → staging schema/migrations → mock/staging queue lifecycle и delivery reconciliation → отдельное согласование flags.
-- VPN Avito/Cian всегда оставлять включённым.
-- Полный отчёт и история интеграции: [POST_MERGE_MAIN_2026-11-20.md](POST_MERGE_MAIN_2026-11-20.md).
-
+- `main` HEAD: `63e9e8bff509c853ed9226d4dda9875295dea40b` (PR #110 merged).
+- Staging integration workflow [#44645933286](https://github.com/KiraFox777/vk-to-telegram/actions/runs/44645933286): оба jobs success; target guard и PostgreSQL connectivity прошли.
+- Реальные staging PostgreSQL tests: **10 passed** — job lifecycle 4, incoming-event fencing 3, Python heartbeat 1, Flask webhook 2 (Telegram/VK внешние эффекты stubbed).
+- Tests использовали transaction rollback или explicit cleanup; workflow не запускал migrations. Это не live external delivery и не production verification.
+- `TEAM_BOT_QUEUE_ENABLED` и `TEAM_BOT_AUTH_ENABLED` остаются выключенными; не включать без отдельного решения после полного staging review.
+- Не выполнялись Render deploy, production DB операции, live Telegram/VK API, парсеры, Chrome или Worker loop.
+- Остаётся риск публичного VK wall-post dedup: process-local `PROCESSED_POSTS` / `UNCERTAIN_POSTS` теряются при перезапуске.
+- Следующий приоритет: разобрать staging результаты и проверить схему/миграции read-only; затем отдельно согласовать дальнейшую staging rollout-последовательность. Flags не включать автоматически.
+- VPN для Avito/Cian всегда оставлять включённым.
+- Полный отчёт: [STAGING_AIVEN_INTEGRATION_2026-11-20.md](STAGING_AIVEN_INTEGRATION_2026-11-20.md).
 ---
 
 # Актуальное дополнение — 2026-11-20: интеграционная ветка PR #108
