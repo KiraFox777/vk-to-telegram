@@ -439,20 +439,6 @@ def find_all_strings(obj):
 # Поиск телефона внутри данных Youla
 # ============================================================
 
-def _is_youla_host(url):
-    try:
-        parsed = urlparse(str(url or "").strip())
-        host = (parsed.hostname or "").lower().rstrip(".")
-        return (
-            parsed.scheme.lower() in ("http", "https")
-            and not parsed.username
-            and not parsed.password
-            and (host == "youla.ru" or host.endswith(".youla.ru"))
-        )
-    except Exception:
-        return False
-
-
 def _prepare_youla_listing(url):
     """Shared Render-side Youla parser and normalization for Telegram and VK."""
     youla_data = parse_youla(url)
@@ -1100,20 +1086,14 @@ def telegram_webhook():
         silent=True
     )
 
-    print(
-        "========== TELEGRAM =========="
-    )
-
-    print(
-        json.dumps(
-            data,
-            ensure_ascii=False,
-            indent=2
-        )
-    )
-
-    print(
-        "=============================="
+    update_type = str(data.get("type") or "unknown") if isinstance(data, dict) else "invalid"
+    message_present = isinstance(data, dict) and isinstance(data.get("message"), dict)
+    callback_present = isinstance(data, dict) and isinstance(data.get("callback_query"), dict)
+    app.logger.info(
+        "TELEGRAM_UPDATE_RECEIVED type=%s message_present=%s callback_present=%s",
+        update_type[:40],
+        message_present,
+        callback_present,
     )
 
     if not data:
