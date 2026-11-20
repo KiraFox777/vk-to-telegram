@@ -7,8 +7,6 @@ from __future__ import annotations
 
 import hashlib
 import sys
-from pathlib import Path
-
 import database
 
 
@@ -92,6 +90,40 @@ EXPECTED_INDEXES = {
     "idx_incoming_events_processing_lease",
 }
 
+# Required semantic fragments from the migration contract. PostgreSQL may add
+# harmless parentheses/casts, so compare normalized definitions by fragments.
+EXPECTED_CONSTRAINT_FRAGMENTS = {
+    "users_role_check": ("role", "'admin'", "'moderator'", "'user'"),
+    "user_identities_platform_check": ("platform", "'telegram'", "'vk'"),
+    "jobs_source_platform_check": ("source_platform", "'telegram'", "'vk'"),
+    "jobs_destination_platform_check": ("destination_platform", "'telegram'", "'vk'"),
+    "jobs_status_check": ("status", "'pending'", "'processing'", "'sending'", "'done'", "'error'", "'unknown'"),
+    "jobs_attempts_check": ("attempts", "0"),
+    "incoming_events_platform_check": ("platform", "'telegram'", "'vk'"),
+    "listing_drafts_platform_check": ("platform", "'telegram'", "'vk'"),
+    "user_identities_user_id_fkey": ("user_id", "users", "id", "cascade"),
+    "jobs_user_id_fkey": ("user_id", "users", "id", "set null"),
+    "listing_drafts_user_id_fkey": ("user_id", "users", "id", "cascade"),
+    "listing_drafts_job_id_fkey": ("job_id", "jobs", "id", "set null"),
+    "processed_listings_first_job_id_fkey": ("first_job_id", "jobs", "id", "set null"),
+    "audit_log_actor_user_id_fkey": ("actor_user_id", "users", "id", "set null"),
+    "audit_log_target_user_id_fkey": ("target_user_id", "users", "id", "set null"),
+}
+EXPECTED_INDEX_FRAGMENTS = {
+    "idx_user_identities_user_id": ("user_identities", "user_id"),
+    "idx_jobs_claim": ("jobs", "status", "created_at", "where", "pending"),
+    "idx_jobs_user_created": ("jobs", "user_id", "created_at"),
+    "idx_jobs_lease": ("jobs", "lease_until", "where", "processing"),
+    "idx_jobs_sending_lease": ("jobs", "lease_until", "where", "sending"),
+    "uq_jobs_external_event": ("unique", "jobs", "source_platform", "external_event_key", "where", "is not null"),
+    "idx_listing_drafts_user": ("listing_drafts", "user_id", "updated_at"),
+    "idx_audit_log_created": ("audit_log", "created_at"),
+    "idx_incoming_events_processing_lease": ("incoming_events", "received_at", "where", "processing"),
+}
+
+def normalized_definition(value: str) -> str:
+    return " ".join(value.lower().replace('"', '').split())
+
 def fail(message: str) -> None:
     print(f"FAIL: {message}")
     raise SystemExit(1)
@@ -142,7 +174,7 @@ def main() -> int:
                     print(f"Columns {table}: {len(actual_cols)} inspected")
 
                 cursor.execute("""
-                    SELECT conname, convalidated
+                    SELECT c.conname, c.convalidated, pg_get_constraintdef(c.oid)
                     FROM pg_constraint c
                     JOIN pg_class t ON t.oid = c.conrelid
                     JOIN pg_namespace n ON n.oid = t.relnamespace
@@ -150,16 +182,25 @@ def main() -> int:
                 """)
                 constraint_rows = cursor.fetchall()
                 actual_constraints = {row[0] for row in constraint_rows}
-                invalid_constraints = sorted(name for name, valid in constraint_rows if not valid)
+                invalid_constraints = sorted(name for name, valid, _ in constraint_rows if not valid)
+                constraint_definitions = {name: normalized_definition(definition) for name, _, definition in constraint_rows}
                 missing_constraints = sorted(EXPECTED_CONSTRAINTS - actual_constraints)
+                definition_mismatches = sorted(
+                    name for name, fragments in EXPECTED_CONSTRAINT_FRAGMENTS.items()
+                    if name in constraint_definitions and not all(
+                        fragment in constraint_definitions[name] for fragment in fragments
+                    )
+                )
                 if invalid_constraints:
                     problems.append(f"unvalidated constraints: {invalid_constraints}")
                 if missing_constraints:
                     problems.append(f"missing constraints: {missing_constraints}")
-                print(f"Constraints: {len(actual_constraints)} found; {len(missing_constraints)} required missing")
+                if definition_mismatches:
+                    problems.append(f"constraint definition mismatches: {definition_mismatches}")
+                print(f"Constraints: {len(actual_constraints)} found; {len(missing_constraints)} required missing; {len(definition_mismatches)} definition mismatches")
 
                 cursor.execute("""
-                    SELECT i.relname, x.indisvalid, x.indisready
+                    SELECT i.relname, x.indisvalid, x.indisready, pg_get_indexdef(i.oid)
                     FROM pg_index x
                     JOIN pg_class i ON i.oid = x.indexrelid
                     JOIN pg_class t ON t.oid = x.indrelid
@@ -168,13 +209,22 @@ def main() -> int:
                 """)
                 index_rows = cursor.fetchall()
                 actual_indexes = {row[0] for row in index_rows}
-                invalid_indexes = sorted(name for name, valid, ready in index_rows if not valid or not ready)
+                invalid_indexes = sorted(name for name, valid, ready, _ in index_rows if not valid or not ready)
+                index_definitions = {name: normalized_definition(definition) for name, _, _, definition in index_rows}
                 missing_indexes = sorted(EXPECTED_INDEXES - actual_indexes)
+                index_definition_mismatches = sorted(
+                    name for name, fragments in EXPECTED_INDEX_FRAGMENTS.items()
+                    if name in index_definitions and not all(
+                        fragment in index_definitions[name] for fragment in fragments
+                    )
+                )
                 if invalid_indexes:
                     problems.append(f"invalid or not-ready indexes: {invalid_indexes}")
                 if missing_indexes:
                     problems.append(f"missing indexes: {missing_indexes}")
-                print(f"Indexes: {len(actual_indexes)} found; {len(missing_indexes)} required missing")
+                if index_definition_mismatches:
+                    problems.append(f"index definition mismatches: {index_definition_mismatches}")
+                print(f"Indexes: {len(actual_indexes)} found; {len(missing_indexes)} required missing; {len(index_definition_mismatches)} definition mismatches")
 
                 cursor.execute("SELECT version, checksum FROM public.schema_migrations ORDER BY version")
                 recorded = {version: checksum for version, checksum in cursor.fetchall()}
