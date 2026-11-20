@@ -4,10 +4,10 @@
 
 - PR #112: [ci: add strict read-only staging Aiven schema audit](https://github.com/KiraFox777/vk-to-telegram/pull/112), OPEN / DRAFT; not merged.
 - Branch: `audit/staging-aiven-schema-contract-20261120`.
-- PR head: `a716cb83c331b5ced2a0e72ad47540a45fec6857`.
+- Кодовый checkpoint до финальной сверки документации: `a716cb83c331b5ced2a0e72ad47540a45fec6857`.
 - Base: `main` at `f15e306eef8a7e2cc401771e4ea62934df5d6424`.
-- CI run [#44648051829](https://github.com/KiraFox777/vk-to-telegram/actions/runs/44648051829), run for the final PR HEAD: **success**; pytest and compile step passed on the exact head above.
-- The earlier CI run [#44648051829](https://github.com/KiraFox777/vk-to-telegram/actions/runs/44648051829) also passed on the preceding commit.
+- CI run [#44648051829](https://github.com/KiraFox777/vk-to-telegram/actions/runs/44648051829), run 1039: **success** на кодовом checkpoint выше; pytest и compile прошли.
+- Последующий PR snapshot `98d8a7df77ddb980bead43551541f57da7da79ed` прошёл оба CI на точном SHA: [#44648700477](https://github.com/KiraFox777/vk-to-telegram/actions/runs/44648700477) и [#44648703118](https://github.com/KiraFox777/vk-to-telegram/actions/runs/44648703118), оба **success**.
 
 ## What the PR adds
 
