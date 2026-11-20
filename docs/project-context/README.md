@@ -2,8 +2,8 @@
 
 - main: 980e07fceb0a522202394a6719e122a40a41d4d5, не изменялась.
 - feature/postgres-foundation: 316a553d747f09303c41ae629248246b4918ce9b — источник интеграции.
-- integration/main-preserving-20261120: HEAD f00ec4922d3fdb48086ce6e0aaa321701a94cd1d.
-- Draft PR #108: mergeable=true, 260 commits, 66 files, +9,389 / -283. CI #978 (pytest + py_compile) прошёл: https://github.com/KiraFox777/vk-to-telegram/actions/runs/44643376818
+- integration/main-preserving-20261120: HEAD ce0e591f694564a381ff046298a39da9da41a9da (последняя проверка до этой документационной синхронизации).
+- Draft PR #108: mergeable=true, 265 commits, 66 files, +9,405 / -283. CI #985 (pytest + py_compile) прошёл: https://github.com/KiraFox777/vk-to-telegram/actions/runs/44643532569
 - Privacy regression test Telegram webhook logging прошёл в CI #961.
 - Относительно feature изменены только 9 путей: сохранён bootstrap workflow, безопасные правки app.py, privacy test и документация.
 - PR #35 остаётся открытым Draft, mergeable=false; не использовать его как интеграционный кандидат.
