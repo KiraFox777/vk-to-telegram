@@ -6,7 +6,7 @@
 |---|---|---|
 | main | 980e07fceb0a522202394a6719e122a40a41d4d5 | Не изменён |
 | feature/postgres-foundation | 316a553d747f09303c41ae629248246b4918ce9b | Источник интеграции |
-| integration/main-preserving-20261120 | f00ec4922d3fdb48086ce6e0aaa321701a94cd1d | Подготовленная интеграционная ветка |
+| integration/main-preserving-20261120 | ce0e591f694564a381ff046298a39da9da41a9da (последний проверенный тестами кодовый HEAD; после него — только документационные commits) | Подготовленная интеграционная ветка |
 | merge commit | 840168c287cde08fa5c2e1d97d68c48e0bfaf38c | Родители: main + feature |
 
 PR #108: https://github.com/KiraFox777/vk-to-telegram/pull/108
