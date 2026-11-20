@@ -1,14 +1,16 @@
-## 2026-11-20 — PR #112: строгий read-only аудит схемы staging (подготовлен, не запущен)
+## 2026-11-20 — актуальный результат строгого read-only аудита staging Aiven
 
-- PR #112 открыт Draft: [ссылка](https://github.com/KiraFox777/vk-to-telegram/pull/112), base main `f15e306eef8a7e2cc401771e4ea62934df5d6424`. Кодовый checkpoint до финальной сверки документации: `a716cb83c331b5ced2a0e72ad47540a45fec6857`.
-- CI #1039 / run [#44648051829](https://github.com/KiraFox777/vk-to-telegram/actions/runs/44648051829) passed на кодовом checkpoint `a716cb83...`. Последующий snapshot `98d8a7df77ddb980bead43551541f57da7da79ed` прошёл оба CI на точном SHA: [#44648700477](https://github.com/KiraFox777/vk-to-telegram/actions/runs/44648700477) и [#44648703118](https://github.com/KiraFox777/vk-to-telegram/actions/runs/44648703118), оба success.
-- Новый workflow запускается только вручную из main с точным confirmation input; подключается только к проверенному staging Aiven endpoint и выполняет READ ONLY transaction. Миграции и DDL/DML отсутствуют.
-- Проверяются public tables/columns/types/nullability, key constraint signatures, FK targets/delete actions, required CHECK constraints, indexes/health и migration ledger/checksums; отсутствующие/лишние объекты и дрейф завершают workflow ошибкой.
-- Известное ограничение: CHECK и index definitions сравниваются по нормализованным семантическим фрагментам, не через полный SQL AST; полная Boolean equivalence не доказывается.
-- **Не выполнять merge без отдельного подтверждения. Не dispatch workflow без отдельного подтверждения на staging Aiven read-only подключение.**
-- Queue/auth flags остаются выключенными. Подробно: [STRICT_STAGING_AIVEN_SCHEMA_AUDIT_2026-11-20.md](STRICT_STAGING_AIVEN_SCHEMA_AUDIT_2026-11-20.md).
+- Строгий аудит [workflow run #44650719051](https://github.com/KiraFox777/vk-to-telegram/actions/runs/44650719051) прошёл на `main` SHA `a93c4c6de166a20ef6263e92941a2673a256922d`; target guard и подключение к staging Aiven `defaultdb` успешны, транзакция `READ ONLY`.
+- Проверены 8 таблиц / 60 колонок, 68 constraints, 20 indexes; отсутствующие или mismatched обязательные constraints/indexes: 0; migration ledger: 2, pending/unknown: 0, checksum mismatch: 0. Checker завершился `PASS: staging schema matches the repository contract`.
+- Предыдущий запуск [#44649654963](https://github.com/KiraFox777/vk-to-telegram/actions/runs/44649654963) завершился до DB connection из-за standalone Python import path. Исправление вошло через PR [#113](https://github.com/KiraFox777/vk-to-telegram/pull/113), merge SHA `a93c4c6de166a20ef6263e92941a2673a256922d`; CI [#44649920955](https://github.com/KiraFox777/vk-to-telegram/actions/runs/44649920955) passed. Секреты Aiven не менялись.
+- Известное ограничение: CHECK/index definitions сравниваются по нормализованным semantic fragments, не по полному PostgreSQL SQL AST; полная Boolean equivalence не доказана.
+- Отчёт: [STRICT_STAGING_AIVEN_SCHEMA_AUDIT_2026-11-20.md](STRICT_STAGING_AIVEN_SCHEMA_AUDIT_2026-11-20.md). Документальная синхронизация PR [#114](https://github.com/KiraFox777/vk-to-telegram/pull/114); финальный head `1cb95cdca09e724fbb36d386fd7881cec8832da6`, оба CI success: [#44651102544](https://github.com/KiraFox777/vk-to-telegram/actions/runs/44651102544), [#44651110752](https://github.com/KiraFox777/vk-to-telegram/actions/runs/44651110752).
+- Аудит не менял схему или данные: DDL/DML/migrations не выполнялись. Production DB, Render, парсеры, Chrome, Worker loop, реальные Telegram/VK API и wall posts не затрагивались.
+- **Следующий безопасный этап:** review документального PR #114 и затем отдельный архитектурный/readiness review переключения team queue/auth. Не включать `TEAM_BOT_QUEUE_ENABLED` или `TEAM_BOT_AUTH_ENABLED` без отдельного плана и явного решения. PASS staging schema не равен разрешению на rollout.
+- VPN для Avito/Cian должен оставаться включённым.
 
 ---
+
 
 # Актуальное состояние после staging Aiven integration — 2026-11-20
 
