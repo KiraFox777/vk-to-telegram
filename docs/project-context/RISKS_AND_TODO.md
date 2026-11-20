@@ -1,3 +1,15 @@
+## 2026-11-20 — PR #112: строгий read-only аудит схемы staging (подготовлен, не запущен)
+
+- PR #112 открыт Draft: [ссылка](https://github.com/KiraFox777/vk-to-telegram/pull/112), base main `f15e306eef8a7e2cc401771e4ea62934df5d6424`. Кодовый checkpoint до финальной сверки документации: `a716cb83c331b5ced2a0e72ad47540a45fec6857`.
+- CI #1039 / run [#44648051829](https://github.com/KiraFox777/vk-to-telegram/actions/runs/44648051829) passed на кодовом checkpoint `a716cb83...`. Последующий snapshot `98d8a7df77ddb980bead43551541f57da7da79ed` прошёл оба CI на точном SHA: [#44648700477](https://github.com/KiraFox777/vk-to-telegram/actions/runs/44648700477) и [#44648703118](https://github.com/KiraFox777/vk-to-telegram/actions/runs/44648703118), оба success.
+- Новый workflow запускается только вручную из main с точным confirmation input; подключается только к проверенному staging Aiven endpoint и выполняет READ ONLY transaction. Миграции и DDL/DML отсутствуют.
+- Проверяются public tables/columns/types/nullability, key constraint signatures, FK targets/delete actions, required CHECK constraints, indexes/health и migration ledger/checksums; отсутствующие/лишние объекты и дрейф завершают workflow ошибкой.
+- Известное ограничение: CHECK и index definitions сравниваются по нормализованным семантическим фрагментам, не через полный SQL AST; полная Boolean equivalence не доказывается.
+- **Не выполнять merge без отдельного подтверждения. Не dispatch workflow без отдельного подтверждения на staging Aiven read-only подключение.**
+- Queue/auth flags остаются выключенными. Подробно: [STRICT_STAGING_AIVEN_SCHEMA_AUDIT_2026-11-20.md](STRICT_STAGING_AIVEN_SCHEMA_AUDIT_2026-11-20.md).
+
+---
+
 # Актуальное состояние после staging Aiven integration — 2026-11-20
 
 - `main` HEAD: `63e9e8bff509c853ed9226d4dda9875295dea40b` (PR #110 merged).
