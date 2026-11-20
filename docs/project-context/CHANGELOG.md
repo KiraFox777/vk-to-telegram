@@ -1,3 +1,12 @@
+## 2026-11-20 — Telegram webhook origin-authentication guard identified and prepared
+
+- Readiness review found that `/telegram` did not validate Telegram's `X-Telegram-Bot-Api-Secret-Token` header; trusting `from.id` from request JSON alone is insufficient to authenticate webhook origin.
+- Added `TELEGRAM_WEBHOOK_SECRET` format validation, constant-time header comparison, HTTP 401 for a missing/wrong configured header, and fail-closed HTTP 503 when team auth/queue is enabled without a valid secret. Legacy behavior is unchanged when both flags are off and no secret is configured.
+- Added regression tests for secret validation and spoofed/missing-header rejection. Official reference: https://core.telegram.org/bots/api#setwebhook
+- Implementation and validation: branch `fix/telegram-webhook-secret-guard-20261120`; see [TEAM_BOT_STAGING_READINESS_REVIEW_2026-11-20.md](TEAM_BOT_STAGING_READINESS_REVIEW_2026-11-20.md). Feature flags remain disabled; no Render secret or Telegram webhook was changed.
+
+---
+
 ## 2026-11-20 — strict read-only staging Aiven schema audit passed; PR #113 fix verified
 
 - Strict audit workflow [#44650719051](https://github.com/KiraFox777/vk-to-telegram/actions/runs/44650719051) завершился success на `main` SHA `a93c4c6de166a20ef6263e92941a2673a256922d`; checker подключился к staging Aiven `defaultdb` и выполнил запросы в транзакции `READ ONLY`.
