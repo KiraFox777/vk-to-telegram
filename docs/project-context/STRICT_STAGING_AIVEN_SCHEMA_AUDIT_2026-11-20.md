@@ -1,35 +1,68 @@
 # Strict read-only staging Aiven schema audit — 2026-11-20
 
-## Status
+## Final status
 
-- PR #112: [ci: add strict read-only staging Aiven schema audit](https://github.com/KiraFox777/vk-to-telegram/pull/112), OPEN / DRAFT; not merged.
-- Branch: `audit/staging-aiven-schema-contract-20261120`.
-- Кодовый checkpoint до финальной сверки документации: `a716cb83c331b5ced2a0e72ad47540a45fec6857`.
-- Base: `main` at `f15e306eef8a7e2cc401771e4ea62934df5d6424`.
-- CI run [#44648051829](https://github.com/KiraFox777/vk-to-telegram/actions/runs/44648051829), run 1039: **success** на кодовом checkpoint выше; pytest и compile прошли.
-- Последующий PR snapshot `98d8a7df77ddb980bead43551541f57da7da79ed` прошёл оба CI на точном SHA: [#44648700477](https://github.com/KiraFox777/vk-to-telegram/actions/runs/44648700477) и [#44648703118](https://github.com/KiraFox777/vk-to-telegram/actions/runs/44648703118), оба **success**.
+<badge>PASS</badge> The strict schema contract audit completed successfully against the real staging Aiven PostgreSQL database.
 
-## What the PR adds
+- Workflow run: [#44650719051](https://github.com/KiraFox777/vk-to-telegram/actions/runs/44650719051) — success.
+- Workflow: `Strict read-only staging Aiven schema audit`, manual `workflow_dispatch`.
+- Branch: `main`.
+- Exact checked commit: `a93c4c6de166a20ef6263e92941a2673a256922d` (merge commit for PR #113).
+- Job: `schema-audit`, success.
+- The endpoint guard accepted only the approved staging Aiven `defaultdb`; credentials were suppressed in logs.
+- The checker connected successfully and reported target context `defaultdb / public / READ ONLY`.
 
-- A manual-only `.github/workflows/staging-aiven-schema-audit.yml` workflow, guarded to run only from `main` and only with exact confirmation `RUN_STRICT_STAGING_AIVEN_SCHEMA_AUDIT`.
-- An explicit endpoint guard for the approved staging Aiven `defaultdb`; credentials are masked and not printed.
-- A Python read-only contract auditor covering expected public tables and columns (data type and nullability), required PK/FK/UNIQUE/CHECK constraints, key column order and FK target/delete action, required indexes and index health, and migration ledger versions/checksums.
-- Unexpected public tables and columns, missing objects, invalid/unvalidated objects, unknown/pending migrations and checksum drift are reported as failures.
-- The auditor starts a transaction and executes `SET TRANSACTION READ ONLY`; it does not apply migrations or issue DDL/DML.
-- The regular Python CI compiles the audit script. CI does not connect to Aiven.
+## Audited schema results
 
-## Review correction
+| Area | Result |
+|---|---:|
+| Tables inspected | 8: users, user_identities, jobs, incoming_events, listing_drafts, processed_listings, audit_log, schema_migrations |
+| Columns inspected | 6 + 5 + 19 + 7 + 8 + 6 + 6 + 3 = 60 |
+| Constraints found | 68 |
+| Required missing constraints | 0 |
+| Constraint definition mismatches | 0 |
+| Indexes found | 20 |
+| Required missing indexes | 0 |
+| Index definition mismatches | 0 |
+| Migration ledger entries | 2 |
+| Pending / unknown migrations | 0 / 0 |
+| Migration checksum mismatches | 0 |
 
-Code review found that PostgreSQL's array subquery for `confkey` could yield an empty array for non-FK constraints, which would be confused with a missing FK target in signature comparison. The query now explicitly returns SQL NULL when `confrelid = 0`. The correction is included in the latest head and CI run #1039 passed afterward.
+Checker result: `PASS: staging schema matches the repository contract`.
 
-## Known limitation
+This establishes that the inspected staging schema and migration ledger conform to the repository's current declared contract, subject to the known expression-comparison limitation below.
 
-CHECK-constraint and index definitions are compared using normalized required semantic fragments rather than a full parsed PostgreSQL expression tree. This catches missing required fragments and common drift, but is not a proof of full Boolean equivalence or exact index expression/order. Treat this as a strict structural contract audit with this documented limitation, not a formal SQL equivalence verifier.
+## Failure encountered and correction
 
-## Approval gates and safety
+The first strict audit attempt, [#44649654963](https://github.com/KiraFox777/vk-to-telegram/actions/runs/44649654963), stopped before connecting to PostgreSQL because direct script execution could not import the repository-root `database` module (`ModuleNotFoundError`). The target guard had passed, but no DB connection or SQL query occurred in that failed attempt.
 
-- PR #112 has **not** been merged; merge requires the user's separate explicit approval.
-- The strict staging audit workflow has **not** been dispatched. A separate explicit approval is required before it connects to staging Aiven, even though the transaction is read-only.
-- No database changes, migrations, Render deploy, production DB access, parsers, Chrome, Worker loop, live Telegram/VK APIs, or feature-flag changes were performed during PR/CI work.
+PR [#113](https://github.com/KiraFox777/vk-to-telegram/pull/113) fixed the standalone script import path and added a regression test for importing the entry point from outside the repository working directory.
+
+- PR #113 head: `0fc3f044821b7316f7581ca5e998f53f6d988dde`.
+- CI [#44649920955](https://github.com/KiraFox777/vk-to-telegram/actions/runs/44649920955): success (tests and compile).
+- PR #113 merged to main; merge commit: `a93c4c6de166a20ef6263e92941a2673a256922d`.
+- The successful strict audit then checked that exact main commit.
+
+No Aiven credentials were changed; the original failure was a Python import-path defect, not an authentication failure.
+
+## Checker coverage and limitation
+
+The checker compares expected public tables and columns, types and nullability, required PK/FK/UNIQUE/CHECK constraints, key column order, FK targets/delete actions, required indexes and index health, and migration ledger versions/checksums. It fails for missing or extra public tables/columns, required object mismatches, invalid objects, pending/unknown migrations, and checksum drift.
+
+Known limitation: CHECK-constraint and index definitions are compared using normalized required semantic fragments, not a full PostgreSQL SQL AST or formal equivalence proof. A passing result is a strict structural contract check within that limitation, not a proof of Boolean equivalence for every SQL expression.
+
+## Safety boundaries
+
+- The successful run connected only to the approved staging Aiven `defaultdb`.
+- The checker ran in a transaction marked `READ ONLY`; it performed inspection queries only.
+- No DDL, DML, migrations, schema repair, or data changes were performed.
+- No production database, Render deployment/configuration, live parsers, Chrome, local Worker loop, Telegram/VK API calls, or public VK wall posts were involved.
 - `TEAM_BOT_QUEUE_ENABLED` and `TEAM_BOT_AUTH_ENABLED` remain disabled.
-- The earlier staging integration test run #44645933286 (10 passed) and earlier basic read-only schema inventory #44647071125 are separate checks; neither is the strict audit introduced here.
+- This audit does not authorize enabling either feature flag or rolling out the PostgreSQL queue/auth path.
+
+## Related records
+
+- Audit implementation PR [#112](https://github.com/KiraFox777/vk-to-telegram/pull/112), merged to main.
+- Import-path fix PR [#113](https://github.com/KiraFox777/vk-to-telegram/pull/113), merged to main.
+- Earlier staging integration test run [#44645933286](https://github.com/KiraFox777/vk-to-telegram/actions/runs/44645933286): 10 tests passed; this was a separate test suite, not the schema audit.
+- Earlier basic read-only inventory [#44647071125](https://github.com/KiraFox777/vk-to-telegram/actions/runs/44647071125): separate preliminary inventory, not a substitute for this strict audit.
