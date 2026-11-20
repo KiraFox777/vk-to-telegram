@@ -1,7 +1,7 @@
 ## 2026-11-20 — PR #112: strict read-only staging Aiven schema audit prepared
 
-- Создан Draft PR [#112](https://github.com/KiraFox777/vk-to-telegram/pull/112), ветка `audit/staging-aiven-schema-contract-20261120`, HEAD `7a51573ad6c9be7989ab05b5ced19cafa6ff64c8`, base main `f15e306eef8a7e2cc401771e4ea62934df5d6424`.
-- CI [#44648058966](https://github.com/KiraFox777/vk-to-telegram/actions/runs/44648058966), run 1039: success на точном HEAD (pytest + py_compile).
+- Создан Draft PR [#112](https://github.com/KiraFox777/vk-to-telegram/pull/112), ветка `audit/staging-aiven-schema-contract-20261120`, HEAD `a716cb83c331b5ced2a0e72ad47540a45fec6857`, base main `f15e306eef8a7e2cc401771e4ea62934df5d6424`.
+- CI [#44648051829](https://github.com/KiraFox777/vk-to-telegram/actions/runs/44648051829), run 1039: success на точном HEAD (pytest + py_compile).
 - Добавлены ручной main-only workflow с exact confirmation и read-only schema contract checker; проверяются таблицы/колонки, PK/FK/UNIQUE/CHECK, индексы, migration ledger/checksums. Credentials не выводятся, миграции/DDL/DML не выполняются.
 - Review исправил NULL handling для FK target columns у не-FK constraints; correction включена в CI-проверенный HEAD.
 - Добавлен подробный отчёт [STRICT_STAGING_AIVEN_SCHEMA_AUDIT_2026-11-20.md](STRICT_STAGING_AIVEN_SCHEMA_AUDIT_2026-11-20.md). CHECK/index semantic matching имеет оговорённое ограничение: fragment comparison, не полный SQL AST proof.
