@@ -1,10 +1,10 @@
 # Cian: постоянный Chrome через CDP — задача и целевая архитектура
 
-**Дата актуализации:** 2026-11-17  
+**Дата актуализации:** 2026-11-20  
 **Репозиторий:** `KiraFox777/vk-to-telegram`  
-**Рабочая ветка:** `main`  
+**Основная интеграционная база:** `feature/postgres-foundation`  
 **Область изменений:** только браузерный слой Cian и его интеграция с локальным Worker.  
-**Статус:** отдельный профиль Cian уже находится в `main`; CDP ещё не реализован.
+**Статус:** `feature/postgres-foundation` содержит CDP loader, отдельный launcher и mock-тесты (PR #99); `main` пока не содержит весь этот набор (PR #35 остаётся Draft). Task 014 подтвердил сохранение Chrome, ручной вкладки и loopback CDP после `playwright.stop()` в одном контролируемом сценарии. Это не доказывает Worker E2E. В отчёте Task 014 есть расхождение по launcher: PR #99 содержит ASCII-only launcher с явным `exit 0`, поэтому отчёт не является достаточным доказательством дефекта текущего blob; перед изменениями launcher нужно сверить фактически использованную версию.
 
 ---
 
@@ -32,25 +32,33 @@
 - Worker обрабатывает задания последовательно.
 - Общая очередь, Telegram-доставка, передача фотографий и VK-панели уже существуют и не являются целью CDP-переделки.
 
-### 2.2 Раздельные профили — уже сделано
+### 2.2 История профилей и текущее ограничение
 
-Изменение отдельного профиля Cian **уже слито в `main` через PR #33**.
+Исторически изменение отдельного пути профиля Cian было слито в `main` через PR #33.
 
 Подтверждённый merge commit:
 `a3d161b5fe093cda4c509bcc9981bbaed4d917b7`.
 
-Текущие пути профилей:
+Ранее согласованные пути профилей:
 
 | Источник | Профиль |
 |---|---|
 | Avito | `D:\БОТ\AvitoParserProfile` |
 | Cian | `D:\БОТ\CianParserProfile` |
 
+В `feature/postgres-foundation` `fetch_cian_page()` подключается к уже запущенному Chrome через `127.0.0.1:9223`; Chrome запускается отдельно через `start_cian_chrome.bat` с профилем `D:\БОТ\CianParserProfile`. Сам CDP endpoint не доказывает профиль автоматически — его нужно проверять по command line процесса. В `main` эта реализация пока не интегрирована; PR #35 остаётся Draft.
+
 Ветка `avito-worker-main` не является базой для дальнейшей работы. Переносить её целиком или повторно переносить коммит профиля не нужно.
 
-**Граница сделанного:** отдельный путь профиля сам по себе ещё не реализует CDP. Пока браузерный loader Cian создаёт браузерный контекст в рамках вызова загрузчика и закрывает его по завершении задания. Следующая задача — изменить именно жизненный цикл браузера.
+**Граница сделанного:** loader подключается к CDP, создаёт отдельную вкладку и закрывает только её. При неготовой странице вкладка остаётся открытой для ручного вмешательства. Task 014 подтвердил, что `playwright.stop()` после `connect_over_cdp()` сохранил Chrome PID, исходную ручную вкладку и CDP endpoint. Это подтверждение только для проверенной версии и сценария; последовательная работа Worker jobs и полный lifecycle ещё не подтверждены.
 
-### 2.3 Существующий Cian parser
+### 2.3 Manual-only challenge handling
+
+- Использовать только видимый Chrome и ручное прохождение CAPTCHA/challenge пользователем.
+- Не применять solver, автоматическое получение/внедрение challenge cookies, proof-of-work, fingerprint spoofing или stealth-маскировку.
+- Если страница не становится готовой до timeout, возвращается контролируемая ошибка, а вкладка остаётся доступной пользователю.
+
+### 2.4 Существующий Cian parser
 
 - `cian_parser.py` умеет разбирать HTML и JSON-LD.
 - Уже реализовано извлечение основных полей объявления и фотографий.
@@ -71,27 +79,19 @@
 
 ### 3.2 Запуск отдельного Chrome
 
-Добавить `start_cian_chrome.bat`, запускающий установленный Chrome:
+В этой ветке добавлен `start_cian_chrome.bat`. Он запускает установленный Chrome:
 
 `C:\Program Files\Google\Chrome\Application\chrome.exe`
 
-С параметрами:
+с отдельным профилем `D:\БОТ\CianParserProfile` и параметрами:
 
-- `--user-data-dir=D:\БОТ\CianParserProfile`
 - `--remote-debugging-address=127.0.0.1`
 - `--remote-debugging-port=9223`
-- `--no-first-run` (если потребуется).
+- `--no-first-run`
 
-Требования:
+Окно Chrome остаётся видимым. Скрипт создаёт каталог профиля, если его ещё нет. Перед запуском нужно штатно закрыть Chrome, который уже использует этот профиль: нельзя одновременно открывать один профиль двумя Chrome процессами. Не удаляйте lock-файлы вручную. Если обычный Chrome уже владеет профилем, закройте его обычным способом, затем запустите launcher.
 
-1. Chrome видимый, не headless.
-2. CDP слушает только `127.0.0.1`; порт 9223 не открывать в локальную сеть или интернет.
-3. Для Cian используется только `CianParserProfile`.
-4. Нельзя одновременно запускать два процесса Chrome с одним профилем.
-5. Chrome запускается отдельно и остаётся открытым между заданиями.
-6. Пользователь может вручную открыть Cian и пройти CAPTCHA.
-
-Если профиль уже занят обычным Chrome без CDP, нельзя запускать второй процесс с тем же профилем. Нужно сообщить об этом и предложить штатно закрыть прежний Chrome перед запуском выделенного экземпляра.
+Этот launcher задаёт параметры запуска, но сам по себе не подтверждает, что Chrome стартовал, CDP доступен или профиль активен. Скрипт не проверяет endpoint и не запускает Worker. Не меняйте адрес listener с `127.0.0.1` и не публикуйте порт 9223 в локальную сеть или интернет.
 
 ### 3.3 Жизненный цикл Playwright-подключения
 
@@ -118,9 +118,9 @@ context = browser.contexts[0]
 
 Это ориентир, а не готовый патч. Нужно проверить API и фактическое поведение на используемой версии Playwright.
 
-**Критически важно:** нельзя предполагать, что `browser.close()`, `context.close()` или `playwright.stop()` безопасно отсоединяют клиента. До интеграции в Worker провести отдельный эксперимент на установленной версии Playwright: убедиться, что Chrome PID не меняется, ручная вкладка остаётся открытой, а профиль продолжает работать. Выбрать и зафиксировать именно тот способ detach, который подтверждён тестом.
+**Результат Task 014:** в контролируемом Windows-эксперименте `playwright.stop()` после `chromium.connect_over_cdp()` не завершил Chrome PID `24320`, сохранил заранее открытую вкладку `about:blank` и доступность `127.0.0.1:9223`. Скрипт закрыл только созданную им вкладку; `browser.close()` и `context.close()` не вызывались. Следовательно, `playwright.stop()` подтверждён как detach для конкретной проверенной комбинации Chrome/Playwright и этого сценария. Не переносить этот вывод на `browser.close()` или `context.close()`.
 
-Если безопасное отсоединение при коротком подключении не подтвердится, остановиться и пересмотреть lifecycle, а не рисковать закрытием пользовательского Chrome.
+**Ограничения:** в Task 014 ручная вкладка и CDP после detach проверялись через read-only HTTP `/json/list`; повторное подключение второго Playwright-клиента не выполнялось. Это не Worker E2E и не серия последовательных Cian jobs. См. [Task 014 report](../agent-tasks/reports/014-cian-cdp-detach-runtime-verification.md).
 
 ### 3.4 Обработка одной Cian-задачи
 
@@ -206,15 +206,16 @@ CDP — способ управлять уже запущенным Chrome, а �
 - Проверить ручной запуск Chrome и ручное прохождение CAPTCHA.
 - На этом этапе не менять parser и не запускать реальные задания Worker.
 
-### Этап 2. Эксперимент с безопасным detach
+### Этап 2. Эксперимент с безопасным detach — частично выполнен (Task 014)
 
-- На Windows запустить Chrome с CDP.
-- Открыть в нём дополнительную ручную вкладку.
-- Подключить Playwright, создать и закрыть тестовую вкладку.
-- Проверить разные варианты завершения клиентского подключения.
-- Подтвердить, что Chrome PID не изменился, ручная вкладка осталась, Chrome и профиль продолжают работать.
-- Только после подтверждения выбрать lifecycle для интеграции.
-- Добавить unit-тесты с mock-объектами там, где это применимо.
+- В контролируемом Windows-сценарии Chrome с CDP был запущен с отдельным профилем Cian.
+- До подключения Playwright пользователь открыл ручную вкладку `about:blank`.
+- Playwright подключился через `connect_over_cdp()`, создал и закрыл только свою тестовую вкладку, затем вызвал `playwright.stop()`.
+- После detach Chrome PID `24320`, ручная вкладка и CDP endpoint `127.0.0.1:9223` сохранились.
+- `browser.close()` и `context.close()` не вызывались и не проверялись.
+- Повторное подключение второго Playwright-клиента не выполнялось; проверка страниц была read-only через HTTP CDP `/json/list`.
+- Результат подтверждает только `playwright.stop()` для проверенной версии и сценария. Серия Worker jobs и cleanup lifecycle ещё требуют отдельной проверки.
+- Отчёт: [Task 014](../agent-tasks/reports/014-cian-cdp-detach-runtime-verification.md).
 
 ### Этап 3. Подключить Cian loader
 
@@ -264,7 +265,7 @@ CDP — способ управлять уже запущенным Chrome, а �
 2. Отдельный Chrome запускается один раз с CDP только на `127.0.0.1:9223`.
 3. Worker подключается к уже работающему Chrome.
 4. Последовательные задания используют один Chrome/profile, но отдельные вкладки.
-5. Закрытие вкладки и detach Playwright не завершают Chrome и не закрывают ручные вкладки.
+5. Для `playwright.stop()` после `connect_over_cdp()` локально подтверждено сохранение Chrome и ручной вкладки; `browser.close()` и `context.close()` не использовать.
 6. CAPTCHA проходит пользователь вручную; автоматического обхода нет.
 7. Сохранены readiness checks и контракт данных Cian parser.
 8. Avito, Youla, очередь, Telegram, фото и обе VK-панели не сломаны.
@@ -315,3 +316,65 @@ CDP — способ управлять уже запущенным Chrome, а �
 - Не начинать интеграцию CDP, пока не подтверждены правильный профиль, локальный listener на `127.0.0.1:9223` и безопасный detach Playwright без завершения Chrome.
 
 Статус архитектурной задачи остаётся прежним: отдельный профиль Cian есть, но полная реализация постоянного Chrome через CDP и её интеграционные проверки не подтверждены.
+
+
+## 11. Фактический результат Tasks 006–009 — 2026-11-19
+
+Реализация Tasks 006, 008 и доступные артефакты Task 009 перенесены в `feature/postgres-foundation` отдельным PR #95.
+
+- Cian loader оставлен manual-only: никаких solver/cookie injection/fingerprint masking.
+- Добавлен отдельный launcher `start_cian_chrome.bat`: профиль `D:\БОТ\CianParserProfile`, CDP loopback `127.0.0.1:9223`.
+- Mock/static tests: **7 passed**; `py_compile` успешен.
+- Проверить существующие Chrome процессы средствами Windows не удалось из-за отказа доступа. Поэтому launcher не запускался, CDP listener и endpoint не проверялись.
+- Runtime detach safety не доказана: нельзя утверждать, что Chrome и ручные вкладки гарантированно остаются открытыми после завершения Playwright client.
+
+**Следующий обязательный шаг — контролируемый локальный эксперимент на Windows**, после проверки, что профиль Cian свободен: подтвердить PID Chrome, открыть ручную вкладку, создать/закрыть отдельную тестовую вкладку через CDP, завершить только Playwright client и повторно проверить PID и ручную вкладку. Не запускать Worker и реальные объявления в рамках этого эксперимента.
+
+
+## 12. Windows runtime verification of launcher — 2026-11-19
+
+PR #99 (`fix: make Cian Chrome launcher Unicode-safe`) was merged into `feature/postgres-foundation` with squash merge commit `e200026567f2d865123ca739eedf97f4f10481cf`.
+
+A Windows runtime check was then completed using the exact repository launcher content (blob `48381eb815feaee6de6d31947c220e95127871a8`), copied to a separate local test filename so protected local files were not overwritten.
+
+Observed results:
+- Static checks passed: ASCII-only file, Unicode path construction, loopback CDP address, port 9223.
+- The previously running Cian Chrome was closed normally before the test.
+- The tested BAT launched Chrome successfully.
+- `http://127.0.0.1:9223/json/version` returned Browser `Chrome/157.0.8103.39` and Protocol-Version `1.3`.
+
+This verifies the launcher and CDP endpoint in this Windows environment only. It does **not** verify Worker integration, `fetch_cian_page()`, real listing navigation/parsing, challenge handling, or result delivery. No real listing was parsed and no Telegram/VK API was called. Keep the running Cian Chrome instance; do not launch another process with the same profile. Close it normally before a future launcher test.
+
+The architecture's full Definition of Done remains open; this launcher check is not an end-to-end Cian test.
+
+
+## 13. Cian manual challenge timeout outcome
+
+PR #104 adds a typed readiness-timeout outcome to the local Cian loader. At the end of the manual wait:
+
+- Challenge markers present: return a diagnostic outcome with `access=challenge`.
+- No challenge markers and no listing content: return a diagnostic outcome with `access=unavailable`.
+- Both outcomes are delivered as warnings by the existing Worker completion route and are not recorded as successfully processed listings.
+- Unrelated browser/network exceptions remain on the existing retry/failure path; they are not silently reclassified as CAPTCHA.
+- The challenge tab is retained for manual work. The timeout handler does not close the browser or start another Chrome process.
+
+This is mock-tested only. It does not yet prove a live Cian challenge timeout or end-to-end Windows Worker execution.
+
+
+## 14. Task 014 — подтверждённый Playwright detach (2026-11-19)
+
+В контролируемом Windows runtime-эксперименте проверен следующий сценарий: подключение через `chromium.connect_over_cdp()`, создание отдельной `about:blank` страницы, закрытие только этой страницы и вызов `playwright.stop()`.
+
+Наблюдения после detach:
+- Chrome PID `24320` продолжал работать.
+- Исходная ручная вкладка `about:blank` сохранилась.
+- CDP endpoint `127.0.0.1:9223` продолжал отвечать.
+- `browser.close()` и `context.close()` не вызывались.
+
+**Вывод:** `playwright.stop()` подтверждён для данного сценария и протестированной комбинации Chrome/Playwright. Это снимает прежнюю неопределённость Task 009 только в отношении detach клиента. Это не подтверждает последовательную работу Worker jobs, переходы по реальным карточкам, Cian parsing, CAPTCHA flow или end-to-end доставку.
+
+### Ограничение по launcher — требуется сверка артефакта
+
+В отчёте Task 014 записано, что первоначальный запуск BAT завершился сообщением об ошибке, после чего для самого эксперимента использовался временный локальный workaround. При этом отдельный отчёт PR #99 зафиксировал успешный запуск точного repository launcher и доступность CDP. Эти записи нельзя объединять в утверждение, что текущий launcher неисправен: перед исправлением нужно сопоставить SHA/blob BAT, использованный в каждом эксперименте. До такой сверки launcher не менять.
+
+Подробный первичный отчёт: [014-cian-cdp-detach-runtime-verification.md](../agent-tasks/reports/014-cian-cdp-detach-runtime-verification.md).

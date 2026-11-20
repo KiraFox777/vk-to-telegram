@@ -67,3 +67,16 @@ Youla обрабатывается существующим отдельным h
 ## Важное ограничение
 
 Успешное завершение основного Telegram-этапа и статус job не гарантируют, что каждая последующая VK-панель доставила своё сообщение без ошибки. Проверять отдельно Telegram, wall workflow и database workflow. Полная production проверка Cian на двух карточках подтверждена 2026-11-12; Avito E2E после merge ещё ожидает отдельного теста.
+
+
+## Актуализация 2026-11-19 — безопасная доставка Telegram и два worker-контура
+
+Tasks 010–013 и интеграция PR #80 добавили общую модель результата внешней Telegram-отправки:
+
+- Успех подтверждается только HTTP success вместе с JSON `ok: true`.
+- Подтверждённый отказ (`ok: false`) и `ConnectTimeout` позволяют одну текстовую fallback-попытку после отказа медиа.
+- Неоднозначный исход (например, `ReadTimeout`, общий `ConnectionError`, нечитаемый/противоречивый ответ) не запускает fallback или автоматическую повторную отправку; результат фиксируется как `unknown`.
+- Youla остаётся отдельным серверным путём Render. Avito/Cian используют локальный Worker; PostgreSQL team Worker работает через отдельный `/team-worker/*` API и включается независимо от legacy `/worker/*`.
+- Legacy VK callback protection `UNCERTAIN_POSTS` находится в памяти процесса и теряется при рестарте. PostgreSQL team queue сохраняет `unknown` в БД и требует ручной административной сверки; ни один путь не обещает exactly-once для внешнего API.
+
+Подробности Tasks 010–013, PR #80, fallback и ограничений — в [TELEGRAM_DELIVERY_RELIABILITY.md](TELEGRAM_DELIVERY_RELIABILITY.md). Интеграция PR #80 не означает, что team queue/auth включены в production или что Render был развёрнут.

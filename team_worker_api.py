@@ -1,0 +1,316 @@
+"""Optional PostgreSQL worker API for the internal team queue."""
+from __future__ import annotations
+
+import base64
+import json
+import os
+import requests
+from flask import Blueprint, jsonify, request
+
+from team_jobs import (
+    claim_next_job, complete_job, get_job, mark_job_sending,
+    mark_job_unknown, renew_job_lease, retry_job,
+)
+from team_vk_adapter import (
+    send_message as send_vk_message,
+    upload_message_photos as upload_vk_message_photos,
+)
+from listing_history import record_successful_processing
+
+team_worker_api = Blueprint("team_worker_api", __name__)
+
+
+def queue_enabled() -> bool:
+    return os.getenv("TEAM_BOT_QUEUE_ENABLED", "false").strip().lower() in {
+        "1", "true", "yes", "on",
+    }
+
+
+def _worker_identity() -> str:
+    supplied = request.headers.get("X-Worker-ID", "").strip()
+    if supplied and len(supplied) <= 128 and all(
+        character.isalnum() or character in "-_." for character in supplied
+    ):
+        return supplied
+    return os.getenv("TEAM_BOT_WORKER_ID", "local-listing-worker").strip()
+
+
+def _authorized() -> bool:
+    expected = os.getenv("LOCAL_SERVER_SECRET", "").strip()
+    supplied = request.headers.get("X-Local-Secret", "")
+    return bool(expected and supplied and supplied == expected)
+
+
+def _format_listing(result: dict) -> str:
+    if result.get("diagnostic_only"):
+        reason = str(result.get("reason") or "Неизвестная ошибка").strip()
+        access = str(result.get("access") or "не определён").strip()
+        url = str(result.get("url") or "").strip()
+        parts = [
+            "⚠️ Не удалось получить данные объявления.",
+            f"Причина: {reason}",
+            f"Доступ: {access}",
+        ]
+        if url:
+            parts.append(f"Ссылка: {url}")
+        return "\n".join(parts)[:3900]
+
+    parts = []
+    title = str(result.get("title") or "").strip()
+    if title:
+        parts.append(title)
+    price = str(result.get("price") or "").strip()
+    if price:
+        parts.append(f"💰 Цена: {price} ₽")
+    rooms = str(result.get("rooms") or "").strip()
+    if rooms:
+        parts.append(f"🏠 {rooms}")
+    for key, label, icon in (
+        ("address", "Адрес", "📍"), ("district", "Район", "🏘"),
+        ("area", "Площадь", "📐"), ("floor", "Этаж", "🏢"),
+        ("total_floors", "Этажность", "🏬"), ("deposit", "Залог", "💳"),
+        ("prepayment", "Предоплата", "💵"), ("utilities", "Коммунальные услуги", "🧾"),
+        ("phone", "Телефон", "📞"),
+    ):
+        value = str(result.get(key) or "").strip()
+        if value:
+            parts.append(f"{icon} {label}: {value}")
+    description = str(result.get("description") or "").strip()
+    if description:
+        parts.append(description[:2500])
+    url = str(result.get("url") or "").strip()
+    if url:
+        parts.append(f"🔗 {url}")
+    return "\n".join(parts)[:3900] or "Объявление обработано, но данные не распознаны."
+
+
+class _DeliveryOutcomeUnknown(RuntimeError):
+    """The remote API may have accepted the message; automatic resend is unsafe."""
+
+
+class _DeliveryRejected(RuntimeError):
+    """The remote API explicitly rejected the message; retry is safe."""
+
+
+def _telegram_post_state(endpoint: str, **kwargs):
+    try:
+        response = requests.post(endpoint, **kwargs)
+    except requests.exceptions.ConnectTimeout:
+        return False, None
+    except Exception:
+        return None, None
+
+    try:
+        body = response.json()
+    except (ValueError, AttributeError):
+        return None, response
+    if not isinstance(body, dict):
+        return None, response
+    if body.get("ok") is False:
+        return False, response
+    if body.get("ok") is True and response.ok:
+        return True, response
+    return None, response
+
+
+def _deliver(job: dict, result: dict):
+    text = _format_listing(result)
+    destination = job["destination_platform"]
+    peer_id = job["destination_peer_id"]
+    photos = []
+    for encoded in (result.get("photos") or [])[:10]:
+        try:
+            decoded = base64.b64decode(encoded, validate=True)
+        except (ValueError, TypeError) as exc:
+            raise ValueError("Worker returned an invalid base64 photo") from exc
+        if decoded:
+            photos.append(decoded)
+
+    if destination == "telegram":
+        token = os.getenv("TG_BOT_TOKEN", "").strip()
+        if not token:
+            raise RuntimeError("TG_BOT_TOKEN is not configured")
+        api = f"https://api.telegram.org/bot{token}"
+
+        if len(photos) == 1:
+            endpoint = f"{api}/sendPhoto"
+            send_kwargs = {
+                "data": {"chat_id": peer_id, "caption": text[:1024]},
+                "files": {"photo": ("listing.jpg", photos[0], "image/jpeg")},
+                "timeout": 90,
+            }
+        elif len(photos) > 1:
+            media = []
+            files = []
+            for index, photo in enumerate(photos):
+                key = f"photo{index}"
+                media.append({
+                    "type": "photo",
+                    "media": f"attach://{key}",
+                    **({"caption": text[:1024]} if index == 0 else {}),
+                })
+                files.append((key, (f"listing_{index}.jpg", photo, "image/jpeg")))
+            endpoint = f"{api}/sendMediaGroup"
+            send_kwargs = {
+                "data": {
+                    "chat_id": peer_id,
+                    "media": json.dumps(media, ensure_ascii=False),
+                },
+                "files": files,
+                "timeout": 120,
+            }
+        else:
+            endpoint = f"{api}/sendMessage"
+            send_kwargs = {
+                "json": {"chat_id": peer_id, "text": text},
+                "timeout": 45,
+            }
+
+        delivery_state, _response = _telegram_post_state(endpoint, **send_kwargs)
+        if photos and delivery_state is False:
+            # The media request was explicitly rejected or never connected.
+            # Only in this case is one text-only fallback safe.
+            delivery_state, _response = _telegram_post_state(
+                f"{api}/sendMessage",
+                json={"chat_id": peer_id, "text": text},
+                timeout=45,
+            )
+
+        if delivery_state is None:
+            raise _DeliveryOutcomeUnknown(
+                "Telegram delivery result is unknown; automatic resend suppressed"
+            )
+        if delivery_state is False:
+            raise _DeliveryRejected("Telegram explicitly rejected delivery")
+        return
+
+    if destination == "vk":
+        attachments = upload_vk_message_photos(peer_id, photos) if photos else []
+        send_vk_message(peer_id, text, attachments=attachments)
+        return
+    raise ValueError("Unsupported destination platform")
+
+
+@team_worker_api.post("/team-worker/claim")
+def team_worker_claim():
+    if not queue_enabled():
+        return jsonify({"status": "error", "message": "Team queue is disabled"}), 404
+    if not _authorized():
+        return jsonify({"status": "error", "message": "Unauthorized"}), 401
+    try:
+        job = claim_next_job(worker_id=_worker_identity(), lease_seconds=900)
+        if job:
+            job["url"] = job["source_url"]
+        return jsonify({"status": "ok", "job": job})
+    except Exception:
+        return jsonify({"status": "error", "message": "Queue unavailable"}), 503
+
+
+@team_worker_api.post("/team-worker/renew/<job_id>")
+def team_worker_renew(job_id):
+    if not queue_enabled():
+        return jsonify({"status": "error", "message": "Team queue is disabled"}), 404
+    if not _authorized():
+        return jsonify({"status": "error", "message": "Unauthorized"}), 401
+    try:
+        renewed = renew_job_lease(
+            job_id, worker_id=_worker_identity(), lease_seconds=900
+        )
+    except Exception:
+        return jsonify({"status": "error", "message": "Queue unavailable"}), 503
+    if not renewed:
+        return jsonify({"status": "error", "message": "Lease is no longer owned by this worker"}), 409
+    return jsonify({"status": "ok", "renewed": True})
+
+
+@team_worker_api.post("/team-worker/complete/<job_id>")
+def team_worker_complete(job_id):
+    if not queue_enabled():
+        return jsonify({"status": "error", "message": "Team queue is disabled"}), 404
+    if not _authorized():
+        return jsonify({"status": "error", "message": "Unauthorized"}), 401
+    worker = _worker_identity()
+    job = get_job(job_id)
+    if not job:
+        return jsonify({"status": "error", "message": "Not found"}), 404
+    payload = request.get_json(silent=True) or {}
+    result = payload.get("result")
+    if not isinstance(result, dict):
+        return jsonify({"status": "error", "message": "Invalid result"}), 400
+    if not mark_job_sending(job_id, result, worker_id=worker):
+        current = get_job(job_id)
+        if current and current.get("status") == "done":
+            return jsonify({"status": "ok", "duplicate": True})
+        return jsonify({"status": "error", "message": "Job is not owned by this worker"}), 409
+    try:
+        _deliver(job, result)
+    except _DeliveryRejected as exc:
+        # A definitive rejection is safe to retry. Move from sending to pending
+        # here; the generic worker fail endpoint only handles parser-stage jobs.
+        status = retry_job(
+            job_id, str(exc)[:1000], worker_id=worker,
+            max_attempts=3, delivery_rejected=True,
+        )
+        if status is None:
+            return jsonify({
+                "status": "error",
+                "message": "Telegram rejected delivery but job lease was lost; reconcile manually",
+            }), 409
+        return jsonify({
+            "status": "ok",
+            "job_status": status,
+            "delivery_rejected": True,
+        })
+    except Exception as exc:
+        # A timeout or lost API response may occur after the remote side accepted
+        # the message. Never automatically resend an ambiguous external delivery.
+        mark_job_unknown(job_id, str(exc)[:1000], worker_id=worker)
+        return jsonify({
+            "status": "unknown",
+            "delivery_state": "unknown",
+            "message": "Delivery outcome unknown; no automatic resend",
+        }), 200
+    if not result.get("diagnostic_only"):
+        try:
+            record_successful_processing(job["source_url"], job_id)
+        except Exception:
+            # Delivery is already confirmed; history failure must not cause a resend.
+            pass
+    if not complete_job(job_id, worker_id=worker):
+        return jsonify({"status": "error", "message": "Delivery accepted; completion state needs reconciliation"}), 503
+    return jsonify({"status": "ok"})
+
+
+@team_worker_api.post("/team-worker/fail/<job_id>")
+def team_worker_fail(job_id):
+    if not queue_enabled():
+        return jsonify({"status": "error", "message": "Team queue is disabled"}), 404
+    if not _authorized():
+        return jsonify({"status": "error", "message": "Unauthorized"}), 401
+    payload = request.get_json(silent=True) or {}
+    status = retry_job(
+        job_id, str(payload.get("error") or "Worker error"),
+        worker_id=_worker_identity(), max_attempts=3,
+    )
+    if status is None:
+        return jsonify({"status": "error", "message": "Job is not owned by this worker"}), 409
+    return jsonify({"status": "ok", "job_status": status})
+
+
+def enqueue_for_user(
+    *, user: dict, platform: str, sender_id: str | int, peer_id: str | int,
+    source_url: str, event_key: str, message_id: str | int | None = None,
+) -> str:
+    """Queue an authorized user's listing and route its result to that same DM."""
+    from team_jobs import enqueue_job
+
+    if not queue_enabled():
+        raise RuntimeError("TEAM_BOT_QUEUE_ENABLED is not enabled")
+    if not user or not user.get("id") or not user.get("is_active"):
+        raise PermissionError("An active authorized user is required")
+    return enqueue_job(
+        user_id=int(user["id"]), source_platform=platform,
+        sender_platform_user_id=sender_id, destination_platform=platform,
+        destination_peer_id=peer_id, source_url=source_url,
+        external_event_key=event_key, original_message_id=message_id,
+    )
