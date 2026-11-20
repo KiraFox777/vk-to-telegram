@@ -3,7 +3,7 @@
 - Readiness review found that `/telegram` did not validate Telegram's `X-Telegram-Bot-Api-Secret-Token` header; trusting `from.id` from request JSON alone is insufficient to authenticate webhook origin.
 - Added `TELEGRAM_WEBHOOK_SECRET` format validation, constant-time header comparison, HTTP 401 for a missing/wrong configured header, and fail-closed HTTP 503 when team auth/queue is enabled without a valid secret. Legacy behavior is unchanged when both flags are off and no secret is configured.
 - Added regression tests for secret validation and spoofed/missing-header rejection. Official reference: https://core.telegram.org/bots/api#setwebhook
-- PR [#115](https://github.com/KiraFox777/vk-to-telegram/pull/115), tested HEAD `64ef400fdf98618a762b9d6e33467476e9d983b2`; CI [#44652937881](https://github.com/KiraFox777/vk-to-telegram/actions/runs/44652937881) passed: 291 tests + 20 subtests and py_compile.
+- PR [#115](https://github.com/KiraFox777/vk-to-telegram/pull/115), tested HEAD `b5aa42a02aeec74c8c310d7b5342191d75b3472f`; CI [#44653076054](https://github.com/KiraFox777/vk-to-telegram/actions/runs/44653076054) and [#44653080023](https://github.com/KiraFox777/vk-to-telegram/actions/runs/44653080023) passed: 291 tests + 20 subtests and py_compile.
 - Implementation and validation: branch `fix/telegram-webhook-secret-guard-20261120`; see [TEAM_BOT_STAGING_READINESS_REVIEW_2026-11-20.md](TEAM_BOT_STAGING_READINESS_REVIEW_2026-11-20.md). Feature flags remain disabled; no Render secret or Telegram webhook was changed. A dedicated staging Render service and separate staging Telegram bot must be confirmed before any real webhook test.
 
 ---
