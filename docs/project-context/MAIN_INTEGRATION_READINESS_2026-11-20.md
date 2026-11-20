@@ -12,10 +12,10 @@
 PR #108: https://github.com/KiraFox777/vk-to-telegram/pull/108
 - открыт как Draft, base main, head integration/main-preserving-20261120;
 - GitHub сообщает mergeable=true;
-- 260 commits, 66 changed files, 9,389 additions, 283 deletions;
-- GitHub Actions run #978 завершился success на актуальном HEAD f00ec4922d3fdb48086ce6e0aaa321701a94cd1d: pytest и py_compile прошли.
+- 265 commits, 66 changed files, 9,405 additions, 283 deletions;
+- GitHub Actions run #985 завершился success на HEAD ce0e591f694564a381ff046298a39da9da41a9da: pytest и py_compile прошли.
 - Дополнительный privacy regression test в tests/test_app_team_auth.py также прошёл в run #961 (pytest + py_compile).
-- CI run #978: https://github.com/KiraFox777/vk-to-telegram/actions/runs/44643376818
+- CI run #985: https://github.com/KiraFox777/vk-to-telegram/actions/runs/44643532569
 
 PR #35 остаётся открытым Draft с head feature/postgres-foundation и mergeable=false. Он больше не является рекомендуемой интеграционной веткой; PR #108 — проверяемый кандидат, потому что его ветка содержит merge commit с обоими родителями и GitHub сообщает mergeable=true. PR #35 пока не закрывался.
 
