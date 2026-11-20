@@ -1,5 +1,19 @@
 # Актуальное дополнение — 2026-11-20: интеграционная ветка PR #108
 
+- Integration branch HEAD на момент проверки: ce0e591f694564a381ff046298a39da9da41a9da; base main SHA 980e07fceb0a522202394a6719e122a40a41d4d5.
+- Draft PR #108: mergeable=true; 265 commits, 66 files, +9,405 / -283.
+- CI #985 success: pytest + py_compile. Privacy regression test также прошёл в CI #961.
+- Относительно feature изменены только 9 путей; уникальный main-only staging initial-admin bootstrap workflow сохранён.
+- Удалено логирование полного Telegram webhook payload; regression test проверяет отсутствие message text, update_id и sender ID в логах.
+- Следующий этап — завершить review PR #108. Не сливать в main без отдельного подтверждения.
+- Миграции, staging workflow dispatch, Render deploy, live parsers/Chrome/Worker loop и реальные Telegram/VK API не запускались. TEAM_BOT_AUTH_ENABLED и TEAM_BOT_QUEUE_ENABLED выключены.
+- VPN для Avito/Cian должен оставаться включённым.
+- Подробный отчёт: [MAIN_INTEGRATION_READINESS_2026-11-20.md](MAIN_INTEGRATION_READINESS_2026-11-20.md).
+
+---
+
+# Актуальное дополнение — 2026-11-20: интеграционная ветка PR #108
+
 - Integration branch HEAD: f00ec4922d3fdb48086ce6e0aaa321701a94cd1d; base main SHA 980e07fceb0a522202394a6719e122a40a41d4d5.
 - Draft PR #108: mergeable=true; 260 commits, 66 files, +9,389 / -283.
 - CI #978 success: pytest + py_compile на текущем HEAD. Privacy regression test также прошёл в CI #961.
