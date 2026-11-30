@@ -529,3 +529,11 @@
 - GitHub Actions run #46419425803: 307 passed, 22 subtests passed; compile step passed.
 - Код staging Worker, изолированные профили, отдельные BAT launchers, .env.staging.example, тесты и документы теперь в main.
 - Render/Aiven/Telegram/local Windows production не менялись; второй бот ещё не создан; staging service всё ещё требует обновления кода и безопасной проверки env/DB target.
+
+
+## 2026-11-30 — PR #119: синхронизация существующей staging branch
+
+- PR #119 merged в feature/postgres-foundation, merge commit 2f83177f9328c0c35cf3aa9a585e15a11ce4f434.
+- После merge сравнение main vs feature: ahead 1 / behind 0, changed files 0; исходное дерево feature совпадает с main.
+- Render vk-to-telegram-test уже отслеживает эту ветку, Auto Deploy OFF; live deploy остался на старом commit d06ef5e822c1b8a4b915c64fde4c42b93812cd17. Deploy не запускался.
+- Старые Draft PR, использующие feature branch как base, сохранены и требуют отдельной reconciliation; никакие PR/ветки не удалялись.

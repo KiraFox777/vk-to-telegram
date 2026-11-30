@@ -616,3 +616,13 @@ PR #117 успешно слит в main (merge SHA 257fe128673ebaf2630f15360bd47
 - TG_BOT_TOKEN локальному Worker не нужен. Второй бот получает отдельный серверный TG_BOT_TOKEN и TELEGRAM_WEBHOOK_SECRET; Telegram numeric admin ID остаётся прежним.
 
 Граница реализованного кода: он не создаёт Telegram-бота, не меняет Render/Aiven, не вызывает Telegram setWebhook, не включает серверные flags и не запускает Chrome, Worker или реальные парсеры. Для подключения второго бота потребуется действие владельца в BotFather и безопасная настройка токена на staging Render.
+
+
+## Контрольная точка 2026-11-30 — staging branch синхронизирована с main
+
+- PR #119 успешно слит в feature/postgres-foundation; merge commit 2f83177f9328c0c35cf3aa9a585e15a11ce4f434.
+- GitHub compare: main c59103320f330ba09644adf0095a30b4a0d571b0 vs feature/postgres-foundation: ahead 1 / behind 0, changed files 0. Единственный дополнительный commit — merge commit PR #119; дерево исходников совпадает с main.
+- Render vk-to-telegram-test уже отслеживает feature/postgres-foundation; Auto Deploy OFF. Поэтому push/merge ветки не вызвал deploy.
+- Последний live deploy остаётся d06ef5e822c1b8a4b915c64fde4c42b93812cd17 от 2026-11-19. Сервис не перезапускался и всё ещё работает на прежнем артефакте.
+- Открытые PR #98, #64, #63, #62, #60, #59 и #58, использующие feature/postgres-foundation как base, сохранены; часть теперь имеет mergeable=false. Их head branches и commits не удалялись. PR #98 не сливать вслепую: в нём устаревшие утверждения о Cian launcher; полезные Task 014 runtime findings уже отражены в main docs.
+- Следующий gate: безопасно подтвердить Render DATABASE_URL target (Aiven staging defaultdb) и отсутствие production Telegram credentials на test service; настроить только staging flags/secrets, затем создать/подключить второй Telegram-бот. До этого не запускать deploy, webhook mutation, migrations, Worker или реальные парсеры.
