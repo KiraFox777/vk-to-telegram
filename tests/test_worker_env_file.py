@@ -36,3 +36,14 @@ def test_selected_missing_env_file_fails_closed(tmp_path):
 
 def test_legacy_production_worker_can_keep_default_dotenv_behavior():
     assert resolve_worker_env_file({"WORKER_ENVIRONMENT": "production"}) is None
+
+
+
+def test_production_mode_cannot_select_staging_dotenv(tmp_path):
+    env_file = tmp_path / ".env.staging"
+    env_file.write_text("WORKER_ENVIRONMENT=staging\n", encoding="utf-8")
+    with pytest.raises(ValueError, match="only be selected in staging mode"):
+        resolve_worker_env_file(
+            {"WORKER_ENVIRONMENT": "production", "WORKER_ENV_FILE": ".env.staging"},
+            project_dir=tmp_path,
+        )
