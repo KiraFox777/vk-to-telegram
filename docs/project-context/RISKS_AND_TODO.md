@@ -248,7 +248,7 @@
 
 ## 2026-11-30 — подготовка изоляции второго бота
 
-- Подготовлен кодовый PR с отдельным staging Worker launcher и fail-closed env selection. До CI проверки и merge не считать его доступным в main.
+- PR #117 слит в main (merge SHA 257fe128673ebaf2630f15360bd476cf0886ef56); CI #46419425803 завершился PASS: 307 tests + 22 subtests, compile passed. Кодовый staging Worker launcher и fail-closed env selection теперь присутствуют в main. Инфраструктурные настройки не менялись.
 - vk-to-telegram-test всё ещё настроен на feature/postgres-foundation, Auto Deploy OFF; live deploy остаётся на d06ef5e822c1b8a4b915c64fde4c42b93812cd17. Эта ветка отстаёт от main на 162 коммита и не содержит уникальных коммитов относительно main. Не деплоить до проверки staging env.
 - Read-only Render metadata не раскрывает имена/значения env; нельзя подтвердить, что DATABASE_URL тестового сервиса указывает на Aiven staging, и нельзя подтвердить, что в сервисе отсутствует production bot token. Не выводить/не запрашивать секретные значения.
 - Staging Aiven schema audit #44650719051 и integration run #44645933286 относятся к GitHub Actions staging secrets, не доказывают DB target текущего Render test service.
