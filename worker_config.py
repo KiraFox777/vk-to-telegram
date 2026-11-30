@@ -56,19 +56,19 @@ def resolve_render_url(environ=None) -> str:
     is_loopback_http = parsed.scheme == "http" and host in {"127.0.0.1", "localhost", "::1"}
     if parsed.scheme != "https" and not is_loopback_http:
         raise ValueError("Для удалённого сервера требуется HTTPS.")
-    production_host = urlparse(PRODUCTION_RENDER_URL).hostname
-    is_production = host == production_host
+    environment = str(env.get("WORKER_ENVIRONMENT", "production")).strip().lower()
     allow_production = _enabled(env, "ALLOW_PRODUCTION_WORKER")
-    if is_production and not allow_production:
-        raise ValueError(
-            "Подключение worker к production заблокировано. "
-            "Для осознанного запуска требуется ALLOW_PRODUCTION_WORKER=true."
-        )
-    if str(env.get("WORKER_ENVIRONMENT", "production")).strip().lower() == "staging":
+    if environment == "staging":
         if raw_url != STAGING_RENDER_URL:
             raise ValueError("Staging worker may connect only to vk-to-telegram-test")
         if allow_production:
             raise ValueError("ALLOW_PRODUCTION_WORKER must be disabled in staging")
+    production_host = urlparse(PRODUCTION_RENDER_URL).hostname
+    if host == production_host and not allow_production:
+        raise ValueError(
+            "Подключение worker к production заблокировано. "
+            "Для осознанного запуска требуется ALLOW_PRODUCTION_WORKER=true."
+        )
     return raw_url
 
 
