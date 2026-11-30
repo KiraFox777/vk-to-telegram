@@ -124,7 +124,7 @@ HTTP timeout в helper post() — 180 секунд.
 
 - /team-worker/claim, /team-worker/renew/<job_id>, /team-worker/complete/<job_id> и /team-worker/fail/<job_id> обслуживаются team_worker_api.py.
 - avito_worker.py выбирает legacy или team queue по TEAM_BOT_QUEUE_ENABLED; staging Worker для второго Telegram-бота обязан использовать TEAM_BOT_QUEUE_ENABLED=true и отдельный LOCAL_SERVER_SECRET.
-- Team queue сохраняет jobs в staging Aiven PostgreSQL. Не смешивать её с legacy in-memory queue.
+- Team queue сохраняет jobs в PostgreSQL через DATABASE_URL; в staging-контуре DATABASE_URL должен указывать на уже существующую staging Aiven defaultdb. Не смешивать её с legacy in-memory queue.
 - Youla остаётся server-side Render path и не переносится в локальный Avito/Cian Worker.
 - Сетевой результат доставки unknown не повторять автоматически.
 - Staging Worker запускается только через start_worker_staging.bat, который явно выбирает .env.staging; существующий start_worker.bat остаётся production/legacy launcher.
