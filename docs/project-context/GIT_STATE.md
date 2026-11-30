@@ -157,3 +157,14 @@ PR перенёс shared Avito/Cian worker в main, убрал прямой Cian
 - feature/postgres-foundation сравнение с main: 0 ahead / 162 behind. Уникальных коммитов в feature относительно main нет, однако branch используется открытым PR #98 как base; не перемещать ref до отдельной проверки PR diff и согласования способа сохранить его уникальный Cian runtime report.
 - PR #79 направлен в отдельную ветку test/staging-main-integration-20261119, не в Render target branch; не считать его обновлением текущего staging service.
 - Секреты и значения env не читались. Render DATABASE_URL target и текущий TG_BOT_TOKEN test service не подтверждены.
+
+
+## Контрольная точка 2026-11-30 — staging branch synced
+
+- main HEAD: c59103320f330ba09644adf0095a30b4a0d571b0 (после PR #118).
+- feature/postgres-foundation HEAD: 2f83177f9328c0c35cf3aa9a585e15a11ce4f434 (merge PR #119).
+- Сравнение main → feature: ahead 1 / behind 0, changed files 0; дерево исходников совпадает. Дополнительный commit в feature — merge commit для сохранения истории.
+- Render vk-to-telegram-test отслеживает feature/postgres-foundation, Auto Deploy OFF; live deploy всё ещё d06ef5e822c1b8a4b915c64fde4c42b93812cd17 от 19.11.2026.
+- Render deploy не запускался; service settings/env, Aiven, Telegram token/webhook не менялись.
+- PR #98, #64, #63, #62, #60, #59 и #58, у которых feature/postgres-foundation является base, оставлены открытыми. Часть теперь mergeable=false; не закрывать/не сливать без сохранения и проверки уникального содержимого.
+- Следующий стоп-гейт: Render DATABASE_URL target и наличие/отсутствие production Telegram credentials на staging service не подтверждены. До проверки не запускать deploy, webhook mutation, migrations, Worker или реальные парсеры.
