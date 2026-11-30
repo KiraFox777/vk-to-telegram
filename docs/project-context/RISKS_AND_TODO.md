@@ -244,3 +244,13 @@
 - До staging deploy обязательно подтвердить, что `DATABASE_URL` в test service указывает только на Aiven staging `defaultdb`, что схема 001/002 актуальна, и что test service не содержит production credentials. Не запускать миграции из приложения: `database.py` явно не мигрирует автоматически.
 - Auto Deploy выключен, поэтому Git push сам по себе не обновляет сервис. Следующий deploy должен быть отдельным ручным deploy точного feature commit после review diff и отдельного подтверждения пользователя. Production service не трогать.
 - Не включать реальные webhook deliveries, парсеры или Telegram/VK отправку в smoke test; использовать только read-only readiness check либо отдельный безопасный тестовый путь с заглушенными внешними эффектами.
+
+
+## 2026-11-30 — подготовка изоляции второго бота
+
+- Подготовлен кодовый PR с отдельным staging Worker launcher и fail-closed env selection. До CI проверки и merge не считать его доступным в main.
+- vk-to-telegram-test всё ещё настроен на feature/postgres-foundation, Auto Deploy OFF; live deploy остаётся на d06ef5e822c1b8a4b915c64fde4c42b93812cd17. Эта ветка отстаёт от main на 162 коммита и не содержит уникальных коммитов относительно main. Не деплоить до проверки staging env.
+- Read-only Render metadata не раскрывает имена/значения env; нельзя подтвердить, что DATABASE_URL тестового сервиса указывает на Aiven staging, и нельзя подтвердить, что в сервисе отсутствует production bot token. Не выводить/не запрашивать секретные значения.
+- Staging Aiven schema audit #44650719051 и integration run #44645933286 относятся к GitHub Actions staging secrets, не доказывают DB target текущего Render test service.
+- PR #79 остаётся открытым Draft и обновляет отдельную ветку test/staging-main-integration-20261119, а не Render target branch feature/postgres-foundation. PR #98 содержит отдельные результаты Cian runtime; сохранить и сверить его уникальные документы, не закрывать/сливать вслепую.
+- Следующий инфраструктурный gate: привести только vk-to-telegram-test к reviewed main SHA; подтвердить staging Aiven target и безопасное отсутствие production credentials; настроить второй bot token/webhook secret; выставить staging WORKER_VK_ACTIONS_ENABLED=false; включать auth/queue только в согласованном E2E окне. Production vk-to-telegram-1 не трогать.
