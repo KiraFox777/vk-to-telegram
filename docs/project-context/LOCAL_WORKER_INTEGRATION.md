@@ -145,3 +145,25 @@ CI устанавливает Python 3.11, зависимости из requireme
 - Не менять очередь на Redis/DB без отдельного решения.
 - Не публиковать пост автоматически.
 - Не раскрывать секреты из .env.
+
+
+## Актуализация 2026-11-19 — защита Telegram delivery outcome
+
+Tasks 010–013 и интеграция PR #80 усилили отправку результата из Worker:
+
+- Фото/альбом могут иметь одну текстовую fallback-попытку только после подтверждённого отказа или `ConnectTimeout`.
+- `ReadTimeout`, общий `ConnectionError`, некорректный ответ и другие неоднозначные исходы не запускают fallback или автоматический повтор: Telegram мог уже принять сообщение.
+- Для legacy Worker неоднозначная доставка возвращается как терминальный `unknown`; локальный Worker не сообщает ложный успех и не запускает повтор.
+- В PostgreSQL team Worker тот же исход сохраняется в job как `unknown`; администратор сверяет фактическую доставку вручную.
+- Это не меняет разделение площадок: Avito/Cian используют локальный Worker, Youla остаётся на серверном пути Render.
+
+CI интеграции PR #80: 265 passed, 20 subtests passed, compile check успешен. Реальная отправка в Telegram/VK и production E2E этим CI не подтверждаются. См. [TELEGRAM_DELIVERY_RELIABILITY.md](TELEGRAM_DELIVERY_RELIABILITY.md).
+
+
+## 2026-11-30 — staging isolation for the second Telegram bot
+
+- WORKER_ENV_FILE selects .env.staging explicitly. In staging mode, absence of the selected file is fatal; load_dotenv() must not fall back to .env.
+- Staging config pins the Render endpoint to vk-to-telegram-test, requires PostgreSQL team queue mode and a distinct local worker secret/ID.
+- Avito and Cian profiles are isolated from the existing production profiles. Staging Cian uses loopback CDP port 9224; production remains on 9223.
+- The example file contains placeholders only. It is not a real secret file.
+- No local Windows files, existing .env, Chrome profiles, Worker processes, or Render/Aiven settings are modified by the GitHub PR.

@@ -42,6 +42,19 @@ def _authorized() -> bool:
 
 
 def _format_listing(result: dict) -> str:
+    if result.get("diagnostic_only"):
+        reason = str(result.get("reason") or "Неизвестная ошибка").strip()
+        access = str(result.get("access") or "не определён").strip()
+        url = str(result.get("url") or "").strip()
+        parts = [
+            "⚠️ Не удалось получить данные объявления.",
+            f"Причина: {reason}",
+            f"Доступ: {access}",
+        ]
+        if url:
+            parts.append(f"Ссылка: {url}")
+        return "\n".join(parts)[:3900]
+
     parts = []
     title = str(result.get("title") or "").strip()
     if title:
@@ -71,6 +84,35 @@ def _format_listing(result: dict) -> str:
     return "\n".join(parts)[:3900] or "Объявление обработано, но данные не распознаны."
 
 
+class _DeliveryOutcomeUnknown(RuntimeError):
+    """The remote API may have accepted the message; automatic resend is unsafe."""
+
+
+class _DeliveryRejected(RuntimeError):
+    """The remote API explicitly rejected the message; retry is safe."""
+
+
+def _telegram_post_state(endpoint: str, **kwargs):
+    try:
+        response = requests.post(endpoint, **kwargs)
+    except requests.exceptions.ConnectTimeout:
+        return False, None
+    except Exception:
+        return None, None
+
+    try:
+        body = response.json()
+    except (ValueError, AttributeError):
+        return None, response
+    if not isinstance(body, dict):
+        return None, response
+    if body.get("ok") is False:
+        return False, response
+    if body.get("ok") is True and response.ok:
+        return True, response
+    return None, response
+
+
 def _deliver(job: dict, result: dict):
     text = _format_listing(result)
     destination = job["destination_platform"]
@@ -89,13 +131,14 @@ def _deliver(job: dict, result: dict):
         if not token:
             raise RuntimeError("TG_BOT_TOKEN is not configured")
         api = f"https://api.telegram.org/bot{token}"
+
         if len(photos) == 1:
-            response = requests.post(
-                f"{api}/sendPhoto",
-                data={"chat_id": peer_id, "caption": text[:1024]},
-                files={"photo": ("listing.jpg", photos[0], "image/jpeg")},
-                timeout=90,
-            )
+            endpoint = f"{api}/sendPhoto"
+            send_kwargs = {
+                "data": {"chat_id": peer_id, "caption": text[:1024]},
+                "files": {"photo": ("listing.jpg", photos[0], "image/jpeg")},
+                "timeout": 90,
+            }
         elif len(photos) > 1:
             media = []
             files = []
@@ -107,25 +150,40 @@ def _deliver(job: dict, result: dict):
                     **({"caption": text[:1024]} if index == 0 else {}),
                 })
                 files.append((key, (f"listing_{index}.jpg", photo, "image/jpeg")))
-            response = requests.post(
-                f"{api}/sendMediaGroup",
-                data={"chat_id": peer_id, "media": json.dumps(media, ensure_ascii=False)},
-                files=files,
-                timeout=120,
-            )
+            endpoint = f"{api}/sendMediaGroup"
+            send_kwargs = {
+                "data": {
+                    "chat_id": peer_id,
+                    "media": json.dumps(media, ensure_ascii=False),
+                },
+                "files": files,
+                "timeout": 120,
+            }
         else:
-            response = requests.post(
+            endpoint = f"{api}/sendMessage"
+            send_kwargs = {
+                "json": {"chat_id": peer_id, "text": text},
+                "timeout": 45,
+            }
+
+        delivery_state, _response = _telegram_post_state(endpoint, **send_kwargs)
+        if photos and delivery_state is False:
+            # The media request was explicitly rejected or never connected.
+            # Only in this case is one text-only fallback safe.
+            delivery_state, _response = _telegram_post_state(
                 f"{api}/sendMessage",
                 json={"chat_id": peer_id, "text": text},
                 timeout=45,
             )
-        try:
-            body = response.json()
-        except ValueError:
-            body = {}
-        if not response.ok or not body.get("ok"):
-            raise RuntimeError(f"Telegram delivery was not confirmed (HTTP {response.status_code})")
+
+        if delivery_state is None:
+            raise _DeliveryOutcomeUnknown(
+                "Telegram delivery result is unknown; automatic resend suppressed"
+            )
+        if delivery_state is False:
+            raise _DeliveryRejected("Telegram explicitly rejected delivery")
         return
+
     if destination == "vk":
         attachments = upload_vk_message_photos(peer_id, photos) if photos else []
         send_vk_message(peer_id, text, attachments=attachments)
@@ -186,16 +244,38 @@ def team_worker_complete(job_id):
         return jsonify({"status": "error", "message": "Job is not owned by this worker"}), 409
     try:
         _deliver(job, result)
+    except _DeliveryRejected as exc:
+        # A definitive rejection is safe to retry. Move from sending to pending
+        # here; the generic worker fail endpoint only handles parser-stage jobs.
+        status = retry_job(
+            job_id, str(exc)[:1000], worker_id=worker,
+            max_attempts=3, delivery_rejected=True,
+        )
+        if status is None:
+            return jsonify({
+                "status": "error",
+                "message": "Telegram rejected delivery but job lease was lost; reconcile manually",
+            }), 409
+        return jsonify({
+            "status": "ok",
+            "job_status": status,
+            "delivery_rejected": True,
+        })
     except Exception as exc:
         # A timeout or lost API response may occur after the remote side accepted
         # the message. Never automatically resend an ambiguous external delivery.
         mark_job_unknown(job_id, str(exc)[:1000], worker_id=worker)
-        return jsonify({"status": "error", "message": "Delivery outcome unknown; no automatic resend"}), 502
-    try:
-        record_successful_processing(job["source_url"], job_id)
-    except Exception:
-        # Delivery is already confirmed; history failure must not cause a resend.
-        pass
+        return jsonify({
+            "status": "unknown",
+            "delivery_state": "unknown",
+            "message": "Delivery outcome unknown; no automatic resend",
+        }), 200
+    if not result.get("diagnostic_only"):
+        try:
+            record_successful_processing(job["source_url"], job_id)
+        except Exception:
+            # Delivery is already confirmed; history failure must not cause a resend.
+            pass
     if not complete_job(job_id, worker_id=worker):
         return jsonify({"status": "error", "message": "Delivery accepted; completion state needs reconciliation"}), 503
     return jsonify({"status": "ok"})

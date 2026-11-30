@@ -97,4 +97,40 @@ HTTP timeout в helper post() — 180 секунд.
 - Не запускать второй worker с тем же Chrome profile.
 - Unit/CI tests не заменяют реальные E2E проверки.
 - После deploy Cian прошёл два реальных теста 2026-11-12: 9/9 и 6/6 фотографий.
-- Avito real E2E остаётся следующим тестом; перед ним обязательно выключить VPN и получить подтверждение.
+- Avito/Cian real E2E проводить только в согласованное окно; VPN должен оставаться включённым на протяжении всей проверки.
+
+
+## Актуализация 2026-11-19 — Telegram delivery outcomes
+
+После Tasks 010–013 и PR #80 действуют следующие правила внешней доставки:
+
+1. Успех: HTTP success и JSON `ok: true`.
+2. Подтверждённый отказ: JSON `ok: false`; для `ConnectTimeout` соединение не установлено. Только здесь допускается одна текстовая fallback-попытка после неудачной отправки фото/альбома.
+3. Неопределённый исход: `ReadTimeout`, общий `ConnectionError`, транспортное исключение после начала запроса, некорректный/нечитаемый ответ или противоречие HTTP/JSON. Не делать fallback и не повторять отправку автоматически.
+
+Для legacy `/worker/complete/<job_id>` неопределённая доставка становится терминальным результатом, сервер отвечает HTTP 200, а локальный Worker не трактует ответ как обычную ошибку или подтверждённый успех. В PostgreSQL team Worker (`/team-worker/complete/<job_id>`) неопределённый исход сохраняется как `unknown`, также с HTTP 200 для подавления автоматического повтора. Такие jobs разрешаются только через административную ручную сверку, не через retry.
+
+Разделять контуры:
+- `/worker/*` — прежняя in-memory очередь; её состояние не становится постоянным от PR #80.
+- `/team-worker/*` — отдельный PostgreSQL API, управляемый `TEAM_BOT_QUEUE_ENABLED`; его не включать до отдельного решения.
+- Youla не направляется в общую Avito/Cian очередь; она остаётся серверной обработкой Render.
+
+Тесты PR #80: 265 passed, 20 subtests passed, compile check успешен. Это CI/mock validation, не live Telegram/VK delivery и не production E2E.
+
+
+## 2026-11-30 — актуальное разделение legacy и PostgreSQL Worker
+
+Старое описание in-memory очереди выше относится только к legacy endpoint /worker/*. В актуальном main дополнительно присутствует PostgreSQL team queue:
+
+- /team-worker/claim, /team-worker/renew/<job_id>, /team-worker/complete/<job_id> и /team-worker/fail/<job_id> обслуживаются team_worker_api.py.
+- avito_worker.py выбирает legacy или team queue по TEAM_BOT_QUEUE_ENABLED; staging Worker для второго Telegram-бота обязан использовать TEAM_BOT_QUEUE_ENABLED=true и отдельный LOCAL_SERVER_SECRET.
+- Team queue сохраняет jobs в PostgreSQL через DATABASE_URL; в staging-контуре DATABASE_URL должен указывать на уже существующую staging Aiven defaultdb. Не смешивать её с legacy in-memory queue.
+- Youla остаётся server-side Render path и не переносится в локальный Avito/Cian Worker.
+- Сетевой результат доставки unknown не повторять автоматически.
+- Staging Worker запускается только через start_worker_staging.bat, который явно выбирает .env.staging; существующий start_worker.bat остаётся production/legacy launcher.
+- Staging Cian CDP endpoint: http://127.0.0.1:9224; production остаётся на http://127.0.0.1:9223.
+
+
+## 2026-11-30 — обязательное сетевое правило Avito/Cian
+
+VPN должен оставаться включённым при любых проверках Avito и Cian. Старое указание выключать VPN в историческом блоке выше устарело и не применяется. Реальные E2E запускаются только в отдельно согласованное окно; CAPTCHA решается вручную, обход антибот-защиты не автоматизируется.

@@ -138,3 +138,20 @@ def test_vk_authorization_uses_platform_specific_numeric_identity(monkeypatch):
     })
     assert actual == expected
     assert calls == [("vk", "7654321")]
+
+ 
+@pytest.mark.parametrize("secret", ["", "bad secret", "contains.dot", "x" * 257])
+def test_telegram_webhook_secret_rejects_missing_or_invalid_configuration(monkeypatch, secret):
+    monkeypatch.setenv("TELEGRAM_WEBHOOK_SECRET", secret)
+    assert team_ingress.telegram_webhook_secret_configured() is False
+    assert team_ingress.verify_telegram_webhook_secret(secret) is False
+
+
+def test_telegram_webhook_secret_accepts_valid_telegram_secret(monkeypatch):
+    secret = "team_webhook-secret_2026"
+    monkeypatch.setenv("TELEGRAM_WEBHOOK_SECRET", secret)
+    assert team_ingress.telegram_webhook_secret_configured() is True
+    assert team_ingress.verify_telegram_webhook_secret(secret) is True
+    assert team_ingress.verify_telegram_webhook_secret("wrong-secret") is False
+    assert team_ingress.verify_telegram_webhook_secret("wrong-secret-é") is False
+    assert team_ingress.verify_telegram_webhook_secret(None) is False

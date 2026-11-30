@@ -62,7 +62,8 @@ def test_complete_marks_ambiguous_delivery_unknown_and_does_not_retry(client, mo
     )
 
     response = client.post("/team-worker/complete/job-1", json={"result": {"title": "Test"}})
-    assert response.status_code == 502
+    assert response.status_code == 200
+    assert response.get_json()["delivery_state"] == "unknown"
     assert transitions == [("unknown", "job-1", "worker-test")]
 
 
@@ -131,3 +132,87 @@ def test_worker_identity_ignores_invalid_header(client, monkeypatch):
         headers={"X-Worker-ID": "bad worker id"}
     ):
         assert api._worker_identity() == "configured-worker"
+
+
+def test_complete_retries_only_after_confirmed_telegram_rejection(client, monkeypatch):
+    job = {
+        "id": "job-1",
+        "destination_platform": "telegram",
+        "destination_peer_id": "123",
+    }
+    transitions = []
+    monkeypatch.setattr(api, "get_job", lambda job_id: job)
+    monkeypatch.setattr(api, "mark_job_sending", lambda *a, **k: True)
+    monkeypatch.setattr(api, "_deliver", lambda *a, **k: (_ for _ in ()).throw(api._DeliveryRejected("Telegram rejected")))
+    monkeypatch.setattr(
+        api, "retry_job",
+        lambda *a, **k: transitions.append((a, k)) or "pending",
+    )
+    response = client.post(
+        "/team-worker/complete/job-1",
+        json={"result": {"title": "Flat"}},
+    )
+    assert response.status_code == 200
+    assert response.get_json()["job_status"] == "pending"
+    assert transitions[0][1]["delivery_rejected"] is True
+
+
+
+def test_diagnostic_result_formats_as_warning_not_empty_listing():
+    message = api._format_listing({
+        "diagnostic_only": True,
+        "reason": "Cian challenge did not clear",
+        "access": "challenge",
+        "url": "https://www.cian.ru/rent/flat/123456/",
+    })
+    assert "Не удалось получить данные объявления" in message
+    assert "Cian challenge did not clear" in message
+    assert "Доступ: challenge" in message
+    assert "https://www.cian.ru/rent/flat/123456/" in message
+    assert "Объявление обработано" not in message
+
+
+def test_diagnostic_completion_delivers_warning_without_recording_listing_history(
+    client, monkeypatch
+):
+    job = {
+        "id": "job-cian-diagnostic",
+        "source_url": "https://www.cian.ru/rent/flat/123456/",
+        "destination_platform": "telegram",
+        "destination_peer_id": "123",
+    }
+    result = {
+        "source": "cian",
+        "diagnostic_only": True,
+        "reason": "Cian challenge did not clear",
+        "access": "challenge",
+        "url": job["source_url"],
+        "photos": [],
+    }
+    delivered = []
+    completed = []
+
+    monkeypatch.setattr(api, "get_job", lambda job_id: job)
+    monkeypatch.setattr(api, "mark_job_sending", lambda *a, **k: True)
+    monkeypatch.setattr(
+        api, "_deliver",
+        lambda actual_job, actual_result: delivered.append((actual_job, actual_result)),
+    )
+    monkeypatch.setattr(
+        api, "record_successful_processing",
+        lambda *a, **k: pytest.fail("diagnostic result must not enter listing history"),
+    )
+    monkeypatch.setattr(
+        api, "complete_job",
+        lambda *a, **k: completed.append((a, k)) or True,
+    )
+
+    response = client.post(
+        "/team-worker/complete/job-cian-diagnostic",
+        json={"result": result},
+    )
+
+    assert response.status_code == 200
+    assert response.get_json() == {"status": "ok"}
+    assert delivered == [(job, result)]
+    assert completed == [(("job-cian-diagnostic",), {"worker_id": "worker-test"})]
