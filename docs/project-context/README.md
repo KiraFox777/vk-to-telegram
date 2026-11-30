@@ -1,11 +1,28 @@
 # Актуальная контрольная точка — 2026-11-20
 
-- Текущая интеграционная ветка: feature/postgres-foundation; актуальный HEAD проверять непосредственно в GitHub. Последний функциональный интеграционный commit PR #107: 9218c8f54baf09e0e340a3ceffc23072b0a61488.
-- Основная ветка main: HEAD 980e07fceb0a522202394a6719e122a40a41d4d5.
-- PR #107 слит только в feature. PR #35 открыт как Draft, GitHub сообщает mergeable=false; в main ничего не влито.
-- До слияния feature → main следовать [MAIN_INTEGRATION_READINESS_2026-11-20.md](MAIN_INTEGRATION_READINESS_2026-11-20.md). Сначала получить и разобрать конфликтный diff, затем проверить результирующее дерево и CI.
-- TEAM_BOT_AUTH_ENABLED и TEAM_BOT_QUEUE_ENABLED остаются выключенными. Нет разрешения на миграции, live API тесты, запуск Worker, Render deploy или production changes.
-- Для задач Avito/Cian VPN должен быть включён. Не использовать устаревшие инструкции об отключении VPN в исторических handoff.
+- `main` HEAD: `76cb4974aa35070a35b24db27152ec717fadcdc2`; PR #108 merged методом Merge commit.
+- Родители merge: прежний main `980e07fceb0a522202394a6719e122a40a41d4d5` и PR HEAD `f35c9914aeeb90528b7940efed251c6c9350fdf1`.
+- CI #999 и #1000 прошли на PR HEAD до merge; отдельный post-merge CI на merge SHA ещё требуется проверить.
+- Сохранён main-only staging initial-admin bootstrap workflow; PR #108 объединил 274 коммита, 66 файлов (+9,426 / -283).
+- Не выполнялись live staging, migrations на реальной БД, live Telegram/VK API, парсеры, Chrome, Worker loop или Render deploy. Queue/auth flags выключены.
+- PR #35 и старые Draft PR #97/#98 не являлись частью интеграции PR #108.
+- Полный итоговый отчёт: [POST_MERGE_MAIN_2026-11-20.md](POST_MERGE_MAIN_2026-11-20.md).
+
+---
+
+# Актуальная контрольная точка — 2026-11-20
+
+- main: 980e07fceb0a522202394a6719e122a40a41d4d5, не изменялась.
+- feature/postgres-foundation: 316a553d747f09303c41ae629248246b4918ce9b — источник интеграции.
+- integration/main-preserving-20261120: HEAD ce0e591f694564a381ff046298a39da9da41a9da (последняя проверка до этой документационной синхронизации).
+- Draft PR #108: mergeable=true, 265 commits, 66 files, +9,405 / -283. CI #985 (pytest + py_compile) прошёл: https://github.com/KiraFox777/vk-to-telegram/actions/runs/44643532569
+- Privacy regression test Telegram webhook logging прошёл в CI #961.
+- Относительно feature изменены только 9 путей: сохранён bootstrap workflow, безопасные правки app.py, privacy test и документация.
+- PR #35 остаётся открытым Draft, mergeable=false; не использовать его как интеграционный кандидат.
+- main не менялась, PR #108 не слит. Миграции, staging workflow dispatch, Render deploy, live API, parsers, Chrome и Worker loop не запускались. Queue/auth flags выключены.
+- Подробный аудит и оставшиеся риски: [MAIN_INTEGRATION_READINESS_2026-11-20.md](MAIN_INTEGRATION_READINESS_2026-11-20.md).
+
+---
 
 # Project Context — навигация для следующих сессий
 

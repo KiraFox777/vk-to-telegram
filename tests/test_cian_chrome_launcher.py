@@ -25,3 +25,24 @@ def test_cian_chrome_launcher_reports_powershell_start_errors():
     assert "start-process -filepath $chrome" in contents
     assert "exit 0" in contents
     assert "$lastexitcode" not in contents
+
+
+
+def test_staging_cian_launcher_uses_an_isolated_profile_and_loopback_port():
+    script = Path(__file__).resolve().parents[1] / "start_cian_chrome_staging.bat"
+    contents = script.read_text(encoding="utf-8").lower()
+    assert contents.isascii()
+    assert r"d:\kiraf-staging\cianchromeprofile" in contents
+    assert "--remote-debugging-address=127.0.0.1" in contents
+    assert "--remote-debugging-port=9224" in contents
+    assert "get-nettcpconnection -localport $port" in contents
+    assert "0.0.0.0" not in contents
+    assert "--headless" not in contents
+
+
+
+def test_parser_uses_environment_selected_avito_profile_and_cian_cdp_url():
+    parser = Path(__file__).resolve().parents[1] / "avito_parser_playwright.py"
+    contents = parser.read_text(encoding="utf-8")
+    assert 'os.getenv("AVITO_CHROME_USER_DATA_DIR"' in contents
+    assert 'os.getenv("CIAN_CDP_URL", "http://127.0.0.1:9223")' in contents

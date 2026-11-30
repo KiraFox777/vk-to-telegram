@@ -23,6 +23,7 @@ from team_events import (
 from listing_history import get_previous_success, record_successful_processing, format_previous_notice
 from team_ingress import (
     team_auth_enabled, authorize_telegram_update, authorize_vk_update,
+    telegram_webhook_secret_configured, verify_telegram_webhook_secret,
 )
 from team_worker_api import team_worker_api, queue_enabled, enqueue_for_user
 from team_vk_adapter import (
@@ -438,20 +439,6 @@ def find_all_strings(obj):
 # ============================================================
 # Поиск телефона внутри данных Youla
 # ============================================================
-
-def _is_youla_host(url):
-    try:
-        parsed = urlparse(str(url or "").strip())
-        host = (parsed.hostname or "").lower().rstrip(".")
-        return (
-            parsed.scheme.lower() in ("http", "https")
-            and not parsed.username
-            and not parsed.password
-            and (host == "youla.ru" or host.endswith(".youla.ru"))
-        )
-    except Exception:
-        return False
-
 
 def _prepare_youla_listing(url):
     """Shared Render-side Youla parser and normalization for Telegram and VK."""
@@ -1100,26 +1087,33 @@ def telegram_webhook():
         silent=True
     )
 
-    print(
-        "========== TELEGRAM =========="
-    )
-
-    print(
-        json.dumps(
-            data,
-            ensure_ascii=False,
-            indent=2
-        )
-    )
-
-    print(
-        "=============================="
+    update_type = str(data.get("type") or "unknown") if isinstance(data, dict) else "invalid"
+    message_present = isinstance(data, dict) and isinstance(data.get("message"), dict)
+    callback_present = isinstance(data, dict) and isinstance(data.get("callback_query"), dict)
+    app.logger.info(
+        "TELEGRAM_UPDATE_RECEIVED type=%s message_present=%s callback_present=%s",
+        update_type[:40],
+        message_present,
+        callback_present,
     )
 
     if not data:
         return jsonify({
             "ok": True
         })
+
+    # A Telegram update's JSON sender ID is not proof of origin. When the
+    # secret is configured, enforce it for every webhook request; team auth or
+    # queue mode must never start without a valid configured secret.
+    webhook_secret_ready = telegram_webhook_secret_configured()
+    if webhook_secret_ready:
+        supplied_secret = request.headers.get("X-Telegram-Bot-Api-Secret-Token")
+        if not verify_telegram_webhook_secret(supplied_secret):
+            app.logger.warning("TELEGRAM_WEBHOOK_AUTH_DENIED: secret header missing or invalid")
+            return jsonify({"ok": False, "error": "webhook_authentication_failed"}), 401
+    elif team_auth_enabled() or queue_enabled():
+        app.logger.error("TEAM_AUTH_BLOCKED: valid TELEGRAM_WEBHOOK_SECRET is required")
+        return jsonify({"ok": False, "error": "telegram_webhook_secret_not_configured"}), 503
 
     team_user = None
     if queue_enabled() and not team_auth_enabled():

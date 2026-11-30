@@ -35,14 +35,14 @@ jobs:
           echo "event_inputs_exact_match=$EVENT_INPUTS_MATCH"
 
   integration:
-    if: github.ref == 'refs/heads/test/staging-app-event-integration' && inputs.confirmation == 'RUN_STAGING_POSTGRES_INTEGRATION_TESTS'
+    if: github.ref == 'refs/heads/main' && inputs.confirmation == 'RUN_STAGING_POSTGRES_INTEGRATION_TESTS'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - name: Checkout App event integration staging test branch
+      - name: Checkout current main for staging integration tests
         uses: actions/checkout@v4
         with:
-          ref: test/staging-app-event-integration
+          ref: main
 
       - name: Set up Python
         uses: actions/setup-python@v5

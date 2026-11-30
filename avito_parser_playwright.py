@@ -2,6 +2,7 @@ import re
 import logging
 import time
 import random
+import os
 from pathlib import Path
 from bs4 import BeautifulSoup
 from playwright.sync_api import sync_playwright
@@ -70,7 +71,7 @@ def fetch_avito_page(url):
 
     with sync_playwright() as p:
         context = p.chromium.launch_persistent_context(
-            user_data_dir=r"D:\БОТ\AvitoParserProfile",
+            user_data_dir=os.getenv("AVITO_CHROME_USER_DATA_DIR", r"D:\БОТ\AvitoParserProfile").strip() or r"D:\БОТ\AvitoParserProfile",
             executable_path=r"C:\Program Files\Google\Chrome\Application\chrome.exe",
             headless=False,
             locale="ru-RU",
@@ -515,9 +516,8 @@ def fetch_cian_page(url, timeout_seconds=300):
 
     with sync_playwright() as p:
         try:
-            browser = p.chromium.connect_over_cdp(
-                "http://127.0.0.1:9223"
-            )
+            cdp_url = os.getenv("CIAN_CDP_URL", "http://127.0.0.1:9223").strip() or "http://127.0.0.1:9223"
+            browser = p.chromium.connect_over_cdp(cdp_url)
 
             if not browser.contexts:
                 raise RuntimeError("No browser context found in Cian Chrome.")

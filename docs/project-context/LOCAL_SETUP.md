@@ -161,3 +161,14 @@ Worker создаёт:
 ### Git ignore
 
 Обновлённый корневой `.gitignore` исключает `.env`, виртуальные окружения, логи, backup-файлы, pytest cache, PyInstaller build/dist каталоги, `i-am-not-a-robot/` и локальные HTML/PNG диагностические артефакты. Сам каталог `i-am-not-a-robot` перенесён в новую папку как локальный вспомогательный материал, но в Git не добавлялся.
+
+
+## 2026-11-30 — staging Worker для второго Telegram-бота
+
+- Не использовать текущий start_worker.bat для staging: он загружает стандартный .env.
+- Создать локальный .env.staging копированием .env.staging.example, заполнить отдельный staging LOCAL_SERVER_SECRET, совпадающий с test Render, и не коммитить файл.
+- Запускать staging только через start_worker_staging.bat; launcher выставляет WORKER_ENVIRONMENT=staging и WORKER_ENV_FILE=.env.staging. При отсутствии файла Worker завершается, не читая .env.
+- Staging Render URL фиксирован на https://vk-to-telegram-test.onrender.com; team queue должна быть включена и на сервере, и в .env.staging.
+- Avito profile: D:\KiraF-Staging\AvitoChromeProfile; Cian profile: D:\KiraF-Staging\CianChromeProfile; staging Cian launcher: start_cian_chrome_staging.bat, CDP 127.0.0.1:9224.
+- Production profiles D:\БОТ\AvitoParserProfile / D:\БОТ\CianParserProfile и production BAT-файлы не использовать для staging и не менять.
+- TG_BOT_TOKEN локальному Worker не нужен. Не печатать значения .env / .env.staging.

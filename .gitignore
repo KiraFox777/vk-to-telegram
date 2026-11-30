@@ -23,3 +23,6 @@ venv/
 # Local parser artifacts
 avito_page.html
 avito_page.png
+
+# Staging-only local secrets (example file is tracked)
+.env.staging

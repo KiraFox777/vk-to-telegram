@@ -147,3 +147,13 @@ PR перенёс shared Avito/Cian worker в main, убрал прямой Cian
 - commit, push, PR, merge и deploy (это отдельные действия).
 
 Перед каждым изменением получать свежий status и изучать конкретный diff. Секреты из .env не выводить и не включать в документацию.
+
+
+## Контрольная точка 2026-11-30 — подготовка второго Telegram-бота
+
+- GitHub main: 729f5bde17b8d27520ee93a96ae25085d60df04d (merge PR #116).
+- Render production vk-to-telegram-1: branch main, Auto Deploy OFF; не менять.
+- Render staging vk-to-telegram-test: branch feature/postgres-foundation, Auto Deploy OFF; live deploy d06ef5e822c1b8a4b915c64fde4c42b93812cd17 от 2026-11-19.
+- feature/postgres-foundation сравнение с main: 0 ahead / 162 behind. Уникальных коммитов в feature относительно main нет, однако branch используется открытым PR #98 как base; не перемещать ref до отдельной проверки PR diff и согласования способа сохранить его уникальный Cian runtime report.
+- PR #79 направлен в отдельную ветку test/staging-main-integration-20261119, не в Render target branch; не считать его обновлением текущего staging service.
+- Секреты и значения env не читались. Render DATABASE_URL target и текущий TG_BOT_TOKEN test service не подтверждены.

@@ -162,3 +162,12 @@ PR #104 CI passed (Python tests and compile). Mock tests cover challenge classif
 - Это подтверждает только проверенный сценарий detach для использованной версии Chrome/Playwright. Это не Worker E2E, не тест реальной карточки Cian и не подтверждение всей цепочки парсинга.
 - В отчёте Task 014 также записана неудачная первоначальная попытка запуска BAT и временный локальный workaround. При этом отдельная проверка PR #99 ранее подтвердила запуск точного репозиторного launcher. Перед изменением BAT необходимо сверить фактически использованный в Task 014 blob/версию; не считать отчёт доказательством дефекта текущего PR #99 launcher.
 - Подробности и ограничения: [Task 014 report](../agent-tasks/reports/014-cian-cdp-detach-runtime-verification.md). Задание и отчёт перенесены отдельной интеграционной веткой.
+
+
+## 2026-11-30 — отдельные staging профили для второго Telegram-бота
+
+- В main production Avito loader использует D:\БОТ\AvitoParserProfile, а Cian loader подключается к http://127.0.0.1:9223; production launcher start_cian_chrome.bat использует D:\БОТ\CianParserProfile.
+- В подготовленном staging PR эти значения становятся configurable через AVITO_CHROME_USER_DATA_DIR и CIAN_CDP_URL, сохраняя прежние production defaults.
+- Новый start_cian_chrome_staging.bat использует D:\KiraF-Staging\CianChromeProfile и loopback port 9224; staging Avito profile: D:\KiraF-Staging\AvitoChromeProfile.
+- Для Avito/Cian staging запускать только при включённом VPN. CAPTCHA/anti-bot challenge остаётся ручным действием в видимом Chrome; solver/fingerprint spoofing не добавлять.
+- Реальные Chrome/Worker/parser E2E этим кодовым PR не запускаются.

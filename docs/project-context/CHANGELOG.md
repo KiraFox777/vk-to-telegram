@@ -1,3 +1,88 @@
+## 2026-11-20 — зафиксировано решение об изоляции staging Telegram
+
+- Пользователь уточнил: фактически сейчас один Telegram-бот; он обслуживает прежнюю функциональность через `vk-to-telegram-1`. Прежнее предположение, что тестовый бот уже существует, было ошибочным.
+- Согласовано создать второго Telegram-бота (всего два) и использовать существующие `vk-to-telegram-test` и staging Aiven `defaultdb`; третий бот, новый Render service и новая БД не нужны.
+- Основной service `vk-to-telegram-1`, его текущий бот/webhook/secrets и прежняя функциональность остаются нетронутыми. Тестовый бот будет иметь отдельные bot token и webhook secret; Telegram user ID администратора остаётся прежним.
+- Отдельная staging-конфигурация/launcher локального Windows Worker должна быть спроектирована после проверки фактических зависимостей по коду. Production launcher/config и защищённый Chrome profile не менять/не переиспользовать для staging Cian.
+- На момент фиксации второй бот не создан, конфигурации Render/Aiven/Worker не менялись, deploy, webhook changes, flags, migrations, Worker loop и live parsers не запускались. Следующая задача — read-only audit архитектуры, Render test service, staging DB target и локальной Worker конфигурации.
+
+---
+
+## 2026-11-20 — Telegram webhook origin-authentication guard identified and prepared
+
+- Readiness review found that `/telegram` did not validate Telegram's `X-Telegram-Bot-Api-Secret-Token` header; trusting `from.id` from request JSON alone is insufficient to authenticate webhook origin.
+- Added `TELEGRAM_WEBHOOK_SECRET` format validation, constant-time header comparison, HTTP 401 for a missing/wrong configured header, and fail-closed HTTP 503 when team auth/queue is enabled without a valid secret. Legacy behavior is unchanged when both flags are off and no secret is configured.
+- Added regression tests for secret validation and spoofed/missing-header rejection. Official reference: https://core.telegram.org/bots/api#setwebhook
+- PR [#115](https://github.com/KiraFox777/vk-to-telegram/pull/115), tested HEAD `b5aa42a02aeec74c8c310d7b5342191d75b3472f`; CI [#44653076054](https://github.com/KiraFox777/vk-to-telegram/actions/runs/44653076054) and [#44653080023](https://github.com/KiraFox777/vk-to-telegram/actions/runs/44653080023) passed: 291 tests + 20 subtests and py_compile.
+- Implementation and validation: branch `fix/telegram-webhook-secret-guard-20261120`; see [TEAM_BOT_STAGING_READINESS_REVIEW_2026-11-20.md](TEAM_BOT_STAGING_READINESS_REVIEW_2026-11-20.md). Feature flags remain disabled; no Render secret or Telegram webhook was changed. A dedicated staging Render service and separate staging Telegram bot must be confirmed before any real webhook test.
+
+---
+
+## 2026-11-20 — strict read-only staging Aiven schema audit passed; PR #113 fix verified
+
+- Strict audit workflow [#44650719051](https://github.com/KiraFox777/vk-to-telegram/actions/runs/44650719051) завершился success на `main` SHA `a93c4c6de166a20ef6263e92941a2673a256922d`; checker подключился к staging Aiven `defaultdb` и выполнил запросы в транзакции `READ ONLY`.
+- Проверены 8 таблиц и 60 колонок; найдено 68 constraints и 20 indexes. Missing/mismatched required constraints/indexes: 0; migration ledger: 2 entries, pending/unknown: 0/0, checksum mismatches: 0. Итог: `PASS: staging schema matches the repository contract`.
+- Первый запуск [#44649654963](https://github.com/KiraFox777/vk-to-telegram/actions/runs/44649654963) остановился до DB connection из-за импорта `database` при standalone запуске скрипта. PR [#113](https://github.com/KiraFox777/vk-to-telegram/pull/113) исправил sys.path и добавил regression test; CI [#44649920955](https://github.com/KiraFox777/vk-to-telegram/actions/runs/44649920955) passed; merge SHA `a93c4c6de166a20ef6263e92941a2673a256922d`. Aiven credentials не менялись.
+- Ограничение checker сохраняется: CHECK/index definitions сопоставляются по нормализованным semantic fragments, не через полный SQL AST / formal equivalence.
+- Документальный итоговый отчёт: [STRICT_STAGING_AIVEN_SCHEMA_AUDIT_2026-11-20.md](STRICT_STAGING_AIVEN_SCHEMA_AUDIT_2026-11-20.md). PR [#114](https://github.com/KiraFox777/vk-to-telegram/pull/114) содержит обновление отчёта и синхронизацию проектной документации; CI для финального PR head `ca5d95c77c32dff51d3364b9905fd4bb48a38586`: [#44651464697](https://github.com/KiraFox777/vk-to-telegram/actions/runs/44651464697) и [#44651470723](https://github.com/KiraFox777/vk-to-telegram/actions/runs/44651470723), оба success. PR #114 merged; merge SHA `e0b1641f86e55ef50ffd04dbaf6a36522ea005d4`.
+- No DDL/DML, migrations, schema repair, production DB, Render deploy, live parsers/Chrome/Worker loop, external Telegram/VK API, or public VK wall posts. `TEAM_BOT_QUEUE_ENABLED` and `TEAM_BOT_AUTH_ENABLED` remain disabled. Staging schema PASS is not rollout approval.
+
+---
+
+## 2026-11-20 — PR #112: strict read-only staging Aiven schema audit prepared
+
+- Создан Draft PR [#112](https://github.com/KiraFox777/vk-to-telegram/pull/112), ветка `audit/staging-aiven-schema-contract-20261120`, base main `f15e306eef8a7e2cc401771e4ea62934df5d6424`. Кодовый checkpoint до финальной сверки документации: `a716cb83c331b5ced2a0e72ad47540a45fec6857`.
+- CI [#44648051829](https://github.com/KiraFox777/vk-to-telegram/actions/runs/44648051829), run 1039: success на кодовом checkpoint `a716cb83...` (pytest + py_compile). Последующий snapshot `98d8a7df77ddb980bead43551541f57da7da79ed` также прошёл оба CI на точном SHA: [#44648700477](https://github.com/KiraFox777/vk-to-telegram/actions/runs/44648700477) и [#44648703118](https://github.com/KiraFox777/vk-to-telegram/actions/runs/44648703118), оба success.
+- Добавлены ручной main-only workflow с exact confirmation и read-only schema contract checker; проверяются таблицы/колонки, PK/FK/UNIQUE/CHECK, индексы, migration ledger/checksums. Credentials не выводятся, миграции/DDL/DML не выполняются.
+- Review исправил NULL handling для FK target columns у не-FK constraints; correction включена в CI-проверенный HEAD.
+- Добавлен подробный отчёт [STRICT_STAGING_AIVEN_SCHEMA_AUDIT_2026-11-20.md](STRICT_STAGING_AIVEN_SCHEMA_AUDIT_2026-11-20.md). CHECK/index semantic matching имеет оговорённое ограничение: fragment comparison, не полный SQL AST proof.
+- PR остаётся Draft/open; merge не выполнялся. Staging audit workflow не dispatch-ился. На merge и на staging dispatch нужны отдельные подтверждения. Queue/auth flags выключены.
+
+---
+
+## 2026-11-20 — staging Aiven integration passed on main
+
+- Проверен `main` HEAD `63e9e8bff509c853ed9226d4dda9875295dea40b` после PR #110.
+- Staging workflow [#44645933286](https://github.com/KiraFox777/vk-to-telegram/actions/runs/44645933286): оба jobs success, target guard и PostgreSQL connectivity успешны.
+- PostgreSQL integration tests: **10 passed** — 4 job lifecycle, 3 incoming-event fencing, 1 Python heartbeat, 2 Flask webhook integration.
+- Webhook tests использовали заглушки внешних эффектов; тесты выполнялись с rollback или явной очисткой. Миграции, production DB, Render, реальные парсеры, Chrome, Worker loop и внешние Telegram/VK отправки не запускались.
+- `TEAM_BOT_QUEUE_ENABLED` и `TEAM_BOT_AUTH_ENABLED` остаются выключенными.
+- Подробный отчёт: [STAGING_AIVEN_INTEGRATION_2026-11-20.md](STAGING_AIVEN_INTEGRATION_2026-11-20.md).
+
+## 2026-11-20 — PR #108 merged into main
+
+- PR #108 успешно слит в `main` методом Merge commit.
+- Merge commit и проверенный HEAD main: `76cb4974aa35070a35b24db27152ec717fadcdc2`.
+- Родители: прежний main `980e07fceb0a522202394a6719e122a40a41d4d5` и PR HEAD `f35c9914aeeb90528b7940efed251c6c9350fdf1`; squash/rebase не применялись.
+- PR: 274 commits, 66 files, +9,426 / -283; сохранён `.github/workflows/staging-initial-admin-bootstrap.yml`.
+- CI #999 и #1000 прошли на точном PR HEAD `f35c9914...` (pytest + compile application/database modules). Post-merge CI на merge SHA отдельно не подтверждался.
+- В интеграцию вошли приватизационный logging fix Telegram webhook и regression test, устранение дублирующего `_is_youla_host`, а также предшествующие улучшения Youla delivery из PR #107.
+- PR #104/#105/#106 по Cian challenge timeout ранее merged; история и проверки описаны в нижних записях changelog.
+- Не запускались staging dispatch, migrations на реальной БД, live API, парсеры, Chrome, Worker loop или Render deploy. `TEAM_BOT_QUEUE_ENABLED` и `TEAM_BOT_AUTH_ENABLED` остаются выключенными.
+- Подробный отчёт: [POST_MERGE_MAIN_2026-11-20.md](POST_MERGE_MAIN_2026-11-20.md).
+
+## 2026-11-20 — PR #108 latest CI green
+
+- Актуальный интеграционный HEAD перед этой записью: f2c9a81ef522cd2570c79425d7bd5732c43541df.
+- GitHub Actions run #966 завершился success; pytest и py_compile прошли на актуальном PR head.
+- Privacy regression test для Telegram webhook payload включён в прошедший pytest.
+- PR #108 остаётся Draft, mergeable=true; merge в main не выполнялся.
+
+## 2026-11-20 — privacy regression test
+
+- Добавлен тест test_telegram_webhook_does_not_log_private_message_payload в tests/test_app_team_auth.py: проверяет отсутствие тела сообщения, update_id и sender ID в логах Telegram webhook.
+- Новый CI запущен для актуального HEAD; результат будет зафиксирован после завершения.
+
+## 2026-11-20 — integration PR #108 подготовлен
+
+- Создана отдельная ветка integration/main-preserving-20261120 от main SHA 980e07fceb0a522202394a6719e122a40a41d4d5.
+- Создан merge commit 840168c287cde08fa5c2e1d97d68c48e0bfaf38c с двумя родителями: main и feature/postgres-foundation SHA 316a553d747f09303c41ae629248246b4918ce9b.
+- Уникальный main-only staging bootstrap workflow сохранён в объединённом дереве; другие main-only задачи доставки/тесты проверены как представленные более новыми реализациями feature.
+- В app.py удалён дублирующий _is_youla_host и прекращено логирование полного Telegram webhook payload; оставлены только безопасные метаданные события.
+- Открыт Draft PR #108. GitHub сообщает mergeable=true; 66 файлов, 9,328 additions, 283 deletions.
+- GitHub Actions #952 прошёл: pytest и py_compile успешны. Это mock/unit CI, не live staging/DB/API verification.
+- main не менялась. Нет миграций, deploy, staging workflow dispatch, live parsers, Chrome, Worker loop, Telegram/VK API calls. Queue/auth flags выключены.
+
 ## 2026-11-20 — повторная сверка после документационных обновлений
 
 - Последняя проверка GitHub compare перед этим документальным commit: main 980e07fceb0a522202394a6719e122a40a41d4d5; feature 1dac9dfb48714462921092c90886767e733e2f04; общий base fe2cdb9b8991ed04965bd6ccac73cd6db5ff27e2.
@@ -427,3 +512,20 @@
 - Worker converts only this typed timeout into a diagnostic-only completion, avoiding automatic re-claim/retry of the same unresolved manual challenge after confirmed warning delivery.
 - Unrelated browser/network/parser exceptions retain the existing retry/failure path. Challenge tab retention is unchanged.
 - Added mock tests; GitHub Actions run #905 passed Python tests and compile. No live browser, listing, DB, external APIs, Render deploy or queue flags were involved.
+
+
+## 2026-11-30 — отдельный staging Worker для второго Telegram-бота
+
+- Подготовлен staging-only launcher start_worker_staging.bat, отдельный Cian Chrome launcher и .env.staging.example.
+- Worker теперь может загрузить явно выбранный dotenv file; staging mode требует именно .env.staging и не использует production .env fallback.
+- Добавлены fail-closed проверки staging Render URL, PostgreSQL queue mode, отдельного worker secret/ID, раздельных Chrome профилей и loopback CDP port 9224.
+- Production launcher, текущие production Chrome profiles, Render services, Aiven, Telegram bot/webhook и VK integrations не изменялись.
+- Добавлены unit/static regression tests; результаты CI будут записаны после завершения PR checks.
+
+
+## 2026-11-30 — PR #117 merged: staging Worker для второго Telegram-бота
+
+- PR #117 успешно слит в main, merge commit 257fe128673ebaf2630f15360bd476cf0886ef56.
+- GitHub Actions run #46419425803: 307 passed, 22 subtests passed; compile step passed.
+- Код staging Worker, изолированные профили, отдельные BAT launchers, .env.staging.example, тесты и документы теперь в main.
+- Render/Aiven/Telegram/local Windows production не менялись; второй бот ещё не создан; staging service всё ещё требует обновления кода и безопасной проверки env/DB target.

@@ -1,4 +1,13 @@
+import pytest
 import app as app_module
+
+@pytest.fixture(autouse=True)
+def _trust_telegram_webhook_in_team_command_tests(monkeypatch):
+    # These tests cover command routing; the secret-header behavior has its own
+    # dedicated route tests in tests/test_app_team_auth.py.
+    monkeypatch.setattr(app_module, "telegram_webhook_secret_configured", lambda: True)
+    monkeypatch.setattr(app_module, "verify_telegram_webhook_secret", lambda supplied: True)
+
 
 
 def test_telegram_team_command_uses_authenticated_actor(monkeypatch):
