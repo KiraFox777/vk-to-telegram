@@ -1,3 +1,9 @@
+## 2026-11-30 — актуальное сетевое правило Avito/Cian
+
+VPN всегда должен оставаться включённым при проверках Avito и Cian. Это правило имеет приоритет над любыми более старыми историческими инструкциями ниже. Реальные E2E — только в отдельно согласованное окно; CAPTCHA решается вручную, обход антибот-защиты не автоматизируется.
+
+---
+
 ## 2026-11-20 — принято решение: изолированный staging на втором Telegram-боте
 
 - Фактическое состояние уточнено пользователем: сейчас **один Telegram-бот**, обслуживающий прежние функции через `vk-to-telegram-1`. Ранее записанное в документах предположение о уже существующем отдельном staging Telegram-боте было неверным; этот блок является актуальным решением и имеет приоритет.
@@ -161,7 +167,7 @@
 
 ## Приоритетные следующие шаги
 
-1. Проверить полный сценарий Avito через новую desktop-инфраструктуру: ссылка → worker → Chrome → поля объявления → фотографии → Telegram → VK actions. Перед реальным тестом обязательно написать: **«⚠️ Перед запуском теста Avito — ВЫРУБИ VPN!»** и дождаться явного подтверждения.
+1. Проверить полный сценарий Avito через новую desktop-инфраструктуру: ссылка → worker → Chrome → поля объявления → фотографии → Telegram → VK actions. Перед реальным Avito/Cian тестом VPN должен оставаться включённым; запускать проверку только в отдельно согласованное тестовое окно.
 2. Проверить полный сценарий Cian в той же инфраструктуре, включая фото и корректное определение студии.
 3. Проверить Youla, убедившись, что миграция и запуск панели не затронули существующий Youla handler/parser.
 4. Отдельно проверить обе VK-панели: подготовка/редактирование поста на стену и добавление объявления в VK database. Не публиковать пост на стене без отдельного явного подтверждения.
@@ -186,7 +192,7 @@
 - Для Avito используется `D:\БОТ\AvitoParserProfile`; отдельный профиль Cian `D:\БОТ\CianParserProfile` уже добавлен в `main` через PR #33. Постоянный CDP lifecycle Cian ещё требует отдельной реализации и проверки.
 - Не запускать второй worker с тем же профилем.
 - CAPTCHA решать только вручную; автоматический обход запрещён.
-- Перед Avito тестом отключить VPN по обязательному предупреждению и дождаться подтверждения.
+- VPN должен оставаться включённым при любых проверках Avito и Cian; старое указание отключать VPN устарело и не применяется.
 
 ### Парсинг
 - Сайт может менять HTML/JSON-LD и названия полей.
@@ -249,8 +255,18 @@
 ## 2026-11-30 — подготовка изоляции второго бота
 
 - PR #117 слит в main (merge SHA 257fe128673ebaf2630f15360bd476cf0886ef56); CI #46419425803 завершился PASS: 307 tests + 22 subtests, compile passed. Кодовый staging Worker launcher и fail-closed env selection теперь присутствуют в main. Инфраструктурные настройки не менялись.
-- vk-to-telegram-test всё ещё настроен на feature/postgres-foundation, Auto Deploy OFF; live deploy остаётся на d06ef5e822c1b8a4b915c64fde4c42b93812cd17. Эта ветка отстаёт от main на 162 коммита и не содержит уникальных коммитов относительно main. Не деплоить до проверки staging env.
+- На момент записи эта строка описывала старое состояние до PR #119; актуальный статус branch sync см. в контрольной точке 2026-11-30 ниже.
 - Read-only Render metadata не раскрывает имена/значения env; нельзя подтвердить, что DATABASE_URL тестового сервиса указывает на Aiven staging, и нельзя подтвердить, что в сервисе отсутствует production bot token. Не выводить/не запрашивать секретные значения.
 - Staging Aiven schema audit #44650719051 и integration run #44645933286 относятся к GitHub Actions staging secrets, не доказывают DB target текущего Render test service.
 - PR #79 остаётся открытым Draft и обновляет отдельную ветку test/staging-main-integration-20261119, а не Render target branch feature/postgres-foundation. PR #98 содержит отдельные результаты Cian runtime; сохранить и сверить его уникальные документы, не закрывать/сливать вслепую.
 - Следующий инфраструктурный gate: привести только vk-to-telegram-test к reviewed main SHA; подтвердить staging Aiven target и безопасное отсутствие production credentials; настроить второй bot token/webhook secret; выставить staging WORKER_VK_ACTIONS_ENABLED=false; включать auth/queue только в согласованном E2E окне. Production vk-to-telegram-1 не трогать.
+
+
+## Контрольная точка 2026-11-30 — staging branch синхронизирована с main
+
+- PR #119 успешно слит в feature/postgres-foundation; merge commit 2f83177f9328c0c35cf3aa9a585e15a11ce4f434.
+- GitHub compare: main c59103320f330ba09644adf0095a30b4a0d571b0 vs feature/postgres-foundation: ahead 1 / behind 0, changed files 0. Единственный дополнительный commit — merge commit PR #119; дерево исходников совпадает с main.
+- Render vk-to-telegram-test уже отслеживает feature/postgres-foundation; Auto Deploy OFF. Поэтому push/merge ветки не вызвал deploy.
+- Последний live deploy остаётся d06ef5e822c1b8a4b915c64fde4c42b93812cd17 от 2026-11-19. Сервис не перезапускался и всё ещё работает на прежнем артефакте.
+- Открытые PR #98, #64, #63, #62, #60, #59 и #58, использующие feature/postgres-foundation как base, сохранены; часть теперь имеет mergeable=false. Их head branches и commits не удалялись. PR #98 не сливать вслепую: в нём устаревшие утверждения о Cian launcher; полезные Task 014 runtime findings уже отражены в main docs.
+- Следующий gate: безопасно подтвердить Render DATABASE_URL target (Aiven staging defaultdb) и отсутствие production Telegram credentials на test service; настроить только staging flags/secrets, затем создать/подключить второй Telegram-бот. До этого не запускать deploy, webhook mutation, migrations, Worker или реальные парсеры.
