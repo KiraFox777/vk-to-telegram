@@ -80,6 +80,10 @@ class WorkerConfigTests(unittest.TestCase):
             env[key] = ""
             with self.subTest(key=key), self.assertRaises(ValueError):
                 validate_worker_environment(env)
+        env = self.staging_environment()
+        env["LOCAL_SERVER_SECRET"] = "REPLACE_WITH_A_DISTINCT_STAGING_SECRET"
+        with self.assertRaisesRegex(ValueError, "non-placeholder"):
+            validate_worker_environment(env)
 
     def test_staging_rejects_production_or_shared_chrome_profiles(self):
         env = self.staging_environment()
