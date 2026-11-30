@@ -87,8 +87,9 @@ def validate_worker_environment(environ=None) -> str:
         return environment
     if not _enabled(env, "TEAM_BOT_QUEUE_ENABLED"):
         raise ValueError("Staging worker requires TEAM_BOT_QUEUE_ENABLED=true")
-    if not str(env.get("LOCAL_SERVER_SECRET", "")).strip():
-        raise ValueError("Staging worker requires its separate LOCAL_SERVER_SECRET")
+    local_secret = str(env.get("LOCAL_SERVER_SECRET", "")).strip()
+    if not local_secret or local_secret.casefold().startswith("replace_with_"):
+        raise ValueError("Staging worker requires its separate, non-placeholder LOCAL_SERVER_SECRET")
     worker_id = str(env.get("TEAM_BOT_WORKER_ID", "")).strip()
     if not worker_id or len(worker_id) > 128 or not all(
         char.isalnum() or char in "-_." for char in worker_id
