@@ -1,0 +1,60 @@
+# Второй Telegram-бот: подготовка staging Worker
+
+Дата: 2026-11-30  
+Базовый main: 729f5bde17b8d27520ee93a96ae25085d60df04d
+
+## Цель
+
+Создать второго Telegram-бота через BotFather и подключить его к уже существующему vk-to-telegram-test с существующей staging Aiven defaultdb. Первый бот и production vk-to-telegram-1 остаются нетронутыми. Это не задача создания третьего бота или нового Render/Aiven ресурса.
+
+## Изменения кода в этом PR
+
+- worker_config.py: явный выбор env file; staging mode fail-closed; точная проверка Render test URL, queue flag, worker secret/ID, профилей и loopback Cian CDP.
+- avito_worker.py: при заданном WORKER_ENV_FILE загружает только выбранный файл с override=True; staging launcher устанавливает этот путь до старта Python. Если файла нет — запуск прекращается.
+- avito_parser_playwright.py: Avito Chrome profile и Cian CDP URL стали configurable, production defaults прежние.
+- start_worker_staging.bat: отдельный staging launcher, не меняющий start_worker.bat.
+- start_cian_chrome_staging.bat: отдельный Cian Chrome profile и CDP 127.0.0.1:9224; production launcher/9223 остаются неизменными.
+- .env.staging.example: только пример, без реального секрета. Реальный .env.staging добавлен в .gitignore.
+
+## Обязательные staging значения (локально)
+
+| Переменная | Требование |
+|---|---|
+| WORKER_ENVIRONMENT | staging |
+| WORKER_ENV_FILE | задаётся launcher как .env.staging |
+| RENDER_SERVICE_URL | https://vk-to-telegram-test.onrender.com |
+| LOCAL_SERVER_SECRET | отдельный staging secret, совпадает с test Render |
+| TEAM_BOT_QUEUE_ENABLED | true |
+| TEAM_BOT_WORKER_ID | отдельный идентификатор |
+| AVITO_CHROME_USER_DATA_DIR | D:\KiraF-Staging\AvitoChromeProfile |
+| CIAN_CHROME_USER_DATA_DIR | D:\KiraF-Staging\CianChromeProfile |
+| CIAN_CDP_URL | http://127.0.0.1:9224 |
+
+TG_BOT_TOKEN локальному Worker не требуется. Он нужен только серверному процессу для отправки сообщений от имени соответствующего бота.
+
+## Защита внешних эффектов
+
+- На staging Render перед тестами установить WORKER_VK_ACTIONS_ENABLED=false.
+- TEAM_BOT_AUTH_ENABLED и TEAM_BOT_QUEUE_ENABLED включать только после проверки staging DB, webhook secret и второго bot token.
+- Не выполнять реальные парсеры/Worker/Chrome до отдельного E2E окна; для Avito/Cian VPN должен оставаться включён.
+- Youla остаётся server-side Render path.
+- VK wall post не публиковать без отдельного подтверждения.
+
+## Фактическое состояние инфраструктуры на дату документа
+
+- main SHA: 729f5bde17b8d27520ee93a96ae25085d60df04d.
+- vk-to-telegram-test: branch feature/postgres-foundation, Auto Deploy OFF, live deploy d06ef5e822c1b8a4b915c64fde4c42b93812cd17; branch отстаёт от main на 162 коммита и не имеет уникальных commits.
+- vk-to-telegram-1: branch main, Auto Deploy OFF; не изменяется.
+- Staging Aiven schema audit #44650719051 и integration run #44645933286 прошли в GitHub Actions, но не подтверждают, что Render test service использует staging Aiven.
+- Render connector не предоставил безопасную проверку наличия env keys без чтения секретных значений; DATABASE_URL target и наличие production bot token в test service пока не подтверждены.
+
+## Действия, которые потребуют владельца
+
+1. Создать второго бота в BotFather и получить token. Не отправлять token обычным сообщением в чат.
+2. Если потребуется, самостоятельно добавить TG_BOT_TOKEN и TELEGRAM_WEBHOOK_SECRET в staging Render Dashboard, либо согласовать безопасный способ их передачи.
+3. На Windows создать .env.staging из примера и заполнить staging LOCAL_SERVER_SECRET, совпадающий с test Render.
+4. После подготовки к запуску включить staging Cian Chrome launcher, затем Worker только в согласованном тестовом окне.
+
+## Стоп-условия
+
+Не переключать production bot/webhook/secrets; не запускать deploy, webhook mutation, migrations, live Worker/parsers, VK publication или queue/auth flags до проверки staging target и согласованного E2E.

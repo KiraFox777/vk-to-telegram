@@ -601,3 +601,18 @@ PR [#101](https://github.com/KiraFox777/vk-to-telegram/pull/101) closes a gap in
 - The legacy `/worker/complete` already had a separate diagnostic-only branch; PR #101 brings the PostgreSQL `/team-worker/complete` path into alignment.
 
 PR #101 CI passed (Python tests and compile step). The tests mock delivery and repository operations; no live parsers, Chrome, PostgreSQL, Telegram/VK APIs or Render deployment were involved. Queue/auth feature flags remain disabled.
+
+
+## Реализация staging Worker для второго Telegram-бота — 2026-11-30
+
+Подготовлена отдельная реализация в PR feat/staging-second-bot-worker-20261130:
+
+- avito_worker.py поддерживает явный WORKER_ENV_FILE; staging launcher выбирает только .env.staging, включает WORKER_ENVIRONMENT=staging, а при отсутствии файла Worker завершается без fallback к production .env.
+- worker_config.py проверяет точный Render URL https://vk-to-telegram-test.onrender.com, включённую PostgreSQL team queue, отдельный LOCAL_SERVER_SECRET/worker ID, разные Avito/Cian профили и loopback Cian CDP 127.0.0.1:9224.
+- Avito profile и Cian CDP URL читаются из env. Старые production defaults сохранены: Avito D:\БОТ\AvitoParserProfile, Cian 127.0.0.1:9223; существующие production BAT launchers не меняются.
+- Staging Chrome профили выделены в D:\KiraF-Staging\AvitoChromeProfile и D:\KiraF-Staging\CianChromeProfile; staging Cian launcher использует только loopback CDP port 9224.
+- Добавлен .env.staging.example; реальный .env.staging игнорируется Git и не создаётся автоматически.
+- На сервере staging должны совпасть TEAM_BOT_QUEUE_ENABLED=true и LOCAL_SERVER_SECRET; до согласованного E2E WORKER_VK_ACTIONS_ENABLED=false. PR не устанавливает секреты и не включает флаги в Render.
+- TG_BOT_TOKEN локальному Worker не нужен. Второй бот получает отдельный серверный TG_BOT_TOKEN и TELEGRAM_WEBHOOK_SECRET; Telegram numeric admin ID остаётся прежним.
+
+Граница PR: он не создаёт Telegram-бота, не меняет Render/Aiven, не вызывает Telegram setWebhook, не включает серверные flags и не запускает Chrome, Worker или реальные парсеры. Для подключения второго бота потребуется действие владельца в BotFather и безопасная настройка токена на staging Render.

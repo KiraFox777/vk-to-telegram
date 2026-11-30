@@ -512,3 +512,12 @@
 - Worker converts only this typed timeout into a diagnostic-only completion, avoiding automatic re-claim/retry of the same unresolved manual challenge after confirmed warning delivery.
 - Unrelated browser/network/parser exceptions retain the existing retry/failure path. Challenge tab retention is unchanged.
 - Added mock tests; GitHub Actions run #905 passed Python tests and compile. No live browser, listing, DB, external APIs, Render deploy or queue flags were involved.
+
+
+## 2026-11-30 — отдельный staging Worker для второго Telegram-бота
+
+- Подготовлен staging-only launcher start_worker_staging.bat, отдельный Cian Chrome launcher и .env.staging.example.
+- Worker теперь может загрузить явно выбранный dotenv file; staging mode требует именно .env.staging и не использует production .env fallback.
+- Добавлены fail-closed проверки staging Render URL, PostgreSQL queue mode, отдельного worker secret/ID, раздельных Chrome профилей и loopback CDP port 9224.
+- Production launcher, текущие production Chrome profiles, Render services, Aiven, Telegram bot/webhook и VK integrations не изменялись.
+- Добавлены unit/static regression tests; результаты CI будут записаны после завершения PR checks.

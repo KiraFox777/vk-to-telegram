@@ -116,3 +116,16 @@ HTTP timeout в helper post() — 180 секунд.
 - Youla не направляется в общую Avito/Cian очередь; она остаётся серверной обработкой Render.
 
 Тесты PR #80: 265 passed, 20 subtests passed, compile check успешен. Это CI/mock validation, не live Telegram/VK delivery и не production E2E.
+
+
+## 2026-11-30 — актуальное разделение legacy и PostgreSQL Worker
+
+Старое описание in-memory очереди выше относится только к legacy endpoint /worker/*. В актуальном main дополнительно присутствует PostgreSQL team queue:
+
+- /team-worker/claim, /team-worker/renew/<job_id>, /team-worker/complete/<job_id> и /team-worker/fail/<job_id> обслуживаются team_worker_api.py.
+- avito_worker.py выбирает legacy или team queue по TEAM_BOT_QUEUE_ENABLED; staging Worker для второго Telegram-бота обязан использовать TEAM_BOT_QUEUE_ENABLED=true и отдельный LOCAL_SERVER_SECRET.
+- Team queue сохраняет jobs в PostgreSQL через DATABASE_URL; в staging-контуре DATABASE_URL должен указывать на уже существующую staging Aiven defaultdb. Не смешивать её с legacy in-memory queue.
+- Youla остаётся server-side Render path и не переносится в локальный Avito/Cian Worker.
+- Сетевой результат доставки unknown не повторять автоматически.
+- Staging Worker запускается только через start_worker_staging.bat, который явно выбирает .env.staging; существующий start_worker.bat остаётся production/legacy launcher.
+- Staging Cian CDP endpoint: http://127.0.0.1:9224; production остаётся на http://127.0.0.1:9223.
