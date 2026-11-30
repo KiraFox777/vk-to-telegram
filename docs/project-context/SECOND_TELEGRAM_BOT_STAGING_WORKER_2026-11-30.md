@@ -1,13 +1,15 @@
 # Второй Telegram-бот: подготовка staging Worker
 
 Дата: 2026-11-30  
-Базовый main: 729f5bde17b8d27520ee93a96ae25085d60df04d
+Базовый main до PR: 729f5bde17b8d27520ee93a96ae25085d60df04d
+
+Код PR #117 слит в main: 257fe128673ebaf2630f15360bd476cf0886ef56. CI #46419425803: 307 tests + 22 subtests passed; py_compile passed.
 
 ## Цель
 
 Создать второго Telegram-бота через BotFather и подключить его к уже существующему vk-to-telegram-test с существующей staging Aiven defaultdb. Первый бот и production vk-to-telegram-1 остаются нетронутыми. Это не задача создания третьего бота или нового Render/Aiven ресурса.
 
-## Изменения кода в этом PR
+## Изменения кода, вошедшие в main через PR #117
 
 - worker_config.py: явный выбор env file; staging mode fail-closed; точная проверка Render test URL, queue flag, worker secret/ID, профилей и loopback Cian CDP.
 - avito_worker.py: при заданном WORKER_ENV_FILE загружает только выбранный файл с override=True; staging launcher устанавливает этот путь до старта Python. Если файла нет — запуск прекращается.
@@ -40,7 +42,7 @@ TG_BOT_TOKEN локальному Worker не требуется. Он нуже�
 - Youla остаётся server-side Render path.
 - VK wall post не публиковать без отдельного подтверждения.
 
-## Фактическое состояние инфраструктуры на дату документа
+## Фактическое состояние инфраструктуры на дату документа (кодовая подготовка PR #117 уже в main)
 
 - main SHA: 729f5bde17b8d27520ee93a96ae25085d60df04d.
 - vk-to-telegram-test: branch feature/postgres-foundation, Auto Deploy OFF, live deploy d06ef5e822c1b8a4b915c64fde4c42b93812cd17; branch отстаёт от main на 162 коммита и не имеет уникальных commits.

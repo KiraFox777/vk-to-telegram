@@ -521,3 +521,11 @@
 - Добавлены fail-closed проверки staging Render URL, PostgreSQL queue mode, отдельного worker secret/ID, раздельных Chrome профилей и loopback CDP port 9224.
 - Production launcher, текущие production Chrome profiles, Render services, Aiven, Telegram bot/webhook и VK integrations не изменялись.
 - Добавлены unit/static regression tests; результаты CI будут записаны после завершения PR checks.
+
+
+## 2026-11-30 — PR #117 merged: staging Worker для второго Telegram-бота
+
+- PR #117 успешно слит в main, merge commit 257fe128673ebaf2630f15360bd476cf0886ef56.
+- GitHub Actions run #46419425803: 307 passed, 22 subtests passed; compile step passed.
+- Код staging Worker, изолированные профили, отдельные BAT launchers, .env.staging.example, тесты и документы теперь в main.
+- Render/Aiven/Telegram/local Windows production не менялись; второй бот ещё не создан; staging service всё ещё требует обновления кода и безопасной проверки env/DB target.

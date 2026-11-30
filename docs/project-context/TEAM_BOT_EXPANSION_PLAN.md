@@ -605,7 +605,7 @@ PR #101 CI passed (Python tests and compile step). The tests mock delivery and r
 
 ## Реализация staging Worker для второго Telegram-бота — 2026-11-30
 
-Подготовлена отдельная реализация в PR feat/staging-second-bot-worker-20261130:
+PR #117 успешно слит в main (merge SHA 257fe128673ebaf2630f15360bd476cf0886ef56); CI run #46419425803: 307 tests + 22 subtests passed, py_compile passed. Реализация находится в main:
 
 - avito_worker.py поддерживает явный WORKER_ENV_FILE; staging launcher выбирает только .env.staging, включает WORKER_ENVIRONMENT=staging, а при отсутствии файла Worker завершается без fallback к production .env.
 - worker_config.py проверяет точный Render URL https://vk-to-telegram-test.onrender.com, включённую PostgreSQL team queue, отдельный LOCAL_SERVER_SECRET/worker ID, разные Avito/Cian профили и loopback Cian CDP 127.0.0.1:9224.
@@ -615,4 +615,4 @@ PR #101 CI passed (Python tests and compile step). The tests mock delivery and r
 - На сервере staging должны совпасть TEAM_BOT_QUEUE_ENABLED=true и LOCAL_SERVER_SECRET; до согласованного E2E WORKER_VK_ACTIONS_ENABLED=false. PR не устанавливает секреты и не включает флаги в Render.
 - TG_BOT_TOKEN локальному Worker не нужен. Второй бот получает отдельный серверный TG_BOT_TOKEN и TELEGRAM_WEBHOOK_SECRET; Telegram numeric admin ID остаётся прежним.
 
-Граница PR: он не создаёт Telegram-бота, не меняет Render/Aiven, не вызывает Telegram setWebhook, не включает серверные flags и не запускает Chrome, Worker или реальные парсеры. Для подключения второго бота потребуется действие владельца в BotFather и безопасная настройка токена на staging Render.
+Граница реализованного кода: он не создаёт Telegram-бота, не меняет Render/Aiven, не вызывает Telegram setWebhook, не включает серверные flags и не запускает Chrome, Worker или реальные парсеры. Для подключения второго бота потребуется действие владельца в BotFather и безопасная настройка токена на staging Render.
