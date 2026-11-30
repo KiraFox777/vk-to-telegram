@@ -35,6 +35,8 @@ def resolve_worker_env_file(environ=None, project_dir=None) -> Path | None:
     path = path.resolve()
     if environment == "staging" and path.name.casefold() != ".env.staging":
         raise ValueError("Staging worker must load the dedicated .env.staging file")
+    if environment != "staging" and path.name.casefold() == ".env.staging":
+        raise ValueError("The staging dotenv file may only be selected in staging mode")
     if not path.is_file():
         raise ValueError("WORKER_ENV_FILE does not exist; refusing dotenv fallback")
     return path
