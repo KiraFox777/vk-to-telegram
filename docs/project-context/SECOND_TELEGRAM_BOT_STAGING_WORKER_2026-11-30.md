@@ -45,7 +45,7 @@ TG_BOT_TOKEN локальному Worker не требуется. Он нуже�
 ## Фактическое состояние инфраструктуры на дату документа (кодовая подготовка PR #117 уже в main)
 
 - main SHA: 729f5bde17b8d27520ee93a96ae25085d60df04d.
-- vk-to-telegram-test: branch feature/postgres-foundation, Auto Deploy OFF, live deploy d06ef5e822c1b8a4b915c64fde4c42b93812cd17; branch отстаёт от main на 162 коммита и не имеет уникальных commits.
+- vk-to-telegram-test: branch feature/postgres-foundation, Auto Deploy OFF, live deploy d06ef5e822c1b8a4b915c64fde4c42b93812cd17. PR #119 синхронизировал branch с main; compare показывает ahead 1 / behind 0, changed files 0 (дополнительный merge commit 2f83177f9328c0c35cf3aa9a585e15a11ce4f434).
 - vk-to-telegram-1: branch main, Auto Deploy OFF; не изменяется.
 - Staging Aiven schema audit #44650719051 и integration run #44645933286 прошли в GitHub Actions, но не подтверждают, что Render test service использует staging Aiven.
 - Render connector не предоставил безопасную проверку наличия env keys без чтения секретных значений; DATABASE_URL target и наличие production bot token в test service пока не подтверждены.
