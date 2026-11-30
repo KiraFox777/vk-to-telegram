@@ -14,19 +14,29 @@ from dotenv import load_dotenv
 from avito_parser import parse_avito
 from avito_parser_playwright import CianPageNotReadyError, fetch_cian_page
 from cian_parser import crop_cian_photo, parse_cian_html
-from worker_config import resolve_render_url
+from worker_config import (
+    resolve_render_url,
+    resolve_worker_env_file,
+    validate_worker_environment,
+)
 
-load_dotenv()
+try:
+    selected_env_file = resolve_worker_env_file()
+    if selected_env_file is None:
+        load_dotenv()
+    else:
+        # An explicitly selected staging file is authoritative; never load .env as fallback.
+        load_dotenv(dotenv_path=selected_env_file, override=True)
+    validate_worker_environment()
+    RENDER_URL = resolve_render_url()
+except ValueError as exc:
+    raise SystemExit(str(exc)) from exc
 
 for stream in (sys.stdout, sys.stderr):
     reconfigure = getattr(stream, "reconfigure", None)
     if callable(reconfigure):
         reconfigure(encoding="utf-8", errors="backslashreplace")
 
-try:
-    RENDER_URL = resolve_render_url()
-except ValueError as exc:
-    raise SystemExit(str(exc)) from exc
 WORKER_SECRET = os.getenv("LOCAL_SERVER_SECRET", "").strip()
 POLL_SECONDS = max(1, int(os.getenv("AVITO_WORKER_POLL_SECONDS", "10")))
 MAX_PHOTOS = 10
