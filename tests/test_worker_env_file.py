@@ -29,7 +29,7 @@ def test_staging_refuses_production_dotenv_fallback(tmp_path):
 def test_selected_missing_env_file_fails_closed(tmp_path):
     with pytest.raises(ValueError, match="does not exist"):
         resolve_worker_env_file(
-            {"WORKER_ENV_FILE": ".env.staging"},
+            {"WORKER_ENVIRONMENT": "staging", "WORKER_ENV_FILE": ".env.staging"},
             project_dir=tmp_path,
         )
 
