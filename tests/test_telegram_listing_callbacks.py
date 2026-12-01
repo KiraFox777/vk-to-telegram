@@ -335,7 +335,8 @@ def test_duplicate_reject_immediately_continues_and_creates_new_when_no_candidat
         lambda *a: db_prompts.append(a) or "prepared",
     )
 
-    callback = _callback(action="duplicate_reject")
+    callback = _callback(action="du")
+    callback["data"] += f"|{candidate_id.replace('-', '')[:12]}"
     result = callbacks.handle_listing_callback(callback, {"id": 7}, "bot-token")
 
     assert result == "prepared"
@@ -369,7 +370,8 @@ def test_duplicate_update_links_new_source_to_selected_existing_property(monkeyp
     monkeypatch.setattr(callbacks, "update_listing_draft", lambda *a, **k: True)
     monkeypatch.setattr(callbacks, "send_database_prepare_message", lambda *a: "prepared")
 
-    callback = _callback(action="duplicate_update")
+    callback = _callback(action="du")
+    callback["data"] += f"|{candidate_id.replace('-', '')[:12]}"
     assert callbacks.handle_listing_callback(callback, {"id": 7}, "bot-token") == "prepared"
     assert calls[0]["target_property_id"] == candidate_id
 
