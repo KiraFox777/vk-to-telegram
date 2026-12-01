@@ -268,4 +268,4 @@ def test_get_property_vk_publications_excludes_current_source_listing():
     )
     assert result[0]["source_listing_id"] == str(previous_listing)
     assert "vk_status IN ('sent', 'sending', 'unknown')" in cursor.queries[0]
-    assert cursor.params == (str(property_id), str(current_listing), str(current_listing))
+    assert cursor.params[0] == (str(property_id), str(current_listing), str(current_listing))
