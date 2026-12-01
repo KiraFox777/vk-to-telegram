@@ -26,7 +26,7 @@ from team_ingress import (
     telegram_webhook_secret_configured, verify_telegram_webhook_secret,
 )
 from team_worker_api import team_worker_api, queue_enabled, enqueue_for_user
-from telegram_listing_callbacks import handle_listing_callback
+from telegram_listing_callbacks import handle_listing_callback, handle_pending_listing_message
 from team_vk_adapter import (
     send_message as send_vk_message, callback_button as vk_callback_button,
     build_keyboard as build_vk_keyboard, answer_message_event as answer_vk_message_event,
@@ -1197,6 +1197,14 @@ def telegram_webhook():
             "text",
             ""
         ).strip()
+
+        if team_auth_enabled() and team_user:
+            try:
+                if handle_pending_listing_message(message, team_user, TG_BOT_TOKEN or ""):
+                    return jsonify({"ok": True})
+            except Exception:
+                app.logger.exception("Telegram persistent listing edit failed")
+                return jsonify({"ok": True})
 
         if team_auth_enabled() and is_team_command(text):
             command_result = execute_team_command(team_user, text)
