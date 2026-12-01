@@ -334,3 +334,20 @@ CI: 384 passed, 33 subtests passed; compile passed.
 - полноценный end-to-end редактор/preview для VK DB, duplicate matching и album attachments.
 
 Не применялись миграции к Aiven, не было Render deploy/изменения конфигурации, production не затрагивался.
+
+
+## Property catalog implementation checkpoint — 2026-12-01
+
+Добавлена миграция `003_property_catalog.sql` и репозиторий `property_catalog.py`:
+- `properties` отделена от `source_listings`;
+- `property_events` хранит историю действий/изменений;
+- `property_media` содержит только metadata/storage keys, не бинарные данные;
+- idempotency по source + normalized URL; разные URL автоматически не объединяются;
+- «Добавить объект» сохраняет PostgreSQL property/source listing перед запуском VK «Домики 3.0» confirmation workflow;
+- PostgreSQL media/VK delivery статусы независимы;
+- VK send status сохраняется до внешнего side effect; sent/sending/unknown блокируют слепой повтор;
+- staging queue mode соблюдает `WORKER_VK_ACTIONS_ENABLED=false`, VK write calls заблокированы.
+
+CI: 403 passed, 33 subtests passed, compile passed.
+
+Не применялись миграции 002/003 к staging Aiven, не менялись Render или production. Cloud.ru media sync и локальная копия фотографий ещё не реализованы; `property_media` пока пустая.
