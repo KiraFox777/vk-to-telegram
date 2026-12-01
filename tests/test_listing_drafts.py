@@ -1,0 +1,113 @@
+import json
+from uuid import UUID
+
+import pytest
+
+import listing_drafts
+
+
+class FakeCursor:
+    def __init__(self, row=None):
+        self.row = row
+        self.query = ""
+        self.params = None
+
+    def execute(self, query, params=None):
+        self.query = query
+        self.params = params
+
+    def fetchone(self):
+        return self.row
+
+
+class FakeDatabase:
+    def __init__(self, cursor):
+        self._cursor = cursor
+        self.closed = False
+
+    def transaction(self):
+        from contextlib import nullcontext
+        return nullcontext()
+
+    def cursor(self):
+        from contextlib import nullcontext
+        return nullcontext(self._cursor)
+
+    def close(self):
+        self.closed = True
+
+
+def test_create_draft_is_job_idempotent_and_does_not_store_photo_bytes():
+    draft_id = UUID("12345678-1234-5678-1234-123456789abc")
+    cursor = FakeCursor(row=(draft_id,))
+    db = FakeDatabase(cursor)
+    result = listing_drafts.create_or_update_listing_draft(
+        user_id=7,
+        platform="telegram",
+        job_id="aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa",
+        payload={
+            "title": "Дом",
+            "photos": ["base64-photo-1", "base64-photo-2"],
+            "photo_bytes": ["secret"],
+        },
+        connection=db,
+    )
+    assert result == str(draft_id)
+    assert "ON CONFLICT (job_id)" in cursor.query
+    persisted = json.loads(cursor.params[4])
+    assert persisted == {"title": "Дом", "photos_count": 2}
+    assert "base64-photo-1" not in cursor.params[4]
+    assert "secret" not in cursor.params[4]
+
+
+def test_create_draft_validates_owner_platform_and_job_uuid():
+    with pytest.raises(ValueError, match="user_id"):
+        listing_drafts.create_or_update_listing_draft(
+            user_id=0, platform="telegram", payload={}
+        )
+    with pytest.raises(ValueError, match="platform"):
+        listing_drafts.create_or_update_listing_draft(
+            user_id=1, platform="vk_dm", payload={}
+        )
+    with pytest.raises(ValueError, match="job_id"):
+        listing_drafts.create_or_update_listing_draft(
+            user_id=1, platform="telegram", job_id="bad", payload={}
+        )
+
+
+def test_get_draft_is_owner_bound():
+    draft_id = UUID("12345678-1234-5678-1234-123456789abc")
+    cursor = FakeCursor(row=(
+        draft_id, 7, None, "telegram", {"title": "Дом"}, "draft", None, None,
+    ))
+    result = listing_drafts.get_listing_draft(
+        str(draft_id), user_id=7, connection=FakeDatabase(cursor)
+    )
+    assert result["id"] == str(draft_id)
+    assert "WHERE id = %s AND user_id = %s" in cursor.query
+    assert cursor.params == (str(draft_id), 7)
+
+
+def test_update_draft_only_changes_owned_draft_in_draft_status():
+    draft_id = UUID("12345678-1234-5678-1234-123456789abc")
+    cursor = FakeCursor(row=(draft_id,))
+    changed = listing_drafts.update_listing_draft(
+        str(draft_id), user_id=7, changes={"price": "100"},
+        connection=FakeDatabase(cursor),
+    )
+    assert changed is True
+    assert "user_id = %s AND status = 'draft'" in cursor.query
+    assert json.loads(cursor.params[0]) == {"price": "100"}
+
+
+def test_control_message_reference_is_stored_in_draft_payload():
+    draft_id = UUID("12345678-1234-5678-1234-123456789abc")
+    cursor = FakeCursor(row=(draft_id,))
+    changed = listing_drafts.set_listing_draft_control_message(
+        str(draft_id), user_id=7, chat_id=123, message_id=456,
+        connection=FakeDatabase(cursor),
+    )
+    assert changed is True
+    assert json.loads(cursor.params[0]) == {
+        "telegram_control": {"chat_id": "123", "message_id": "456"}
+    }
