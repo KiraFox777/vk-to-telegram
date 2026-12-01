@@ -15,6 +15,26 @@ def _callback(action="publish", chat_id=123, message_id=456):
     }
 
 
+def test_listing_callback_reuses_supplied_database_connection(monkeypatch):
+    payload = {
+        "title": "Дом",
+        "telegram_control": {"chat_id": "123", "message_id": "456"},
+    }
+    connection = object()
+    calls = []
+    monkeypatch.setattr(callbacks, "claim_listing_callback", lambda *a, **k: (
+        calls.append(k) or {"duplicate": False, "payload": payload, "status": "draft"}
+    ))
+    monkeypatch.setattr(callbacks, "_answer_callback", lambda *a, **k: None)
+    monkeypatch.setattr(callbacks, "_edit_control_message", lambda *a: None)
+
+    assert callbacks.handle_listing_callback(
+        _callback(action="edit"), {"id": 7}, "bot-token",
+        connection=connection, callback_acknowledged=True,
+    ) is True
+    assert calls[0]["connection"] is connection
+
+
 def test_listing_callback_validates_control_message_inside_atomic_claim(monkeypatch):
     claimed = []
     monkeypatch.setattr(
