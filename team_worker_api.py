@@ -20,8 +20,7 @@ from team_vk_adapter import (
 )
 from listing_history import record_successful_processing
 from listing_drafts import (
-    create_or_update_listing_draft, set_listing_draft_media_messages,
-    set_listing_draft_control_message, set_listing_draft_telegram_file_ids,
+    create_or_update_listing_draft, set_listing_draft_control_message,
     set_listing_draft_media_metadata,
 )
 from worker_config import resolve_database_environment
@@ -169,10 +168,12 @@ def send_listing_control_card(job: dict, result: dict, delivery_response):
     draft_payload["photos_count"] = photos_count
     draft_payload.setdefault("source_url", job.get("source_url"))
 
+    draft_started = time.perf_counter()
     draft_id = create_or_update_listing_draft(
         user_id=job["user_id"], platform="telegram", job_id=None,
         payload=draft_payload,
     )
+    _log_telegram_delivery_stage("draft_create", draft_started)
     body = delivery_response.json() if delivery_response is not None else {}
     delivered = body.get("result") if isinstance(body, dict) else None
     if isinstance(delivered, list):
@@ -195,18 +196,15 @@ def send_listing_control_card(job: dict, result: dict, delivery_response):
                 photo_file_ids.append(str(largest["file_id"]))
 
     if photos_count and len(photo_file_ids) == photos_count:
-        if not set_listing_draft_media_messages(
-            draft_id, user_id=job["user_id"], message_ids=message_ids,
+        metadata_started = time.perf_counter()
+        if not set_listing_draft_media_metadata(
+            draft_id, user_id=job["user_id"],
+            message_ids=message_ids, file_ids=photo_file_ids,
         ):
             raise _DeliveryOutcomeUnknown(
-                "Source album was delivered but Telegram message IDs were not persisted"
+                "Source album was delivered but Telegram media metadata was not persisted"
             )
-        if not set_listing_draft_telegram_file_ids(
-            draft_id, user_id=job["user_id"], file_ids=photo_file_ids,
-        ):
-            raise _DeliveryOutcomeUnknown(
-                "Source album was delivered but Telegram photo file IDs were not persisted"
-            )
+        _log_telegram_delivery_stage("album_metadata_persist", metadata_started)
 
     keyboard = {
         "inline_keyboard": [
@@ -223,6 +221,7 @@ def send_listing_control_card(job: dict, result: dict, delivery_response):
                 "Text listing was delivered but its Telegram message ID is unavailable"
             )
         control_message_id = messages[-1]["message_id"]
+        control_send_started = time.perf_counter()
         control_state, _control_response = _telegram_post_state(
             f"https://api.telegram.org/bot{token}/editMessageReplyMarkup",
             json={
@@ -232,10 +231,12 @@ def send_listing_control_card(job: dict, result: dict, delivery_response):
             },
             timeout=45,
         )
+        _log_telegram_delivery_stage("control_panel_send", control_send_started)
         if control_state is not True:
             raise _DeliveryOutcomeUnknown(
                 "Text listing was delivered but its control keyboard could not be confirmed"
             )
+        control_persist_started = time.perf_counter()
         if not set_listing_draft_control_message(
             draft_id, user_id=job["user_id"],
             chat_id=job["destination_peer_id"], message_id=control_message_id,
@@ -243,12 +244,14 @@ def send_listing_control_card(job: dict, result: dict, delivery_response):
             raise _DeliveryOutcomeUnknown(
                 "Text listing keyboard was attached but its control reference was not persisted"
             )
+        _log_telegram_delivery_stage("control_reference_persist", control_persist_started)
         return {
             "draft_id": draft_id,
             "media_message_ids": [],
             "control_message_id": control_message_id,
         }
 
+    control_send_started = time.perf_counter()
     control_state, control_response = _telegram_post_state(
         f"https://api.telegram.org/bot{token}/sendMessage",
         json={
@@ -258,6 +261,7 @@ def send_listing_control_card(job: dict, result: dict, delivery_response):
         },
         timeout=45,
     )
+    _log_telegram_delivery_stage("control_panel_send", control_send_started)
     if control_state is None:
         raise _DeliveryOutcomeUnknown(
             "Source listing delivered; management message outcome is unknown"
@@ -273,11 +277,13 @@ def send_listing_control_card(job: dict, result: dict, delivery_response):
             control_result.get("message_id")
             if isinstance(control_result, dict) else None
         )
+        control_persist_started = time.perf_counter()
         if control_message_id is None or not set_listing_draft_control_message(
             draft_id, user_id=job["user_id"],
             chat_id=job["destination_peer_id"], message_id=control_message_id,
         ):
             raise RuntimeError("Could not persist control-message reference")
+        _log_telegram_delivery_stage("control_reference_persist", control_persist_started)
     except Exception as exc:
         raise _DeliveryOutcomeUnknown(
             "Listing and control message were sent but control reference was not persisted"
