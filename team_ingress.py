@@ -8,10 +8,51 @@ from __future__ import annotations
 import hmac
 import os
 import re
+import threading
+import time
+from collections import OrderedDict
 from typing import Any
 
 from database import is_database_configured
 from team_access import NotAuthorized, resolve_user
+
+
+# Short-lived process-local cache for ordinary inbound updates. Listing
+# callbacks deliberately bypass it and authorize inside the atomic draft claim.
+_AUTH_CACHE_TTL_SECONDS = 5.0
+_AUTH_CACHE_MAX_ENTRIES = 512
+_auth_cache_lock = threading.RLock()
+_auth_cache: OrderedDict[tuple[str, str], tuple[float, dict[str, Any]]] = OrderedDict()
+
+
+def invalidate_authorization_cache() -> None:
+    """Drop cached identities after team membership or role changes."""
+    with _auth_cache_lock:
+        _auth_cache.clear()
+
+
+def _cached_user(platform: str, identity: str) -> dict[str, Any] | None:
+    key = (platform, identity)
+    now = time.monotonic()
+    with _auth_cache_lock:
+        entry = _auth_cache.get(key)
+        if entry is None:
+            return None
+        expires_at, user = entry
+        if expires_at <= now:
+            _auth_cache.pop(key, None)
+            return None
+        _auth_cache.move_to_end(key)
+        return dict(user)
+
+
+def _cache_user(platform: str, identity: str, user: dict[str, Any]) -> None:
+    key = (platform, identity)
+    with _auth_cache_lock:
+        _auth_cache[key] = (time.monotonic() + _AUTH_CACHE_TTL_SECONDS, dict(user))
+        _auth_cache.move_to_end(key)
+        while len(_auth_cache) > _AUTH_CACHE_MAX_ENTRIES:
+            _auth_cache.popitem(last=False)
 
 
 def team_auth_enabled() -> bool:
@@ -67,13 +108,21 @@ def authorize_platform_user(
         raise RuntimeError(
             "TEAM_BOT_AUTH_ENABLED requires DATABASE_URL; refusing unauthenticated access"
         )
+    normalized_platform = str(platform or "").strip().lower()
+    identity = str(platform_user_id or "").strip()
+    if connection is None:
+        cached = _cached_user(normalized_platform, identity)
+        if cached is not None:
+            return cached
     user = (
-        resolve_user(platform, platform_user_id)
+        resolve_user(normalized_platform, identity)
         if connection is None
-        else resolve_user(platform, platform_user_id, connection=connection)
+        else resolve_user(normalized_platform, identity, connection=connection)
     )
-    if user is None:
+    if user is None or not user.get("is_active"):
         raise NotAuthorized("This account is not authorized")
+    if connection is None:
+        _cache_user(normalized_platform, identity, user)
     return user
 
 

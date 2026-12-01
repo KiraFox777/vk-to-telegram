@@ -385,6 +385,157 @@ def claim_listing_callback(
 
 
 
+def claim_listing_callback_for_telegram(
+    draft_id: str, *, telegram_user_id: str | int, callback_id: str,
+    action: str, expected_chat_id: str | int, expected_message_id: str | int,
+    pending_field: str | None = None, connection=None,
+) -> dict | None:
+    """Authenticate the Telegram actor and claim/update their draft in one SQL statement."""
+    identity = str(telegram_user_id or "").strip()
+    if not identity.isdigit():
+        raise ValueError("telegram_user_id must be numeric")
+    callback = str(callback_id or "").strip()
+    normalized_action = str(action or "").strip().lower()
+    if not callback or len(callback) > 256:
+        raise ValueError("callback_id must be a non-empty string up to 256 characters")
+    if normalized_action not in {
+        "publish", "edit", "add", "field", "back", "photos_add",
+        "photos_done", "photos_remove", "photo_remove",
+        "photos_clear_q", "photos_clear_confirm", "photos_clear", "photos_clear_cancel",
+        "publish_confirm", "add_confirm", "duplicate_update",
+        "duplicate_reject", "duplicate_new",
+    }:
+        raise ValueError("unsupported listing callback action")
+    if normalized_action == "field" and pending_field not in EDITABLE_LISTING_FIELDS:
+        raise ValueError("field callbacks require a supported pending_field")
+    if normalized_action == "photos_add":
+        pending_field = "photos_add"
+    if pending_field is not None and pending_field not in EDITABLE_LISTING_FIELDS | {"photos_add"}:
+        raise ValueError("unsupported pending field")
+    chat_id = str(expected_chat_id or "").strip()
+    message_id = str(expected_message_id or "").strip()
+    if not chat_id or not message_id:
+        raise ValueError("Telegram control chat and message IDs are required")
+    try:
+        normalized_id = str(UUID(str(draft_id)))
+    except (ValueError, TypeError, AttributeError) as exc:
+        raise ValueError("draft_id must be a valid UUID") from exc
+
+    def operation(db):
+        started = time.perf_counter()
+        outcome = "error"
+        try:
+            with db.transaction():
+                with db.cursor() as cursor:
+                    cursor.execute(
+                        """
+                        UPDATE listing_drafts AS d
+                        SET payload = jsonb_set(
+                            jsonb_set(
+                                CASE
+                                    WHEN %s::text IS NOT NULL THEN
+                                        jsonb_set(d.payload, '{pending_edit}', to_jsonb(%s::text), true)
+                                    WHEN %s::text IN ('back', 'photos_done') THEN
+                                        d.payload - 'pending_edit'
+                                    ELSE d.payload
+                                END,
+                                '{processed_callback_ids}',
+                                (
+                                    SELECT COALESCE(jsonb_agg(recent.value ORDER BY recent.ordinality), '[]'::jsonb)
+                                    FROM (
+                                        SELECT item.value, item.ordinality
+                                        FROM jsonb_array_elements(
+                                            CASE WHEN jsonb_typeof(d.payload->'processed_callback_ids') = 'array'
+                                                 THEN d.payload->'processed_callback_ids'
+                                                 ELSE '[]'::jsonb END
+                                            || jsonb_build_array(%s::text)
+                                        ) WITH ORDINALITY AS item(value, ordinality)
+                                        ORDER BY item.ordinality DESC
+                                        LIMIT 100
+                                    ) AS recent
+                                ),
+                                true
+                            ),
+                            '{processed_actions}',
+                            CASE
+                                WHEN %s::text = 'add_confirm' THEN (
+                                    SELECT COALESCE(jsonb_agg(recent.value ORDER BY recent.ordinality), '[]'::jsonb)
+                                    FROM (
+                                        SELECT item.value, item.ordinality
+                                        FROM jsonb_array_elements(
+                                            CASE WHEN jsonb_typeof(d.payload->'processed_actions') = 'array'
+                                                 THEN d.payload->'processed_actions'
+                                                 ELSE '[]'::jsonb END
+                                            || jsonb_build_array('add_confirm'::text)
+                                        ) WITH ORDINALITY AS item(value, ordinality)
+                                        ORDER BY item.ordinality DESC
+                                        LIMIT 10
+                                    ) AS recent
+                                )
+                                ELSE CASE
+                                    WHEN jsonb_typeof(d.payload->'processed_actions') = 'array'
+                                        THEN d.payload->'processed_actions'
+                                    ELSE '[]'::jsonb
+                                END
+                            END,
+                            true
+                        ),
+                        updated_at = NOW()
+                        FROM user_identities AS i
+                        JOIN users AS u ON u.id = i.user_id
+                        WHERE d.id = %s
+                          AND d.created_at > NOW() - INTERVAL '7 days'
+                          AND d.user_id = u.id
+                          AND i.platform = 'telegram'
+                          AND i.platform_user_id = %s
+                          AND u.is_active = TRUE
+                          AND d.payload->'telegram_control'->>'chat_id' = %s
+                          AND d.payload->'telegram_control'->>'message_id' = %s
+                          AND NOT ((CASE WHEN jsonb_typeof(d.payload->'processed_callback_ids') = 'array'
+                                 THEN d.payload->'processed_callback_ids'
+                                 ELSE '[]'::jsonb END) ? %s)
+                          AND (
+                              %s::text <> 'add_confirm'
+                              OR NOT ((CASE WHEN jsonb_typeof(d.payload->'processed_actions') = 'array'
+                                       THEN d.payload->'processed_actions'
+                                       ELSE '[]'::jsonb END) ? 'add_confirm')
+                          )
+                        RETURNING d.payload, d.status, u.id, u.role, u.display_name, u.is_active
+                        """,
+                        (
+                            pending_field, pending_field, normalized_action,
+                            callback, normalized_action,
+                            normalized_id, identity, chat_id, message_id,
+                            callback, normalized_action,
+                        ),
+                    )
+                    row = cursor.fetchone()
+                    if row is None:
+                        outcome = "not_claimed"
+                        return None
+                    payload = row[0] if isinstance(row[0], dict) else json.loads(row[0] or "{}")
+                    outcome = "claimed"
+                    return {
+                        "duplicate": False,
+                        "payload": payload,
+                        "status": row[1],
+                        "actor": {
+                            "id": row[2],
+                            "role": row[3],
+                            "display_name": row[4],
+                            "is_active": row[5],
+                        },
+                    }
+        finally:
+            _logger.info(
+                "LISTING_CALLBACK_ATOMIC_CLAIM action=%s outcome=%s duration_ms=%.1f",
+                normalized_action, outcome, (time.perf_counter() - started) * 1000,
+            )
+
+    return _with_connection(connection, operation)
+
+
+
 def set_listing_draft_telegram_file_ids(
     draft_id: str, *, user_id: int, file_ids: list[str], connection=None,
 ) -> bool:

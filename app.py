@@ -27,6 +27,7 @@ from listing_history import get_previous_success, record_successful_processing, 
 from team_ingress import (
     team_auth_enabled, authorize_telegram_update, authorize_vk_update,
     telegram_webhook_secret_configured, verify_telegram_webhook_secret,
+    telegram_actor,
 )
 from team_worker_api import team_worker_api, queue_enabled, enqueue_for_user, send_listing_control_card
 from telegram_listing_callbacks import (
@@ -1226,27 +1227,20 @@ def telegram_webhook():
         if not team_auth_enabled():
             return jsonify({"ok": True})
         callback_started = time.perf_counter()
-        # Do not make Telegram wait for the identity lookup before the button
-        # spinner is acknowledged. A small shared pool handles this network
-        # request independently of the webhook's DB work.
+        # Telegram's webhook secret authenticates the update origin. The
+        # sender ID is then resolved and authorized atomically with the
+        # owner-bound draft claim inside PostgreSQL.
+        actor = telegram_actor(data)
+        if actor is None:
+            app.logger.warning("TEAM_AUTH_DENIED: invalid Telegram callback actor")
+            return jsonify({"ok": True})
         ack_future = schedule_listing_callback_ack(
             TG_BOT_TOKEN or "", str(callback_query.get("id") or ""),
         )
         callback_timing = getattr(ack_future, "callback_timing", None)
         try:
-            auth_started = time.perf_counter()
-            with connect() as db:
-                team_user = authorize_telegram_update(data, connection=db)
-            app.logger.info(
-                "LISTING_CALLBACK_AUTH duration_ms=%d",
-                round((time.perf_counter() - auth_started) * 1000),
-            )
-            # The authorization connection must be closed before the callback
-            # handler claims/updates the draft. Otherwise its nested transaction
-            # becomes a savepoint and keeps the row lock open across Telegram
-            # HTTP calls and any subsequent draft writes on another connection.
             handle_listing_callback(
-                callback_query, team_user, TG_BOT_TOKEN or "",
+                callback_query, {"telegram_user_id": actor[0]}, TG_BOT_TOKEN or "",
                 callback_acknowledged=True,
                 callback_timing=callback_timing,
             )

@@ -15,6 +15,16 @@ PRIVILEGED_ROLES = ("admin", "moderator")
 _BOOTSTRAP_LOCK_ID = 731904221
 
 
+def _invalidate_authorization_cache() -> None:
+    # Local import avoids a module cycle; cross-process caches expire within
+    # the short configured TTL.
+    try:
+        from team_ingress import invalidate_authorization_cache
+        invalidate_authorization_cache()
+    except ImportError:
+        pass
+
+
 class AccessControlError(RuntimeError):
     """Base exception for access-control failures."""
 
@@ -250,6 +260,7 @@ def assign_identity(
                 )
                 return user_id
     finally:
+        _invalidate_authorization_cache()
         if own_connection:
             db.close()
 
@@ -274,6 +285,7 @@ def set_user_role(*, actor_user_id: int, target_user_id: int, role: str, connect
                 cursor.execute("UPDATE users SET role = %s, updated_at = NOW() WHERE id = %s", (role, target_user_id))
                 _audit(cursor, actor_user_id, "change_user_role", target_user_id, {"role": role})
     finally:
+        _invalidate_authorization_cache()
         if own_connection:
             db.close()
 
@@ -295,6 +307,7 @@ def set_user_active(*, actor_user_id: int, target_user_id: int, active: bool, co
                 cursor.execute("UPDATE users SET is_active = %s, updated_at = NOW() WHERE id = %s", (bool(active), target_user_id))
                 _audit(cursor, actor_user_id, "activate_user" if active else "deactivate_user", target_user_id, {})
     finally:
+        _invalidate_authorization_cache()
         if own_connection:
             db.close()
 
