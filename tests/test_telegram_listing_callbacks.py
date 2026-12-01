@@ -505,7 +505,7 @@ def test_persistent_publish_unknown_result_is_not_retryable(monkeypatch):
     monkeypatch.setattr(callbacks, "_edit_control_message", lambda *a: edits.append(a))
 
     callback = _callback(action="pc")
-    callback["data"] += "|deadbeef"
+    callback["data"] += "|deadbeefdeadbeef"
     callbacks.handle_listing_callback(callback, {"id": 7}, "bot-token")
 
     assert finishes[0][1]["status"] == "unknown"
