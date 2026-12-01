@@ -240,7 +240,7 @@ def claim_listing_callback(
     if normalized_action not in {
         "publish", "edit", "add", "field", "back", "photos_add",
         "photos_done", "photos_remove", "photo_remove",
-        "photos_clear_confirm", "photos_clear", "photos_clear_cancel",
+        "photos_clear_q", "photos_clear_confirm", "photos_clear", "photos_clear_cancel",
         "publish_confirm", "add_confirm", "duplicate_update",
         "duplicate_reject", "duplicate_new",
     }:
