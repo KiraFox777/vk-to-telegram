@@ -17,7 +17,7 @@ from address_utils import normalize_street_name
 from vk_workflow import send_prepare_message, is_vk_callback, handle_vk_callback, handle_vk_message
 from vk_database import send_database_prepare_message, is_vkdb_callback, handle_vkdb_callback, handle_vkdb_message
 from team_access import NotAuthorized
-from database import connect
+from database import connect, check_connection as check_database_connection
 from team_commands import is_team_command, execute_team_command
 from team_events import (
     claim_incoming_event, begin_incoming_event_sending,
@@ -143,6 +143,61 @@ def _start_staging_telegram_webhook_probe():
 
 
 _start_staging_telegram_webhook_probe()
+
+def _start_staging_dependency_probe():
+    # One-shot, read-only dependency check. Never logs connection strings or credentials.
+    try:
+        from worker_config import resolve_database_environment
+        if resolve_database_environment() != "staging":
+            return
+    except Exception:
+        return
+
+    def probe():
+        started = time.perf_counter()
+        try:
+            ok = check_database_connection()
+            elapsed = (time.perf_counter() - started) * 1000
+            print(
+                f"STAGING_DEPENDENCY_PROBE postgres={'ok' if ok else 'failed'} "
+                f"duration_ms={elapsed:.1f}",
+                flush=True,
+            )
+        except Exception as exc:
+            elapsed = (time.perf_counter() - started) * 1000
+            print(
+                f"STAGING_DEPENDENCY_PROBE postgres=error "
+                f"error_type={type(exc).__name__} duration_ms={elapsed:.1f}",
+                flush=True,
+            )
+
+        started = time.perf_counter()
+        try:
+            from listing_ui_state import enabled as redis_enabled, _redis_client
+            if not redis_enabled():
+                print("STAGING_DEPENDENCY_PROBE redis=disabled", flush=True)
+                return
+            client = _redis_client()
+            ok = bool(client and client.ping())
+            elapsed = (time.perf_counter() - started) * 1000
+            print(
+                f"STAGING_DEPENDENCY_PROBE redis={'ok' if ok else 'failed'} "
+                f"duration_ms={elapsed:.1f}",
+                flush=True,
+            )
+        except Exception as exc:
+            elapsed = (time.perf_counter() - started) * 1000
+            print(
+                f"STAGING_DEPENDENCY_PROBE redis=error "
+                f"error_type={type(exc).__name__} duration_ms={elapsed:.1f}",
+                flush=True,
+            )
+
+    thread = threading.Thread(target=probe, name="staging-dependency-probe", daemon=True)
+    thread.start()
+
+
+_start_staging_dependency_probe()
 
 VK_CONFIRMATION_TOKEN = os.getenv("VK_CONFIRMATION_TOKEN")
 VK_SECRET = os.getenv("VK_SECRET")
