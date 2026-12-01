@@ -27,7 +27,10 @@ from team_ingress import (
     telegram_webhook_secret_configured, verify_telegram_webhook_secret,
 )
 from team_worker_api import team_worker_api, queue_enabled, enqueue_for_user, send_listing_control_card
-from telegram_listing_callbacks import handle_listing_callback, handle_pending_listing_message
+from telegram_listing_callbacks import (
+    handle_listing_callback, handle_pending_listing_message,
+    schedule_listing_callback_ack,
+)
 from team_vk_adapter import (
     send_message as send_vk_message, callback_button as vk_callback_button,
     build_keyboard as build_vk_keyboard, answer_message_event as answer_vk_message_event,
@@ -1158,23 +1161,31 @@ def telegram_webhook():
         if not team_auth_enabled():
             return jsonify({"ok": True})
         callback_started = time.perf_counter()
+        # Do not make Telegram wait for the identity lookup before the button
+        # spinner is acknowledged. A small shared pool handles this network
+        # request independently of the webhook's DB work.
+        schedule_listing_callback_ack(
+            TG_BOT_TOKEN or "", str(callback_query.get("id") or ""),
+        )
         try:
-            # One pooled PostgreSQL connection is shared by identity lookup
-            # and the atomic editor callback claim.
+            # Release the authorization connection before the callback handler
+            # performs Telegram HTTP calls. The handler claims the draft in its
+            # own short DB scope and returns that connection before editing UI.
+            auth_started = time.perf_counter()
             with connect() as db:
-                auth_started = time.perf_counter()
                 team_user = authorize_telegram_update(data, connection=db)
-                app.logger.info(
-                    "LISTING_CALLBACK_AUTH duration_ms=%d",
-                    round((time.perf_counter() - auth_started) * 1000),
-                )
-                handle_listing_callback(
-                    callback_query, team_user, TG_BOT_TOKEN or "", connection=db,
-                )
-                app.logger.info(
-                    "LISTING_CALLBACK_TOTAL duration_ms=%d",
-                    round((time.perf_counter() - callback_started) * 1000),
-                )
+            app.logger.info(
+                "LISTING_CALLBACK_AUTH duration_ms=%d",
+                round((time.perf_counter() - auth_started) * 1000),
+            )
+            handle_listing_callback(
+                callback_query, team_user, TG_BOT_TOKEN or "",
+                callback_acknowledged=True,
+            )
+            app.logger.info(
+                "LISTING_CALLBACK_TOTAL duration_ms=%d",
+                round((time.perf_counter() - callback_started) * 1000),
+            )
         except NotAuthorized:
             app.logger.warning("TEAM_AUTH_DENIED: Telegram listing callback ignored")
         except Exception as exc:
