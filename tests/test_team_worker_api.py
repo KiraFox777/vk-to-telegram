@@ -559,4 +559,5 @@ def test_rejected_photo_album_fallback_keeps_controls_on_text_card(monkeypatch):
     assert control_refs[0][1] == {
         "user_id": 7, "chat_id": "555", "message_id": 401,
     }
+    assert delivered["media_message_ids"] == []
     assert delivered["control_message_id"] == 401
