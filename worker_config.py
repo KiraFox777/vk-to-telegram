@@ -9,7 +9,7 @@ from urllib.parse import parse_qsl, urlparse
 PRODUCTION_RENDER_URL = "https://vk-to-telegram-1.onrender.com"
 STAGING_RENDER_URL = "https://vk-to-telegram-test.onrender.com"
 PRODUCTION_RENDER_SERVICE_ID = "srv-d90ja4btqb8s73ft58a0"
-STAGING_RENDER_SERVICE_ID = "srv-dbv15mgm7kps739u5lh0"
+STAGING_RENDER_SERVICE_IDS = {"srv-dbv15mgm7kps739u5lh0", "srv-dc7loojm8hqs738499bg"}
 PRODUCTION_AVITO_PROFILE = r"D:\БОТ\AvitoParserProfile"
 PRODUCTION_CIAN_PROFILE = r"D:\БОТ\CianParserProfile"
 STAGING_AVITO_PROFILE = r"D:\KiraF-Staging\AvitoChromeProfile"
@@ -72,7 +72,7 @@ def resolve_database_environment(environ=None) -> str:
     if is_render:
         if not service_id:
             raise ValueError("RENDER_SERVICE_ID is missing; refusing database connection")
-        if service_id == STAGING_RENDER_SERVICE_ID:
+        if service_id in STAGING_RENDER_SERVICE_IDS:
             environment = "staging"
         elif service_id == PRODUCTION_RENDER_SERVICE_ID:
             environment = "production"
