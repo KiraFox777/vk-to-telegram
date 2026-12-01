@@ -238,7 +238,8 @@ def claim_listing_callback(
         "publish", "edit", "add", "field", "back", "photos_add",
         "photos_done", "photos_remove", "photo_remove",
         "photos_clear_confirm", "photos_clear", "photos_clear_cancel",
-        "publish_confirm", "add_confirm",
+        "publish_confirm", "add_confirm", "duplicate_update",
+        "duplicate_reject", "duplicate_new",
     }:
         raise ValueError("unsupported listing callback action")
     try:
