@@ -65,21 +65,24 @@ def _pooled_connection(database_url: str, timeout: int):
             "PostgreSQL pool driver is missing; install psycopg-pool"
         ) from exc
 
-    with _pool_lock:
-        if _connection_pool is None or _connection_pool_url != database_url:
-            if _connection_pool is not None:
-                _connection_pool.close()
-            _connection_pool = ConnectionPool(
-                conninfo=database_url,
-                min_size=1,
-                max_size=4,
-                timeout=timeout,
-                kwargs={"connect_timeout": timeout},
-                open=False,
-            )
-            _connection_pool.open(wait=True)
-            _connection_pool_url = database_url
-        pool = _connection_pool
+    try:
+        with _pool_lock:
+            if _connection_pool is None or _connection_pool_url != database_url:
+                if _connection_pool is not None:
+                    _connection_pool.close()
+                _connection_pool = ConnectionPool(
+                    conninfo=database_url,
+                    min_size=1,
+                    max_size=4,
+                    timeout=timeout,
+                    kwargs={"connect_timeout": timeout},
+                    open=False,
+                )
+                _connection_pool.open(wait=True)
+                _connection_pool_url = database_url
+            pool = _connection_pool
+    except Exception:
+        raise RuntimeError("Staging PostgreSQL pool initialization failed") from None
 
     try:
         connection = pool.getconn(timeout=timeout)
