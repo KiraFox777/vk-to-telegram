@@ -164,11 +164,11 @@ def _show_duplicate_candidate(token: str, control: dict, draft_id: str, candidat
     keyboard = [
         [{
             "text": "🔄 Обновить существующий",
-            "callback_data": f"listing|duplicate_update|{draft_id}",
+            "callback_data": f"listing|du|{draft_id}|{str(candidate['property_id']).replace('-', '')[:12]}",
         }],
         [{
             "text": "Это не тот объект",
-            "callback_data": f"listing|duplicate_reject|{draft_id}",
+            "callback_data": f"listing|dr|{draft_id}|{str(candidate['property_id']).replace('-', '')[:12]}",
         }],
         [{
             "text": "Создать новый объект",
@@ -278,6 +278,10 @@ def handle_listing_callback(callback_query: dict, actor: dict, token: str):
         return None
     _, action, draft_id = parts[:3]
     field = parts[3] if len(parts) == 4 else None
+    if action in {"du", "dr"}:
+        if not field or len(field) != 12 or not all(char in "0123456789abcdef" for char in field.lower()):
+            return None
+        action = "duplicate_update" if action == "du" else "duplicate_reject"
     if action == "field" and field not in EDITABLE_LISTING_FIELDS:
         return None
     if action == "photo_remove":
@@ -491,7 +495,7 @@ def handle_listing_callback(callback_query: dict, actor: dict, token: str):
         target_id = None
         if action == "duplicate_update":
             target_id = candidate.get("property_id")
-            if not target_id:
+            if not target_id or str(target_id).replace("-", "")[:12] != str(field).lower():
                 _answer_callback(token, callback_id, "Кандидат уже изменился")
                 return None
         if not _restore_draft_photos(payload, result, token, chat_id):
@@ -505,7 +509,7 @@ def handle_listing_callback(callback_query: dict, actor: dict, token: str):
     if action == "duplicate_reject":
         candidate = payload.get("duplicate_candidate") or {}
         candidate_id = candidate.get("property_id")
-        if not candidate_id:
+        if not candidate_id or str(candidate_id).replace("-", "")[:12] != str(field).lower():
             _answer_callback(token, callback_id, "Кандидат уже изменился")
             return None
         rejected = list(payload.get("rejected_duplicate_property_ids") or [])
