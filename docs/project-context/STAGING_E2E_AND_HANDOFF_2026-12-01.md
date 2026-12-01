@@ -350,4 +350,4 @@ CI: 384 passed, 33 subtests passed; compile passed.
 
 CI: 403 passed, 33 subtests passed, compile passed.
 
-Не применялись миграции 002/003 к staging Aiven, не менялись Render или production. Cloud.ru media sync и локальная копия фотографий ещё не реализованы; `property_media` пока пустая.
+Не применялись новые миграции 003/004 к staging Aiven, не менялись Render или production. Cloud.ru media sync и локальная копия фотографий ещё не реализованы; `property_media` пока пустая.
