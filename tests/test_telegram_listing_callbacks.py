@@ -336,7 +336,6 @@ def test_duplicate_reject_immediately_continues_and_creates_new_when_no_candidat
     )
 
     callback = _callback(action="duplicate_reject")
-    callback["data"] += f"|{candidate_id}"
     result = callbacks.handle_listing_callback(callback, {"id": 7}, "bot-token")
 
     assert result == "prepared"
@@ -371,6 +370,23 @@ def test_duplicate_update_links_new_source_to_selected_existing_property(monkeyp
     monkeypatch.setattr(callbacks, "send_database_prepare_message", lambda *a: "prepared")
 
     callback = _callback(action="duplicate_update")
-    callback["data"] += f"|{candidate_id}"
     assert callbacks.handle_listing_callback(callback, {"id": 7}, "bot-token") == "prepared"
     assert calls[0]["target_property_id"] == candidate_id
+
+
+
+def test_duplicate_resolution_callback_data_stays_within_telegram_limit(monkeypatch):
+    candidate = {
+        "property_id": "11111111-1111-4111-8111-111111111111",
+        "address": "Москва, улица Тестовая, 1",
+    }
+    calls = []
+    monkeypatch.setattr(callbacks, "_edit_control_message", lambda *a: calls.append(a))
+    callbacks._show_duplicate_candidate(
+        "bot-token",
+        {"chat_id": "123", "message_id": "456"},
+        "12345678-1234-5678-1234-567812345678",
+        candidate,
+    )
+    buttons = [button for row in calls[0][3] for button in row]
+    assert all(len(button["callback_data"].encode("utf-8")) <= 64 for button in buttons)
