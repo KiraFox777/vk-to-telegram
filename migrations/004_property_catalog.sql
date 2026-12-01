@@ -10,6 +10,7 @@ CREATE TABLE IF NOT EXISTS properties (
     city TEXT,
     district TEXT,
     address TEXT,
+    normalized_address TEXT,
     rooms TEXT,
     area TEXT,
     floor TEXT,
@@ -24,6 +25,10 @@ CREATE TABLE IF NOT EXISTS properties (
 
 CREATE INDEX IF NOT EXISTS idx_properties_status_updated
     ON properties(status, updated_at DESC);
+
+CREATE INDEX IF NOT EXISTS idx_properties_normalized_address
+    ON properties(normalized_address)
+    WHERE status = 'active' AND normalized_address IS NOT NULL;
 
 CREATE TABLE IF NOT EXISTS source_listings (
     id UUID PRIMARY KEY,
