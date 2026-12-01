@@ -608,32 +608,25 @@ def handle_listing_callback(callback_query: dict, actor: dict, token: str):
     if not callback_id or not chat_id or not message_id or not actor or not actor.get("id"):
         return None
 
-    try:
-        existing = get_listing_draft(draft_id, user_id=actor["id"])
-    except Exception:
-        _answer_callback(token, callback_id, "Не удалось проверить черновик")
-        return None
-    if existing is None:
-        _answer_callback(token, callback_id, "Черновик не найден")
-        return None
-    payload = existing.get("payload") or {}
-    control = payload.get("telegram_control") or {}
-    if (
-        str(control.get("chat_id") or "") != chat_id
-        or str(control.get("message_id") or "") != message_id
-    ):
-        _answer_callback(token, callback_id, "Эта кнопка не принадлежит данному сообщению")
-        return None
-
+    # Acknowledge immediately so Telegram does not keep the button spinner
+    # visible while PostgreSQL validates and claims the action.
+    _answer_callback(token, callback_id, "Обрабатываю…")
     try:
         claimed = claim_listing_callback(
             draft_id,
             user_id=actor["id"],
             callback_id=callback_id,
             action=action,
+            expected_chat_id=chat_id,
+            expected_message_id=message_id,
+            pending_field=field if action == "field" else None,
         )
     except Exception:
-        _answer_callback(token, callback_id, "Не удалось проверить черновик")
+        requests.post(
+            _telegram_api(token, "sendMessage"),
+            json={"chat_id": chat_id, "text": "Не удалось проверить черновик. Попробуйте ещё раз."},
+            timeout=10,
+        )
         return None
     if claimed is None:
         _answer_callback(token, callback_id, "Черновик не найден или срок действия истёк")
@@ -646,16 +639,13 @@ def handle_listing_callback(callback_query: dict, actor: dict, token: str):
         return None
 
     payload = claimed["payload"]
-    _answer_callback(token, callback_id, "Принято")
+    control = payload.get("telegram_control") or {}
 
     if action == "edit":
         _edit_control_message(token, control, _editor_text(payload), _editor_keyboard(draft_id))
         return True
 
     if action == "field":
-        set_pending_listing_edit(
-            draft_id, user_id=actor["id"], field=field, chat_id=chat_id,
-        )
         prompt = (
             f"Введите новое значение поля «{_FIELD_LABELS[field]}».\n"
             "Отправьте одним сообщением. Для возврата нажмите кнопку ниже."
@@ -667,9 +657,6 @@ def handle_listing_callback(callback_query: dict, actor: dict, token: str):
         return True
 
     if action == "photos_add":
-        set_pending_listing_edit(
-            draft_id, user_id=actor["id"], field="photos_add", chat_id=chat_id,
-        )
         _edit_control_message(
             token, control,
             "Отправляйте фотографии сюда отдельными сообщениями или альбомом. "
@@ -682,10 +669,8 @@ def handle_listing_callback(callback_query: dict, actor: dict, token: str):
         return True
 
     if action == "photos_done":
-        update_listing_draft(draft_id, user_id=actor["id"], changes={"pending_edit": None})
-        refreshed = get_listing_draft(draft_id, user_id=actor["id"]) or {}
         _edit_control_message(
-            token, control, _editor_text(refreshed.get("payload") or {}),
+            token, control, _editor_text(payload),
             _editor_keyboard(draft_id),
         )
         return True
@@ -748,7 +733,6 @@ def handle_listing_callback(callback_query: dict, actor: dict, token: str):
         return True
 
     if action == "back":
-        update_listing_draft(draft_id, user_id=actor["id"], changes={"pending_edit": None})
         _edit_control_message(
             token, control, "Объявление обработано. Выберите действие:",
             _main_keyboard(draft_id),
