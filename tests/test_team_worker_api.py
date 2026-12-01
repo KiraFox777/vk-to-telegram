@@ -306,11 +306,7 @@ def test_deliver_sends_one_media_album_then_one_control_card(monkeypatch):
         lambda **kwargs: draft_calls.append(kwargs) or "12345678-1234-5678-1234-567812345678",
     )
     monkeypatch.setattr(
-        api, "set_listing_draft_media_messages",
-        lambda *args, **kwargs: media_refs.append((args, kwargs)) or True,
-    )
-    monkeypatch.setattr(
-        api, "set_listing_draft_telegram_file_ids",
+        api, "set_listing_draft_media_metadata",
         lambda *args, **kwargs: media_refs.append((args, kwargs)) or True,
     )
     monkeypatch.setattr(
@@ -382,9 +378,9 @@ def test_deliver_sends_one_media_album_then_one_control_card(monkeypatch):
 
     assert draft_calls[0]["payload"]["photos_count"] == 2
     assert "photos" not in draft_calls[0]["payload"]
-    assert len(media_refs) == 2
+    assert len(media_refs) == 1
     assert media_refs[0][1]["message_ids"] == [101, 102]
-    assert media_refs[1][1]["file_ids"] == ["file-a", "file-b"]
+    assert media_refs[0][1]["file_ids"] == ["file-a", "file-b"]
     assert control_refs[0][1]["chat_id"] == "555"
     assert control_refs[0][1]["message_id"] == 103
     assert delivered["media_message_ids"] == [101, 102]
