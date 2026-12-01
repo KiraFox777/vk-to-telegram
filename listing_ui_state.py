@@ -11,7 +11,6 @@ import logging
 import os
 import threading
 import time
-from typing import Any
 
 logger = logging.getLogger("app")
 logger.setLevel(logging.INFO)
@@ -42,10 +41,10 @@ if (ARGV[2] ~= '' and tostring(session.user_id or '') ~= ARGV[2])
   return {'invalid'}
 end
 local payload = session.payload or {}
-if ARGV[7] == 'back' and payload.pending_edit ~= nil then
+if ARGV[7] == 'back' and payload.pending_edit ~= nil and payload.pending_edit ~= cjson.null then
   return {'requires_db'}
 end
-if ARGV[7] == 'photos_done' and payload.pending_edit ~= nil then
+if ARGV[7] == 'photos_done' and payload.pending_edit ~= nil and payload.pending_edit ~= cjson.null then
   return {'requires_db'}
 end
 local ids = session.processed_callback_ids or {}
@@ -137,7 +136,7 @@ def warm_listing_ui_session(
 
 
 def claim_cached_navigation(
-    draft_id: str, *, user_id: int, telegram_user_id: str | int,
+    draft_id: str, *, user_id: int | None, telegram_user_id: str | int,
     callback_id: str, action: str, chat_id: str | int,
     message_id: str | int,
 ) -> dict:
