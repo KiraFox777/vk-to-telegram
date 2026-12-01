@@ -93,3 +93,30 @@ def test_incoming_event_claim_token_migration_fences_heartbeat_updates():
     assert "add column if not exists claim_token uuid" in migration
     assert "idx_incoming_events_processing_lease" in migration
     assert "where outcome = 'processing'" in migration
+
+
+
+def test_migration_versions_are_unique_and_catalog_migrations_are_ordered():
+    migrations = sorted((ROOT / "migrations").glob("[0-9][0-9][0-9]_*.sql"))
+    versions = [path.name[:3] for path in migrations]
+    assert len(versions) == len(set(versions))
+    assert [path.name for path in migrations] == [
+        "001_initial_team_bot_schema.sql",
+        "002_incoming_event_claim_tokens.sql",
+        "003_listing_draft_job_index.sql",
+        "004_property_catalog.sql",
+    ]
+
+
+def test_property_catalog_schema_keeps_media_as_external_storage_metadata():
+    migration = (
+        ROOT / "migrations" / "004_property_catalog.sql"
+    ).read_text(encoding="utf-8").lower()
+    for table in ("properties", "source_listings", "property_media", "property_events"):
+        assert f"create table if not exists {table}" in migration
+    assert "unique (platform, normalized_url)" in migration
+    assert "storage_provider text not null" in migration
+    assert "storage_key text not null" in migration
+    assert "checksum_sha256 text not null" in migration
+    assert "base64" not in migration
+    assert "bytea" not in migration
