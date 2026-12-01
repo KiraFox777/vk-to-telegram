@@ -5,7 +5,7 @@ import base64
 
 import requests
 
-from property_catalog import create_or_update_property_from_draft
+from property_catalog import create_or_update_property_from_draft, find_duplicate_candidates
 
 from listing_drafts import (
     EDITABLE_LISTING_FIELDS,
@@ -136,6 +136,101 @@ def _download_photos(token: str, file_ids: list[str]) -> list[str]:
     return photos
 
 
+
+
+
+def _show_duplicate_candidate(token: str, control: dict, draft_id: str, candidate: dict) -> None:
+    address = candidate.get("address") or "Адрес не указан"
+    rooms = candidate.get("rooms") or "—"
+    area = candidate.get("area") or "—"
+    floor = candidate.get("floor") or "—"
+    total_floors = candidate.get("total_floors") or "—"
+    price = candidate.get("price") or "—"
+    phone = candidate.get("phone") or "—"
+    source = candidate.get("platform") or "неизвестно"
+    last_seen = candidate.get("last_seen_at") or "дата неизвестна"
+    photos = int(candidate.get("photo_count") or 0)
+    title = candidate.get("title") or "Существующий объект"
+    source_url = candidate.get("source_url") or ""
+    text = (
+        "В базе найден похожий объект. Сравните перед добавлением.\n\n"
+        f"{title}\nАдрес: {address}\nЦена: {price}\nТелефон: {phone}\n"
+        f"Комнаты: {rooms}; площадь: {area}; этаж: {floor}/{total_floors}\n"
+        f"Фото в хранилище: {photos}\nИсточник: {source}\n"
+        f"Последнее обновление: {last_seen}"
+    )
+    if source_url:
+        text += f"\nСсылка: {source_url}"
+    keyboard = [
+        [{
+            "text": "🔄 Обновить существующий",
+            "callback_data": f"listing|duplicate_update|{draft_id}|{candidate['property_id']}",
+        }],
+        [{
+            "text": "Это не тот объект",
+            "callback_data": f"listing|duplicate_reject|{draft_id}|{candidate['property_id']}",
+        }],
+        [{
+            "text": "Создать новый объект",
+            "callback_data": f"listing|duplicate_new|{draft_id}",
+        }],
+        [{"text": "⬅️ Назад", "callback_data": f"listing|back|{draft_id}"}],
+    ]
+    _edit_control_message(token, control, text, keyboard)
+
+
+def _prepare_property_catalog_add(
+    *, token: str, chat_id: str, draft_id: str, actor: dict,
+    payload: dict, result: dict, target_property_id: str | None = None,
+):
+    try:
+        catalog = create_or_update_property_from_draft(
+            user_id=actor["id"], draft=result,
+            target_property_id=target_property_id,
+        )
+        update_listing_draft(
+            draft_id,
+            user_id=actor["id"],
+            changes={
+                "property_id": catalog["property_id"],
+                "source_listing_id": catalog["source_listing_id"],
+                "catalog_status": "saved",
+                "duplicate_candidate": None,
+            },
+        )
+    except Exception:
+        requests.post(
+            _telegram_api(token, "sendMessage"),
+            json={
+                "chat_id": chat_id,
+                "text": "Не удалось сохранить объект в PostgreSQL. "
+                        "Отправку в VK не запускал; черновик остался доступен.",
+            },
+            timeout=20,
+        )
+        return None
+
+    result["property_id"] = catalog["property_id"]
+    result["property_source_listing_id"] = catalog["source_listing_id"]
+    result["catalog_user_id"] = actor["id"]
+    result["url"] = result.get("url") or result.get("source_url")
+    result["photos_count"] = int(payload.get("photos_count") or len(result.get("photos") or []))
+    return send_database_prepare_message(token, chat_id, result)
+
+
+def _duplicate_result_payload(payload: dict) -> dict:
+    result = dict(payload)
+    for key in (
+        "telegram_control", "telegram_media_message_ids", "telegram_photo_file_ids",
+        "processed_callback_ids", "processed_actions", "pending_edit",
+        "duplicate_candidate", "duplicate_candidate_ids",
+        "rejected_duplicate_property_ids", "property_id", "source_listing_id",
+        "catalog_status",
+    ):
+        result.pop(key, None)
+    return result
+
+
 def handle_listing_callback(callback_query: dict, actor: dict, token: str):
     data = callback_query.get("data")
     if not isinstance(data, str) or not data.startswith("listing|"):
@@ -155,6 +250,10 @@ def handle_listing_callback(callback_query: dict, actor: dict, token: str):
             return None
         if photo_index < 0:
             return None
+    elif action in {"duplicate_update", "duplicate_reject"}:
+        if not field:
+            return None
+        photo_index = None
     else:
         photo_index = None
 
@@ -310,14 +409,9 @@ def handle_listing_callback(callback_query: dict, actor: dict, token: str):
         )
         return True
 
-    result = dict(payload)
-    for key in (
-        "telegram_control", "telegram_media_message_ids", "telegram_photo_file_ids",
-        "processed_callback_ids", "processed_actions", "pending_edit",
-    ):
-        result.pop(key, None)
+    result = _duplicate_result_payload(payload)
 
-    if action in {"publish", "add"}:
+    if action in {"publish", "add", "duplicate_update", "duplicate_reject", "duplicate_new"}:
         photo_file_ids = payload.get("telegram_photo_file_ids") or []
         expected_photos = int(payload.get("photos_count") or 0)
         if expected_photos and len(photo_file_ids) != expected_photos:
@@ -350,38 +444,93 @@ def handle_listing_callback(callback_query: dict, actor: dict, token: str):
         # The existing wall workflow still owns preview + explicit publish confirmation.
         return send_prepare_message(token, chat_id, result)
     if action == "add":
-        # The single user action first persists the shared property/source
-        # record. VK delivery remains an independent, explicitly confirmed side.
+        rejected = payload.get("rejected_duplicate_property_ids") or []
         try:
-            catalog = create_or_update_property_from_draft(
-                user_id=actor["id"], draft=result,
-            )
-            update_listing_draft(
-                draft_id,
-                user_id=actor["id"],
-                changes={
-                    "property_id": catalog["property_id"],
-                    "source_listing_id": catalog["source_listing_id"],
-                    "catalog_status": "saved",
-                },
+            candidates = find_duplicate_candidates(
+                draft=result, excluded_property_ids=rejected,
             )
         except Exception:
             requests.post(
                 _telegram_api(token, "sendMessage"),
                 json={
                     "chat_id": chat_id,
-                    "text": "Не удалось сохранить объект в PostgreSQL. "
-                            "Отправку в VK не запускал; черновик остался доступен.",
+                    "text": "Не удалось проверить возможные дубли в PostgreSQL. "
+                            "Новый объект не создавал.",
                 },
                 timeout=20,
             )
             return None
-        result["property_id"] = catalog["property_id"]
-        result["property_source_listing_id"] = catalog["source_listing_id"]
-        result["catalog_user_id"] = actor["id"]
-        result["url"] = result.get("url") or result.get("source_url")
-        result["photos_count"] = int(payload.get("photos_count") or len(result.get("photos") or []))
-        return send_database_prepare_message(token, chat_id, result)
+        if candidates:
+            candidate = dict(candidates[0])
+            candidate["last_seen_at"] = str(candidate.get("last_seen_at") or "")
+            update_listing_draft(
+                draft_id, user_id=actor["id"],
+                changes={"duplicate_candidate": candidate},
+            )
+            _show_duplicate_candidate(token, control, draft_id, candidate)
+            return True
+        return _prepare_property_catalog_add(
+            token=token, chat_id=chat_id, draft_id=draft_id,
+            actor=actor, payload=payload, result=result,
+        )
+
+    if action in {"duplicate_update", "duplicate_new"}:
+        candidate = payload.get("duplicate_candidate") or {}
+        target_id = None
+        if action == "duplicate_update":
+            if str(candidate.get("property_id") or "") != str(field or ""):
+                _answer_callback(token, callback_id, "Кандидат уже изменился")
+                return None
+            target_id = field
+        return _prepare_property_catalog_add(
+            token=token, chat_id=chat_id, draft_id=draft_id,
+            actor=actor, payload=payload, result=result,
+            target_property_id=target_id,
+        )
+
+    if action == "duplicate_reject":
+        candidate = payload.get("duplicate_candidate") or {}
+        if str(candidate.get("property_id") or "") != str(field or ""):
+            _answer_callback(token, callback_id, "Кандидат уже изменился")
+            return None
+        rejected = list(payload.get("rejected_duplicate_property_ids") or [])
+        if field not in rejected:
+            rejected.append(field)
+        update_listing_draft(
+            draft_id, user_id=actor["id"],
+            changes={
+                "rejected_duplicate_property_ids": rejected,
+                "duplicate_candidate": None,
+            },
+        )
+        try:
+            candidates = find_duplicate_candidates(
+                draft=result, excluded_property_ids=rejected,
+            )
+        except Exception:
+            requests.post(
+                _telegram_api(token, "sendMessage"),
+                json={
+                    "chat_id": chat_id,
+                    "text": "Кандидат отклонён, но следующий поиск не удался. "
+                            "Новый объект не создавал.",
+                },
+                timeout=20,
+            )
+            return None
+        if candidates:
+            next_candidate = dict(candidates[0])
+            next_candidate["last_seen_at"] = str(next_candidate.get("last_seen_at") or "")
+            update_listing_draft(
+                draft_id, user_id=actor["id"],
+                changes={"duplicate_candidate": next_candidate},
+            )
+            _show_duplicate_candidate(token, control, draft_id, next_candidate)
+            return True
+        return _prepare_property_catalog_add(
+            token=token, chat_id=chat_id, draft_id=draft_id,
+            actor=actor, payload=payload, result=result,
+        )
     return None
 
 
