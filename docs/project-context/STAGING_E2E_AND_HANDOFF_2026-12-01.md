@@ -348,7 +348,7 @@ CI: 384 passed, 33 subtests passed; compile passed.
 - VK send status сохраняется до внешнего side effect; sent/sending/unknown блокируют слепой повтор;
 - staging queue mode соблюдает `WORKER_VK_ACTIONS_ENABLED=false`, VK write calls заблокированы.
 
-CI: 406 passed, 33 subtests passed, compile passed.
+CI: 417 passed, 33 subtests passed, compile passed.
 
 Не применялись новые миграции 003/004 к staging Aiven, не менялись Render или production. Cloud.ru media sync и локальная копия фотографий ещё не реализованы; `property_media` пока пустая.
 
@@ -357,7 +357,7 @@ CI: 406 passed, 33 subtests passed, compile passed.
 
 Youla остаётся синхронным server-side Render workflow. В team-auth mode после успешной доставки Youla media создаётся persistent listing draft и единая control card. Telegram photo file IDs сохраняются из send response, поэтому используются те же editor/callback/property-catalog paths, что и у Avito/Cian. Legacy non-team-auth path сохранён для совместимости. Unknown result control-card step не приводит к повторной отправке уже доставленного объявления.
 
-CI: 406 passed, 33 subtests passed, compile passed.
+CI: 417 passed, 33 subtests passed, compile passed.
 
 
 ## Duplicate matching checkpoint — 2026-12-01
