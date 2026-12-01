@@ -35,7 +35,7 @@ local session = cjson.decode(raw)
 if tonumber(session.auth_until or 0) < tonumber(ARGV[1]) then
   return {'expired'}
 end
-if tostring(session.user_id or '') ~= ARGV[2]
+if (ARGV[2] ~= '' and tostring(session.user_id or '') ~= ARGV[2])
   or tostring(session.telegram_user_id or '') ~= ARGV[3]
   or tostring(session.chat_id or '') ~= ARGV[4]
   or tostring(session.control_message_id or '') ~= ARGV[5] then
@@ -97,7 +97,7 @@ def _session_key(draft_id: str) -> str:
 
 
 def warm_listing_ui_session(
-    draft_id: str, *, user_id: int, telegram_user_id: str | int,
+    draft_id: str, *, user_id: int | None, telegram_user_id: str | int,
     chat_id: str | int, control_message_id: str | int,
     payload: dict, role: str | None = None, display_name: str | None = None,
 ) -> bool:
@@ -153,7 +153,7 @@ def claim_cached_navigation(
             1,
             _session_key(draft_id),
             int(time.time()),
-            str(int(user_id)),
+            str(int(user_id)) if user_id is not None else "",
             str(telegram_user_id),
             str(chat_id),
             str(message_id),
