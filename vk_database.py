@@ -11,8 +11,8 @@ from urllib.parse import urljoin, urlsplit
 import requests
 
 from property_catalog import (
-    create_or_update_property_from_draft, get_source_listing_vk_status,
-    set_source_listing_vk_status,
+    create_or_update_property_from_draft, get_property_vk_publications,
+    get_source_listing_vk_status, set_source_listing_vk_status,
 )
 from vk_action_policy import vk_actions_enabled
 from listing_format import extract_rooms, filter_characteristics, format_rooms
@@ -815,6 +815,31 @@ def _send_database_draft(tg_token, chat_id, draft_id, draft):
         )
 
     source_listing_id = draft.get("property_source_listing_id")
+    property_id = draft.get("property_id")
+    if property_id and source_listing_id:
+        try:
+            previous_publications = get_property_vk_publications(
+                property_id, exclude_source_listing_id=source_listing_id,
+            )
+        except Exception:
+            return _telegram_send(
+                tg_token, chat_id,
+                "Не удалось проверить существующие публикации объекта в VK. "
+                "Повторную отправку не запускал.",
+            )
+        if previous_publications:
+            draft["status"] = "blocked"
+            _persist_catalog_vk_status(
+                draft, "blocked",
+                error="Existing VK publication for this property; update workflow required",
+            )
+            return _telegram_send(
+                tg_token, chat_id,
+                "Объект обновлён в PostgreSQL, но для него уже есть публикация в VK. "
+                "Чтобы не создать дубль, повторную карточку не отправлял. "
+                "Обновление существующего сообщения VK подключим отдельным шагом.",
+            )
+
     if source_listing_id:
         try:
             previous = get_source_listing_vk_status(source_listing_id)
