@@ -25,7 +25,7 @@ from team_ingress import (
     team_auth_enabled, authorize_telegram_update, authorize_vk_update,
     telegram_webhook_secret_configured, verify_telegram_webhook_secret,
 )
-from team_worker_api import team_worker_api, queue_enabled, enqueue_for_user
+from team_worker_api import team_worker_api, queue_enabled, enqueue_for_user, send_listing_control_card
 from telegram_listing_callbacks import handle_listing_callback, handle_pending_listing_message
 from team_vk_adapter import (
     send_message as send_vk_message, callback_button as vk_callback_button,
@@ -1471,38 +1471,25 @@ def telegram_webhook():
                     if delivery_state is True:
                         try:
                             require_telegram_claim()
-                            prepare_response = send_prepare_message(
-                                TG_BOT_TOKEN, chat_id, youla_data
+                            send_listing_control_card(
+                                {
+                                    "id": None,
+                                    "user_id": team_user["id"],
+                                    "source_url": resolved_url,
+                                    "destination_platform": "telegram",
+                                    "destination_peer_id": chat_id,
+                                },
+                                {**youla_data, "source_url": resolved_url},
+                                response,
                             )
-                            if not prepare_response.ok:
-                                app.logger.error(
-                                    "YOULA VK PREPARE FAILED: HTTP %s; response=%s",
-                                    prepare_response.status_code,
-                                    prepare_response.text[:500],
-                                )
                         except _IncomingEventClaimLost:
                             raise
                         except Exception:
-                            # Listing delivery is already confirmed. A failed
-                            # VK preparation notice must not suppress the
-                            # independent database preparation action.
-                            app.logger.exception("YOULA VK PREPARE ERROR")
-
-                        try:
-                            require_telegram_claim()
-                            database_response = send_database_prepare_message(
-                                TG_BOT_TOKEN, chat_id, youla_data
-                            )
-                            if not database_response.ok:
-                                app.logger.error(
-                                    "YOULA DATABASE PREPARE FAILED: HTTP %s; response=%s",
-                                    database_response.status_code,
-                                    database_response.text[:500],
-                                )
-                        except _IncomingEventClaimLost:
+                            # The source listing has already been delivered.
+                            # The outer handler quarantines this event as
+                            # unknown; it must never resend the album blindly.
+                            app.logger.exception("YOULA unified control-card delivery failed")
                             raise
-                        except Exception:
-                            app.logger.exception("YOULA DATABASE PREPARE ERROR")
 
                         if event_claimed and not finish_incoming_event("telegram", event_key, "done"):
                             return jsonify({"ok": True})
