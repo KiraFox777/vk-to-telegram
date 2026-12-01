@@ -4,6 +4,7 @@ from avito_queue import enqueue, claim, complete, fail, get_job, begin_send, rel
 
 import requests
 import time
+import threading
 import os
 import json
 import re
@@ -77,6 +78,58 @@ WORKER_VK_ACTIONS_ENABLED = _worker_vk_actions_enabled(
 TG_BOT_TOKEN = os.getenv("TG_BOT_TOKEN")
 TG_CHANNEL_ID = os.getenv("TG_CHANNEL_ID")
 PINNED_MESSAGE_ID = os.getenv("PINNED_MESSAGE_ID")
+
+def _start_staging_telegram_webhook_probe():
+    # One-shot, read-only diagnostic. Never log the Bot API URL/token or the
+    # webhook secret; expose only the configured webhook host and safe status.
+    enabled = (
+        os.getenv("TEAM_BOT_QUEUE_ENABLED", "").strip().lower() in {"1", "true", "yes", "on"}
+        and os.getenv("TEAM_BOT_AUTH_ENABLED", "").strip().lower() in {"1", "true", "yes", "on"}
+        and bool(TG_BOT_TOKEN)
+    )
+    if not enabled:
+        return
+
+    def probe():
+        try:
+            response = requests.get(
+                f"https://api.telegram.org/bot{TG_BOT_TOKEN}/getWebhookInfo",
+                timeout=(3, 6),
+            )
+            body = response.json() if response.ok else {}
+            info = body.get("result") if isinstance(body, dict) else None
+            if not isinstance(info, dict):
+                app.logger.warning(
+                    "STAGING_TELEGRAM_WEBHOOK_PROBE failed http_status=%s",
+                    response.status_code,
+                )
+                return
+            webhook_url = str(info.get("url") or "")
+            parsed = urlparse(webhook_url)
+            safe_path = parsed.path if parsed.path in {"/telegram"} else ("[other-path]" if parsed.path else "")
+            app.logger.info(
+                "STAGING_TELEGRAM_WEBHOOK_INFO configured=%s host=%s path=%s pending=%s ip=%s last_error_date=%s",
+                bool(webhook_url),
+                parsed.hostname or "",
+                safe_path,
+                info.get("pending_update_count", 0),
+                info.get("ip_address") or "",
+                info.get("last_error_date") or "",
+            )
+        except Exception as exc:
+            app.logger.warning(
+                "STAGING_TELEGRAM_WEBHOOK_PROBE failed error=%s",
+                type(exc).__name__,
+            )
+
+    threading.Thread(
+        target=probe,
+        name="staging-telegram-webhook-probe",
+        daemon=True,
+    ).start()
+
+
+_start_staging_telegram_webhook_probe()
 
 VK_CONFIRMATION_TOKEN = os.getenv("VK_CONFIRMATION_TOKEN")
 VK_SECRET = os.getenv("VK_SECRET")
