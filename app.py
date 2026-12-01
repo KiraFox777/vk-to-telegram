@@ -1226,16 +1226,12 @@ def telegram_webhook():
         # Do not make Telegram wait for the identity lookup before the button
         # spinner is acknowledged. A small shared pool handles this network
         # request independently of the webhook's DB work.
-        schedule_listing_callback_ack(
+        ack_future = schedule_listing_callback_ack(
             TG_BOT_TOKEN or "", str(callback_query.get("id") or ""),
         )
+        callback_timing = getattr(ack_future, "callback_timing", None)
+        db_scope_started = time.perf_counter()
         try:
-            # Reuse the same PostgreSQL connection for identity authorization
-            # and the atomic draft/callback claim. Previously the connection
-            # was closed after authorization and handle_listing_callback()
-            # silently opened a second one because its connection argument
-            # was not passed. Keep DB work in this scope; the claim transaction
-            # completes before the handler performs its Telegram API edit.
             auth_started = time.perf_counter()
             with connect() as db:
                 team_user = authorize_telegram_update(data, connection=db)
@@ -1247,7 +1243,12 @@ def telegram_webhook():
                     callback_query, team_user, TG_BOT_TOKEN or "",
                     connection=db,
                     callback_acknowledged=True,
+                    callback_timing=callback_timing,
                 )
+            app.logger.info(
+                "LISTING_CALLBACK_DB_SCOPE duration_ms=%d",
+                round((time.perf_counter() - db_scope_started) * 1000),
+            )
             app.logger.info(
                 "LISTING_CALLBACK_TOTAL duration_ms=%d",
                 round((time.perf_counter() - callback_started) * 1000),
