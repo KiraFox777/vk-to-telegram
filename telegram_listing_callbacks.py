@@ -358,7 +358,7 @@ def handle_pending_listing_message(message: dict, actor: dict, token: str) -> bo
     chat = message.get("chat") or {}
     chat_id = str(chat.get("id") or "")
     text_value = str(message.get("text") or "").strip()
-    if not chat_id or not text_value or not actor or not actor.get("id"):
+    if not chat_id or not actor or not actor.get("id"):
         return False
     try:
         pending = get_pending_listing_edit(user_id=actor["id"], chat_id=chat_id)
@@ -400,6 +400,8 @@ def handle_pending_listing_message(message: dict, actor: dict, token: str) -> bo
             ]],
         )
         return True
+    if not text_value:
+        return False
     try:
         updated = complete_pending_listing_edit(
             pending["id"], user_id=actor["id"], chat_id=chat_id,
