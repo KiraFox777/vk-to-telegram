@@ -145,7 +145,8 @@ def update_listing_draft(
                 cursor.execute(
                     """
                     UPDATE listing_drafts
-                    SET payload = payload || %s::jsonb, updated_at = NOW()
+                    SET payload = (payload - 'publish_preview_token') || %s::jsonb,
+                        updated_at = NOW()
                     WHERE id = %s AND user_id = %s AND status = 'draft'
                     RETURNING id
                     """,
@@ -589,6 +590,116 @@ def clear_listing_photo_file_ids(
                     RETURNING id
                     """,
                     (encoded, normalized_id, owner_id),
+                )
+                return cursor.fetchone() is not None
+
+    return _with_connection(connection, operation)
+
+
+def set_listing_draft_preview_token(
+    draft_id: str, *, user_id: int, token: str, connection=None,
+) -> bool:
+    owner_id = _positive_id(user_id, "user_id")
+    normalized_token = str(token or "").strip()
+    if not normalized_token or len(normalized_token) > 32:
+        raise ValueError("preview token is invalid")
+    normalized_id = str(UUID(str(draft_id)))
+    encoded = json.dumps({"publish_preview_token": normalized_token})
+
+    def operation(db):
+        with db.transaction():
+            with db.cursor() as cursor:
+                cursor.execute(
+                    """
+                    UPDATE listing_drafts
+                    SET payload = (payload - 'publish_preview_token') || %s::jsonb,
+                        updated_at = NOW()
+                    WHERE id = %s AND user_id = %s
+                      AND status = 'draft'
+                      AND created_at > NOW() - INTERVAL '7 days'
+                    RETURNING id
+                    """,
+                    (encoded, normalized_id, owner_id),
+                )
+                return cursor.fetchone() is not None
+
+    return _with_connection(connection, operation)
+
+
+def claim_listing_draft_action(
+    draft_id: str, *, user_id: int, action: str, token: str,
+    connection=None,
+) -> dict | None:
+    normalized_action = str(action or "").strip().lower()
+    if normalized_action != "publish":
+        raise ValueError("unsupported persistent listing action")
+    owner_id = _positive_id(user_id, "user_id")
+    normalized_token = str(token or "").strip()
+    normalized_id = str(UUID(str(draft_id)))
+
+    def operation(db):
+        with db.transaction():
+            with db.cursor() as cursor:
+                cursor.execute(
+                    """
+                    SELECT payload, status
+                    FROM listing_drafts
+                    WHERE id = %s AND user_id = %s AND status = 'draft'
+                      AND created_at > NOW() - INTERVAL '7 days'
+                    FOR UPDATE
+                    """,
+                    (normalized_id, owner_id),
+                )
+                row = cursor.fetchone()
+                if row is None:
+                    return None
+                payload = row[0] if isinstance(row[0], dict) else json.loads(row[0] or "{}")
+                if payload.get("publish_preview_token") != normalized_token:
+                    return None
+                payload.pop("publish_preview_token", None)
+                payload["publish_status"] = "publishing"
+                encoded = json.dumps(payload, ensure_ascii=False)
+                cursor.execute(
+                    """
+                    UPDATE listing_drafts
+                    SET status = 'publishing', payload = %s::jsonb, updated_at = NOW()
+                    WHERE id = %s AND user_id = %s AND status = 'draft'
+                    RETURNING id
+                    """,
+                    (encoded, normalized_id, owner_id),
+                )
+                if cursor.fetchone() is None:
+                    return None
+                return payload
+
+    return _with_connection(connection, operation)
+
+
+def finish_listing_draft_action(
+    draft_id: str, *, user_id: int, status: str, changes: dict | None = None,
+    connection=None,
+) -> bool:
+    allowed = {"draft", "published", "unknown"}
+    normalized_status = str(status or "").strip().lower()
+    if normalized_status not in allowed:
+        raise ValueError("unsupported persistent listing action status")
+    owner_id = _positive_id(user_id, "user_id")
+    normalized_id = str(UUID(str(draft_id)))
+    encoded = json.dumps(changes or {}, ensure_ascii=False)
+
+    def operation(db):
+        with db.transaction():
+            with db.cursor() as cursor:
+                cursor.execute(
+                    """
+                    UPDATE listing_drafts
+                    SET status = %s,
+                        payload = (payload - 'publish_preview_token') || %s::jsonb,
+                        updated_at = NOW()
+                    WHERE id = %s AND user_id = %s AND status = 'publishing'
+                    RETURNING id
+                    """,
+                    (normalized_status, encoded, normalized_id, owner_id),
                 )
                 return cursor.fetchone() is not None
 
