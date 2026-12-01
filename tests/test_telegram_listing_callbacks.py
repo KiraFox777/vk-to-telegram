@@ -157,4 +157,4 @@ def test_pending_listing_message_updates_owned_field_and_restores_card(monkeypat
 
     assert handled is True
     assert calls[0][1] == {"chat_id": "123", "message_id": "456"}
-    assert calls[0][3] == module._main_keyboard(pending["id"])
+    assert calls[0][3] == module._editor_keyboard(pending["id"])
