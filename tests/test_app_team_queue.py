@@ -235,9 +235,14 @@ def test_telegram_youla_stays_server_side_when_shared_queue_is_enabled(monkeypat
     monkeypatch.setattr(app_module, "record_successful_processing", lambda url: None)
 
     parsed = []
+    order = []
+    monkeypatch.setattr(
+        app_module, "_send_youla_acceptance_ack",
+        lambda chat_id: order.append("ack") or True,
+    )
     monkeypatch.setattr(
         app_module, "parse_youla",
-        lambda url: parsed.append(url) or {"photos": [], "state": {}},
+        lambda url: (parsed.append(url), order.append("parse"), {"photos": [], "state": {}})[2],
     )
     monkeypatch.setattr(app_module, "normalize_street_data", lambda data: data)
     monkeypatch.setattr(app_module, "find_phone_number", lambda state: None)
@@ -280,6 +285,7 @@ def test_telegram_youla_stays_server_side_when_shared_queue_is_enabled(monkeypat
 
     assert response.status_code == 200
     assert parsed == ["https://youla.ru/item/42"]
+    assert order == ["ack", "parse"]
     assert any("sendMessage" in url for url, _ in sent)
     assert any(
         kwargs.get("json", {}).get("text") == "YOULA-SERVER-RESULT"
