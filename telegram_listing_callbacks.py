@@ -321,7 +321,7 @@ def _prepare_property_catalog_add(
         "sending": "VK: отправка отмечена как выполняющаяся.",
         "pending": "VK: отправка пока не подтверждена.",
         "editing": "VK: отправка не выполнена.",
-        "not_requested": "VK: не запрашивалась (сохранение только в БД).",
+        "not_requested": "VK не запрашивалась (сохранение только в БД).",
     }.get(vk_result.get("status"), "VK: статус не определён.")
     text = (
         "Объект сохранён в PostgreSQL.\n"
