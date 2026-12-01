@@ -5,7 +5,9 @@ import base64
 
 import requests
 
-from property_catalog import create_or_update_property_from_draft\n\nfrom listing_drafts import (
+from property_catalog import create_or_update_property_from_draft
+
+from listing_drafts import (
     EDITABLE_LISTING_FIELDS,
     claim_listing_callback,
     add_listing_photo_file_id, clear_listing_photo_file_ids,
