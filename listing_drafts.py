@@ -6,9 +6,14 @@ this module stores listing metadata and Telegram control-message references only
 from __future__ import annotations
 
 import json
+import logging
+import time
 from uuid import UUID, uuid4
 
 from database import connect
+
+_logger = logging.getLogger("app")
+_logger.setLevel(logging.INFO)
 
 
 class ListingDraftError(RuntimeError):
@@ -300,56 +305,81 @@ def claim_listing_callback(
         raise ValueError("draft_id must be a valid UUID") from exc
 
     def operation(db):
-        with db.transaction():
-            with db.cursor() as cursor:
-                cursor.execute(
-                    """
-                    SELECT payload, status
-                    FROM listing_drafts
-                    WHERE id = %s AND user_id = %s
-                      AND created_at > NOW() - INTERVAL '7 days'
-                    FOR UPDATE
-                    """,
-                    (normalized_id, owner_id),
-                )
-                row = cursor.fetchone()
-                if row is None:
-                    return None
-                payload = row[0] if isinstance(row[0], dict) else json.loads(row[0] or "{}")
-                control = payload.get("telegram_control") or {}
-                if (
-                    expected_chat_id is not None
-                    and str(control.get("chat_id") or "") != str(expected_chat_id)
-                ) or (
-                    expected_message_id is not None
-                    and str(control.get("message_id") or "") != str(expected_message_id)
-                ):
-                    return None
-                processed = payload.get("processed_callback_ids") or []
-                processed_actions = payload.get("processed_actions") or []
-                if callback in processed or (
-                    normalized_action == "add_confirm"
-                    and normalized_action in processed_actions
-                ):
-                    return {"duplicate": True, "payload": payload, "status": row[1]}
-                processed = (processed + [callback])[-100:]
-                if normalized_action == "add_confirm":
-                    processed_actions = (processed_actions + [normalized_action])[-10:]
-                payload["processed_callback_ids"] = processed
-                payload["processed_actions"] = processed_actions
-                if pending_field is not None:
-                    payload["pending_edit"] = pending_field
-                elif normalized_action in {"back", "photos_done"}:
-                    payload.pop("pending_edit", None)
-                cursor.execute(
-                    """
-                    UPDATE listing_drafts
-                    SET payload = %s::jsonb, updated_at = NOW()
-                    WHERE id = %s AND user_id = %s
-                    """,
-                    (json.dumps(payload, ensure_ascii=False), normalized_id, owner_id),
-                )
-                return {"duplicate": False, "payload": payload, "status": row[1]}
+        started = time.perf_counter()
+        select_ms = fetch_ms = payload_ms = update_ms = 0.0
+        outcome = "error"
+        try:
+            with db.transaction():
+                with db.cursor() as cursor:
+                    phase = time.perf_counter()
+                    cursor.execute(
+                        """
+                        SELECT payload, status
+                        FROM listing_drafts
+                        WHERE id = %s AND user_id = %s
+                          AND created_at > NOW() - INTERVAL '7 days'
+                        FOR UPDATE
+                        """,
+                        (normalized_id, owner_id),
+                    )
+                    select_ms = (time.perf_counter() - phase) * 1000
+                    phase = time.perf_counter()
+                    row = cursor.fetchone()
+                    fetch_ms = (time.perf_counter() - phase) * 1000
+                    if row is None:
+                        outcome = "not_found"
+                        return None
+                    phase = time.perf_counter()
+                    payload = row[0] if isinstance(row[0], dict) else json.loads(row[0] or "{}")
+                    control = payload.get("telegram_control") or {}
+                    if (
+                        expected_chat_id is not None
+                        and str(control.get("chat_id") or "") != str(expected_chat_id)
+                    ) or (
+                        expected_message_id is not None
+                        and str(control.get("message_id") or "") != str(expected_message_id)
+                    ):
+                        outcome = "control_mismatch"
+                        return None
+                    processed = payload.get("processed_callback_ids") or []
+                    processed_actions = payload.get("processed_actions") or []
+                    if callback in processed or (
+                        normalized_action == "add_confirm"
+                        and normalized_action in processed_actions
+                    ):
+                        outcome = "duplicate"
+                        return {"duplicate": True, "payload": payload, "status": row[1]}
+                    processed = (processed + [callback])[-100:]
+                    if normalized_action == "add_confirm":
+                        processed_actions = (processed_actions + [normalized_action])[-10:]
+                    payload["processed_callback_ids"] = processed
+                    payload["processed_actions"] = processed_actions
+                    if pending_field is not None:
+                        payload["pending_edit"] = pending_field
+                    elif normalized_action in {"back", "photos_done"}:
+                        payload.pop("pending_edit", None)
+                    payload_ms = (time.perf_counter() - phase) * 1000
+                    phase = time.perf_counter()
+                    cursor.execute(
+                        """
+                        UPDATE listing_drafts
+                        SET payload = %s::jsonb, updated_at = NOW()
+                        WHERE id = %s AND user_id = %s
+                        """,
+                        (json.dumps(payload, ensure_ascii=False), normalized_id, owner_id),
+                    )
+                    update_ms = (time.perf_counter() - phase) * 1000
+                    outcome = "claimed"
+                    return {"duplicate": False, "payload": payload, "status": row[1]}
+        finally:
+            total_ms = (time.perf_counter() - started) * 1000
+            _logger.info(
+                "LISTING_CALLBACK_CLAIM_PHASES action=%s outcome=%s "
+                "select_for_update_ms=%.1f fetch_row_ms=%.1f payload_ms=%.1f "
+                "update_ms=%.1f transaction_total_ms=%.1f",
+                normalized_action, outcome, select_ms, fetch_ms, payload_ms,
+                update_ms, total_ms,
+            )
 
     return _with_connection(connection, operation)
 
