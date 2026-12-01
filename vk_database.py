@@ -839,9 +839,7 @@ def _send_database_draft(tg_token, chat_id, draft_id, draft, *, notify=True):
                 draft, "blocked",
                 error="Existing VK publication for this property; update workflow required",
             )
-            return _telegram_send(
-                tg_token, chat_id,
-                "Объект обновлён в PostgreSQL, но для него уже есть публикация в VK. "
+            return _database_send_result(notify, tg_token, chat_id, draft, "Объект обновлён в PostgreSQL, но для него уже есть публикация в VK. "
                 "Чтобы не создать дубль, повторную карточку не отправлял. "
                 "Обновление существующего сообщения VK подключим отдельным шагом.",
             )
@@ -851,15 +849,11 @@ def _send_database_draft(tg_token, chat_id, draft_id, draft, *, notify=True):
             previous = get_source_listing_vk_status(source_listing_id)
         except Exception:
             previous = None
-            return _telegram_send(
-                tg_token, chat_id,
-                "Не удалось проверить историю отправки в PostgreSQL. "
+            return _database_send_result(notify, tg_token, chat_id, draft, "Не удалось проверить историю отправки в PostgreSQL. "
                 "В VK ничего не отправлял.",
             )
         if previous is None:
-            return _telegram_send(
-                tg_token, chat_id,
-                "Связь с объявлением в PostgreSQL не найдена. В VK ничего не отправлял.",
+            return _database_send_result(notify, tg_token, chat_id, draft, "Связь с объявлением в PostgreSQL не найдена. В VK ничего не отправлял.",
             )
         if previous["status"] in {"sent", "sending", "unknown"}:
             draft["status"] = previous["status"]
@@ -876,9 +870,7 @@ def _send_database_draft(tg_token, chat_id, draft_id, draft, *, notify=True):
         _persist_catalog_vk_status(
             draft, "blocked", error="VK writes are disabled by runtime policy",
         )
-        return _telegram_send(
-            tg_token, chat_id,
-            "Сохранение в PostgreSQL выполнено, но отправка в VK сейчас отключена "
+        return _database_send_result(notify, tg_token, chat_id, draft, "Сохранение в PostgreSQL выполнено, но отправка в VK сейчас отключена "
             "настройкой безопасности. Черновик и статус сохранены.",
         )
 
@@ -886,33 +878,25 @@ def _send_database_draft(tg_token, chat_id, draft_id, draft, *, notify=True):
     if not token:
         draft["status"] = "editing"
         _persist_catalog_vk_status(draft, "error", error="VK token is not configured")
-        return _telegram_send(
-            tg_token, chat_id,
-            "Не задан VK_TOKEN или VK_ACCESS_TOKEN. Объявление пока не отправлено.",
+        return _database_send_result(notify, tg_token, chat_id, draft, "Не задан VK_TOKEN или VK_ACCESS_TOKEN. Объявление пока не отправлено.",
         )
 
     if not VK_DB_GROUP_ID.isdigit() or int(VK_DB_GROUP_ID) <= 0:
         draft["status"] = "editing"
         _persist_catalog_vk_status(draft, "error", error="VK_DB_GROUP_ID is invalid")
-        return _telegram_send(
-            tg_token, chat_id,
-            "Некорректный VK_DB_GROUP_ID. Объявление пока не отправлено.",
+        return _database_send_result(notify, tg_token, chat_id, draft, "Некорректный VK_DB_GROUP_ID. Объявление пока не отправлено.",
         )
 
     with _DB_SEND_LOCK:
         if draft.get("status") != "editing":
-            return _telegram_send(
-                tg_token, chat_id,
-                "Отправка этого черновика уже запущена или завершена. "
+            return _database_send_result(notify, tg_token, chat_id, draft, "Отправка этого черновика уже запущена или завершена. "
                 "Повторная отправка заблокирована.",
             )
         draft["status"] = "sending"
 
     if not _persist_catalog_vk_status(draft, "sending"):
         draft["status"] = "editing"
-        return _telegram_send(
-            tg_token, chat_id,
-            "Не удалось зафиксировать статус отправки в PostgreSQL. "
+        return _database_send_result(notify, tg_token, chat_id, draft, "Не удалось зафиксировать статус отправки в PostgreSQL. "
             "В VK ничего не отправлял.",
         )
 
@@ -955,9 +939,7 @@ def _send_database_draft(tg_token, chat_id, draft_id, draft, *, notify=True):
                 )
             draft["status"] = "editing"
             _persist_catalog_vk_status(draft, "error", error=str(exc))
-            return _telegram_send(
-                tg_token, chat_id,
-                f"VK явно отклонил отправку: {str(exc)[:400]}\n"
+            return _database_send_result(notify, tg_token, chat_id, draft, f"VK явно отклонил отправку: {str(exc)[:400]}\n"
                 "Карточка PostgreSQL сохранена; VK-часть можно проверить и повторить.",
                 _editor_keyboard(draft_id, draft),
             )
@@ -967,9 +949,7 @@ def _send_database_draft(tg_token, chat_id, draft_id, draft, *, notify=True):
                 draft, "unknown", error=f"{type(exc).__name__}: {str(exc)[:250]}",
                 message_ids=message_ids,
             )
-            return _telegram_send(
-                tg_token, chat_id,
-                "Не удалось достоверно определить результат отправки в VK.\n"
+            return _database_send_result(notify, tg_token, chat_id, draft, "Не удалось достоверно определить результат отправки в VK.\n"
                 "Повторная отправка заблокирована, чтобы не создать дубль. "
                 "Проверь чат «Домики 3.0» вручную.\n"
                 f"Ошибка: {type(exc).__name__}: {str(exc)[:250]}",
@@ -977,9 +957,7 @@ def _send_database_draft(tg_token, chat_id, draft_id, draft, *, notify=True):
 
     if not _persist_catalog_vk_status(draft, "sent", message_ids=message_ids):
         draft["status"] = "send_unknown"
-        return _telegram_send(
-            tg_token, chat_id,
-            "VK принял объявление, но не удалось записать итоговый статус в PostgreSQL. "
+        return _database_send_result(notify, tg_token, chat_id, draft, "VK принял объявление, но не удалось записать итоговый статус в PostgreSQL. "
             "Повторную отправку не запускай; проверь чат «Домики 3.0».",
         )
     draft["status"] = "sent"
