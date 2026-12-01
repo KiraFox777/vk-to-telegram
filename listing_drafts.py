@@ -7,82 +7,13 @@ from __future__ import annotations
 
 import json
 import logging
-import threading
 import time
-from collections import Counter
 from uuid import UUID, uuid4
 
 from database import connect
 
 _logger = logging.getLogger("app")
 _logger.setLevel(logging.INFO)
-
-
-def _start_pg_wait_sampler(db, label: str):
-    """Sample PostgreSQL wait state for one slow callback statement (staging only)."""
-    backend_pid = getattr(getattr(db, "info", None), "backend_pid", None)
-    if not backend_pid:
-        return None
-    stop = threading.Event()
-    samples = []
-    errors = []
-
-    def sample():
-        try:
-            with connect() as monitor_db:
-                with monitor_db.cursor() as monitor_cursor:
-                    while not stop.is_set():
-                        monitor_cursor.execute(
-                            """
-                            SELECT state, wait_event_type, wait_event,
-                                   GREATEST(
-                                       0,
-                                       (EXTRACT(EPOCH FROM (
-                                           clock_timestamp() - query_start
-                                       )) * 1000)::bigint
-                                   )
-                            FROM pg_stat_activity
-                            WHERE pid = %s
-                            """,
-                            (backend_pid,),
-                        )
-                        row = monitor_cursor.fetchone()
-                        if row and row[0] == "active":
-                            samples.append((row[1], row[2], int(row[3] or 0)))
-                        stop.wait(0.08)
-        except Exception as exc:
-            errors.append(type(exc).__name__)
-
-    thread = threading.Thread(
-        target=sample,
-        name=f"pg-wait-sampler-{label}",
-        daemon=True,
-    )
-    thread.start()
-    return stop, thread, samples, errors
-
-
-def _finish_pg_wait_sampler(sampler, label: str) -> None:
-    if sampler is None:
-        return
-    stop, thread, samples, errors = sampler
-    stop.set()
-    thread.join(timeout=0.2)
-    waits = Counter(
-        (wait_type or "none", wait_event or "none")
-        for wait_type, wait_event, _age in samples
-    )
-    wait_summary = ",".join(
-        f"{wait_type}:{wait_event}={count}"
-        for (wait_type, wait_event), count in sorted(waits.items())
-    ) or "no_active_samples"
-    max_age_ms = max((age for _type, _event, age in samples), default=0)
-    _logger.info(
-        "LISTING_CALLBACK_PG_WAIT label=%s sample_count=%d "
-        "wait_samples=%s max_query_age_ms=%d sampler_error=%s",
-        label, len(samples), wait_summary, max_age_ms,
-        errors[0] if errors else "none",
-    )
 
 
 class ListingDraftError(RuntimeError):
@@ -380,22 +311,18 @@ def claim_listing_callback(
         try:
             with db.transaction():
                 with db.cursor() as cursor:
-                    sampler = _start_pg_wait_sampler(db, "select_for_update")
                     phase = time.perf_counter()
-                    try:
-                        cursor.execute(
-                            """
-                            SELECT payload, status
-                            FROM listing_drafts
-                            WHERE id = %s AND user_id = %s
-                              AND created_at > NOW() - INTERVAL '7 days'
-                            FOR UPDATE
-                            """,
-                            (normalized_id, owner_id),
-                        )
-                    finally:
-                        select_ms = (time.perf_counter() - phase) * 1000
-                        _finish_pg_wait_sampler(sampler, "select_for_update")
+                    cursor.execute(
+                        """
+                        SELECT payload, status
+                        FROM listing_drafts
+                        WHERE id = %s AND user_id = %s
+                          AND created_at > NOW() - INTERVAL '7 days'
+                        FOR UPDATE
+                        """,
+                        (normalized_id, owner_id),
+                    )
+                    select_ms = (time.perf_counter() - phase) * 1000
                     phase = time.perf_counter()
                     row = cursor.fetchone()
                     fetch_ms = (time.perf_counter() - phase) * 1000
@@ -432,20 +359,16 @@ def claim_listing_callback(
                     elif normalized_action in {"back", "photos_done"}:
                         payload.pop("pending_edit", None)
                     payload_ms = (time.perf_counter() - phase) * 1000
-                    sampler = _start_pg_wait_sampler(db, "update_payload")
                     phase = time.perf_counter()
-                    try:
-                        cursor.execute(
-                            """
-                            UPDATE listing_drafts
-                            SET payload = %s::jsonb, updated_at = NOW()
-                            WHERE id = %s AND user_id = %s
-                            """,
-                            (json.dumps(payload, ensure_ascii=False), normalized_id, owner_id),
-                        )
-                    finally:
-                        update_ms = (time.perf_counter() - phase) * 1000
-                        _finish_pg_wait_sampler(sampler, "update_payload")
+                    cursor.execute(
+                        """
+                        UPDATE listing_drafts
+                        SET payload = %s::jsonb, updated_at = NOW()
+                        WHERE id = %s AND user_id = %s
+                        """,
+                        (json.dumps(payload, ensure_ascii=False), normalized_id, owner_id),
+                    )
+                    update_ms = (time.perf_counter() - phase) * 1000
                     outcome = "claimed"
                     return {"duplicate": False, "payload": payload, "status": row[1]}
         finally:
