@@ -757,9 +757,8 @@ def handle_listing_callback(
         message_id=message_id,
     )
     # A cached session carries the internal owner ID. The callback's Telegram
-    # ID and control-message coordinates are checked atomically by Redis.
-    # The cache helper accepts user_id=0 only as a lookup wildcard; ownership
-    # is still matched to the session's Telegram identity and stored owner.
+    # identity and control-message coordinates are checked atomically by Redis.
+    # The cached owner ID is used only after those checks succeed.
     if cached_claim.get("status") == "claimed":
         claimed = cached_claim
         _logger.info(
