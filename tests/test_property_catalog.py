@@ -252,3 +252,20 @@ def test_new_source_listing_can_be_linked_to_user_selected_existing_property():
     assert result["is_new_listing"] is True
     assert "INSERT INTO properties" not in "\n".join(cursor.queries)
     assert "INSERT INTO source_listings" in "\n".join(cursor.queries)
+
+
+
+def test_get_property_vk_publications_excludes_current_source_listing():
+    property_id = UUID("11111111-1111-4111-8111-111111111111")
+    current_listing = UUID("22222222-2222-4222-8222-222222222222")
+    previous_listing = UUID("33333333-3333-4333-8333-333333333333")
+    cursor = Cursor([(
+        previous_listing, "avito", "sent", ["123"], "https://www.avito.ru/item/1",
+    )])
+    result = property_catalog.get_property_vk_publications(
+        str(property_id), exclude_source_listing_id=str(current_listing),
+        connection=Database(cursor),
+    )
+    assert result[0]["source_listing_id"] == str(previous_listing)
+    assert "vk_status IN ('sent', 'sending', 'unknown')" in cursor.queries[0]
+    assert cursor.params == (str(property_id), str(current_listing), str(current_listing))
