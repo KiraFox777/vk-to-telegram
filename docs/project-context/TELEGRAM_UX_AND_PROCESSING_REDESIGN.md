@@ -300,4 +300,14 @@ CI для checkpoint: 384 tests passed, 33 subtests passed; compile step success
 - В PostgreSQL пока сохраняется media status `pending_upload`; Cloud.ru sync, локальная копия Worker и заполнение `property_media` — следующий этап.
 
 Новые миграции 003 и 004 не применялись к staging Aiven; никакой Render deploy не выполнялся.
-Последний CI checkpoint: 403 tests passed, 33 subtests passed; compile passed.
+Последний CI checkpoint: 406 tests passed, 33 subtests passed; compile passed.
+
+
+## Youla unified-card integration — checkpoint 2026-12-01
+
+- Синхронный server-side Youla parser сохранён на Render; локальная очередь Avito/Cian не затрагивается.
+- После подтверждённой отправки Youla media (URL-based Telegram send) создаётся persistent `listing_drafts` запись и отправляется такая же отдельная управляющая карточка, как для локального Worker.
+- Сохраняются Telegram message IDs альбома и photo file IDs из ответа Bot API; callback-и ведут в тот же persistent editor и property catalog.
+- В team-auth/queue режиме старые два независимых prepare messages больше не создаются. Для legacy deployments без team auth оставлен compatibility path.
+- Если control-card delivery после уже отправленного Youla объявления имеет unknown result, входящее событие помечается unknown и album не пересылается повторно.
+- CI: 406 passed, 33 subtests passed; compile passed.
