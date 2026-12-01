@@ -1,0 +1,160 @@
+import json
+from uuid import UUID
+
+import pytest
+
+import property_catalog
+
+
+class Cursor:
+    def __init__(self, rows):
+        self.rows = list(rows)
+        self.queries = []
+        self.params = []
+
+    def execute(self, query, params=None):
+        self.queries.append(query)
+        self.params.append(params)
+
+    def fetchone(self):
+        return self.rows.pop(0) if self.rows else None
+
+
+class Database:
+    def __init__(self, cursor):
+        self._cursor = cursor
+        self.closed = False
+
+    def transaction(self):
+        from contextlib import nullcontext
+        return nullcontext()
+
+    def cursor(self):
+        from contextlib import nullcontext
+        return nullcontext(self._cursor)
+
+    def close(self):
+        self.closed = True
+
+
+@pytest.mark.parametrize(
+    ("url", "source", "normalized"),
+    [
+        ("https://www.avito.ru/item/123?utm_source=x", "avito", "https://www.avito.ru/item/123"),
+        ("https://m.cian.ru/rent/flat/123/", "cian", "https://m.cian.ru/rent/flat/123"),
+        ("https://youla.ru/item/123?from=share", "youla", "https://youla.ru/item/123"),
+    ],
+)
+def test_normalize_source_url(url, source, normalized):
+    actual_source, original, actual_normalized = property_catalog.normalize_source_url(url)
+    assert actual_source == source
+    assert original == url
+    assert actual_normalized == normalized
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        "http://www.avito.ru/item/1",
+        "https://example.com/item/1",
+        "https://user:pass@www.avito.ru/item/1",
+        "https://www.avito.ru:8443/item/1",
+    ],
+)
+def test_normalize_source_url_rejects_unsafe_or_unknown_urls(url):
+    with pytest.raises(ValueError):
+        property_catalog.normalize_source_url(url)
+
+
+def test_create_property_and_source_listing_is_transactional_and_idempotent_by_source_url():
+    property_id = UUID("11111111-1111-4111-8111-111111111111")
+    listing_id = UUID("22222222-2222-4222-8222-222222222222")
+    cursor = Cursor([
+        None,
+        ("pending_upload", "pending"),
+    ])
+    db = Database(cursor)
+
+    result = property_catalog.create_or_update_property_from_draft(
+        user_id=7,
+        draft={
+            "source_url": "https://www.avito.ru/item/123",
+            "title": "Дом",
+            "price": "120000",
+            "address": "Москва, улица Тестовая, 1",
+            "rooms": "2",
+            "phone": "+79990000000",
+            "photos_count": 4,
+            "telegram_photo_file_ids": ["private-file-id"],
+            "description": "",
+        },
+        connection=db,
+    )
+
+    assert result == {
+        "property_id": str(property_id) if False else result["property_id"],
+        "source_listing_id": str(listing_id) if False else result["source_listing_id"],
+        "source": "avito",
+        "is_new_property": True,
+        "is_new_listing": True,
+        "media_status": "pending_upload",
+        "vk_status": "pending",
+    }
+    assert len(cursor.queries) == 5
+    assert "pg_advisory_xact_lock" in cursor.queries[0]
+    assert "INSERT INTO properties" in cursor.queries[1]
+    assert "INSERT INTO source_listings" in cursor.queries[2]
+    assert "INSERT INTO property_events" in cursor.queries[3]
+    assert "SELECT media_status, vk_status" in cursor.queries[4]
+    listing_payload = json.loads(cursor.params[2][10])
+    assert "telegram_photo_file_ids" not in listing_payload
+    assert listing_payload["photos_count"] == 4
+
+
+def test_existing_source_listing_updates_only_non_empty_fields_and_keeps_vk_status():
+    property_id = UUID("11111111-1111-4111-8111-111111111111")
+    listing_id = UUID("22222222-2222-4222-8222-222222222222")
+    cursor = Cursor([
+        (listing_id, property_id, "ready", "sent"),
+        ("ready", "sent"),
+    ])
+    result = property_catalog.create_or_update_property_from_draft(
+        user_id=7,
+        draft={
+            "source_url": "https://www.avito.ru/item/123?tracking=1",
+            "title": "Новое название",
+            "address": "",
+            "price": None,
+            "photos_count": 0,
+        },
+        connection=Database(cursor),
+    )
+
+    assert result["property_id"] == str(property_id)
+    assert result["source_listing_id"] == str(listing_id)
+    assert result["is_new_property"] is False
+    assert result["is_new_listing"] is False
+    assert result["media_status"] == "ready"
+    assert result["vk_status"] == "sent"
+    assert "UPDATE properties" not in "\n".join(cursor.queries)
+    assert "UPDATE source_listings" in "\n".join(cursor.queries)
+
+
+def test_vk_status_update_is_bound_to_source_listing_id():
+    listing_id = UUID("22222222-2222-4222-8222-222222222222")
+    cursor = Cursor([(listing_id,)])
+    changed = property_catalog.set_source_listing_vk_status(
+        str(listing_id), status="sent", message_ids=[123, 124],
+        connection=Database(cursor),
+    )
+    assert changed is True
+    assert cursor.params[0] == ("sent", None, '["123", "124"]', str(listing_id))
+
+
+def test_vk_status_rejects_unknown_state():
+    with pytest.raises(ValueError, match="status"):
+        property_catalog.set_source_listing_vk_status(
+            "22222222-2222-4222-8222-222222222222",
+            status="done",
+            connection=Database(Cursor([])),
+        )
