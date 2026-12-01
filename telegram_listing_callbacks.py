@@ -377,6 +377,7 @@ def handle_listing_callback(callback_query: dict, actor: dict, token: str):
         result["property_id"] = catalog["property_id"]
         result["property_source_listing_id"] = catalog["source_listing_id"]
         result["catalog_user_id"] = actor["id"]
+        result["url"] = result.get("url") or result.get("source_url")
         result["photos_count"] = int(payload.get("photos_count") or len(result.get("photos") or []))
         return send_database_prepare_message(token, chat_id, result)
     return None
