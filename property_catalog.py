@@ -89,6 +89,10 @@ def _nonempty_fields(source: dict, fields: tuple[str, ...]) -> dict:
             value = value.strip()
             if not value:
                 continue
+        else:
+            value = str(value).strip()
+            if not value:
+                continue
         values[field] = value
     return values
 
@@ -291,5 +295,33 @@ def set_source_listing_vk_status(
                     (normalized_status, safe_error, encoded_ids, normalized_id),
                 )
                 return cursor.fetchone() is not None
+
+    return _with_connection(connection, operation)
+
+
+
+def get_source_listing_vk_status(
+    source_listing_id: str, *, connection=None,
+) -> dict | None:
+    from uuid import UUID
+    try:
+        normalized_id = str(UUID(str(source_listing_id)))
+    except (ValueError, TypeError, AttributeError) as exc:
+        raise ValueError("source_listing_id must be a valid UUID") from exc
+
+    def operation(db):
+        with db.cursor() as cursor:
+            cursor.execute(
+                """
+                SELECT vk_status, vk_error, vk_message_ids
+                FROM source_listings WHERE id = %s
+                """,
+                (normalized_id,),
+            )
+            row = cursor.fetchone()
+            if row is None:
+                return None
+            ids = row[2] if isinstance(row[2], list) else json.loads(row[2] or "[]")
+            return {"status": row[0], "error": row[1], "message_ids": ids}
 
     return _with_connection(connection, operation)
