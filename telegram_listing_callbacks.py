@@ -132,7 +132,7 @@ def _editor_keyboard(draft_id: str) -> list:
             {"text": "📷 Добавить фото", "callback_data": f"listing|photos_add|{draft_id}"},
             {"text": "➖ Удалить фото", "callback_data": f"listing|photos_remove|{draft_id}"},
         ],
-        [{"text": "🗑 Очистить все фото", "callback_data": f"listing|photos_clear_confirm|{draft_id}"}],
+        [{"text": "🗑 Очистить все фото", "callback_data": f"listing|photos_clear_q|{draft_id}"}],
         [{"text": "⬅️ Назад", "callback_data": f"listing|back|{draft_id}"}],
     ])
     return keyboard
@@ -307,6 +307,13 @@ def _load_draft_photos(payload: dict, token: str):
         # Never log requests exceptions: their string form may contain the bot token URL.
         if isinstance(exc, _TelegramAPIError):
             logging.getLogger(__name__).warning("Draft photo restore failed: %s", str(exc)[:360])
+        elif isinstance(exc, RuntimeError):
+            # RuntimeError messages in this module are fixed diagnostics, but redact the
+            # configured token defensively before writing any detail to logs.
+            safe_detail = str(exc).replace(token, "[REDACTED]")[:240]
+            logging.getLogger(__name__).warning(
+                "Draft photo restore failed: %s", safe_detail,
+            )
         else:
             logging.getLogger(__name__).warning(
                 "Draft photo restore failed: %s", type(exc).__name__,
@@ -672,7 +679,7 @@ def handle_listing_callback(callback_query: dict, actor: dict, token: str):
         )
         return True
 
-    if action == "photos_clear_confirm":
+    if action == "photos_clear_q":
         _edit_control_message(
             token, control, "Удалить все фотографии из черновика? Это действие нельзя отменить.",
             [[
