@@ -225,14 +225,17 @@ def set_listing_draft_media_messages(
 
 
 def claim_listing_callback(
-    draft_id: str, *, user_id: int, callback_id: str,
+    draft_id: str, *, user_id: int, callback_id: str, action: str,
     connection=None,
 ) -> dict | None:
     """Atomically claim a callback once, for its owner, while the draft is fresh."""
     owner_id = _positive_id(user_id, "user_id")
     callback = str(callback_id or "").strip()
+    normalized_action = str(action or "").strip().lower()
     if not callback or len(callback) > 256:
         raise ValueError("callback_id must be a non-empty string up to 256 characters")
+    if normalized_action not in {"publish", "edit", "add"}:
+        raise ValueError("unsupported listing callback action")
     try:
         normalized_id = str(UUID(str(draft_id)))
     except (ValueError, TypeError, AttributeError) as exc:
@@ -256,10 +259,13 @@ def claim_listing_callback(
                     return None
                 payload = row[0] if isinstance(row[0], dict) else json.loads(row[0] or "{}")
                 processed = payload.get("processed_callback_ids") or []
-                if callback in processed:
+                processed_actions = payload.get("processed_actions") or []
+                if callback in processed or normalized_action in processed_actions:
                     return {"duplicate": True, "payload": payload, "status": row[1]}
                 processed = (processed + [callback])[-100:]
+                processed_actions = (processed_actions + [normalized_action])[-10:]
                 payload["processed_callback_ids"] = processed
+                payload["processed_actions"] = processed_actions
                 cursor.execute(
                     """
                     UPDATE listing_drafts
