@@ -309,13 +309,14 @@ def _duplicate_result_payload(payload: dict) -> dict:
 
 
 def _publish_preview(
-    token: str, control: dict, draft_id: str, actor: dict, payload: dict, result: dict,
+    token: str, callback_id: str, control: dict, draft_id: str,
+    actor: dict, payload: dict, result: dict,
 ) -> bool:
     preview_token = secrets.token_hex(4)
     if not set_listing_draft_preview_token(
         draft_id, user_id=actor["id"], token=preview_token,
     ):
-        _answer_callback(token, "", "Черновик уже обработан или истёк")
+        _answer_callback(token, callback_id, "Черновик уже обработан или истёк")
         return False
     preview = dict(result)
     preview["street"] = preview.get("street") or preview.get("address") or ""
