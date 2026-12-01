@@ -67,7 +67,11 @@ def authorize_platform_user(
         raise RuntimeError(
             "TEAM_BOT_AUTH_ENABLED requires DATABASE_URL; refusing unauthenticated access"
         )
-    user = resolve_user(platform, platform_user_id, connection=connection)
+    user = (
+        resolve_user(platform, platform_user_id)
+        if connection is None
+        else resolve_user(platform, platform_user_id, connection=connection)
+    )
     if user is None:
         raise NotAuthorized("This account is not authorized")
     return user
