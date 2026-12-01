@@ -8,6 +8,9 @@ def _trust_telegram_webhook_in_queue_route_tests(monkeypatch):
     # These tests exercise queue routing, not the Telegram secret-header guard.
     monkeypatch.setattr(app_module, "telegram_webhook_secret_configured", lambda: True)
     monkeypatch.setattr(app_module, "verify_telegram_webhook_secret", lambda supplied: True)
+    # Receipt acknowledgement is covered by dedicated tests; isolate queue
+    # state-machine tests from the external Telegram send.
+    monkeypatch.setattr(app_module, "_send_youla_acceptance_ack", lambda chat_id: True)
 
 
 
