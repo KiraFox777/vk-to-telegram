@@ -257,3 +257,120 @@ def test_clear_photos_requires_separate_confirmation_callback(monkeypatch):
 
     assert "Удалить все фотографии" in calls[0][2]
     assert calls[0][3][0][0]["callback_data"].startswith("listing|photos_clear|")
+
+
+
+def test_add_action_shows_duplicate_candidate_before_creating_property(monkeypatch):
+    payload = {
+        "address": "Москва, улица Тестовая, 1",
+        "rooms": "2",
+        "area": "50",
+        "source_url": "https://www.cian.ru/rent/flat/42",
+        "telegram_control": {"chat_id": "123", "message_id": "456"},
+    }
+    candidate = {
+        "property_id": "11111111-1111-4111-8111-111111111111",
+        "address": "Москва, улица Тестовая, 1",
+        "rooms": "2", "area": "50", "price": "120000",
+        "phone": "+79990000000", "platform": "avito",
+        "source_url": "https://www.avito.ru/item/123",
+        "last_seen_at": "2026-11-30", "photo_count": 4,
+    }
+    shown = []
+    updates = []
+    monkeypatch.setattr(callbacks, "get_listing_draft", lambda *a, **k: {"payload": payload})
+    monkeypatch.setattr(callbacks, "claim_listing_callback", lambda *a, **k: {
+        "duplicate": False, "payload": payload, "status": "draft",
+    })
+    monkeypatch.setattr(callbacks, "_answer_callback", lambda *a, **k: None)
+    monkeypatch.setattr(callbacks, "find_duplicate_candidates", lambda **kwargs: [candidate])
+    monkeypatch.setattr(
+        callbacks, "update_listing_draft",
+        lambda *a, **k: updates.append((a, k)) or True,
+    )
+    monkeypatch.setattr(callbacks, "_show_duplicate_candidate", lambda *a: shown.append(a))
+    monkeypatch.setattr(
+        callbacks, "create_or_update_property_from_draft",
+        lambda **kwargs: pytest.fail("must not create a new property before duplicate choice"),
+    )
+
+    result = callbacks.handle_listing_callback(_callback(action="add"), {"id": 7}, "bot-token")
+
+    assert result is True
+    assert updates[0][1]["changes"]["duplicate_candidate"]["property_id"] == candidate["property_id"]
+    assert shown[0][3]["property_id"] == candidate["property_id"]
+
+
+def test_duplicate_reject_immediately_continues_and_creates_new_when_no_candidates(monkeypatch):
+    candidate_id = "11111111-1111-4111-8111-111111111111"
+    payload = {
+        "address": "Москва, улица Тестовая, 1",
+        "rooms": "2", "area": "50",
+        "source_url": "https://www.cian.ru/rent/flat/42",
+        "duplicate_candidate": {"property_id": candidate_id},
+        "telegram_control": {"chat_id": "123", "message_id": "456"},
+    }
+    updates = []
+    catalog_calls = []
+    db_prompts = []
+    monkeypatch.setattr(callbacks, "get_listing_draft", lambda *a, **k: {"payload": payload})
+    monkeypatch.setattr(callbacks, "claim_listing_callback", lambda *a, **k: {
+        "duplicate": False, "payload": payload, "status": "draft",
+    })
+    monkeypatch.setattr(callbacks, "_answer_callback", lambda *a, **k: None)
+    monkeypatch.setattr(callbacks, "find_duplicate_candidates", lambda **kwargs: [])
+    monkeypatch.setattr(
+        callbacks, "update_listing_draft",
+        lambda *a, **k: updates.append((a, k)) or True,
+    )
+    monkeypatch.setattr(
+        callbacks, "create_or_update_property_from_draft",
+        lambda **kwargs: catalog_calls.append(kwargs) or {
+            "property_id": "22222222-2222-4222-8222-222222222222",
+            "source_listing_id": "33333333-3333-4333-8333-333333333333",
+        },
+    )
+    monkeypatch.setattr(
+        callbacks, "send_database_prepare_message",
+        lambda *a: db_prompts.append(a) or "prepared",
+    )
+
+    callback = _callback(action="duplicate_reject")
+    callback["data"] += f"|{candidate_id}"
+    result = callbacks.handle_listing_callback(callback, {"id": 7}, "bot-token")
+
+    assert result == "prepared"
+    assert updates[0][1]["changes"]["rejected_duplicate_property_ids"] == [candidate_id]
+    assert catalog_calls[0]["target_property_id"] is None
+    assert db_prompts
+
+
+def test_duplicate_update_links_new_source_to_selected_existing_property(monkeypatch):
+    candidate_id = "11111111-1111-4111-8111-111111111111"
+    payload = {
+        "address": "Москва, улица Тестовая, 1",
+        "rooms": "2", "area": "50",
+        "source_url": "https://www.cian.ru/rent/flat/42",
+        "duplicate_candidate": {"property_id": candidate_id},
+        "telegram_control": {"chat_id": "123", "message_id": "456"},
+    }
+    calls = []
+    monkeypatch.setattr(callbacks, "get_listing_draft", lambda *a, **k: {"payload": payload})
+    monkeypatch.setattr(callbacks, "claim_listing_callback", lambda *a, **k: {
+        "duplicate": False, "payload": payload, "status": "draft",
+    })
+    monkeypatch.setattr(callbacks, "_answer_callback", lambda *a, **k: None)
+    monkeypatch.setattr(
+        callbacks, "create_or_update_property_from_draft",
+        lambda **kwargs: calls.append(kwargs) or {
+            "property_id": candidate_id,
+            "source_listing_id": "33333333-3333-4333-8333-333333333333",
+        },
+    )
+    monkeypatch.setattr(callbacks, "update_listing_draft", lambda *a, **k: True)
+    monkeypatch.setattr(callbacks, "send_database_prepare_message", lambda *a: "prepared")
+
+    callback = _callback(action="duplicate_update")
+    callback["data"] += f"|{candidate_id}"
+    assert callbacks.handle_listing_callback(callback, {"id": 7}, "bot-token") == "prepared"
+    assert calls[0]["target_property_id"] == candidate_id
