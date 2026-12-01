@@ -92,7 +92,9 @@ def _clean_payload(draft: dict) -> dict:
         "photos", "photo_bytes", "photos_base64", "media_bytes",
         "telegram_control", "telegram_media_message_ids",
         "telegram_photo_file_ids", "processed_callback_ids",
-        "processed_actions", "pending_edit",
+        "processed_actions", "pending_edit", "duplicate_candidate",
+        "duplicate_candidate_ids", "rejected_duplicate_property_ids",
+        "property_id", "source_listing_id", "catalog_status",
     }
     clean = {}
     for key, value in draft.items():
