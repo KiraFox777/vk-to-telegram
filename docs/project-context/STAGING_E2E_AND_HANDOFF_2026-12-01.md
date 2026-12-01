@@ -309,3 +309,28 @@ PostgreSQL и VK API не участвуют в общей ACID-транзакц
 - E2E Telegram album + control card.
 
 Никаких изменений Render, staging DB или production в этом checkpoint нет.
+
+
+## Telegram unified-card implementation checkpoint — 2026-12-01 (CI green)
+
+Ветка: `feature/telegram-unified-listing-card`.
+
+Реализовано:
+- Telegram album delivery и отдельное управляющее сообщение после подтверждённой доставки;
+- PostgreSQL owner-bound listing drafts, album message IDs, Telegram photo file IDs и control message reference;
+- единая карточка с Publish / Edit / Add object;
+- owner/message-bound callbacks, TTL 7 дней, idempotency и no-resend при неизвестном результате;
+- persistent field editor и native Telegram photo add/remove/clear-confirm;
+- сохранены отдельные confirmation steps старых VK wall и «Домики 3.0» workflows.
+
+CI: 384 passed, 33 subtests passed; compile passed.
+
+Ограничения/следующие задачи:
+- legacy VK wall и VK DB редакторы пока in-memory compatibility adapters;
+- перенос этих workflow на тот же PostgreSQL draft/editor;
+- интеграционные тесты на реальном staging Telegram webhook + PostgreSQL;
+- применение migration 002 перед staging rollout;
+- Cloud.ru media sync;
+- полноценный end-to-end редактор/preview для VK DB, duplicate matching и album attachments.
+
+Не применялись миграции к Aiven, не было Render deploy/изменения конфигурации, production не затрагивался.
