@@ -389,3 +389,59 @@ def test_deliver_sends_one_media_album_then_one_control_card(monkeypatch):
     assert control_refs[0][1]["message_id"] == 103
     assert delivered["media_message_ids"] == [101, 102]
     assert delivered["control_message_id"] == 103
+
+
+
+def test_deliver_uses_listing_text_itself_as_control_card_when_no_photos(monkeypatch):
+    monkeypatch.setenv("TG_BOT_TOKEN", "test-token")
+    control_refs = []
+    requests_seen = []
+
+    monkeypatch.setattr(
+        api, "create_or_update_listing_draft",
+        lambda **kwargs: "12345678-1234-5678-1234-567812345678",
+    )
+    monkeypatch.setattr(
+        api, "set_listing_draft_control_message",
+        lambda *args, **kwargs: control_refs.append((args, kwargs)) or True,
+    )
+
+    class FakeResponse:
+        ok = True
+
+        def json(self):
+            return {"ok": True, "result": {"message_id": 201}}
+
+    def fake_post_state(endpoint, **kwargs):
+        requests_seen.append((endpoint, kwargs))
+        return True, FakeResponse()
+
+    monkeypatch.setattr(api, "_telegram_post_state", fake_post_state)
+
+    job = {
+        "id": "job-text",
+        "user_id": 7,
+        "source_url": "https://www.avito.ru/item/456",
+        "destination_platform": "telegram",
+        "destination_peer_id": "555",
+    }
+    result = {"title": "Дом без фотографий", "photos": []}
+
+    delivered = api._deliver(job, result)
+
+    assert len(requests_seen) == 1
+    endpoint, kwargs = requests_seen[0]
+    assert endpoint.endswith("/sendMessage")
+    assert kwargs["json"]["text"].startswith("Дом без фотографий")
+    keyboard = kwargs["json"]["reply_markup"]["inline_keyboard"]
+    assert [button["text"] for row in keyboard for button in row] == [
+        "📤 Опубликовать", "✏️ Редактировать", "➕ Добавить объект",
+    ]
+    assert control_refs[0][1] == {
+        "user_id": 7, "chat_id": "555", "message_id": 201,
+    }
+    assert delivered == {
+        "draft_id": "12345678-1234-5678-1234-567812345678",
+        "media_message_ids": [],
+        "control_message_id": 201,
+    }
