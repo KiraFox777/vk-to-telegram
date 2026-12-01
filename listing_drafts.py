@@ -234,7 +234,11 @@ def claim_listing_callback(
     normalized_action = str(action or "").strip().lower()
     if not callback or len(callback) > 256:
         raise ValueError("callback_id must be a non-empty string up to 256 characters")
-    if normalized_action not in {"publish", "edit", "add", "field", "back"}:
+    if normalized_action not in {
+        "publish", "edit", "add", "field", "back", "photos_add",
+        "photos_done", "photos_remove", "photo_remove",
+        "photos_clear_confirm", "photos_clear", "photos_clear_cancel",
+    }:
         raise ValueError("unsupported listing callback action")
     try:
         normalized_id = str(UUID(str(draft_id)))
