@@ -126,12 +126,12 @@ def test_claim_listing_callback_is_owner_bound_and_action_is_one_shot():
     db = FakeDatabase(cursor)
     result = listing_drafts.claim_listing_callback(
         str(draft_id), user_id=7, callback_id="callback-1",
-        action="publish_confirm", connection=db,
+        action="add_confirm", connection=db,
     )
     assert result["duplicate"] is False
     saved = json.loads(cursor.params[0])
     assert saved["processed_callback_ids"] == ["callback-1"]
-    assert saved["processed_actions"] == ["publish_confirm"]
+    assert saved["processed_actions"] == ["add_confirm"]
     assert any("created_at > NOW() - INTERVAL '7 days'" in query for query in cursor.queries)
     assert any("FOR UPDATE" in query for query in cursor.queries)
 
@@ -143,3 +143,55 @@ def test_claim_listing_callback_rejects_unknown_action():
             user_id=7, callback_id="callback-1", action="delete",
             connection=FakeDatabase(FakeCursor()),
         )
+
+
+
+def test_publish_preview_token_is_owner_bound_and_expires_with_draft():
+    draft_id = UUID("12345678-1234-5678-1234-567812345678")
+    cursor = FakeCursor(row=(draft_id,))
+    saved = listing_drafts.set_listing_draft_preview_token(
+        str(draft_id), user_id=7, token="deadbeef",
+        connection=FakeDatabase(cursor),
+    )
+    assert saved is True
+    assert "created_at > NOW() - INTERVAL '7 days'" in cursor.query
+    assert "status = 'draft'" in cursor.query
+    assert json.loads(cursor.params[0]) == {"publish_preview_token": "deadbeef"}
+
+
+def test_publish_action_claim_consumes_token_and_atomically_changes_status():
+    draft_id = UUID("12345678-1234-5678-1234-567812345678")
+    payload = {"publish_preview_token": "deadbeef", "title": "Дом"}
+    cursor = FakeCursor(row=(payload, "draft"))
+    claimed = listing_drafts.claim_listing_draft_action(
+        str(draft_id), user_id=7, action="publish", token="deadbeef",
+        connection=FakeDatabase(cursor),
+    )
+    assert claimed["title"] == "Дом"
+    assert "publish_preview_token" not in claimed
+    assert claimed["publish_status"] == "publishing"
+    assert "FOR UPDATE" in cursor.query
+    assert "SET status = 'publishing'" in cursor.query
+
+
+def test_publish_action_claim_rejects_stale_preview_token():
+    draft_id = UUID("12345678-1234-5678-1234-567812345678")
+    cursor = FakeCursor(row=({"publish_preview_token": "newtoken"}, "draft"))
+    claimed = listing_drafts.claim_listing_draft_action(
+        str(draft_id), user_id=7, action="publish", token="oldtoken",
+        connection=FakeDatabase(cursor),
+    )
+    assert claimed is None
+
+
+def test_publish_action_finish_persists_published_status():
+    draft_id = UUID("12345678-1234-5678-1234-567812345678")
+    cursor = FakeCursor(row=(draft_id,))
+    finished = listing_drafts.finish_listing_draft_action(
+        str(draft_id), user_id=7, status="published",
+        changes={"published_post_id": "42"},
+        connection=FakeDatabase(cursor),
+    )
+    assert finished is True
+    assert cursor.params[0] == ("published", '{"published_post_id": "42"}', str(draft_id), 7)
+    assert "status = 'publishing'" in cursor.query
