@@ -268,9 +268,10 @@ def test_telegram_youla_stays_server_side_when_shared_queue_is_enabled(monkeypat
         app_module, "send_prepare_message",
         lambda *args: Response(),
     )
+    card_calls = []
     monkeypatch.setattr(
-        app_module, "send_database_prepare_message",
-        lambda *args: Response(),
+        app_module, "send_listing_control_card",
+        lambda *args: card_calls.append(args) or {"draft_id": "draft"},
     )
 
     response = app_module.app.test_client().post("/telegram", json={
@@ -286,6 +287,9 @@ def test_telegram_youla_stays_server_side_when_shared_queue_is_enabled(monkeypat
     assert response.status_code == 200
     assert parsed == ["https://youla.ru/item/42"]
     assert order == ["ack", "parse"]
+    assert len(card_calls) == 1
+    assert card_calls[0][0]["user_id"] == 8
+    assert card_calls[0][1]["source_url"] == "https://youla.ru/item/42"
     assert any("sendMessage" in url for url, _ in sent)
     assert any(
         kwargs.get("json", {}).get("text") == "YOULA-SERVER-RESULT"
@@ -807,11 +811,7 @@ def test_telegram_exception_during_delivery_finishes_unknown(monkeypatch):
     assert outcomes == ["unknown"]
 
 
-@pytest.mark.parametrize("failing_action", ["vk_prepare", "database_prepare"])
-def test_telegram_youla_post_delivery_preparation_failures_are_isolated(
-    monkeypatch, failing_action
-):
-    """A failed secondary action must not suppress the independent preparation."""
+def test_telegram_youla_control_card_failure_marks_event_unknown(monkeypatch):
     monkeypatch.setattr(app_module, "queue_enabled", lambda: True)
     monkeypatch.setattr(app_module, "team_auth_enabled", lambda: True)
     monkeypatch.setattr(
@@ -821,7 +821,11 @@ def test_telegram_youla_post_delivery_preparation_failures_are_isolated(
     monkeypatch.setattr(app_module, "claim_incoming_event", lambda *args: True)
     monkeypatch.setattr(app_module, "ensure_incoming_event_claim", lambda *args: True)
     monkeypatch.setattr(app_module, "begin_incoming_event_sending", lambda *args: True)
-    monkeypatch.setattr(app_module, "finish_incoming_event", lambda *args: True)
+    outcomes = []
+    monkeypatch.setattr(
+        app_module, "finish_incoming_event",
+        lambda platform, event_key, outcome: outcomes.append(outcome) or True,
+    )
     monkeypatch.setattr(app_module, "resolve_url", lambda url: "https://youla.ru/item/42")
     monkeypatch.setattr(app_module, "get_previous_success", lambda url: None)
     monkeypatch.setattr(app_module, "format_previous_notice", lambda previous: "")
@@ -836,38 +840,21 @@ def test_telegram_youla_post_delivery_preparation_failures_are_isolated(
     monkeypatch.setattr(app_module, "handle_vkdb_message", lambda *args: None)
     monkeypatch.setattr(app_module, "handle_vk_message", lambda *args: None)
 
-    events = []
-
+    sends = []
     class Response:
         ok = True
         status_code = 200
         text = "ok"
-
         def json(self):
             return {"ok": True}
 
-    def telegram_post(url, **kwargs):
-        events.append("listing_delivery")
-        return Response()
-
-    def vk_prepare(*args):
-        events.append("vk_prepare")
-        if failing_action == "vk_prepare":
-            raise RuntimeError("simulated VK preparation failure")
-        return Response()
-
-    def database_prepare(*args):
-        events.append("database_prepare")
-        if failing_action == "database_prepare":
-            raise RuntimeError("simulated database preparation failure")
-        return Response()
-
-    monkeypatch.setattr(app_module.requests, "post", telegram_post)
-    monkeypatch.setattr(app_module, "send_prepare_message", vk_prepare)
-    monkeypatch.setattr(app_module, "send_database_prepare_message", database_prepare)
     monkeypatch.setattr(
-        app_module, "record_successful_processing",
-        lambda url: events.append("history_recorded"),
+        app_module.requests, "post",
+        lambda url, **kwargs: sends.append(url) or Response(),
+    )
+    monkeypatch.setattr(
+        app_module, "send_listing_control_card",
+        lambda *args: (_ for _ in ()).throw(RuntimeError("control card failed")),
     )
 
     response = app_module.app.test_client().post("/telegram", json={
@@ -881,12 +868,8 @@ def test_telegram_youla_post_delivery_preparation_failures_are_isolated(
     })
 
     assert response.status_code == 200
-    assert events == [
-        "listing_delivery",
-        "vk_prepare",
-        "database_prepare",
-        "history_recorded",
-    ]
+    assert len(sends) == 1
+    assert outcomes == ["unknown"]
 
 
 def test_telegram_youla_post_delivery_claim_loss_is_not_swallowed(monkeypatch):
@@ -928,12 +911,8 @@ def test_telegram_youla_post_delivery_claim_loss_is_not_swallowed(monkeypatch):
         lambda *args, **kwargs: events.append("listing_delivery") or Response(),
     )
     monkeypatch.setattr(
-        app_module, "send_prepare_message",
-        lambda *args: events.append("vk_prepare") or Response(),
-    )
-    monkeypatch.setattr(
-        app_module, "send_database_prepare_message",
-        lambda *args: pytest.fail("database preparation must stop after claim loss"),
+        app_module, "send_listing_control_card",
+        lambda *args: events.append("control_card") or {"draft_id": "draft"},
     )
 
     response = app_module.app.test_client().post("/telegram", json={
@@ -947,5 +926,5 @@ def test_telegram_youla_post_delivery_claim_loss_is_not_swallowed(monkeypatch):
     })
 
     assert response.status_code == 200
-    assert events == ["listing_delivery", "vk_prepare"]
+    assert events == ["listing_delivery"]
     assert outcomes == ["unknown"]
