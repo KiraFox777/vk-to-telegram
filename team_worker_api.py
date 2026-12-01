@@ -19,7 +19,7 @@ from team_vk_adapter import (
 from listing_history import record_successful_processing
 from listing_drafts import (
     create_or_update_listing_draft, set_listing_draft_media_messages,
-    set_listing_draft_control_message,
+    set_listing_draft_control_message, set_listing_draft_telegram_file_ids,
 )
 from worker_config import resolve_database_environment
 
@@ -246,10 +246,28 @@ def _deliver(job: dict, result: dict):
                 media_ids = []
             if not media_ids:
                 raise ValueError("Telegram success response omitted message IDs")
+            photo_file_ids = []
+            if photos and isinstance(delivered, list):
+                for item in delivered:
+                    sizes = item.get("photo") if isinstance(item, dict) else None
+                    if isinstance(sizes, list) and sizes:
+                        largest = sizes[-1]
+                        if isinstance(largest, dict) and largest.get("file_id"):
+                            photo_file_ids.append(str(largest["file_id"]))
+            elif photos and isinstance(delivered, dict):
+                sizes = delivered.get("photo")
+                if isinstance(sizes, list) and sizes:
+                    largest = sizes[-1]
+                    if isinstance(largest, dict) and largest.get("file_id"):
+                        photo_file_ids.append(str(largest["file_id"]))
             if photos and not set_listing_draft_media_messages(
                 draft_id, user_id=job["user_id"], message_ids=media_ids,
             ):
                 raise RuntimeError("Could not persist Telegram media message IDs")
+            if photo_file_ids and not set_listing_draft_telegram_file_ids(
+                draft_id, user_id=job["user_id"], file_ids=photo_file_ids,
+            ):
+                raise RuntimeError("Could not persist Telegram photo file references")
         except Exception as exc:
             raise _DeliveryOutcomeUnknown(
                 "Telegram media was sent but its message references were not persisted"
