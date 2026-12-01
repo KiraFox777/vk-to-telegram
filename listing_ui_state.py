@@ -180,6 +180,52 @@ def claim_cached_navigation(
         return {"status": "unavailable"}
 
 
+def refresh_listing_ui_session(
+    draft_id: str, *, user_id: int, telegram_user_id: str | int,
+    chat_id: str | int, control_message_id: str | int,
+    payload: dict, role: str | None = None, display_name: str | None = None,
+) -> bool:
+    """Refresh a DB-authorized session while preserving its Redis dedupe ring."""
+    client = _redis_client()
+    if client is None:
+        return False
+    key = _session_key(draft_id)
+    try:
+        raw = client.get(key)
+        processed = []
+        if raw:
+            previous = json.loads(raw)
+            if int(previous.get("user_id") or 0) != int(user_id):
+                return False
+            processed = list(previous.get("processed_callback_ids") or [])[-100:]
+        chat = str(chat_id).strip()
+        telegram_id = str(telegram_user_id).strip()
+        message = str(control_message_id).strip()
+        if not chat or not telegram_id or not message or chat != telegram_id:
+            return False
+        session = {
+            "draft_id": str(draft_id),
+            "user_id": int(user_id),
+            "telegram_user_id": telegram_id,
+            "chat_id": chat,
+            "control_message_id": message,
+            "payload": dict(payload or {}),
+            "role": role,
+            "display_name": display_name,
+            "auth_until": int(time.time()) + _AUTH_LEASE_SECONDS,
+            "processed_callback_ids": processed,
+        }
+        client.set(
+            key,
+            json.dumps(session, ensure_ascii=False, separators=(",", ":"), default=str),
+            ex=_SESSION_TTL_SECONDS,
+        )
+        return True
+    except Exception as exc:
+        logger.warning("LISTING_UI_REDIS_REFRESH_FAILED error_type=%s", type(exc).__name__)
+        return False
+
+
 def update_listing_ui_session(
     draft_id: str, *, user_id: int, payload: dict,
 ) -> bool:
