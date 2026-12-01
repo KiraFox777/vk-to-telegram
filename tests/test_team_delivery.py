@@ -184,6 +184,7 @@ def test_telegram_confirmed_media_rejection_falls_back_once(monkeypatch):
 
     api._deliver(job, {"title": "Flat", "photos": [photo]})
 
-    assert len(calls) == 2
+    assert len(calls) == 3
     assert calls[0][0].endswith("/sendPhoto")
     assert calls[1][0].endswith("/sendMessage")
+    assert calls[2][0].endswith("/sendMessage")
