@@ -718,3 +718,56 @@ def test_add_to_database_keeps_working_when_vk_is_disabled(monkeypatch):
 
     assert result["status"] == "blocked"
     assert catalog_calls
+
+
+def test_cached_navigation_callback_skips_postgres_claim(monkeypatch):
+    payload = {
+        "title": "Дом",
+        "telegram_control": {"chat_id": "123", "message_id": "456"},
+    }
+    edits = []
+    monkeypatch.setattr(
+        callbacks, "claim_cached_navigation",
+        lambda *a, **k: {
+            "status": "claimed",
+            "payload": payload,
+            "actor": {
+                "id": 7, "role": "member",
+                "display_name": "Test", "is_active": True,
+            },
+        },
+    )
+    monkeypatch.setattr(
+        callbacks, "claim_listing_callback_for_telegram",
+        lambda *a, **k: pytest.fail("cached navigation must not call PostgreSQL"),
+    )
+    monkeypatch.setattr(callbacks, "_answer_callback", lambda *a, **k: None)
+    monkeypatch.setattr(callbacks, "_edit_control_message", lambda *a: edits.append(a))
+
+    result = callbacks.handle_listing_callback(
+        _callback(action="edit"),
+        {"id": 7, "telegram_user_id": 123},
+        "bot-token",
+    )
+
+    assert result is True
+    assert "Редактирование объявления" in edits[0][2]
+
+
+def test_cached_duplicate_navigation_callback_is_ignored_without_database(monkeypatch):
+    monkeypatch.setattr(
+        callbacks, "claim_cached_navigation",
+        lambda *a, **k: {"status": "duplicate"},
+    )
+    monkeypatch.setattr(
+        callbacks, "claim_listing_callback_for_telegram",
+        lambda *a, **k: pytest.fail("duplicate callback must not fall through to PostgreSQL"),
+    )
+    monkeypatch.setattr(callbacks, "_answer_callback", lambda *a, **k: None)
+
+    assert callbacks.handle_listing_callback(
+        _callback(action="back"),
+        {"id": 7, "telegram_user_id": 123},
+        "bot-token",
+    ) is None
+
