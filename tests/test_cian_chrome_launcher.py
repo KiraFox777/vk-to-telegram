@@ -44,5 +44,5 @@ def test_staging_cian_launcher_uses_an_isolated_profile_and_loopback_port():
 def test_parser_uses_environment_selected_avito_profile_and_cian_cdp_url():
     parser = Path(__file__).resolve().parents[1] / "avito_parser_playwright.py"
     contents = parser.read_text(encoding="utf-8")
-    assert 'os.getenv("AVITO_CHROME_USER_DATA_DIR"' in contents
+    assert "user_data_dir=resolve_avito_chrome_profile()" in contents
     assert 'os.getenv("CIAN_CDP_URL", "http://127.0.0.1:9223")' in contents

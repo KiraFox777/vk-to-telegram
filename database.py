@@ -9,6 +9,8 @@ import hashlib
 import os
 from pathlib import Path
 
+from worker_config import resolve_database_environment, validate_staging_database_url
+
 
 DEFAULT_MIGRATIONS_DIR = Path(__file__).resolve().parent / "migrations"
 
@@ -23,9 +25,21 @@ def is_database_configured() -> bool:
 
 def connect():
     """Open a PostgreSQL connection; fail clearly when not configured."""
+    try:
+        environment = resolve_database_environment()
+    except ValueError as exc:
+        raise RuntimeError(str(exc)) from None
+
+    raw_database_url = os.getenv("DATABASE_URL", "")
     database_url = get_database_url()
     if not database_url:
         raise RuntimeError("DATABASE_URL is not configured")
+
+    if environment == "staging":
+        try:
+            validate_staging_database_url(raw_database_url)
+        except ValueError as exc:
+            raise RuntimeError(str(exc)) from None
 
     if not database_url.startswith(("postgres://", "postgresql://")):
         raise RuntimeError("DATABASE_URL must use postgres:// or postgresql://")
@@ -38,7 +52,12 @@ def connect():
         ) from exc
 
     timeout = max(1, int(os.getenv("DATABASE_CONNECT_TIMEOUT", "5")))
-    return psycopg.connect(database_url, connect_timeout=timeout)
+    try:
+        return psycopg.connect(database_url, connect_timeout=timeout)
+    except Exception:
+        if environment == "staging":
+            raise RuntimeError("Staging PostgreSQL connection failed") from None
+        raise RuntimeError("PostgreSQL connection failed") from None
 
 
 def check_connection() -> bool:

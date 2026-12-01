@@ -6,6 +6,7 @@ import os
 from pathlib import Path
 from bs4 import BeautifulSoup
 from playwright.sync_api import sync_playwright
+from worker_config import resolve_avito_chrome_profile
 
 
 LOG_DIR = Path("logs")
@@ -71,7 +72,7 @@ def fetch_avito_page(url):
 
     with sync_playwright() as p:
         context = p.chromium.launch_persistent_context(
-            user_data_dir=os.getenv("AVITO_CHROME_USER_DATA_DIR", r"D:\БОТ\AvitoParserProfile").strip() or r"D:\БОТ\AvitoParserProfile",
+            user_data_dir=resolve_avito_chrome_profile(),
             executable_path=r"C:\Program Files\Google\Chrome\Application\chrome.exe",
             headless=False,
             locale="ru-RU",
