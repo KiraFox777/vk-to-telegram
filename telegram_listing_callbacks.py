@@ -218,6 +218,43 @@ def _prepare_property_catalog_add(
     return send_database_prepare_message(token, chat_id, result)
 
 
+
+
+
+def _restore_draft_photos(payload: dict, result: dict, token: str, chat_id: str) -> bool:
+    photo_file_ids = payload.get("telegram_photo_file_ids") or []
+    expected_photos = int(payload.get("photos_count") or 0)
+    if expected_photos and len(photo_file_ids) != expected_photos:
+        requests.post(
+            _telegram_api(token, "sendMessage"),
+            json={
+                "chat_id": chat_id,
+                "text": "Не все фотографии доступны для восстановления. "
+                        "Действие остановлено, чтобы не отправлять объявление без фото.",
+            },
+            timeout=20,
+        )
+        return False
+    if photo_file_ids:
+        try:
+            result["photos"] = _download_photos(token, photo_file_ids)
+        except Exception:
+            requests.post(
+                _telegram_api(token, "sendMessage"),
+                json={
+                    "chat_id": chat_id,
+                    "text": "Не удалось восстановить фотографии из Telegram. "
+                            "Черновик сохранён; действие остановлено без отправки в VK.",
+                },
+                timeout=20,
+            )
+            return False
+    else:
+        result["photos"] = []
+    result["photos_count"] = expected_photos
+    return True
+
+
 def _duplicate_result_payload(payload: dict) -> dict:
     result = dict(payload)
     for key in (
@@ -411,36 +448,9 @@ def handle_listing_callback(callback_query: dict, actor: dict, token: str):
 
     result = _duplicate_result_payload(payload)
 
-    if action in {"publish", "add", "duplicate_update", "duplicate_reject", "duplicate_new"}:
-        photo_file_ids = payload.get("telegram_photo_file_ids") or []
-        expected_photos = int(payload.get("photos_count") or 0)
-        if expected_photos and len(photo_file_ids) != expected_photos:
-            requests.post(
-                _telegram_api(token, "sendMessage"),
-                json={
-                    "chat_id": chat_id,
-                    "text": "Не все фотографии доступны для восстановления. "
-                            "Публикацию остановил, чтобы не отправлять объявление без фото.",
-                },
-                timeout=20,
-            )
-            return None
-        if photo_file_ids:
-            try:
-                result["photos"] = _download_photos(token, photo_file_ids)
-            except Exception:
-                requests.post(
-                    _telegram_api(token, "sendMessage"),
-                    json={
-                        "chat_id": chat_id,
-                        "text": "Не удалось восстановить фотографии из Telegram. "
-                                "Черновик сохранён; действие остановлено без отправки в VK.",
-                    },
-                    timeout=20,
-                )
-                return None
-
     if action == "publish":
+        if not _restore_draft_photos(payload, result, token, chat_id):
+            return None
         # The existing wall workflow still owns preview + explicit publish confirmation.
         return send_prepare_message(token, chat_id, result)
     if action == "add":
@@ -469,6 +479,8 @@ def handle_listing_callback(callback_query: dict, actor: dict, token: str):
             )
             _show_duplicate_candidate(token, control, draft_id, candidate)
             return True
+        if not _restore_draft_photos(payload, result, token, chat_id):
+            return None
         return _prepare_property_catalog_add(
             token=token, chat_id=chat_id, draft_id=draft_id,
             actor=actor, payload=payload, result=result,
@@ -482,6 +494,8 @@ def handle_listing_callback(callback_query: dict, actor: dict, token: str):
                 _answer_callback(token, callback_id, "Кандидат уже изменился")
                 return None
             target_id = field
+        if not _restore_draft_photos(payload, result, token, chat_id):
+            return None
         return _prepare_property_catalog_add(
             token=token, chat_id=chat_id, draft_id=draft_id,
             actor=actor, payload=payload, result=result,
@@ -527,6 +541,8 @@ def handle_listing_callback(callback_query: dict, actor: dict, token: str):
             )
             _show_duplicate_candidate(token, control, draft_id, next_candidate)
             return True
+        if not _restore_draft_photos(payload, result, token, chat_id):
+            return None
         return _prepare_property_catalog_add(
             token=token, chat_id=chat_id, draft_id=draft_id,
             actor=actor, payload=payload, result=result,
