@@ -399,7 +399,7 @@ def _load_draft_photos(payload: dict, token: str):
 def _restore_draft_photos(payload: dict, result: dict, token: str, chat_id: str) -> bool:
     photos, error = _load_draft_photos(payload, token)
     if error:
-        requests.post(
+        _telegram_session().post(
             _telegram_api(token, "sendMessage"),
             json={"chat_id": chat_id, "text": error + " Действие остановлено."},
             timeout=20,
@@ -658,7 +658,8 @@ def handle_listing_callback(callback_query: dict, actor: dict, token: str, *, co
             connection=connection,
         )
     except Exception:
-        requests.post(
+        _logger.exception("LISTING_CALLBACK_DB_CLAIM_FAILED action=%s", action)
+        _telegram_session().post(
             _telegram_api(token, "sendMessage"),
             json={"chat_id": chat_id, "text": "Не удалось проверить черновик. Попробуйте ещё раз."},
             timeout=10,
@@ -799,7 +800,7 @@ def handle_listing_callback(callback_query: dict, actor: dict, token: str, *, co
                 draft=result, excluded_property_ids=rejected,
             )
         except Exception:
-            requests.post(
+            _telegram_session().post(
                 _telegram_api(token, "sendMessage"),
                 json={
                     "chat_id": chat_id,
@@ -863,7 +864,7 @@ def handle_listing_callback(callback_query: dict, actor: dict, token: str, *, co
                 draft=result, excluded_property_ids=rejected,
             )
         except Exception:
-            requests.post(
+            _telegram_session().post(
                 _telegram_api(token, "sendMessage"),
                 json={
                     "chat_id": chat_id,
@@ -904,7 +905,7 @@ def handle_pending_listing_message(message: dict, actor: dict, token: str) -> bo
             "Pending listing edit lookup failed (%s)", type(exc).__name__,
         )
         try:
-            requests.post(
+            _telegram_session().post(
                 _telegram_api(token, "sendMessage"),
                 json={"chat_id": chat_id, "text": "Не удалось получить состояние редактора. Черновик не изменён; попробуйте ещё раз."},
                 timeout=15,
@@ -919,7 +920,7 @@ def handle_pending_listing_message(message: dict, actor: dict, token: str) -> bo
     if payload.get("pending_edit") == "photos_add":
         photo_sizes = message.get("photo") or []
         if not photo_sizes:
-            requests.post(
+            _telegram_session().post(
                 _telegram_api(token, "sendMessage"),
                 json={"chat_id": chat_id, "text": "Отправьте фотографию или нажмите «Готово»."},
                 timeout=20,
@@ -956,7 +957,7 @@ def handle_pending_listing_message(message: dict, actor: dict, token: str) -> bo
             value=text_value,
         )
     except ValueError as exc:
-        requests.post(
+        _telegram_session().post(
             _telegram_api(token, "sendMessage"),
             json={"chat_id": chat_id, "text": str(exc)},
             timeout=15,
@@ -967,7 +968,7 @@ def handle_pending_listing_message(message: dict, actor: dict, token: str) -> bo
             "Pending listing edit save failed (%s)", type(exc).__name__,
         )
         try:
-            requests.post(
+            _telegram_session().post(
                 _telegram_api(token, "sendMessage"),
                 json={"chat_id": chat_id, "text": "Не удалось сохранить значение в базе. Черновик не подтверждён; попробуйте отправить значение ещё раз."},
                 timeout=15,
@@ -976,7 +977,7 @@ def handle_pending_listing_message(message: dict, actor: dict, token: str) -> bo
             pass
         return True
     if updated is None:
-        requests.post(
+        _telegram_session().post(
             _telegram_api(token, "sendMessage"),
             json={"chat_id": chat_id, "text": "Не нашёл активное поле для сохранения. Откройте редактор объявления и выберите поле ещё раз."},
             timeout=15,
@@ -995,7 +996,7 @@ def handle_pending_listing_message(message: dict, actor: dict, token: str) -> bo
         # The value is already persisted; provide an explicit acknowledgement
         # even if Telegram refuses to edit the control message.
         try:
-            requests.post(
+            _telegram_session().post(
                 _telegram_api(token, "sendMessage"),
                 json={"chat_id": chat_id, "text": f"Сохранил значение поля «{_FIELD_LABELS.get(updated.get('field'), 'объявления')}». Откройте редактор повторно, чтобы увидеть обновлённую карточку."},
                 timeout=15,
