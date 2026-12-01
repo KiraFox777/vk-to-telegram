@@ -14,7 +14,7 @@ from listing_drafts import (
     complete_pending_listing_edit, get_listing_draft, get_pending_listing_edit,
     remove_listing_photo_file_id, set_pending_listing_edit, update_listing_draft,
 )
-from vk_database import send_database_prepare_message
+from vk_database import send_catalog_listing_to_vk
 from vk_workflow import send_prepare_message
 
 
@@ -65,6 +65,16 @@ def _edit_control_message(token: str, control: dict, text: str, keyboard: list) 
     body = response.json()
     if not isinstance(body, dict) or body.get("ok") is not True:
         raise RuntimeError("Telegram did not accept the control-card update")
+
+
+def _main_keyboard(draft_id: str) -> list:
+    return [
+        [{"text": "📤 Опубликовать", "callback_data": f"listing|publish|{draft_id}"}],
+        [
+            {"text": "✏️ Редактировать", "callback_data": f"listing|edit|{draft_id}"},
+            {"text": "➕ Добавить объект", "callback_data": f"listing|add|{draft_id}"},
+        ],
+    ]
 
 
 def _main_keyboard(draft_id: str) -> list:
@@ -215,7 +225,36 @@ def _prepare_property_catalog_add(
     result["catalog_user_id"] = actor["id"]
     result["url"] = result.get("url") or result.get("source_url")
     result["photos_count"] = int(payload.get("photos_count") or len(result.get("photos") or []))
-    return send_database_prepare_message(token, chat_id, result)
+    result["status"] = "editing"
+    try:
+        vk_result = send_catalog_listing_to_vk(result)
+    except Exception as exc:
+        vk_result = {
+            "status": "unknown",
+            "text": "Не удалось достоверно определить результат VK. "
+                    "Повторную отправку не запускай.",
+            "vk_error": type(exc).__name__,
+        }
+    update_listing_draft(
+        draft_id, user_id=actor["id"],
+        changes={"vk_status": vk_result.get("status", "unknown")},
+    )
+    status_text = {
+        "sent": "VK: объявление отправлено в «Домики 3.0».",
+        "blocked": "VK: отправка заблокирована настройкой безопасности или защитой от дублей.",
+        "error": "VK: API отклонил отправку. PostgreSQL объект сохранён.",
+        "unknown": "VK: результат неизвестен. Повтор запрещён до ручной проверки.",
+        "sending": "VK: отправка отмечена как выполняющаяся.",
+        "pending": "VK: отправка пока не подтверждена.",
+        "editing": "VK: отправка не выполнена.",
+    }.get(vk_result.get("status"), "VK: статус не определён.")
+    text = (
+        "Объект сохранён в PostgreSQL.\n"
+        f"{status_text}\n\n"
+        f"{vk_result.get('text') or ''}"
+    ).strip()
+    _edit_control_message(token, payload.get("telegram_control") or {}, text, _main_keyboard(draft_id))
+    return vk_result
 
 
 
