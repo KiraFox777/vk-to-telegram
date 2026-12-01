@@ -288,6 +288,16 @@ def _deliver(job: dict, result: dict):
                 "Could not persist Telegram listing draft before delivery"
             ) from exc
 
+        keyboard = {
+            "inline_keyboard": [
+                [{"text": "📤 Опубликовать", "callback_data": f"listing|publish|{draft_id}"}],
+                [
+                    {"text": "✏️ Редактировать", "callback_data": f"listing|edit|{draft_id}"},
+                    {"text": "➕ Добавить объект", "callback_data": f"listing|add|{draft_id}"},
+                ],
+            ]
+        }
+
         if len(photos) == 1:
             endpoint = f"{api}/sendPhoto"
             send_kwargs = {
@@ -318,7 +328,11 @@ def _deliver(job: dict, result: dict):
         else:
             endpoint = f"{api}/sendMessage"
             send_kwargs = {
-                "json": {"chat_id": peer_id, "text": text},
+                "json": {
+                    "chat_id": peer_id,
+                    "text": text,
+                    "reply_markup": keyboard,
+                },
                 "timeout": 45,
             }
 
@@ -384,15 +398,21 @@ def _deliver(job: dict, result: dict):
                 "Telegram media was sent but its message references were not persisted"
             ) from exc
 
-        keyboard = {
-            "inline_keyboard": [
-                [{"text": "📤 Опубликовать", "callback_data": f"listing|publish|{draft_id}"}],
-                [
-                    {"text": "✏️ Редактировать", "callback_data": f"listing|edit|{draft_id}"},
-                    {"text": "➕ Добавить объект", "callback_data": f"listing|add|{draft_id}"},
-                ],
-            ]
-        }
+        if not photos:
+            control_message_id = media_ids[-1]
+            if not set_listing_draft_control_message(
+                draft_id, user_id=job["user_id"], chat_id=peer_id,
+                message_id=control_message_id,
+            ):
+                raise _DeliveryOutcomeUnknown(
+                    "Telegram text card was sent but its control reference was not persisted"
+                )
+            return {
+                "draft_id": draft_id,
+                "media_message_ids": [],
+                "control_message_id": control_message_id,
+            }
+
         control_state, control_response = _telegram_post_state(
             f"{api}/sendMessage",
             json={
