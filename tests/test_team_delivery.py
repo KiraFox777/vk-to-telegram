@@ -4,17 +4,25 @@ import base64
 import team_worker_api as api
 
 
+def _stub_telegram_draft_storage(monkeypatch):
+    monkeypatch.setattr(api, "create_or_update_listing_draft", lambda **kwargs: "12345678-1234-5678-1234-567812345678")
+    monkeypatch.setattr(api, "set_listing_draft_media_messages", lambda *a, **k: True)
+    monkeypatch.setattr(api, "set_listing_draft_telegram_file_ids", lambda *a, **k: True)
+    monkeypatch.setattr(api, "set_listing_draft_control_message", lambda *a, **k: True)
+
+
 def test_telegram_delivery_sends_single_photo(monkeypatch):
+    _stub_telegram_draft_storage(monkeypatch)
     calls = []
     class Response:
         ok = True
         status_code = 200
         def json(self):
-            return {"ok": True}
+            return {"ok": True, "result": {"message_id": 100, "photo": [{"file_id": "photo-file"}]}}
 
     monkeypatch.setenv("TG_BOT_TOKEN", "token")
     monkeypatch.setattr(api.requests, "post", lambda *a, **kw: calls.append((a, kw)) or Response())
-    job = {"destination_platform": "telegram", "destination_peer_id": "123"}
+    job = {"id": "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa", "user_id": 7, "destination_platform": "telegram", "destination_peer_id": "123"}
     result = {"title": "Flat", "photos": [base64.b64encode(b"jpeg").decode("ascii")]}
 
     api._deliver(job, result)
@@ -25,6 +33,7 @@ def test_telegram_delivery_sends_single_photo(monkeypatch):
 
 
 def test_telegram_delivery_sends_media_group(monkeypatch):
+    _stub_telegram_draft_storage(monkeypatch)
     calls = []
     class Response:
         ok = True
@@ -96,6 +105,7 @@ def test_vk_delivery_fails_closed_before_api_calls(monkeypatch, environment, fla
 
 
 def test_telegram_media_connect_timeout_falls_back_to_text_once(monkeypatch):
+    _stub_telegram_draft_storage(monkeypatch)
     calls = []
     class Accepted:
         ok = True
@@ -121,6 +131,7 @@ def test_telegram_media_connect_timeout_falls_back_to_text_once(monkeypatch):
 
 
 def test_telegram_media_read_timeout_is_unknown_and_never_falls_back(monkeypatch):
+    _stub_telegram_draft_storage(monkeypatch)
     calls = []
     monkeypatch.setenv("TG_BOT_TOKEN", "token")
     def fake_post(url, **kwargs):
@@ -138,12 +149,13 @@ def test_telegram_media_read_timeout_is_unknown_and_never_falls_back(monkeypatch
 
 
 def test_telegram_confirmed_media_rejection_falls_back_once(monkeypatch):
+    _stub_telegram_draft_storage(monkeypatch)
     calls = []
     class Rejected:
         ok = False
         status_code = 400
         def json(self):
-            return {"ok": False}
+            return {"ok": False, "description": "rejected"}
     class Accepted:
         ok = True
         status_code = 200
