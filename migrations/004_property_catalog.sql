@@ -38,6 +38,8 @@ CREATE TABLE IF NOT EXISTS source_listings (
     price TEXT,
     currency TEXT,
     contact_phone TEXT,
+    status TEXT NOT NULL DEFAULT 'active'
+        CHECK (status IN ('active', 'expired', 'removed', 'unknown')),
     payload JSONB NOT NULL DEFAULT '{}'::jsonb,
     media_status TEXT NOT NULL DEFAULT 'none'
         CHECK (media_status IN ('none', 'pending_upload', 'ready', 'error')),
@@ -57,7 +59,7 @@ CREATE INDEX IF NOT EXISTS idx_source_listings_property
 
 CREATE INDEX IF NOT EXISTS idx_source_listings_vk_status
     ON source_listings(vk_status, updated_at DESC)
-    WHERE vk_status IN ('pending', 'error', 'unknown');
+    WHERE vk_status IN ('pending', 'error', 'unknown', 'blocked');
 
 CREATE TABLE IF NOT EXISTS property_media (
     id UUID PRIMARY KEY,
