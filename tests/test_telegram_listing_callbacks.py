@@ -1,3 +1,6 @@
+import pytest
+import requests
+
 import telegram_listing_callbacks as callbacks
 
 
