@@ -42,6 +42,13 @@ def normalize_source_url(value: str) -> tuple[str, str, str]:
     parts = urlsplit(url)
     if parts.scheme.lower() != "https" or not parts.hostname:
         raise ValueError("A source listing must have an absolute HTTPS URL")
+    if parts.username or parts.password:
+        raise ValueError("A source listing URL must not contain credentials")
+    try:
+        if parts.port not in (None, 443):
+            raise ValueError("A source listing URL must use the standard HTTPS port")
+    except ValueError as exc:
+        raise ValueError("A source listing URL contains an invalid port") from exc
     host = parts.hostname.lower().rstrip(".")
     source = next(
         (name for name in ("avito", "cian", "youla") if host == f"{name}.ru" or host.endswith(f".{name}.ru")),
@@ -63,6 +70,8 @@ def _clean_payload(draft: dict) -> dict:
     clean = {}
     for key, value in draft.items():
         if key in excluded or value is None:
+            continue
+        if isinstance(value, str) and not value.strip():
             continue
         if isinstance(value, (str, int, float, bool, list, dict)):
             clean[key] = value
@@ -102,7 +111,10 @@ def create_or_update_property_from_draft(
     if not isinstance(attributes, dict):
         attributes = {}
     safe_payload = _clean_payload(draft)
-    photos_count = max(0, min(int(draft.get("photos_count") or 0), 10))
+    try:
+        photos_count = max(0, min(int(draft.get("photos_count") or 0), 10))
+    except (TypeError, ValueError) as exc:
+        raise ValueError("photos_count must be an integer") from exc
     media_status = "pending_upload" if photos_count else "none"
 
     def operation(db):
