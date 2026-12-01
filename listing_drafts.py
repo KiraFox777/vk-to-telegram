@@ -181,7 +181,8 @@ def set_listing_draft_control_message(
                 cursor.execute(
                     """
                     UPDATE listing_drafts
-                    SET payload = payload || %s::jsonb, updated_at = NOW()
+                    SET payload = (payload - 'publish_preview_token') || %s::jsonb,
+                        updated_at = NOW()
                     WHERE id = %s AND user_id = %s
                     RETURNING id
                     """,
@@ -352,7 +353,7 @@ def set_pending_listing_edit(
                 cursor.execute(
                     """
                     UPDATE listing_drafts
-                    SET payload = payload - 'pending_edit', updated_at = NOW()
+                    SET payload = payload - 'pending_edit' - 'publish_preview_token', updated_at = NOW()
                     WHERE user_id = %s AND status = 'draft'
                       AND payload->'telegram_control'->>'chat_id' = %s
                     """,
@@ -361,7 +362,8 @@ def set_pending_listing_edit(
                 cursor.execute(
                     """
                     UPDATE listing_drafts
-                    SET payload = payload || %s::jsonb, updated_at = NOW()
+                    SET payload = (payload - 'publish_preview_token') || %s::jsonb,
+                        updated_at = NOW()
                     WHERE id = %s AND user_id = %s AND status = 'draft'
                       AND created_at > NOW() - INTERVAL '7 days'
                     RETURNING id
@@ -448,6 +450,7 @@ def complete_pending_listing_edit(
                     return None
                 payload[field] = normalized_value
                 payload.pop("pending_edit", None)
+                payload.pop("publish_preview_token", None)
                 cursor.execute(
                     """
                     UPDATE listing_drafts
@@ -506,6 +509,8 @@ def add_listing_photo_file_id(
                 file_ids.append(photo_id)
                 payload["telegram_photo_file_ids"] = file_ids
                 payload["photos_count"] = len(file_ids)
+                payload.pop("publish_preview_token", None)
+                payload.pop("publish_preview_token", None)
                 cursor.execute(
                     """
                     UPDATE listing_drafts
