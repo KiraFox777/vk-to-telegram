@@ -1471,17 +1471,24 @@ def telegram_webhook():
                     if delivery_state is True:
                         try:
                             require_telegram_claim()
-                            send_listing_control_card(
-                                {
-                                    "id": None,
-                                    "user_id": team_user["id"],
-                                    "source_url": resolved_url,
-                                    "destination_platform": "telegram",
-                                    "destination_peer_id": chat_id,
-                                },
-                                {**youla_data, "source_url": resolved_url},
-                                response,
-                            )
+                            if team_auth_enabled() and team_user:
+                                send_listing_control_card(
+                                    {
+                                        "id": None,
+                                        "user_id": team_user["id"],
+                                        "source_url": resolved_url,
+                                        "destination_platform": "telegram",
+                                        "destination_peer_id": chat_id,
+                                    },
+                                    {**youla_data, "source_url": resolved_url},
+                                    response,
+                                )
+                            else:
+                                # Compatibility path for deployments not yet
+                                # using team auth; the queue-enabled staging
+                                # path always uses the persistent unified card.
+                                send_prepare_message(TG_BOT_TOKEN, chat_id, youla_data)
+                                send_database_prepare_message(TG_BOT_TOKEN, chat_id, youla_data)
                         except _IncomingEventClaimLost:
                             raise
                         except Exception:
