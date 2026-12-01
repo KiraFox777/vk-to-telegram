@@ -445,3 +445,57 @@ def test_deliver_uses_listing_text_itself_as_control_card_when_no_photos(monkeyp
         "media_message_ids": [],
         "control_message_id": 201,
     }
+
+
+
+def test_youla_text_listing_reuses_original_message_for_control_keyboard(monkeypatch):
+    monkeypatch.setenv("TG_BOT_TOKEN", "test-token")
+    control_refs = []
+    requests_seen = []
+
+    monkeypatch.setattr(
+        api, "create_or_update_listing_draft",
+        lambda **kwargs: "12345678-1234-5678-1234-567812345678",
+    )
+    monkeypatch.setattr(
+        api, "set_listing_draft_control_message",
+        lambda *args, **kwargs: control_refs.append((args, kwargs)) or True,
+    )
+
+    class FakeResponse:
+        ok = True
+
+        def json(self):
+            return {"ok": True, "result": True}
+
+    def fake_post_state(endpoint, **kwargs):
+        requests_seen.append((endpoint, kwargs))
+        return True, FakeResponse()
+
+    monkeypatch.setattr(api, "_telegram_post_state", fake_post_state)
+
+    class DeliveryResponse:
+        def json(self):
+            return {"ok": True, "result": {"message_id": 301}}
+
+    job = {
+        "user_id": 7,
+        "destination_peer_id": "555",
+        "source_url": "https://youla.ru/item/789",
+    }
+    result = {"title": "Дом", "photos": []}
+
+    delivered = api.send_listing_control_card(job, result, DeliveryResponse())
+
+    assert len(requests_seen) == 1
+    endpoint, kwargs = requests_seen[0]
+    assert endpoint.endswith("/editMessageReplyMarkup")
+    assert kwargs["json"]["chat_id"] == "555"
+    assert kwargs["json"]["message_id"] == 301
+    assert [button["text"] for row in kwargs["json"]["reply_markup"]["inline_keyboard"] for button in row] == [
+        "📤 Опубликовать", "✏️ Редактировать", "➕ Добавить объект",
+    ]
+    assert control_refs[0][1] == {
+        "user_id": 7, "chat_id": "555", "message_id": 301,
+    }
+    assert delivered["control_message_id"] == 301
