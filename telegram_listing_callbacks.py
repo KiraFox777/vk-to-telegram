@@ -124,7 +124,7 @@ def _editor_keyboard(draft_id: str) -> list:
         ("price", "address"),
         ("district", "rooms"),
         ("area", "floor"),
-        ("deposit", "utilities"),
+        ("deposit",),
     ]
     keyboard = []
     for row in field_rows:
@@ -135,14 +135,17 @@ def _editor_keyboard(draft_id: str) -> list:
             }
             for key in row
         ])
+    # Clear-photo action takes the old utilities slot; utilities moves beside
+    # the phone, while phone takes the former clear-all-photo position.
     keyboard.extend([
+        [{"text": "🗑 Очистить фото", "callback_data": f"listing|photos_clear_q|{draft_id}"}],
         [
             {"text": "📷 Добавить фото", "callback_data": f"listing|photos_add|{draft_id}"},
             {"text": "➖ Удалить фото", "callback_data": f"listing|photos_remove|{draft_id}"},
         ],
         [
             {"text": "📞 Телефон", "callback_data": f"listing|field|{draft_id}|phone"},
-            {"text": "🗑 Очистить фото", "callback_data": f"listing|photos_clear_q|{draft_id}"},
+            {"text": _FIELD_LABELS["utilities"], "callback_data": f"listing|field|{draft_id}|utilities"},
         ],
         [{"text": "💾 Добавить в БД", "callback_data": f"listing|add_db|{draft_id}"}],
         [{"text": "⬅️ Назад", "callback_data": f"listing|back|{draft_id}"}],
