@@ -760,7 +760,8 @@ def handle_listing_callback(
     # identity and control-message coordinates are checked atomically by Redis.
     # The cached owner ID is used only after those checks succeed.
     if cached_claim.get("status") == "claimed":
-        claimed = cached_claim
+        claimed = dict(cached_claim)
+        claimed["status"] = "draft"
         _logger.info(
             "LISTING_CALLBACK_REDIS_CLAIM action=%s duration_ms=%d",
             action, round((time.perf_counter() - claim_started) * 1000),
