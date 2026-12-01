@@ -305,6 +305,180 @@ def _duplicate_result_payload(payload: dict) -> dict:
     return result
 
 
+
+
+
+def _publish_preview(
+    token: str, control: dict, draft_id: str, actor: dict, payload: dict, result: dict,
+) -> bool:
+    preview_token = secrets.token_hex(4)
+    if not set_listing_draft_preview_token(
+        draft_id, user_id=actor["id"], token=preview_token,
+    ):
+        _answer_callback(token, "", "Черновик уже обработан или истёк")
+        return False
+    preview = dict(result)
+    preview["street"] = preview.get("street") or preview.get("address") or ""
+    preview["extra"] = preview.get("extra") or preview.get("description") or ""
+    for key in (
+        "district", "rooms", "price", "area", "floor", "total_floors",
+        "deposit", "prepayment", "utilities", "owner_phone", "phone", "extra",
+    ):
+        if preview.get(key) is None:
+            preview[key] = ""
+    photo_count = int(payload.get("photos_count") or 0)
+    preview_text = (
+        "Предпросмотр публикации в VK. Пост не опубликован.\n\n"
+        + render_vk_post(preview)
+        + f"\n\nФотографий к публикации: {photo_count}"
+    )
+    keyboard = [
+        [{
+            "text": "Подтвердить публикацию",
+            "callback_data": f"listing|pc|{draft_id}|{preview_token}",
+        }],
+        [{"text": "✏️ Редактировать", "callback_data": f"listing|edit|{draft_id}"}],
+        [{"text": "⬅️ Назад", "callback_data": f"listing|back|{draft_id}"}],
+    ]
+    _edit_control_message(token, control, preview_text, keyboard)
+    return True
+
+
+def _confirm_persistent_publish(
+    token: str, callback_id: str, draft_id: str, actor: dict,
+    preview_token: str, payload: dict,
+) -> bool:
+    claimed = claim_listing_draft_action(
+        draft_id, user_id=actor["id"], action="publish", token=preview_token,
+    )
+    if claimed is None:
+        _answer_callback(token, callback_id, "Предпросмотр устарел или уже использован")
+        return False
+    control = claimed.get("telegram_control") or {}
+    if not vk_actions_enabled():
+        finish_listing_draft_action(
+            draft_id, user_id=actor["id"], status="draft",
+            changes={
+                "publish_status": "blocked",
+                "publish_error": "VK writes are disabled by runtime policy",
+            },
+        )
+        _edit_control_message(
+            token, control,
+            "Публикация в VK отключена настройкой безопасности. Пост не отправлялся.",
+            _main_keyboard(draft_id),
+        )
+        return True
+
+    photos, photo_error = _load_draft_photos(claimed, token)
+    if photo_error:
+        finish_listing_draft_action(
+            draft_id, user_id=actor["id"], status="draft",
+            changes={"publish_status": "error", "publish_error": photo_error},
+        )
+        _edit_control_message(
+            token, control, photo_error + " Исправьте фотографии и создайте новый предпросмотр.",
+            _main_keyboard(draft_id),
+        )
+        return True
+
+    publish_draft = dict(claimed)
+    publish_draft["photos"] = photos
+    publish_draft["street"] = publish_draft.get("street") or publish_draft.get("address") or ""
+    publish_draft["extra"] = publish_draft.get("extra") or publish_draft.get("description") or ""
+    try:
+        result = _publish_to_vk(publish_draft)
+    except requests.RequestException as exc:
+        finish_listing_draft_action(
+            draft_id, user_id=actor["id"], status="unknown",
+            changes={
+                "publish_status": "unknown",
+                "publish_error": type(exc).__name__,
+            },
+        )
+        _edit_control_message(
+            token, control,
+            "Не удалось подтвердить результат запроса к VK. Пост мог успеть опубликоваться. "
+            "Повтор заблокирован — сначала проверьте стену сообщества вручную.",
+            [],
+        )
+        return True
+    except Exception as exc:
+        finish_listing_draft_action(
+            draft_id, user_id=actor["id"], status="unknown",
+            changes={
+                "publish_status": "unknown",
+                "publish_error": type(exc).__name__,
+            },
+        )
+        _edit_control_message(
+            token, control,
+            "Не удалось достоверно определить результат публикации VK. "
+            "Повтор заблокирован; проверьте стену сообщества вручную.",
+            [],
+        )
+        return True
+
+    if not isinstance(result, tuple) or len(result) not in {2, 5}:
+        finish_listing_draft_action(
+            draft_id, user_id=actor["id"], status="unknown",
+            changes={"publish_status": "unknown", "publish_error": "Unexpected VK response"},
+        )
+        _edit_control_message(
+            token, control,
+            "VK вернул неожиданный ответ. Повтор заблокирован до ручной проверки.",
+            [],
+        )
+        return True
+
+    if len(result) == 2:
+        post_url, error = result
+        if error:
+            finish_listing_draft_action(
+                draft_id, user_id=actor["id"], status="draft",
+                changes={"publish_status": "error", "publish_error": str(error)[:1000]},
+            )
+            _edit_control_message(
+                token, control,
+                f"VK не опубликовал пост.\n{str(error)[:1000]}\n\n"
+                "Исправьте проблему и создайте новый предпросмотр.",
+                _main_keyboard(draft_id),
+            )
+            return True
+        finish_listing_draft_action(
+            draft_id, user_id=actor["id"], status="unknown",
+            changes={"publish_status": "unknown", "publish_error": "Empty VK result"},
+        )
+        _edit_control_message(token, control, "Результат VK неизвестен. Повтор заблокирован.", [])
+        return True
+
+    post_url, _unused, post_id, uploaded, failed = result
+    saved = finish_listing_draft_action(
+        draft_id, user_id=actor["id"], status="published",
+        changes={
+            "publish_status": "sent",
+            "published_post_url": post_url,
+            "published_post_id": str(post_id),
+            "published_photo_count": int(uploaded),
+            "failed_photo_count": int(failed),
+            "published_at": datetime.now(timezone.utc).isoformat(),
+        },
+    )
+    if not saved:
+        _edit_control_message(
+            token, control,
+            "VK сообщил об успешной публикации, но результат не удалось сохранить в PostgreSQL. "
+            "Проверьте стену сообщества; повторную публикацию не запускайте.",
+            [],
+        )
+        return True
+    message = f"Пост опубликован в VK:\n{post_url}"
+    if photos:
+        message += f"\n\nЗагружено фото: {uploaded} из {len(photos)}; ошибок: {failed}."
+    _edit_control_message(token, control, message, [])
+    return True
+
+
 def handle_listing_callback(callback_query: dict, actor: dict, token: str):
     data = callback_query.get("data")
     if not isinstance(data, str) or not data.startswith("listing|"):
@@ -319,6 +493,10 @@ def handle_listing_callback(callback_query: dict, actor: dict, token: str):
         if not field or len(field) != 12 or not all(char in "0123456789abcdef" for char in field.lower()):
             return None
         action = "duplicate_update" if action == "du" else "duplicate_reject"
+    elif action == "pc":
+        if not field or len(field) != 8 or not all(char in "0123456789abcdef" for char in field.lower()):
+            return None
+        action = "publish_confirm"
     if action == "field" and field not in EDITABLE_LISTING_FIELDS:
         return None
     if action == "photo_remove":
