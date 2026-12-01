@@ -377,8 +377,8 @@ Before staging rollout:
 - The read-only schema audit now includes migration 003 indexes and all four property-catalog tables/constraints/indexes from migration 004. It loads only the dedicated `.env.staging` and validates the exact approved Aiven staging URL before connecting.
 - Added `scripts/apply_staging_migrations.py`. It loads only `.env.staging`, validates the hard-coded staging host/port/database/SSL target, then calls the existing checksum-protected migration runner. It never prints connection credentials.
 - Local commands after the unified-card PR is merged into `feature/postgres-foundation` and the staging checkout is fast-forwarded:
-  - `.`.venv\Scripts\python.exe scripts\apply_staging_migrations.py`
-  - `.`.venv\Scripts\python.exe scripts\check_staging_schema_readonly.py`
+  - `.\\.venv\\Scripts\\python.exe scripts\apply_staging_migrations.py`
+  - `.\\.venv\\Scripts\\python.exe scripts\check_staging_schema_readonly.py`
 - The migration command applies only pending migrations and refuses any previously applied migration whose checksum changed.
 - Render staging service remains on `feature/postgres-foundation`, Auto Deploy OFF. It has not been deployed with the new code. No staging DB migration has been executed by this work.
 - Production remains untouched.
