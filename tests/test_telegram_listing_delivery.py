@@ -105,6 +105,7 @@ def test_deliver_requires_persistent_owner_before_external_telegram_send(monkeyp
 
 
 def test_render_side_control_card_persists_you_la_album_refs(monkeypatch):
+    monkeypatch.setenv("TG_BOT_TOKEN", "test-token")
     draft_calls = []
     persisted = []
     monkeypatch.setattr(
@@ -147,6 +148,7 @@ def test_render_side_control_card_persists_you_la_album_refs(monkeypatch):
 
 
 def test_render_side_control_card_does_not_claim_photo_refs_for_text_fallback(monkeypatch):
+    monkeypatch.setenv("TG_BOT_TOKEN", "test-token")
     persisted = []
     monkeypatch.setattr(api, "create_or_update_listing_draft", lambda **kwargs: "12345678-1234-5678-1234-567812345678")
     monkeypatch.setattr(api, "set_listing_draft_media_messages", lambda *a, **k: persisted.append("media") or True)
