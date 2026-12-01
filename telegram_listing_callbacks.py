@@ -555,6 +555,9 @@ def handle_listing_callback(callback_query: dict, actor: dict, token: str):
     if claimed.get("duplicate"):
         _answer_callback(token, callback_id, "Это действие уже принято")
         return None
+    if claimed.get("status") != "draft":
+        _answer_callback(token, callback_id, "Этот черновик уже обработан или находится в работе")
+        return None
 
     payload = claimed["payload"]
     _answer_callback(token, callback_id, "Принято")
@@ -669,10 +672,14 @@ def handle_listing_callback(callback_query: dict, actor: dict, token: str):
     result = _duplicate_result_payload(payload)
 
     if action == "publish":
-        if not _restore_draft_photos(payload, result, token, chat_id):
-            return None
-        # The existing wall workflow still owns preview + explicit publish confirmation.
-        return send_prepare_message(token, chat_id, result)
+        return _publish_preview(
+            token, callback_id, control, draft_id, actor, payload, result,
+        )
+
+    if action == "publish_confirm":
+        return _confirm_persistent_publish(
+            token, callback_id, draft_id, actor, str(field), payload,
+        )
     if action == "add":
         rejected = payload.get("rejected_duplicate_property_ids") or []
         try:
