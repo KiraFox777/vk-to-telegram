@@ -610,7 +610,7 @@ def handle_listing_callback(callback_query: dict, actor: dict, token: str):
 
     # Acknowledge immediately so Telegram does not keep the button spinner
     # visible while PostgreSQL validates and claims the action.
-    _answer_callback(token, callback_id, "Обрабатываю…")
+    _answer_callback(token, callback_id)
     try:
         claimed = claim_listing_callback(
             draft_id,
