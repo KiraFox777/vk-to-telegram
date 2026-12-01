@@ -472,7 +472,11 @@ def claim_listing_callback_for_telegram(
                                         LIMIT 10
                                     ) AS recent
                                 )
-                                ELSE COALESCE(d.payload->'processed_actions', '[]'::jsonb)
+                                ELSE CASE
+                                    WHEN jsonb_typeof(d.payload->'processed_actions') = 'array'
+                                        THEN d.payload->'processed_actions'
+                                    ELSE '[]'::jsonb
+                                END
                             END,
                             true
                         ),
