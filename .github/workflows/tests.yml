@@ -23,6 +23,11 @@ jobs:
           pip install -r requirements.txt
           pip install pytest
       - name: Run tests
+        env:
+          # Import-time worker validation needs an explicit, non-production target.
+          # Loopback ensures a test that accidentally sends a request cannot reach Render.
+          WORKER_ENVIRONMENT: production
+          RENDER_SERVICE_URL: http://127.0.0.1:5000
         run: python -m pytest -q
       - name: Compile application and database modules
         if: always()
