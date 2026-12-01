@@ -6,6 +6,7 @@ cross-platform object matching is deliberately left for an explicit later flow.
 from __future__ import annotations
 
 import json
+import re
 from urllib.parse import urlsplit, urlunsplit
 from uuid import uuid4
 
@@ -21,6 +22,31 @@ _PROPERTY_FIELDS = (
 _LISTING_FIELDS = (
     "title", "description", "price", "currency", "contact_phone",
 )
+
+
+
+def normalize_address(value: str | None) -> str:
+    text = str(value or "").casefold().replace("ё", "е")
+    return re.sub(r"[^0-9a-zа-я]+", "", text)
+
+
+def _number(value):
+    match = re.search(r"\\d+(?:[.,]\\d+)?", str(value or ""))
+    if not match:
+        return None
+    try:
+        return float(match.group(0).replace(",", "."))
+    except ValueError:
+        return None
+
+
+def _rooms(value):
+    number = _number(value)
+    return int(number) if number is not None else None
+
+
+def _phone(value):
+    return re.sub(r"\\D+", "", str(value or ""))
 
 
 class PropertyCatalogError(RuntimeError):
@@ -149,9 +175,13 @@ def create_or_update_property_from_draft(
                 if existing is None:
                     property_id = uuid4()
                     source_listing_id = uuid4()
-                    columns = ["id", "created_by", *_PROPERTY_FIELDS, "attributes"]
+                    columns = [
+                        "id", "created_by", *_PROPERTY_FIELDS,
+                        "normalized_address", "attributes",
+                    ]
                     values = [property_id, user_id]
                     values.extend(property_fields.get(field) for field in _PROPERTY_FIELDS)
+                    values.append(normalize_address(property_fields.get("address")))
                     values.append(json.dumps(attributes, ensure_ascii=False))
                     placeholders = ["%s"] * (len(columns) - 1) + ["%s::jsonb"]
                     cursor.execute(
@@ -186,6 +216,8 @@ def create_or_update_property_from_draft(
                 else:
                     source_listing_id, property_id, old_media_status, _old_vk_status = existing
                     updates = dict(property_fields)
+                    if "address" in property_fields:
+                        updates["normalized_address"] = normalize_address(property_fields["address"])
                     if attributes:
                         updates["attributes"] = attributes
                     if updates:
