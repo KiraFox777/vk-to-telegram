@@ -2,6 +2,7 @@ import re
 import requests
 from PIL import Image
 from io import BytesIO
+from concurrent.futures import ThreadPoolExecutor
 from html import unescape
 
 from bs4 import BeautifulSoup
@@ -406,6 +407,36 @@ def crop_avito_photo(image_bytes):
     return output
 
 
+def _download_and_crop_avito_photo(index, photo_url, total):
+    """Download and crop one image; safe to run in a bounded thread pool."""
+    try:
+        response = requests.get(
+            photo_url,
+            headers={"User-Agent": "Mozilla/5.0"},
+            timeout=30,
+        )
+        if response.status_code != 200:
+            print(
+                f"Фото {index + 1}/{total}: STATUS {response.status_code}",
+                flush=True,
+            )
+            return None
+        cropped = crop_avito_photo(response.content)
+        print(
+            f"[Avito Parser] Фото {index + 1}/{total}: OK "
+            f"({len(response.content)} байт исходного файла)",
+            flush=True,
+        )
+        return cropped
+    except Exception as exc:
+        # Do not log request URLs: they may contain private listing data.
+        print(
+            f"[Avito Parser] Фото {index + 1}/{total}: ОШИБКА {type(exc).__name__}",
+            flush=True,
+        )
+        return None
+
+
 # ============================================================
 # ОСНОВНОЙ ПАРСЕР
 # ============================================================
@@ -490,49 +521,20 @@ def parse_avito(url):
     # --------------------------------------------------------
 
     photos = []
-    print(f"[Avito Parser] НАЧАЛО ЗАГРУЗКИ ФОТО: {len(photo_urls)} шт.", flush=True)
-
-    for index, photo_url in enumerate(
-        photo_urls
-    ):
-
-        try:
-            print(f"[Avito Parser] Фото {index + 1}/{len(photo_urls)}: загрузка...", flush=True)
-            response = requests.get(
-                photo_url,
-                headers={
-                    "User-Agent": "Mozilla/5.0"
-                },
-                timeout=30
-            )
-
-            if response.status_code != 200:
-
-                print(
-                    f"Фото {index + 1}: "
-                    f"STATUS {response.status_code}"
-                )
-
-                continue
-
-            cropped = crop_avito_photo(
-                response.content
-            )
-
-            photos.append(
-                cropped
-            )
-            print(
-                f"[Avito Parser] Фото {index + 1}/{len(photo_urls)}: OK "
-                f"({len(response.content)} байт исходного файла)",
-                flush=True,
-            )
-
-        except Exception as e:
-            print(
-                f"[Avito Parser] Фото {index + 1}/{len(photo_urls)}: ОШИБКА {type(e).__name__}: {e}",
-                flush=True,
-            )
+    print(
+        f"[Avito Parser] НАЧАЛО ПАРАЛЛЕЛЬНОЙ ЗАГРУЗКИ ФОТО: {len(photo_urls)} шт.",
+        flush=True,
+    )
+    if photo_urls:
+        # Keep concurrency bounded to avoid overwhelming Avito or local bandwidth.
+        worker_count = min(6, len(photo_urls))
+        with ThreadPoolExecutor(max_workers=worker_count) as executor:
+            downloaded = list(executor.map(
+                lambda item: _download_and_crop_avito_photo(item[0], item[1], len(photo_urls)),
+                enumerate(photo_urls),
+            ))
+        # executor.map preserves input order even when downloads finish out of order.
+        photos = [photo for photo in downloaded if photo is not None]
 
     # --------------------------------------------------------
     # Результат
