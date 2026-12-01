@@ -14,6 +14,80 @@ from worker_config import resolve_database_environment, validate_staging_databas
 
 DEFAULT_MIGRATIONS_DIR = Path(__file__).resolve().parent / "migrations"
 
+# The staging web process opts into a small per-process pool. Production and
+# local workers retain the legacy direct-connection path unless explicitly
+# configured, so this optimization cannot change production behavior.
+import threading
+
+
+_pool_lock = threading.Lock()
+_connection_pool = None
+_connection_pool_url = None
+
+
+class _PooledConnection:
+    """Return a psycopg connection to its pool when callers close it."""
+
+    def __init__(self, pool, connection):
+        self._pool = pool
+        self._connection = connection
+        self._returned = False
+
+    def __getattr__(self, name):
+        return getattr(self._connection, name)
+
+    def close(self):
+        if not self._returned:
+            self._returned = True
+            self._pool.putconn(self._connection)
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, exc_type, exc_value, traceback):
+        try:
+            if exc_type is None:
+                if self._connection.info.transaction_status != 0:
+                    self._connection.commit()
+            else:
+                self._connection.rollback()
+        finally:
+            self.close()
+        return False
+
+
+def _pooled_connection(database_url: str, timeout: int):
+    global _connection_pool, _connection_pool_url
+    try:
+        from psycopg_pool import ConnectionPool
+    except ImportError as exc:
+        raise RuntimeError(
+            "PostgreSQL pool driver is missing; install psycopg-pool"
+        ) from exc
+
+    with _pool_lock:
+        if _connection_pool is None or _connection_pool_url != database_url:
+            if _connection_pool is not None:
+                _connection_pool.close()
+            _connection_pool = ConnectionPool(
+                conninfo=database_url,
+                min_size=1,
+                max_size=4,
+                timeout=timeout,
+                kwargs={"connect_timeout": timeout},
+                open=False,
+            )
+            _connection_pool.open(wait=True)
+            _connection_pool_url = database_url
+        pool = _connection_pool
+
+    try:
+        connection = pool.getconn(timeout=timeout)
+    except Exception:
+        raise RuntimeError("Staging PostgreSQL pool is unavailable") from None
+    return _PooledConnection(pool, connection)
+
+
 
 def get_database_url() -> str:
     return os.getenv("DATABASE_URL", "").strip()
@@ -52,6 +126,12 @@ def connect():
         ) from exc
 
     timeout = max(1, int(os.getenv("DATABASE_CONNECT_TIMEOUT", "5")))
+    if (
+        environment == "staging"
+        and os.getenv("DATABASE_POOL_ENABLED", "false").strip().lower()
+        in {"1", "true", "yes", "on"}
+    ):
+        return _pooled_connection(database_url, timeout)
     try:
         return psycopg.connect(database_url, connect_timeout=timeout)
     except Exception:
