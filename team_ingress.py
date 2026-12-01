@@ -59,24 +59,26 @@ def telegram_actor(update: dict[str, Any]) -> tuple[str, str] | None:
     return sender_id, chat_type
 
 
-def authorize_platform_user(platform: str, platform_user_id: str | int):
+def authorize_platform_user(
+    platform: str, platform_user_id: str | int, *, connection=None,
+):
     """Resolve an active allowlisted user or raise; DB outages never grant access."""
     if not is_database_configured():
         raise RuntimeError(
             "TEAM_BOT_AUTH_ENABLED requires DATABASE_URL; refusing unauthenticated access"
         )
-    user = resolve_user(platform, platform_user_id)
+    user = resolve_user(platform, platform_user_id, connection=connection)
     if user is None:
         raise NotAuthorized("This account is not authorized")
     return user
 
 
-def authorize_telegram_update(update: dict[str, Any]):
+def authorize_telegram_update(update: dict[str, Any], *, connection=None):
     """Authorize a Telegram private message or callback by sender ID."""
     actor = telegram_actor(update)
     if actor is None:
         raise NotAuthorized("Only authorized private Telegram dialogs are allowed")
-    return authorize_platform_user("telegram", actor[0])
+    return authorize_platform_user("telegram", actor[0], connection=connection)
 
 
 
