@@ -174,16 +174,18 @@ def test_pending_listing_message_updates_owned_field_and_restores_card(monkeypat
     }
     calls = []
     monkeypatch.setattr(module, "get_pending_listing_edit", lambda **kwargs: pending)
-    monkeypatch.setattr(module, "complete_pending_listing_edit", lambda *a, **k: updated)
+    saved_values = []
+    monkeypatch.setattr(module, "complete_pending_listing_edit", lambda *a, **k: saved_values.append(k.get("value")) or updated)
     monkeypatch.setattr(module, "_edit_control_message", lambda *a: calls.append(a))
 
     handled = module.handle_pending_listing_message(
-        {"chat": {"id": 123}, "text": "+79990000000"},
+        {"chat": {"id": 123}, "text": "нету"},
         {"id": 7},
         "bot-token",
     )
 
     assert handled is True
+    assert saved_values == ["нету"]
     assert calls[0][1] == {"chat_id": "123", "message_id": "456"}
     assert calls[0][3] == module._editor_keyboard(pending["id"])
 
