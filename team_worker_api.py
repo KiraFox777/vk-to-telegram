@@ -17,6 +17,10 @@ from team_vk_adapter import (
     upload_message_photos as upload_vk_message_photos,
 )
 from listing_history import record_successful_processing
+from listing_drafts import (
+    create_or_update_listing_draft, set_listing_draft_media_messages,
+    set_listing_draft_control_message,
+)
 from worker_config import resolve_database_environment
 
 team_worker_api = Blueprint("team_worker_api", __name__)
@@ -157,6 +161,26 @@ def _deliver(job: dict, result: dict):
             raise RuntimeError("TG_BOT_TOKEN is not configured")
         api = f"https://api.telegram.org/bot{token}"
 
+        # Persist the editable draft before the first external send. If the
+        # database is unavailable, delivery has not started and retry is safe.
+        if not job.get("user_id"):
+            raise _DeliveryRejected("Telegram listing job has no authorized owner")
+        draft_payload = {
+            key: value for key, value in result.items()
+            if key not in {"photos", "photo_bytes", "photos_base64", "media_bytes"}
+        }
+        try:
+            draft_id = create_or_update_listing_draft(
+                user_id=job["user_id"],
+                platform="telegram",
+                job_id=job["id"],
+                payload=draft_payload,
+            )
+        except Exception as exc:
+            raise _DeliveryRejected(
+                "Could not persist Telegram listing draft before delivery"
+            ) from exc
+
         if len(photos) == 1:
             endpoint = f"{api}/sendPhoto"
             send_kwargs = {
@@ -191,11 +215,11 @@ def _deliver(job: dict, result: dict):
                 "timeout": 45,
             }
 
-        delivery_state, _response = _telegram_post_state(endpoint, **send_kwargs)
+        delivery_state, response = _telegram_post_state(endpoint, **send_kwargs)
         if photos and delivery_state is False:
             # The media request was explicitly rejected or never connected.
             # Only in this case is one text-only fallback safe.
-            delivery_state, _response = _telegram_post_state(
+            delivery_state, response = _telegram_post_state(
                 f"{api}/sendMessage",
                 json={"chat_id": peer_id, "text": text},
                 timeout=45,
@@ -207,7 +231,76 @@ def _deliver(job: dict, result: dict):
             )
         if delivery_state is False:
             raise _DeliveryRejected("Telegram explicitly rejected delivery")
-        return
+
+        try:
+            body = response.json() if response is not None else {}
+            delivered = body.get("result") if isinstance(body, dict) else None
+            if isinstance(delivered, list):
+                media_ids = [
+                    item.get("message_id") for item in delivered
+                    if isinstance(item, dict) and item.get("message_id") is not None
+                ]
+            elif isinstance(delivered, dict) and delivered.get("message_id") is not None:
+                media_ids = [delivered["message_id"]]
+            else:
+                media_ids = []
+            if not media_ids:
+                raise ValueError("Telegram success response omitted message IDs")
+            if photos and not set_listing_draft_media_messages(
+                draft_id, user_id=job["user_id"], message_ids=media_ids,
+            ):
+                raise RuntimeError("Could not persist Telegram media message IDs")
+        except Exception as exc:
+            raise _DeliveryOutcomeUnknown(
+                "Telegram media was sent but its message references were not persisted"
+            ) from exc
+
+        keyboard = {
+            "inline_keyboard": [
+                [{"text": "📤 Опубликовать", "callback_data": f"listing|publish|{draft_id}"}],
+                [
+                    {"text": "✏️ Редактировать", "callback_data": f"listing|edit|{draft_id}"},
+                    {"text": "➕ Добавить объект", "callback_data": f"listing|add|{draft_id}"},
+                ],
+            ]
+        }
+        control_state, control_response = _telegram_post_state(
+            f"{api}/sendMessage",
+            json={
+                "chat_id": peer_id,
+                "text": "Объявление обработано. Выберите действие:",
+                "reply_markup": keyboard,
+            },
+            timeout=45,
+        )
+        if control_state is None:
+            raise _DeliveryOutcomeUnknown(
+                "Listing delivered; management message outcome is unknown"
+            )
+        if control_state is False:
+            # The listing itself is already delivered. Do not retry the whole
+            # job just because the separate control panel was rejected.
+            raise _DeliveryOutcomeUnknown(
+                "Listing delivered but Telegram rejected the management message"
+            )
+        try:
+            control_body = control_response.json()
+            control_result = control_body.get("result") if isinstance(control_body, dict) else None
+            control_message_id = (
+                control_result.get("message_id")
+                if isinstance(control_result, dict) else None
+            )
+            if control_message_id is None or not set_listing_draft_control_message(
+                draft_id, user_id=job["user_id"], chat_id=peer_id,
+                message_id=control_message_id,
+            ):
+                raise RuntimeError("Could not persist Telegram management message reference")
+        except Exception as exc:
+            raise _DeliveryOutcomeUnknown(
+                "Listing and management message were sent but control reference was not persisted"
+            ) from exc
+        return {"draft_id": draft_id, "media_message_ids": media_ids,
+                "control_message_id": control_message_id}
 
     if destination == "vk":
         _require_production_vk_delivery()
