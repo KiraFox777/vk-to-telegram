@@ -283,7 +283,7 @@ PostgreSQL и VK API не образуют общую транзакцию. Дл
 - Фото хранятся через Telegram file references в draft, а не бинарными BLOB/base64 в PostgreSQL. Отдельная Cloud.ru sync и перенос legacy VK draft state ещё не реализованы.
 
 CI для checkpoint: 384 tests passed, 33 subtests passed; compile step successful.
-Миграция 002 обязательна до staging rollout, но в этой работе не применялась. Render deploy, staging DB и production не изменялись.
+Новая миграция 003 обязательна до staging rollout, но в этой работе не применялась. Render deploy, staging DB и production не изменялись.
 
 
 ## Property catalog foundation — checkpoint 2026-12-01
