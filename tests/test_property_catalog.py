@@ -91,22 +91,20 @@ def test_create_property_and_source_listing_is_transactional_and_idempotent_by_s
         connection=db,
     )
 
-    assert result == {
-        "property_id": str(property_id) if False else result["property_id"],
-        "source_listing_id": str(listing_id) if False else result["source_listing_id"],
-        "source": "avito",
-        "is_new_property": True,
-        "is_new_listing": True,
-        "media_status": "pending_upload",
-        "vk_status": "pending",
-    }
-    assert len(cursor.queries) == 5
+    assert UUID(result["property_id"])
+    assert UUID(result["source_listing_id"])
+    assert result["source"] == "avito"
+    assert result["is_new_property"] is True
+    assert result["is_new_listing"] is True
+    assert result["media_status"] == "pending_upload"
+    assert result["vk_status"] == "pending"
+    assert len(cursor.queries) == 6
     assert "pg_advisory_xact_lock" in cursor.queries[0]
     assert "INSERT INTO properties" in cursor.queries[1]
     assert "INSERT INTO source_listings" in cursor.queries[2]
     assert "INSERT INTO property_events" in cursor.queries[3]
     assert "SELECT media_status, vk_status" in cursor.queries[4]
-    listing_payload = json.loads(cursor.params[2][10])
+    listing_payload = json.loads(cursor.params[3][10])
     assert "telegram_photo_file_ids" not in listing_payload
     assert listing_payload["photos_count"] == 4
 
