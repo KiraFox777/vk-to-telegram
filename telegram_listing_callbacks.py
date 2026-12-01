@@ -5,7 +5,7 @@ import base64
 
 import requests
 
-from listing_drafts import (
+from property_catalog import create_or_update_property_from_draft\n\nfrom listing_drafts import (
     EDITABLE_LISTING_FIELDS,
     claim_listing_callback,
     add_listing_photo_file_id, clear_listing_photo_file_ids,
@@ -348,7 +348,36 @@ def handle_listing_callback(callback_query: dict, actor: dict, token: str):
         # The existing wall workflow still owns preview + explicit publish confirmation.
         return send_prepare_message(token, chat_id, result)
     if action == "add":
-        # The database workflow retains its explicit Add-to-DB confirmation.
+        # The single user action first persists the shared property/source
+        # record. VK delivery remains an independent, explicitly confirmed side.
+        try:
+            catalog = create_or_update_property_from_draft(
+                user_id=actor["id"], draft=result,
+            )
+            update_listing_draft(
+                draft_id,
+                user_id=actor["id"],
+                changes={
+                    "property_id": catalog["property_id"],
+                    "source_listing_id": catalog["source_listing_id"],
+                    "catalog_status": "saved",
+                },
+            )
+        except Exception:
+            requests.post(
+                _telegram_api(token, "sendMessage"),
+                json={
+                    "chat_id": chat_id,
+                    "text": "Не удалось сохранить объект в PostgreSQL. "
+                            "Отправку в VK не запускал; черновик остался доступен.",
+                },
+                timeout=20,
+            )
+            return None
+        result["property_id"] = catalog["property_id"]
+        result["property_source_listing_id"] = catalog["source_listing_id"]
+        result["catalog_user_id"] = actor["id"]
+        result["photos_count"] = int(payload.get("photos_count") or len(result.get("photos") or []))
         return send_database_prepare_message(token, chat_id, result)
     return None
 
