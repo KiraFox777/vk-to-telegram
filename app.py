@@ -1233,24 +1233,22 @@ def telegram_webhook():
             TG_BOT_TOKEN or "", str(callback_query.get("id") or ""),
         )
         callback_timing = getattr(ack_future, "callback_timing", None)
-        db_scope_started = time.perf_counter()
         try:
             auth_started = time.perf_counter()
             with connect() as db:
                 team_user = authorize_telegram_update(data, connection=db)
-                app.logger.info(
-                    "LISTING_CALLBACK_AUTH duration_ms=%d",
-                    round((time.perf_counter() - auth_started) * 1000),
-                )
-                handle_listing_callback(
-                    callback_query, team_user, TG_BOT_TOKEN or "",
-                    connection=db,
-                    callback_acknowledged=True,
-                    callback_timing=callback_timing,
-                )
             app.logger.info(
-                "LISTING_CALLBACK_DB_SCOPE duration_ms=%d",
-                round((time.perf_counter() - db_scope_started) * 1000),
+                "LISTING_CALLBACK_AUTH duration_ms=%d",
+                round((time.perf_counter() - auth_started) * 1000),
+            )
+            # The authorization connection must be closed before the callback
+            # handler claims/updates the draft. Otherwise its nested transaction
+            # becomes a savepoint and keeps the row lock open across Telegram
+            # HTTP calls and any subsequent draft writes on another connection.
+            handle_listing_callback(
+                callback_query, team_user, TG_BOT_TOKEN or "",
+                callback_acknowledged=True,
+                callback_timing=callback_timing,
             )
             app.logger.info(
                 "LISTING_CALLBACK_TOTAL duration_ms=%d",
