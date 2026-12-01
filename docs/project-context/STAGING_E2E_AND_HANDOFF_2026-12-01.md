@@ -1,0 +1,264 @@
+# KiraF — staging E2E и передача контекста
+
+Дата актуализации: **2026-12-01**  
+Ветка документа: `feature/postgres-foundation`  
+Назначение: единая контрольная точка после завершения первого реального staging E2E Avito → PostgreSQL queue → локальный Worker → Telegram.
+
+## 1. Итог этапа
+
+**Первый staging E2E пройден успешно.** Через второго Telegram-бота пользователь дважды отправил одну Avito-ссылку. Оба сообщения были приняты сервером, оформлены как разные задания, обработаны локальным Worker, а результат с фотографиями вернулся в тот же Telegram-диалог.
+
+Это подтверждено одновременно:
+- экспортом Telegram, который предоставил пользователь: два ack «Объявление Avito принято в обработку», затем два результата с карточкой и 10 фотографиями;
+- логами staging Render: два отдельных `AVITO QUEUED`, два успешных `/team-worker/claim`, два успешных `/team-worker/complete/<job_id>` со статусом HTTP 200; последующие claim-запросы вернули пустую очередь;
+- работающим локальным Worker, запущенным через staging BAT-файл.
+
+Это означает, что пройдена интеграционная проверка основного транспортного контура. Это **не** означает, что уже реализованы кнопки управления, единый каталог недвижимости или двойное сохранение объекта.
+
+## 2. Проверенный пример E2E
+
+Источник: Avito, квартира-студия 28 м², 10/10 этаж, цена 18 000 ₽, залог 12 000 ₽, адрес в с. Засечное Пензенской области. Парсер передал карточку и 10 фото.
+
+Два задания:
+- `3a67ae4c-1029-4422-9391-74bf7bd970fc`
+- `2b26fe5c-f766-4a1c-98a2-b7ecd95f0f66`
+
+Серверные логи staging:
+- 09:45:06 — первое `AVITO QUEUED`, Telegram HTTP 200;
+- 09:45:11 — второе `AVITO QUEUED`, Telegram HTTP 200;
+- 09:45:13 — Worker забрал первое задание, `/team-worker/claim` HTTP 200;
+- 09:45:38 — первое `/team-worker/complete` HTTP 200;
+- 09:45:40 — Worker забрал второе задание;
+- 09:45:56 — второе `/team-worker/complete` HTTP 200;
+- затем claim вернул пустую очередь.
+
+Повтор одной ссылки здесь был отправлен пользователем дважды, поэтому два задания и два результата ожидаемы. Не путать это с самопроизвольным дублем одной доставки.
+
+Ограничение доказательства: прямой SQL-запрос к Aiven после E2E не выполнялся. Aiven — внешний managed PostgreSQL, а не Render Postgres; Render-инструмент запросов к Render PostgreSQL к нему неприменим. Факт успешной доставки подтверждён HTTP 200 completion и Telegram-экспортом, но не следует утверждать, что SQL-статусы строк были отдельно просмотрены.
+
+## 3. Staging-инфраструктура
+
+### Render
+
+- Сервис: `vk-to-telegram-test`
+- Service ID: `srv-dbv15mgm7kps739u5lh0`
+- URL: https://vk-to-telegram-test.onrender.com
+- Branch: `feature/postgres-foundation`
+- Auto Deploy: OFF
+- Проверенный live deploy: `dep-dc79cvmtlv9c73dp5g50`
+- Сборка работала на кодовом commit `4189ec111b51cbb96940d1dab30a6c3f1632f6d6`; staging runtime configuration была применена отдельным deploy.
+
+Не включать Auto Deploy и не запускать deploy автоматически в рамках последующей работы без проверки diff и отдельного безопасного плана.
+
+### PostgreSQL / Aiven
+
+- Используется существующая staging Aiven PostgreSQL `proba-postgres-test`, database `defaultdb`.
+- Подключение с локальной машины пользователя ранее проверено: соединение успешно; диагностическая транзакция была read-only.
+- В схеме присутствуют таблицы: `audit_log`, `incoming_events`, `jobs`, `listing_drafts`, `processed_listings`, `schema_migrations`, `user_identities`, `users`.
+- Строгий schema audit staging ранее прошёл: 8 таблиц / 60 колонок, 68 constraints, 20 indexes; missing/mismatched required constraints/indexes = 0; migration ledger 2 записи, pending/unknown = 0/0, checksum mismatch = 0. Проверка выполнялась read-only.
+- Не записывать в документацию hostname/URI, пароли, токены или иные секреты. Не просить пользователя присылать `.env.staging`.
+
+### Второй Telegram-бот
+
+- Staging-бот: `@KiraF_StagingBot`.
+- Он отделён от production-бота и подключён к тестовому Render-сервису.
+- Bot token и webhook secret хранятся вне чата. Не запрашивать их и не помещать в Git.
+- Локальному Worker `TG_BOT_TOKEN` не требуется: Telegram-доставка выполняется серверной частью Render.
+
+## 4. Локальные папки и рабочие копии Windows
+
+### Текущая staging-копия — использовать для этой задачи
+
+```text
+D:\БОТ\GITgabClone\KiraF-Staging\vk-to-telegram-staging
+```
+
+- Это отдельная staging clone/workspace.
+- Ветка: `feature/postgres-foundation`.
+- В ней используется собственное виртуальное окружение `.venv` и файл `.env.staging`.
+- Реальный `.env.staging` игнорируется Git; его содержимое не читать, не печатать и не отправлять.
+- Worker запускается только через `start_worker_staging.bat`.
+- Пользователь обычно держит окно staging Worker открытым; не просить закрывать его без необходимости.
+- Перед локальными изменениями сначала проверить `git status -sb`, текущую ветку и HEAD. Не делать reset/clean и не удалять локальные изменения.
+
+### Production clone — не трогать
+
+```text
+D:\БОТ\GITgabClone\vk-to-telegram-main
+```
+
+На последней зафиксированной защитной контрольной точке:
+- ветка `safety/cian-local-preservation`;
+- HEAD `118a0f0783b0303c9b16ab6eb65300532bbb78b8`;
+- сохранены незакоммиченные файлы:
+  - `M cian_parser.py`
+  - `M tests/test_cian_parser.py`
+  - `?? cian_parser.py.backup_before_access_validation`
+  - `?? start_cian_chrome.bat`
+  - `?? start_cian_chrome_pr99_test.bat`
+
+Эти файлы и ветку сохранять без изменений. Не переключать ветку, не stash/clean/reset, не копировать туда staging-изменения.
+
+### Старая резервная папка
+
+```text
+D:\БОТ\GITgabClone\vk-to-telegram
+```
+
+Ранее оставлена резервной копией. Не использовать для текущей разработки и не удалять.
+
+### Browser profiles
+
+| Назначение | Путь / endpoint |
+|---|---|
+| Production Avito | `D:\БОТ\AvitoParserProfile` |
+| Production Cian | `D:\БОТ\CianParserProfile` |
+| Production Cian CDP | `http://127.0.0.1:9223` |
+| Staging Avito | `D:\KiraF-Staging\AvitoChromeProfile` |
+| Staging Cian | `D:\KiraF-Staging\CianChromeProfile` |
+| Staging Cian CDP | `http://127.0.0.1:9224` |
+
+Avito/Cian staging запускать с включённым VPN. Не запускать одновременно два Worker, использующих один browser profile. CAPTCHA/anti-bot challenge — только ручное действие в видимом браузере.
+
+## 5. Ключевые части репозитория
+
+Репозиторий: https://github.com/KiraFox777/vk-to-telegram
+
+| Путь | Роль |
+|---|---|
+| `app.py` | Flask endpoints, Telegram webhook, авторизация update, маршрутизация событий и команд |
+| `database.py` | PostgreSQL connection/schema helpers |
+| `team_jobs.py` | Persistent team queue: enqueue/claim/lease/complete/fail/retry |
+| `team_events.py` | Идемпотентность и fencing входящих webhook events |
+| `team_worker_api.py` | API локального Worker, claim/renew/complete, отправка результата |
+| `avito_worker.py` | Локальный последовательный Worker для Avito/Cian |
+| `worker_config.py` | Fail-closed проверка staging/production конфигурации |
+| `avito_parser.py` | Avito parser |
+| `avito_parser_playwright.py` | Playwright/Chrome loader для Avito и Cian CDP |
+| `cian_parser.py` | Cian HTML parsing, поля и фотографии |
+| `youla_parser.py` | Youla; остаётся server-side Render path |
+| `listing_format.py` | Форматирование результата объявления |
+| `listing_history.py` | История успешной обработки |
+| `vk_workflow.py` | Независимый Telegram UI подготовки/редактирования/preview/publish поста на стене VK |
+| `vk_database.py` | Независимый Telegram UI «Домики 3.0» — добавление объявления в VK database |
+| `tests/` | Unit, integration/mock, worker, queue, auth, parser, workflow tests |
+| `docs/project-context/` | Архитектурные планы, handoff, локальная конфигурация и контрольные точки |
+| `docs/agent-tasks/` | Задачи и отчёты для coding agents / проверок |
+| `.github/workflows/` | GitHub Actions CI |
+| `start_worker_staging.bat` | Безопасный staging launcher |
+| `start_cian_chrome_staging.bat` | Staging Cian Chrome profile / CDP launcher |
+| `.env.staging.example` | Только шаблон имён переменных; секретов нет |
+
+### Ключевые ограничения кода
+
+- `/telegram` проверяет webhook secret, затем авторизует Telegram sender через `users` / `user_identities`.
+- URL Avito/Cian создаёт persistent job через `enqueue_for_user`.
+- `/team-worker/claim` защищён `X-Local-Secret`; Worker получает lease.
+- Worker отправляет результат через `/team-worker/complete/<job_id>`.
+- Доставка с неопределённым исходом не должна автоматически повторяться: внешний API мог принять сообщение, даже если ответ потерялся.
+- VK delivery из Worker ограничена production policy; staging не должен публиковать реальные VK wall posts.
+- Текущий `team_worker_api._deliver` для Telegram отправляет plain text / photo / media group и пока не подключает management inline keyboard.
+
+## 6. Предшествующая инженерная работа, уже зафиксированная в PR/CI
+
+### PostgreSQL foundation и team access
+
+В рамках серии работ были добавлены/проверены:
+- таблицы пользователей и привязок идентичностей Telegram/VK;
+- роли и серверная авторизация пользователей;
+- webhook event idempotency;
+- PostgreSQL jobs queue с безопасным claim, lease, renew, retry/failure и fencing;
+- аудит действий;
+- worker API и защита общим секретом;
+- конфигурационная валидация окружения;
+- разделение production/staging runtime.
+
+### Надёжность и безопасность Worker
+
+PR #124 — [Staging foundation: PostgreSQL isolation, worker safety and VK confirmation](https://github.com/KiraFox777/vk-to-telegram/pull/124), ветка `feature/postgres-foundation`. В описании PR зафиксированы:
+- fail-closed environment resolution;
+- проверка staging PostgreSQL URL и изоляции Avito Chrome profile;
+- bounded retries для team jobs и восстановление expired lease;
+- ограничения VK Worker delivery и constant-time secret comparison;
+- preview-bound confirmation для VK wall post с защитой от replay и конкурентных подтверждений;
+- CI run #1202: 362 tests passed, 33 subtests passed; compile checks passed.
+
+PR #124 в контрольной точке handoff остаётся открытым и не слитым. Не считать его содержимое частью production `main`.
+
+### Схема staging и второй бот
+
+- Подготовлены отдельный staging launcher и отдельный env file.
+- Если выбранный `.env.staging` отсутствует, Worker прекращает запуск; fallback к production `.env` запрещён.
+- Проверяется точный Render test URL, queue mode, отдельный Worker secret/ID, разные Chrome profiles и loopback-only Cian CDP.
+- Отдельный Telegram staging bot подключён к staging Render service.
+- Production launcher, profiles, bot, Render service и database не используются staging-процессом.
+
+### Работа с GitHub Copilot
+
+Copilot использовался как coding assistant в ходе большой серии разработки/проверок проекта. В доступной GitHub-истории PR #124 и commit metadata фиксируют итоговый кодовый scope и CI, но **не дают достоверной построчной атрибуции, какие конкретно файлы/строки создал Copilot, а какие были написаны/изменены вручную**. Поэтому в этой документации корректно зафиксированы проверяемые результаты работ и PR, а не выдуманное авторство отдельных функций. Если позже будет предоставлен конкретный Copilot session/export, его можно добавить как отдельный первичный источник.
+
+## 7. Что означает завершённый этап и что ещё не готово
+
+### Завершено и проверено
+
+- staging PostgreSQL foundation и схема;
+- второй Telegram bot + отдельный staging Render route;
+- локальный Worker с изоляцией конфигурации и browser profiles;
+- реальный E2E Avito → PostgreSQL queue → local Worker → Telegram;
+- два разных job прошли обработку и доставку, очередь затем опустела;
+- PR #124 CI: 362 tests + 33 subtests, compile checks.
+
+### Не завершено
+
+- inline keyboard в новой Telegram delivery path;
+- persistent Telegram drafts/callback state поверх PostgreSQL;
+- одна кнопка сохранения объекта с двумя назначениями;
+- каталог `properties` / `source_listings` / `property_media`;
+- идемпотентная оркестрация двойного сохранения в PostgreSQL и VK «Домики 3.0»;
+- полноценный UI поиска, открытия, редактирования и архивирования объектов;
+- production rollout и миграция на production bot.
+
+## 8. Зафиксированное продуктовое решение: одна кнопка — два назначения
+
+После успешного парсинга бот должен показать привычную карточку объявления с management actions. Основное действие сохранения — одна понятная кнопка (рабочее название **«➕ Добавить объект»** или **«Сохранить объект»**).
+
+Одно нажатие запускает оба назначения:
+1. Создать или связать карточку объекта и сохранить source listing в общей PostgreSQL базе недвижимости.
+2. Передать объявление в существующий VK database workflow «Домики 3.0» с сохранением его текущих правил форматирования, редактирования, фото и защиты от повторной отправки.
+
+Это единая пользовательская команда, а не выбор между двумя хранилищами. VK wall-post workflow остаётся отдельным сценарием и не запускается автоматически от этой кнопки.
+
+### Надёжность двух назначений
+
+PostgreSQL и VK API не участвуют в общей ACID-транзакции. Поэтому нельзя обещать атомарный rollback двух внешне независимых операций. Реализация должна:
+- создать единый action/request ID и зафиксировать намерение пользователя в PostgreSQL;
+- вести независимые статусы назначения: PostgreSQL save и VK «Домики 3.0» delivery;
+- сделать каждое назначение идемпотентным по action ID и стабильному source URL/listing key;
+- при частичном успехе повторять только неуспешную/безопасно повторяемую часть;
+- при неизвестном результате VK send не отправлять повторно вслепую; переводить действие в состояние проверки;
+- отвечать пользователю точным итогом: оба успешно, только одно успешно, или результат требует сверки;
+- записывать пользователя, время, action ID и исходы в audit log;
+- не создавать каталогный объект автоматически при одном лишь парсинге — только после нажатия кнопки.
+
+Нельзя переиспользовать `listing_drafts` или `processed_listings` как каталог недвижимости: это черновики редактора и история обработок соответственно.
+
+## 9. Следующий этап разработки
+
+1. Сверить текущие функции `vk_database.py`, `vk_workflow.py`, Telegram webhook callback routing и `team_worker_api.py` на точной ветке/HEAD.
+2. Спроектировать PostgreSQL draft/action state и миграцию для каталога объектов; сначала определить минимальную модель `properties`, `source_listings`, `property_media`.
+3. Реализовать единый Telegram result card и callback handler с авторизацией, ownership, idempotency, expiry и audit.
+4. Реализовать action orchestration для двух назначений: PostgreSQL catalog + VK «Домики 3.0».
+5. Сохранить независимую кнопку/сценарий подготовки VK wall post.
+6. Добавить тесты на callback security, duplicate callbacks, повторные клики, partial success, unknown VK outcome, retry и duplicate source listing.
+7. Проверить на staging с безопасным тестовым объектом; реальные VK side effects выполнять только в специально согласованном E2E. Production не менять.
+
+## 10. Жёсткие границы безопасности
+
+- Production Render `vk-to-telegram-1`, production bot, webhook, DB и Worker не трогать.
+- Не менять production clone и его локальные незакоммиченные файлы.
+- Не запускать `start_worker.bat`, `start_cian_chrome.bat`, `stop_worker.bat` из production clone.
+- Не выводить/запрашивать токены, пароли, `.env`, `.env.staging`, DATABASE_URL.
+- Не использовать force-push, reset, clean, destructive cleanup.
+- Не включать VK wall-post публикацию в staging.
+- Не считать отсутствие прямой SQL-проверки подтверждением конкретных значений строк в Aiven.
+- Все новые изменения вести отдельной feature branch/PR, CI и staging-only проверка до обсуждения production rollout.
