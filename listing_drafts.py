@@ -79,6 +79,8 @@ def create_or_update_listing_draft(
                     DO UPDATE SET
                         payload = listing_drafts.payload || EXCLUDED.payload,
                         updated_at = NOW()
+                    WHERE listing_drafts.user_id = EXCLUDED.user_id
+                      AND listing_drafts.platform = EXCLUDED.platform
                     RETURNING id
                     """,
                     (draft_id, owner_id, normalized_job_id, normalized_platform, encoded),
