@@ -298,11 +298,11 @@ PostgreSQL и VK API не участвуют в общей ACID-транзакц
 - раннее Youla acknowledgement до парсинга;
 - unit-тесты acknowledgement;
 - persistent listing-draft repository с owner binding и idempotent upsert per job;
-- migration 002 для уникальной связи draft ↔ job;
+- migration 003 для уникальной связи draft ↔ job;
 - CI compile coverage для нового модуля.
 
 Не выполнено и не должно считаться проверенным:
-- применение migration 002 к staging Aiven;
+- применение migration 003 к staging Aiven;
 - интеграция worker delivery: media group → одно control message;
 - callback handler для трёх действий на общей persistent draft;
 - перенос редактора и VK wall preview/confirmation на persistent draft;
@@ -329,7 +329,7 @@ CI: 384 passed, 33 subtests passed; compile passed.
 - legacy VK wall и VK DB редакторы пока in-memory compatibility adapters;
 - перенос этих workflow на тот же PostgreSQL draft/editor;
 - интеграционные тесты на реальном staging Telegram webhook + PostgreSQL;
-- применение migration 002 перед staging rollout;
+- применение migration 003 перед staging rollout;
 - Cloud.ru media sync;
 - полноценный end-to-end редактор/preview для VK DB, duplicate matching и album attachments.
 
@@ -338,7 +338,7 @@ CI: 384 passed, 33 subtests passed; compile passed.
 
 ## Property catalog implementation checkpoint — 2026-12-01
 
-Добавлена миграция `003_property_catalog.sql` и репозиторий `property_catalog.py`:
+Добавлена миграция `004_property_catalog.sql` и репозиторий `property_catalog.py`:
 - `properties` отделена от `source_listings`;
 - `property_events` хранит историю действий/изменений;
 - `property_media` содержит только metadata/storage keys, не бинарные данные;
