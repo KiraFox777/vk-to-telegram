@@ -38,7 +38,9 @@ for stream in (sys.stdout, sys.stderr):
         reconfigure(encoding="utf-8", errors="backslashreplace")
 
 WORKER_SECRET = os.getenv("LOCAL_SERVER_SECRET", "").strip()
-POLL_SECONDS = max(1, int(os.getenv("AVITO_WORKER_POLL_SECONDS", "10")))
+# Poll quickly while idle so new links do not wait up to ten seconds before the local parser starts.
+# Keep an upper bound even if an old env file sets 10+.
+POLL_SECONDS = max(1, min(3, int(os.getenv("AVITO_WORKER_POLL_SECONDS", "2"))))
 MAX_PHOTOS = 10
 TEAM_QUEUE_MODE = os.getenv("TEAM_BOT_QUEUE_ENABLED", "false").strip().lower() in {"1", "true", "yes", "on"}
 WORKER_INSTANCE_ID = f"{os.getenv('TEAM_BOT_WORKER_ID', 'local-listing-worker').strip() or 'local-listing-worker'}-{uuid4().hex[:12]}"
