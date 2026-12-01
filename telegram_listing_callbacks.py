@@ -1,0 +1,849 @@
+"""Owner-bound Telegram callbacks and persistent editor for listing control cards."""
+from __future__ import annotations
+
+import base64
+import secrets
+from datetime import datetime, timezone
+
+import requests
+
+from property_catalog import create_or_update_property_from_draft, find_duplicate_candidates
+
+from listing_drafts import (
+    EDITABLE_LISTING_FIELDS,
+    claim_listing_callback, claim_listing_draft_action,
+    add_listing_photo_file_id, clear_listing_photo_file_ids,
+    complete_pending_listing_edit, finish_listing_draft_action,
+    get_listing_draft, get_pending_listing_edit,
+    remove_listing_photo_file_id, set_listing_draft_preview_token,
+    set_pending_listing_edit, update_listing_draft,
+)
+from vk_database import send_catalog_listing_to_vk
+from vk_action_policy import vk_actions_enabled
+from vk_workflow import _publish_to_vk, render_vk_post
+
+
+_FIELD_LABELS = {
+    "title": "Заголовок",
+    "phone": "Телефон",
+    "description": "Описание",
+    "price": "Цена",
+    "address": "Адрес",
+    "district": "Район",
+    "rooms": "Комнаты",
+    "area": "Площадь",
+    "floor": "Этаж",
+    "total_floors": "Этажность",
+    "deposit": "Залог",
+    "prepayment": "Предоплата",
+    "utilities": "Коммунальные услуги",
+}
+
+
+def _telegram_api(token: str, method: str) -> str:
+    return f"https://api.telegram.org/bot{token}/{method}"
+
+
+def _answer_callback(token: str, callback_id: str, text: str = "") -> None:
+    try:
+        requests.post(
+            _telegram_api(token, "answerCallbackQuery"),
+            json={"callback_query_id": callback_id, "text": text[:180]},
+            timeout=15,
+        )
+    except requests.RequestException:
+        pass
+
+
+def _edit_control_message(token: str, control: dict, text: str, keyboard: list) -> None:
+    response = requests.post(
+        _telegram_api(token, "editMessageText"),
+        json={
+            "chat_id": control["chat_id"],
+            "message_id": control["message_id"],
+            "text": text[:4000],
+            "reply_markup": {"inline_keyboard": keyboard},
+        },
+        timeout=30,
+    )
+    response.raise_for_status()
+    body = response.json()
+    if not isinstance(body, dict) or body.get("ok") is not True:
+        raise RuntimeError("Telegram did not accept the control-card update")
+
+
+def _main_keyboard(draft_id: str) -> list:
+    return [
+        [{"text": "📤 Опубликовать", "callback_data": f"listing|publish|{draft_id}"}],
+        [
+            {"text": "✏️ Редактировать", "callback_data": f"listing|edit|{draft_id}"},
+            {"text": "➕ Добавить объект", "callback_data": f"listing|add|{draft_id}"},
+        ],
+    ]
+
+
+def _main_keyboard(draft_id: str) -> list:
+    return [
+        [{"text": "📤 Опубликовать", "callback_data": f"listing|publish|{draft_id}"}],
+        [
+            {"text": "✏️ Редактировать", "callback_data": f"listing|edit|{draft_id}"},
+            {"text": "➕ Добавить объект", "callback_data": f"listing|add|{draft_id}"},
+        ],
+    ]
+
+
+def _editor_keyboard(draft_id: str) -> list:
+    keys = list(_FIELD_LABELS.items())
+    keyboard = []
+    for index in range(0, len(keys), 2):
+        keyboard.append([
+            {
+                "text": _FIELD_LABELS[key],
+                "callback_data": f"listing|field|{draft_id}|{key}",
+            }
+            for key, _label in keys[index:index + 2]
+        ])
+    keyboard.extend([
+        [
+            {"text": "📷 Добавить фото", "callback_data": f"listing|photos_add|{draft_id}"},
+            {"text": "➖ Удалить фото", "callback_data": f"listing|photos_remove|{draft_id}"},
+        ],
+        [{"text": "🗑 Очистить все фото", "callback_data": f"listing|photos_clear_confirm|{draft_id}"}],
+        [{"text": "⬅️ Назад", "callback_data": f"listing|back|{draft_id}"}],
+    ])
+    return keyboard
+
+
+def _editor_text(payload: dict) -> str:
+    lines = ["Редактирование объявления. Выберите поле:"]
+    for key, label in _FIELD_LABELS.items():
+        value = str(payload.get(key) or payload.get("owner_phone" if key == "phone" else key) or "").strip()
+        lines.append(f"{label}: {value or '—'}")
+    photo_count = int(payload.get("photos_count") or len(payload.get("telegram_photo_file_ids") or []))
+    lines.append(f"Фотографии: {photo_count}")
+    return "\n".join(lines)
+
+
+def _download_photos(token: str, file_ids: list[str]) -> list[str]:
+    photos = []
+    for file_id in file_ids[:10]:
+        response = requests.get(
+            _telegram_api(token, "getFile"),
+            params={"file_id": file_id},
+            timeout=20,
+        )
+        response.raise_for_status()
+        payload = response.json()
+        file_path = (payload.get("result") or {}).get("file_path")
+        if not payload.get("ok") or not isinstance(file_path, str) or not file_path:
+            raise RuntimeError("Telegram did not return a photo file path")
+        image_response = requests.get(
+            f"https://api.telegram.org/file/bot{token}/{file_path}",
+            timeout=(10, 60),
+        )
+        image_response.raise_for_status()
+        content_type = image_response.headers.get("Content-Type", "").split(";")[0].lower()
+        if not content_type.startswith("image/"):
+            raise RuntimeError("Telegram photo download returned a non-image file")
+        if not image_response.content or len(image_response.content) > 20 * 1024 * 1024:
+            raise RuntimeError("Telegram photo file is empty or exceeds the supported size")
+        photos.append(base64.b64encode(image_response.content).decode("ascii"))
+    return photos
+
+
+
+
+
+def _show_duplicate_candidate(token: str, control: dict, draft_id: str, candidate: dict) -> None:
+    address = candidate.get("address") or "Адрес не указан"
+    rooms = candidate.get("rooms") or "—"
+    area = candidate.get("area") or "—"
+    floor = candidate.get("floor") or "—"
+    total_floors = candidate.get("total_floors") or "—"
+    price = candidate.get("price") or "—"
+    phone = candidate.get("phone") or "—"
+    source = candidate.get("platform") or "неизвестно"
+    last_seen = candidate.get("last_seen_at") or "дата неизвестна"
+    photos = int(candidate.get("photo_count") or 0)
+    title = candidate.get("title") or "Существующий объект"
+    source_url = candidate.get("source_url") or ""
+    text = (
+        "В базе найден похожий объект. Сравните перед добавлением.\n\n"
+        f"{title}\nАдрес: {address}\nЦена: {price}\nТелефон: {phone}\n"
+        f"Комнаты: {rooms}; площадь: {area}; этаж: {floor}/{total_floors}\n"
+        f"Фото в хранилище: {photos}\nИсточник: {source}\n"
+        f"Последнее обновление: {last_seen}"
+    )
+    if source_url:
+        text += f"\nСсылка: {source_url}"
+    keyboard = [
+        [{
+            "text": "🔄 Обновить существующий",
+            "callback_data": f"listing|du|{draft_id}|{str(candidate['property_id']).replace('-', '')[:12]}",
+        }],
+        [{
+            "text": "Это не тот объект",
+            "callback_data": f"listing|dr|{draft_id}|{str(candidate['property_id']).replace('-', '')[:12]}",
+        }],
+        [{
+            "text": "Создать новый объект",
+            "callback_data": f"listing|duplicate_new|{draft_id}",
+        }],
+        [{"text": "⬅️ Назад", "callback_data": f"listing|back|{draft_id}"}],
+    ]
+    _edit_control_message(token, control, text, keyboard)
+
+
+def _prepare_property_catalog_add(
+    *, token: str, chat_id: str, draft_id: str, actor: dict,
+    payload: dict, result: dict, target_property_id: str | None = None,
+):
+    try:
+        catalog = create_or_update_property_from_draft(
+            user_id=actor["id"], draft=result,
+            target_property_id=target_property_id,
+        )
+        update_listing_draft(
+            draft_id,
+            user_id=actor["id"],
+            changes={
+                "property_id": catalog["property_id"],
+                "source_listing_id": catalog["source_listing_id"],
+                "catalog_status": "saved",
+                "duplicate_candidate": None,
+            },
+        )
+    except Exception:
+        requests.post(
+            _telegram_api(token, "sendMessage"),
+            json={
+                "chat_id": chat_id,
+                "text": "Не удалось сохранить объект в PostgreSQL. "
+                        "Отправку в VK не запускал; черновик остался доступен.",
+            },
+            timeout=20,
+        )
+        return None
+
+    result["property_id"] = catalog["property_id"]
+    result["property_source_listing_id"] = catalog["source_listing_id"]
+    result["catalog_user_id"] = actor["id"]
+    result["url"] = result.get("url") or result.get("source_url")
+    result["photos_count"] = int(payload.get("photos_count") or len(result.get("photos") or []))
+    result["status"] = "editing"
+    try:
+        vk_result = send_catalog_listing_to_vk(result)
+    except Exception as exc:
+        vk_result = {
+            "status": "unknown",
+            "text": "Не удалось достоверно определить результат VK. "
+                    "Повторную отправку не запускай.",
+            "vk_error": type(exc).__name__,
+        }
+    update_listing_draft(
+        draft_id, user_id=actor["id"],
+        changes={"vk_status": vk_result.get("status", "unknown")},
+    )
+    status_text = {
+        "sent": "VK: объявление отправлено в «Домики 3.0».",
+        "blocked": "VK: отправка заблокирована настройкой безопасности или защитой от дублей.",
+        "error": "VK: API отклонил отправку. PostgreSQL объект сохранён.",
+        "unknown": "VK: результат неизвестен. Повтор запрещён до ручной проверки.",
+        "sending": "VK: отправка отмечена как выполняющаяся.",
+        "pending": "VK: отправка пока не подтверждена.",
+        "editing": "VK: отправка не выполнена.",
+    }.get(vk_result.get("status"), "VK: статус не определён.")
+    text = (
+        "Объект сохранён в PostgreSQL.\n"
+        f"{status_text}\n\n"
+        f"{vk_result.get('text') or ''}"
+    ).strip()
+    _edit_control_message(token, payload.get("telegram_control") or {}, text, _main_keyboard(draft_id))
+    return vk_result
+
+
+
+
+
+def _load_draft_photos(payload: dict, token: str):
+    photo_file_ids = payload.get("telegram_photo_file_ids") or []
+    expected_photos = int(payload.get("photos_count") or 0)
+    if expected_photos and len(photo_file_ids) != expected_photos:
+        return None, "Не все фотографии доступны для восстановления."
+    if not photo_file_ids:
+        return [], None
+    try:
+        return _download_photos(token, photo_file_ids), None
+    except Exception:
+        return None, "Не удалось восстановить фотографии из Telegram."
+
+
+def _restore_draft_photos(payload: dict, result: dict, token: str, chat_id: str) -> bool:
+    photos, error = _load_draft_photos(payload, token)
+    if error:
+        requests.post(
+            _telegram_api(token, "sendMessage"),
+            json={"chat_id": chat_id, "text": error + " Действие остановлено."},
+            timeout=20,
+        )
+        return False
+    result["photos"] = photos
+    result["photos_count"] = len(photos)
+    return True
+
+
+def _duplicate_result_payload(payload: dict) -> dict:
+    result = dict(payload)
+    for key in (
+        "telegram_control", "telegram_media_message_ids", "telegram_photo_file_ids",
+        "processed_callback_ids", "processed_actions", "pending_edit",
+        "duplicate_candidate", "duplicate_candidate_ids",
+        "rejected_duplicate_property_ids", "property_id", "source_listing_id",
+        "catalog_status",
+    ):
+        result.pop(key, None)
+    return result
+
+
+
+
+
+def _publish_preview(
+    token: str, callback_id: str, control: dict, draft_id: str,
+    actor: dict, payload: dict, result: dict,
+) -> bool:
+    preview_token = secrets.token_hex(8)
+    if not set_listing_draft_preview_token(
+        draft_id, user_id=actor["id"], token=preview_token,
+    ):
+        _answer_callback(token, callback_id, "Черновик уже обработан или истёк")
+        return False
+    preview = dict(result)
+    preview["street"] = preview.get("street") or preview.get("address") or ""
+    preview["extra"] = preview.get("extra") or preview.get("description") or ""
+    for key in (
+        "district", "rooms", "price", "area", "floor", "total_floors",
+        "deposit", "prepayment", "utilities", "owner_phone", "phone", "extra",
+    ):
+        if preview.get(key) is None:
+            preview[key] = ""
+    photo_count = int(payload.get("photos_count") or 0)
+    preview_text = (
+        "Предпросмотр публикации в VK. Пост не опубликован.\n\n"
+        + render_vk_post(preview)
+        + f"\n\nФотографий к публикации: {photo_count}"
+    )
+    keyboard = [
+        [{
+            "text": "Подтвердить публикацию",
+            "callback_data": f"listing|pc|{draft_id}|{preview_token}",
+        }],
+        [{"text": "✏️ Редактировать", "callback_data": f"listing|edit|{draft_id}"}],
+        [{"text": "⬅️ Назад", "callback_data": f"listing|back|{draft_id}"}],
+    ]
+    _edit_control_message(token, control, preview_text, keyboard)
+    return True
+
+
+def _confirm_persistent_publish(
+    token: str, callback_id: str, draft_id: str, actor: dict,
+    preview_token: str, payload: dict,
+) -> bool:
+    claimed = claim_listing_draft_action(
+        draft_id, user_id=actor["id"], action="publish", token=preview_token,
+    )
+    if claimed is None:
+        _answer_callback(token, callback_id, "Предпросмотр устарел или уже использован")
+        return False
+    control = claimed.get("telegram_control") or {}
+    if not vk_actions_enabled():
+        finish_listing_draft_action(
+            draft_id, user_id=actor["id"], status="draft",
+            changes={
+                "publish_status": "blocked",
+                "publish_error": "VK writes are disabled by runtime policy",
+            },
+        )
+        _edit_control_message(
+            token, control,
+            "Публикация в VK отключена настройкой безопасности. Пост не отправлялся.",
+            _main_keyboard(draft_id),
+        )
+        return True
+
+    photos, photo_error = _load_draft_photos(claimed, token)
+    if photo_error:
+        finish_listing_draft_action(
+            draft_id, user_id=actor["id"], status="draft",
+            changes={"publish_status": "error", "publish_error": photo_error},
+        )
+        _edit_control_message(
+            token, control, photo_error + " Исправьте фотографии и создайте новый предпросмотр.",
+            _main_keyboard(draft_id),
+        )
+        return True
+
+    publish_draft = dict(claimed)
+    publish_draft["photos"] = photos
+    publish_draft["street"] = publish_draft.get("street") or publish_draft.get("address") or ""
+    publish_draft["extra"] = publish_draft.get("extra") or publish_draft.get("description") or ""
+    try:
+        result = _publish_to_vk(publish_draft)
+    except requests.RequestException as exc:
+        finish_listing_draft_action(
+            draft_id, user_id=actor["id"], status="unknown",
+            changes={
+                "publish_status": "unknown",
+                "publish_error": type(exc).__name__,
+            },
+        )
+        _edit_control_message(
+            token, control,
+            "Не удалось подтвердить результат запроса к VK. Пост мог успеть опубликоваться. "
+            "Повтор заблокирован — сначала проверьте стену сообщества вручную.",
+            [],
+        )
+        return True
+    except Exception as exc:
+        finish_listing_draft_action(
+            draft_id, user_id=actor["id"], status="unknown",
+            changes={
+                "publish_status": "unknown",
+                "publish_error": type(exc).__name__,
+            },
+        )
+        _edit_control_message(
+            token, control,
+            "Не удалось достоверно определить результат публикации VK. "
+            "Повтор заблокирован; проверьте стену сообщества вручную.",
+            [],
+        )
+        return True
+
+    if not isinstance(result, tuple) or len(result) not in {2, 5}:
+        finish_listing_draft_action(
+            draft_id, user_id=actor["id"], status="unknown",
+            changes={"publish_status": "unknown", "publish_error": "Unexpected VK response"},
+        )
+        _edit_control_message(
+            token, control,
+            "VK вернул неожиданный ответ. Повтор заблокирован до ручной проверки.",
+            [],
+        )
+        return True
+
+    if len(result) == 2:
+        post_url, error = result
+        if error:
+            finish_listing_draft_action(
+                draft_id, user_id=actor["id"], status="draft",
+                changes={"publish_status": "error", "publish_error": str(error)[:1000]},
+            )
+            _edit_control_message(
+                token, control,
+                f"VK не опубликовал пост.\n{str(error)[:1000]}\n\n"
+                "Исправьте проблему и создайте новый предпросмотр.",
+                _main_keyboard(draft_id),
+            )
+            return True
+        finish_listing_draft_action(
+            draft_id, user_id=actor["id"], status="unknown",
+            changes={"publish_status": "unknown", "publish_error": "Empty VK result"},
+        )
+        _edit_control_message(token, control, "Результат VK неизвестен. Повтор заблокирован.", [])
+        return True
+
+    post_url, _unused, post_id, uploaded, failed = result
+    saved = finish_listing_draft_action(
+        draft_id, user_id=actor["id"], status="published",
+        changes={
+            "publish_status": "sent",
+            "published_post_url": post_url,
+            "published_post_id": str(post_id),
+            "published_photo_count": int(uploaded),
+            "failed_photo_count": int(failed),
+            "published_at": datetime.now(timezone.utc).isoformat(),
+        },
+    )
+    if not saved:
+        _edit_control_message(
+            token, control,
+            "VK сообщил об успешной публикации, но результат не удалось сохранить в PostgreSQL. "
+            "Проверьте стену сообщества; повторную публикацию не запускайте.",
+            [],
+        )
+        return True
+    message = f"Пост опубликован в VK:\n{post_url}"
+    if photos:
+        message += f"\n\nЗагружено фото: {uploaded} из {len(photos)}; ошибок: {failed}."
+    _edit_control_message(token, control, message, [])
+    return True
+
+
+def handle_listing_callback(callback_query: dict, actor: dict, token: str):
+    data = callback_query.get("data")
+    if not isinstance(data, str) or not data.startswith("listing|"):
+        return None
+
+    parts = data.split("|")
+    if len(parts) not in {3, 4}:
+        return None
+    _, action, draft_id = parts[:3]
+    field = parts[3] if len(parts) == 4 else None
+    if action in {"du", "dr"}:
+        if not field or len(field) != 12 or not all(char in "0123456789abcdef" for char in field.lower()):
+            return None
+        action = "duplicate_update" if action == "du" else "duplicate_reject"
+    elif action == "pc":
+        if not field or len(field) != 16 or not all(char in "0123456789abcdef" for char in field.lower()):
+            return None
+        action = "publish_confirm"
+    if action == "field" and field not in EDITABLE_LISTING_FIELDS:
+        return None
+    if action == "photo_remove":
+        try:
+            photo_index = int(field)
+        except (TypeError, ValueError):
+            return None
+        if photo_index < 0:
+            return None
+    elif action in {"duplicate_update", "duplicate_reject"}:
+        if not field:
+            return None
+        photo_index = None
+    else:
+        photo_index = None
+
+    callback_id = str(callback_query.get("id") or "")
+    message = callback_query.get("message") or {}
+    chat = message.get("chat") or {}
+    chat_id = str(chat.get("id") or "")
+    message_id = str(message.get("message_id") or "")
+    if not callback_id or not chat_id or not message_id or not actor or not actor.get("id"):
+        return None
+
+    try:
+        existing = get_listing_draft(draft_id, user_id=actor["id"])
+    except Exception:
+        _answer_callback(token, callback_id, "Не удалось проверить черновик")
+        return None
+    if existing is None:
+        _answer_callback(token, callback_id, "Черновик не найден")
+        return None
+    payload = existing.get("payload") or {}
+    control = payload.get("telegram_control") or {}
+    if (
+        str(control.get("chat_id") or "") != chat_id
+        or str(control.get("message_id") or "") != message_id
+    ):
+        _answer_callback(token, callback_id, "Эта кнопка не принадлежит данному сообщению")
+        return None
+
+    try:
+        claimed = claim_listing_callback(
+            draft_id,
+            user_id=actor["id"],
+            callback_id=callback_id,
+            action=action,
+        )
+    except Exception:
+        _answer_callback(token, callback_id, "Не удалось проверить черновик")
+        return None
+    if claimed is None:
+        _answer_callback(token, callback_id, "Черновик не найден или срок действия истёк")
+        return None
+    if claimed.get("duplicate"):
+        _answer_callback(token, callback_id, "Это действие уже принято")
+        return None
+    if claimed.get("status") != "draft":
+        _answer_callback(token, callback_id, "Этот черновик уже обработан или находится в работе")
+        return None
+
+    payload = claimed["payload"]
+    _answer_callback(token, callback_id, "Принято")
+
+    if action == "edit":
+        _edit_control_message(token, control, _editor_text(payload), _editor_keyboard(draft_id))
+        return True
+
+    if action == "field":
+        set_pending_listing_edit(
+            draft_id, user_id=actor["id"], field=field, chat_id=chat_id,
+        )
+        prompt = (
+            f"Введите новое значение поля «{_FIELD_LABELS[field]}».\n"
+            "Отправьте одним сообщением. Для возврата нажмите кнопку ниже."
+        )
+        _edit_control_message(
+            token, control, prompt,
+            [[{"text": "⬅️ Назад", "callback_data": f"listing|back|{draft_id}"}]],
+        )
+        return True
+
+    if action == "photos_add":
+        set_pending_listing_edit(
+            draft_id, user_id=actor["id"], field="photos_add", chat_id=chat_id,
+        )
+        _edit_control_message(
+            token, control,
+            "Отправляйте фотографии сюда отдельными сообщениями или альбомом. "
+            "Порядок сохранится. Максимум — 10 фото.",
+            [[
+                {"text": "Готово", "callback_data": f"listing|photos_done|{draft_id}"},
+                {"text": "⬅️ Назад", "callback_data": f"listing|back|{draft_id}"},
+            ]],
+        )
+        return True
+
+    if action == "photos_done":
+        update_listing_draft(draft_id, user_id=actor["id"], changes={"pending_edit": None})
+        refreshed = get_listing_draft(draft_id, user_id=actor["id"]) or {}
+        _edit_control_message(
+            token, control, _editor_text(refreshed.get("payload") or {}),
+            _editor_keyboard(draft_id),
+        )
+        return True
+
+    if action == "photos_remove":
+        photo_ids = payload.get("telegram_photo_file_ids") or []
+        if not photo_ids:
+            _edit_control_message(
+                token, control, "В черновике нет доступных фотографий для удаления.",
+                _editor_keyboard(draft_id),
+            )
+            return True
+        keyboard = [
+            [{"text": f"Удалить фото {index + 1}", "callback_data": f"listing|photo_remove|{draft_id}|{index}"}]
+            for index in range(len(photo_ids))
+        ]
+        keyboard.append([{"text": "⬅️ Назад", "callback_data": f"listing|back|{draft_id}"}])
+        _edit_control_message(
+            token, control, f"В черновике {len(photo_ids)} фото. Выберите, какое удалить:",
+            keyboard,
+        )
+        return True
+
+    if action == "photo_remove":
+        removed = remove_listing_photo_file_id(
+            draft_id, user_id=actor["id"], index=photo_index,
+        )
+        if removed is None:
+            _answer_callback(token, callback_id, "Фото уже отсутствует")
+            return None
+        _edit_control_message(
+            token, control, _editor_text(removed["payload"]),
+            _editor_keyboard(draft_id),
+        )
+        return True
+
+    if action == "photos_clear_confirm":
+        _edit_control_message(
+            token, control, "Удалить все фотографии из черновика? Это действие нельзя отменить.",
+            [[
+                {"text": "Да, очистить все фото", "callback_data": f"listing|photos_clear|{draft_id}"},
+                {"text": "Отмена", "callback_data": f"listing|photos_clear_cancel|{draft_id}"},
+            ]],
+        )
+        return True
+
+    if action == "photos_clear":
+        clear_listing_photo_file_ids(draft_id, user_id=actor["id"])
+        refreshed = get_listing_draft(draft_id, user_id=actor["id"]) or {}
+        _edit_control_message(
+            token, control, _editor_text(refreshed.get("payload") or {}),
+            _editor_keyboard(draft_id),
+        )
+        return True
+
+    if action == "photos_clear_cancel":
+        _edit_control_message(
+            token, control, _editor_text(payload), _editor_keyboard(draft_id),
+        )
+        return True
+
+    if action == "back":
+        update_listing_draft(draft_id, user_id=actor["id"], changes={"pending_edit": None})
+        _edit_control_message(
+            token, control, "Объявление обработано. Выберите действие:",
+            _main_keyboard(draft_id),
+        )
+        return True
+
+    result = _duplicate_result_payload(payload)
+
+    if action == "publish":
+        return _publish_preview(
+            token, callback_id, control, draft_id, actor, payload, result,
+        )
+
+    if action == "publish_confirm":
+        return _confirm_persistent_publish(
+            token, callback_id, draft_id, actor, str(field), payload,
+        )
+    if action == "add":
+        rejected = payload.get("rejected_duplicate_property_ids") or []
+        try:
+            candidates = find_duplicate_candidates(
+                draft=result, excluded_property_ids=rejected,
+            )
+        except Exception:
+            requests.post(
+                _telegram_api(token, "sendMessage"),
+                json={
+                    "chat_id": chat_id,
+                    "text": "Не удалось проверить возможные дубли в PostgreSQL. "
+                            "Новый объект не создавал.",
+                },
+                timeout=20,
+            )
+            return None
+        if candidates:
+            candidate = dict(candidates[0])
+            candidate["last_seen_at"] = str(candidate.get("last_seen_at") or "")
+            update_listing_draft(
+                draft_id, user_id=actor["id"],
+                changes={"duplicate_candidate": candidate},
+            )
+            _show_duplicate_candidate(token, control, draft_id, candidate)
+            return True
+        if not _restore_draft_photos(payload, result, token, chat_id):
+            return None
+        return _prepare_property_catalog_add(
+            token=token, chat_id=chat_id, draft_id=draft_id,
+            actor=actor, payload=payload, result=result,
+        )
+
+    if action in {"duplicate_update", "duplicate_new"}:
+        candidate = payload.get("duplicate_candidate") or {}
+        target_id = None
+        if action == "duplicate_update":
+            target_id = candidate.get("property_id")
+            if not target_id or str(target_id).replace("-", "")[:12] != str(field).lower():
+                _answer_callback(token, callback_id, "Кандидат уже изменился")
+                return None
+        if not _restore_draft_photos(payload, result, token, chat_id):
+            return None
+        return _prepare_property_catalog_add(
+            token=token, chat_id=chat_id, draft_id=draft_id,
+            actor=actor, payload=payload, result=result,
+            target_property_id=target_id,
+        )
+
+    if action == "duplicate_reject":
+        candidate = payload.get("duplicate_candidate") or {}
+        candidate_id = candidate.get("property_id")
+        if not candidate_id or str(candidate_id).replace("-", "")[:12] != str(field).lower():
+            _answer_callback(token, callback_id, "Кандидат уже изменился")
+            return None
+        rejected = list(payload.get("rejected_duplicate_property_ids") or [])
+        if candidate_id not in rejected:
+            rejected.append(candidate_id)
+        update_listing_draft(
+            draft_id, user_id=actor["id"],
+            changes={
+                "rejected_duplicate_property_ids": rejected,
+                "duplicate_candidate": None,
+            },
+        )
+        try:
+            candidates = find_duplicate_candidates(
+                draft=result, excluded_property_ids=rejected,
+            )
+        except Exception:
+            requests.post(
+                _telegram_api(token, "sendMessage"),
+                json={
+                    "chat_id": chat_id,
+                    "text": "Кандидат отклонён, но следующий поиск не удался. "
+                            "Новый объект не создавал.",
+                },
+                timeout=20,
+            )
+            return None
+        if candidates:
+            next_candidate = dict(candidates[0])
+            next_candidate["last_seen_at"] = str(next_candidate.get("last_seen_at") or "")
+            update_listing_draft(
+                draft_id, user_id=actor["id"],
+                changes={"duplicate_candidate": next_candidate},
+            )
+            _show_duplicate_candidate(token, control, draft_id, next_candidate)
+            return True
+        if not _restore_draft_photos(payload, result, token, chat_id):
+            return None
+        return _prepare_property_catalog_add(
+            token=token, chat_id=chat_id, draft_id=draft_id,
+            actor=actor, payload=payload, result=result,
+        )
+    return None
+
+
+def handle_pending_listing_message(message: dict, actor: dict, token: str) -> bool:
+    """Consume the next private text message for the owner's active field edit."""
+    chat = message.get("chat") or {}
+    chat_id = str(chat.get("id") or "")
+    text_value = str(message.get("text") or "").strip()
+    if not chat_id or not actor or not actor.get("id"):
+        return False
+    try:
+        pending = get_pending_listing_edit(user_id=actor["id"], chat_id=chat_id)
+    except Exception:
+        return False
+    if pending is None:
+        return False
+    payload = pending.get("payload") or {}
+    control = payload.get("telegram_control") or {}
+    if payload.get("pending_edit") == "photos_add":
+        photo_sizes = message.get("photo") or []
+        if not photo_sizes:
+            requests.post(
+                _telegram_api(token, "sendMessage"),
+                json={"chat_id": chat_id, "text": "Отправьте фотографию или нажмите «Готово»."},
+                timeout=20,
+            )
+            return True
+        largest = photo_sizes[-1] if isinstance(photo_sizes, list) else {}
+        file_id = largest.get("file_id") if isinstance(largest, dict) else None
+        if not file_id:
+            return True
+        added = add_listing_photo_file_id(
+            pending["id"], user_id=actor["id"], chat_id=chat_id, file_id=file_id,
+        )
+        if not added:
+            return True
+        if added.get("limit_reached"):
+            note = "Достигнут лимит в 10 фотографий. Нажмите «Готово»."
+        elif added.get("duplicate"):
+            note = f"Это фото уже добавлено. Сейчас фотографий: {added['count']}."
+        else:
+            note = f"Фото добавлено. Сейчас фотографий: {added['count']} из 10."
+        _edit_control_message(
+            token, control, note,
+            [[
+                {"text": "Готово", "callback_data": f"listing|photos_done|{pending['id']}"},
+                {"text": "⬅️ Назад", "callback_data": f"listing|back|{pending['id']}"},
+            ]],
+        )
+        return True
+    if not text_value:
+        return False
+    try:
+        updated = complete_pending_listing_edit(
+            pending["id"], user_id=actor["id"], chat_id=chat_id,
+            value=text_value,
+        )
+    except ValueError as exc:
+        requests.post(
+            _telegram_api(token, "sendMessage"),
+            json={"chat_id": chat_id, "text": str(exc)},
+            timeout=20,
+        )
+        return True
+    if updated is None:
+        return False
+    payload = updated["payload"]
+    control = payload.get("telegram_control") or {}
+    _edit_control_message(
+        token, control, _editor_text(payload), _editor_keyboard(updated["id"]),
+    )
+    return True

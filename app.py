@@ -25,7 +25,8 @@ from team_ingress import (
     team_auth_enabled, authorize_telegram_update, authorize_vk_update,
     telegram_webhook_secret_configured, verify_telegram_webhook_secret,
 )
-from team_worker_api import team_worker_api, queue_enabled, enqueue_for_user
+from team_worker_api import team_worker_api, queue_enabled, enqueue_for_user, send_listing_control_card
+from telegram_listing_callbacks import handle_listing_callback, handle_pending_listing_message
 from team_vk_adapter import (
     send_message as send_vk_message, callback_button as vk_callback_button,
     build_keyboard as build_vk_keyboard, answer_message_event as answer_vk_message_event,
@@ -346,6 +347,25 @@ def _telegram_post_state(endpoint, **kwargs):
             type(error).__name__,
         )
         return None, response
+
+
+def _send_youla_acceptance_ack(chat_id):
+    """Tell the user Youla was accepted before starting its server-side parse."""
+    state, response = _telegram_post_state(
+        f"https://api.telegram.org/bot{TG_BOT_TOKEN}/sendMessage",
+        json={
+            "chat_id": chat_id,
+            "text": "Ссылку Youla принял. Готовлю объявление…",
+        },
+        timeout=20,
+    )
+    if state is True:
+        app.logger.info("YOULA_ACCEPTANCE_ACK_SENT")
+    elif state is False:
+        app.logger.warning("YOULA_ACCEPTANCE_ACK_REJECTED")
+    else:
+        app.logger.warning("YOULA_ACCEPTANCE_ACK_OUTCOME_UNKNOWN")
+    return state
 
 
 def resolve_url(url):
@@ -1141,6 +1161,19 @@ def telegram_webhook():
             return jsonify({"ok": False, "error": "authorization_unavailable"}), 503
 
     callback_query = data.get("callback_query")
+    if (
+        callback_query
+        and isinstance(callback_query.get("data"), str)
+        and callback_query["data"].startswith("listing|")
+    ):
+        if not team_auth_enabled() or not team_user:
+            return jsonify({"ok": True})
+        try:
+            handle_listing_callback(callback_query, team_user, TG_BOT_TOKEN or "")
+        except Exception:
+            app.logger.exception("Telegram unified listing callback failed")
+        return jsonify({"ok": True})
+
     if callback_query and is_vkdb_callback(callback_query):
         handle_vkdb_callback(callback_query, TG_BOT_TOKEN)
         return jsonify({"ok": True})
@@ -1164,6 +1197,14 @@ def telegram_webhook():
             "text",
             ""
         ).strip()
+
+        if team_auth_enabled() and team_user:
+            try:
+                if handle_pending_listing_message(message, team_user, TG_BOT_TOKEN or ""):
+                    return jsonify({"ok": True})
+            except Exception:
+                app.logger.exception("Telegram persistent listing edit failed")
+                return jsonify({"ok": True})
 
         if team_auth_enabled() and is_team_command(text):
             command_result = execute_team_command(team_user, text)
@@ -1256,14 +1297,26 @@ def telegram_webhook():
                         app.logger.info("Duplicate Telegram Youla event ignored: %s", event_key)
                         return jsonify({"ok": True})
 
-                previous = None
-                if team_auth_enabled():
-                    try:
-                        previous = get_previous_success(resolved_url)
-                    except Exception:
-                        app.logger.exception("Could not read previous Telegram Youla history")
                 delivery_attempted = False
                 try:
+                    # Validate ownership before the receipt message is sent.
+                    if event_claimed and not ensure_incoming_event_claim("telegram", event_key):
+                        app.logger.warning(
+                            "Telegram Youla event claim lost before acknowledgement: %s", event_key
+                        )
+                        finish_incoming_event("telegram", event_key, "unknown")
+                        return jsonify({"ok": True})
+
+                    # Unlike Avito/Cian, Youla is parsed synchronously on Render.
+                    # Confirm receipt before parsing without claiming delivery is complete.
+                    _send_youla_acceptance_ack(chat_id)
+
+                    previous = None
+                    if team_auth_enabled():
+                        try:
+                            previous = get_previous_success(resolved_url)
+                        except Exception:
+                            app.logger.exception("Could not read previous Telegram Youla history")
 
                     # -------------------------------------------------
                     # Парсим Youla
@@ -1313,6 +1366,7 @@ def telegram_webhook():
                         app.logger.warning(
                             "Telegram Youla event claim lost before delivery: %s", event_key
                         )
+                        finish_incoming_event("telegram", event_key, "unknown")
                         return jsonify({"ok": True})
                     if event_claimed and not begin_incoming_event_sending(
                         "telegram", event_key
@@ -1417,38 +1471,32 @@ def telegram_webhook():
                     if delivery_state is True:
                         try:
                             require_telegram_claim()
-                            prepare_response = send_prepare_message(
-                                TG_BOT_TOKEN, chat_id, youla_data
-                            )
-                            if not prepare_response.ok:
-                                app.logger.error(
-                                    "YOULA VK PREPARE FAILED: HTTP %s; response=%s",
-                                    prepare_response.status_code,
-                                    prepare_response.text[:500],
+                            if team_auth_enabled() and team_user:
+                                send_listing_control_card(
+                                    {
+                                        "id": None,
+                                        "user_id": team_user["id"],
+                                        "source_url": resolved_url,
+                                        "destination_platform": "telegram",
+                                        "destination_peer_id": chat_id,
+                                    },
+                                    {**youla_data, "source_url": resolved_url},
+                                    response,
                                 )
+                            else:
+                                # Compatibility path for deployments not yet
+                                # using team auth; the queue-enabled staging
+                                # path always uses the persistent unified card.
+                                send_prepare_message(TG_BOT_TOKEN, chat_id, youla_data)
+                                send_database_prepare_message(TG_BOT_TOKEN, chat_id, youla_data)
                         except _IncomingEventClaimLost:
                             raise
                         except Exception:
-                            # Listing delivery is already confirmed. A failed
-                            # VK preparation notice must not suppress the
-                            # independent database preparation action.
-                            app.logger.exception("YOULA VK PREPARE ERROR")
-
-                        try:
-                            require_telegram_claim()
-                            database_response = send_database_prepare_message(
-                                TG_BOT_TOKEN, chat_id, youla_data
-                            )
-                            if not database_response.ok:
-                                app.logger.error(
-                                    "YOULA DATABASE PREPARE FAILED: HTTP %s; response=%s",
-                                    database_response.status_code,
-                                    database_response.text[:500],
-                                )
-                        except _IncomingEventClaimLost:
+                            # The source listing has already been delivered.
+                            # The outer handler quarantines this event as
+                            # unknown; it must never resend the album blindly.
+                            app.logger.exception("YOULA unified control-card delivery failed")
                             raise
-                        except Exception:
-                            app.logger.exception("YOULA DATABASE PREPARE ERROR")
 
                         if event_claimed and not finish_incoming_event("telegram", event_key, "done"):
                             return jsonify({"ok": True})

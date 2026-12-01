@@ -1,0 +1,513 @@
+import pytest
+import requests
+
+import telegram_listing_callbacks as callbacks
+
+
+def _callback(action="publish", chat_id=123, message_id=456):
+    return {
+        "id": "callback-1",
+        "data": f"listing|{action}|12345678-1234-5678-1234-567812345678",
+        "message": {
+            "message_id": message_id,
+            "chat": {"id": chat_id, "type": "private"},
+        },
+    }
+
+
+def test_listing_callback_rejects_wrong_control_message_before_claim(monkeypatch):
+    claimed = []
+    monkeypatch.setattr(
+        callbacks, "get_listing_draft",
+        lambda *a, **k: {"payload": {"telegram_control": {"chat_id": "123", "message_id": "999"}}},
+    )
+    monkeypatch.setattr(
+        callbacks, "claim_listing_callback",
+        lambda *a, **k: claimed.append((a, k)),
+    )
+    monkeypatch.setattr(callbacks, "_answer_callback", lambda *a, **k: None)
+
+    callbacks.handle_listing_callback(_callback(), {"id": 7}, "token")
+
+    assert claimed == []
+
+
+def test_listing_publish_callback_shows_persistent_preview_on_same_card(monkeypatch):
+    tokens = []
+    edits = []
+    payload = {
+        "title": "Дом",
+        "address": "Москва, улица Тестовая, 1",
+        "telegram_control": {"chat_id": "123", "message_id": "456"},
+        "photos_count": 0,
+    }
+    monkeypatch.setattr(
+        callbacks, "get_listing_draft",
+        lambda draft_id, **kwargs: {"payload": payload, "user_id": kwargs["user_id"]},
+    )
+    monkeypatch.setattr(
+        callbacks, "claim_listing_callback",
+        lambda draft_id, **kwargs: {"duplicate": False, "payload": payload, "status": "draft"},
+    )
+    monkeypatch.setattr(callbacks, "_answer_callback", lambda *a, **k: None)
+    monkeypatch.setattr(
+        callbacks, "set_listing_draft_preview_token",
+        lambda draft_id, **kwargs: tokens.append(kwargs["token"]) or True,
+    )
+    monkeypatch.setattr(callbacks, "render_vk_post", lambda draft: "VK PREVIEW TEXT")
+    monkeypatch.setattr(callbacks, "_edit_control_message", lambda *a: edits.append(a))
+
+    result = callbacks.handle_listing_callback(_callback(), {"id": 7}, "bot-token")
+
+    assert result is True
+    assert len(tokens[0]) == 16
+    assert edits[0][1] == {"chat_id": "123", "message_id": "456"}
+    assert "VK PREVIEW TEXT" in edits[0][2]
+    assert len(edits[0][3][0][0]["callback_data"].encode("utf-8")) <= 64
+
+
+def test_listing_add_callback_routes_to_database_confirmation_workflow(monkeypatch):
+    payload = {
+        "title": "Дом",
+        "telegram_control": {"chat_id": "123", "message_id": "456"},
+    }
+    calls = []
+    catalog_calls = []
+    draft_updates = []
+    monkeypatch.setattr(callbacks, "get_listing_draft", lambda *a, **k: {"payload": payload})
+    monkeypatch.setattr(callbacks, "claim_listing_callback", lambda *a, **k: {
+        "duplicate": False, "payload": payload, "status": "draft",
+    })
+    monkeypatch.setattr(callbacks, "_answer_callback", lambda *a, **k: None)
+    monkeypatch.setattr(
+        callbacks, "create_or_update_property_from_draft",
+        lambda **kwargs: catalog_calls.append(kwargs) or {
+            "property_id": "property-1", "source_listing_id": "source-1",
+        },
+    )
+    monkeypatch.setattr(
+        callbacks, "update_listing_draft",
+        lambda *a, **k: draft_updates.append((a, k)) or True,
+    )
+    monkeypatch.setattr(
+        callbacks, "send_catalog_listing_to_vk",
+        lambda result: calls.append(result) or {"status": "sent", "text": "VK ok"},
+    )
+    monkeypatch.setattr(callbacks, "_edit_control_message", lambda *a: None)
+
+    assert callbacks.handle_listing_callback(
+        _callback(action="add"), {"id": 7}, "bot-token"
+    ) == {"status": "sent", "text": "VK ok"}
+    assert catalog_calls[0]["user_id"] == 7
+    assert catalog_calls[0]["draft"]["title"] == "Дом"
+    assert draft_updates[0][1]["changes"]["property_id"] == "property-1"
+    assert calls[0]["property_source_listing_id"] == "source-1"
+    assert calls[0]["catalog_user_id"] == 7
+
+
+def test_listing_callback_duplicate_does_not_repeat_external_action(monkeypatch):
+    payload = {"telegram_control": {"chat_id": "123", "message_id": "456"}}
+    sent = []
+    monkeypatch.setattr(callbacks, "get_listing_draft", lambda *a, **k: {"payload": payload})
+    monkeypatch.setattr(callbacks, "claim_listing_callback", lambda *a, **k: {"duplicate": True})
+    monkeypatch.setattr(callbacks, "_answer_callback", lambda *a, **k: None)
+    monkeypatch.setattr(callbacks, "set_listing_draft_preview_token", lambda *a, **k: sent.append(a))
+
+    callbacks.handle_listing_callback(_callback(), {"id": 7}, "bot-token")
+
+    assert sent == []
+
+
+
+def test_listing_edit_opens_persistent_field_editor_in_same_control_message(monkeypatch):
+    payload = {
+        "title": "Дом",
+        "telegram_control": {"chat_id": "123", "message_id": "456"},
+    }
+    calls = []
+    monkeypatch.setattr(callbacks, "get_listing_draft", lambda *a, **k: {"payload": payload})
+    monkeypatch.setattr(callbacks, "claim_listing_callback", lambda *a, **k: {
+        "duplicate": False, "payload": payload, "status": "draft",
+    })
+    monkeypatch.setattr(callbacks, "_answer_callback", lambda *a, **k: None)
+    monkeypatch.setattr(callbacks, "_edit_control_message", lambda *a: calls.append(a))
+
+    assert callbacks.handle_listing_callback(
+        _callback(action="edit"), {"id": 7}, "bot-token"
+    ) is True
+    assert calls[0][1] == {"chat_id": "123", "message_id": "456"}
+    assert "Редактирование объявления" in calls[0][2]
+    assert calls[0][3][-1][0]["callback_data"].startswith("listing|back|")
+
+
+def test_listing_field_callback_sets_persistent_pending_edit(monkeypatch):
+    payload = {"telegram_control": {"chat_id": "123", "message_id": "456"}}
+    pending = []
+    calls = []
+    monkeypatch.setattr(callbacks, "get_listing_draft", lambda *a, **k: {"payload": payload})
+    monkeypatch.setattr(callbacks, "claim_listing_callback", lambda *a, **k: {
+        "duplicate": False, "payload": payload, "status": "draft",
+    })
+    monkeypatch.setattr(callbacks, "set_pending_listing_edit", lambda *a, **k: pending.append((a, k)) or True)
+    monkeypatch.setattr(callbacks, "_answer_callback", lambda *a, **k: None)
+    monkeypatch.setattr(callbacks, "_edit_control_message", lambda *a: calls.append(a))
+
+    callback = _callback(action="field")
+    callback["data"] += "|phone"
+    callbacks.handle_listing_callback(callback, {"id": 7}, "bot-token")
+
+    assert pending[0][1] == {"user_id": 7, "field": "phone", "chat_id": "123"}
+    assert "Введите новое значение" in calls[0][2]
+
+
+def test_pending_listing_message_updates_owned_field_and_restores_card(monkeypatch):
+    import telegram_listing_callbacks as module
+
+    pending = {"id": "12345678-1234-5678-1234-567812345678"}
+    updated = {
+        "id": pending["id"],
+        "payload": {
+            "phone": "+79990000000",
+            "telegram_control": {"chat_id": "123", "message_id": "456"},
+        },
+    }
+    calls = []
+    monkeypatch.setattr(module, "get_pending_listing_edit", lambda **kwargs: pending)
+    monkeypatch.setattr(module, "complete_pending_listing_edit", lambda *a, **k: updated)
+    monkeypatch.setattr(module, "_edit_control_message", lambda *a: calls.append(a))
+
+    handled = module.handle_pending_listing_message(
+        {"chat": {"id": 123}, "text": "+79990000000"},
+        {"id": 7},
+        "bot-token",
+    )
+
+    assert handled is True
+    assert calls[0][1] == {"chat_id": "123", "message_id": "456"}
+    assert calls[0][3] == module._editor_keyboard(pending["id"])
+
+
+
+def test_photo_edit_accepts_native_telegram_photo_messages(monkeypatch):
+    import telegram_listing_callbacks as module
+
+    pending = {
+        "id": "12345678-1234-5678-1234-567812345678",
+        "payload": {
+            "pending_edit": "photos_add",
+            "telegram_control": {"chat_id": "123", "message_id": "456"},
+        },
+    }
+    added = []
+    calls = []
+    monkeypatch.setattr(module, "get_pending_listing_edit", lambda **kwargs: pending)
+    monkeypatch.setattr(
+        module, "add_listing_photo_file_id",
+        lambda *a, **k: added.append((a, k)) or {"duplicate": False, "count": 3},
+    )
+    monkeypatch.setattr(module, "_edit_control_message", lambda *a: calls.append(a))
+
+    handled = module.handle_pending_listing_message(
+        {"chat": {"id": 123}, "photo": [
+            {"file_id": "small"},
+            {"file_id": "largest"},
+        ]},
+        {"id": 7},
+        "bot-token",
+    )
+
+    assert handled is True
+    assert added[0][1]["file_id"] == "largest"
+    assert calls[0][1] == {"chat_id": "123", "message_id": "456"}
+    assert "3 из 10" in calls[0][2]
+
+
+def test_photo_remove_callback_updates_editor_without_creating_legacy_draft(monkeypatch):
+    payload = {
+        "telegram_control": {"chat_id": "123", "message_id": "456"},
+        "telegram_photo_file_ids": ["one", "two"],
+    }
+    removed = []
+    calls = []
+    monkeypatch.setattr(callbacks, "get_listing_draft", lambda *a, **k: {"payload": payload})
+    monkeypatch.setattr(callbacks, "claim_listing_callback", lambda *a, **k: {
+        "duplicate": False, "payload": payload, "status": "draft",
+    })
+    monkeypatch.setattr(
+        callbacks, "remove_listing_photo_file_id",
+        lambda *a, **k: removed.append((a, k)) or {"payload": {"photos_count": 1}},
+    )
+    monkeypatch.setattr(callbacks, "_answer_callback", lambda *a, **k: None)
+    monkeypatch.setattr(callbacks, "_edit_control_message", lambda *a: calls.append(a))
+
+    callback = _callback(action="photo_remove")
+    callback["data"] += "|1"
+    callbacks.handle_listing_callback(callback, {"id": 7}, "bot-token")
+
+    assert removed[0][1]["index"] == 1
+    assert "Фотографии: 1" in calls[0][2]
+
+
+def test_clear_photos_requires_separate_confirmation_callback(monkeypatch):
+    payload = {"telegram_control": {"chat_id": "123", "message_id": "456"}}
+    calls = []
+    monkeypatch.setattr(callbacks, "get_listing_draft", lambda *a, **k: {"payload": payload})
+    monkeypatch.setattr(callbacks, "claim_listing_callback", lambda *a, **k: {
+        "duplicate": False, "payload": payload, "status": "draft",
+    })
+    monkeypatch.setattr(callbacks, "_answer_callback", lambda *a, **k: None)
+    monkeypatch.setattr(callbacks, "_edit_control_message", lambda *a: calls.append(a))
+    monkeypatch.setattr(
+        callbacks, "clear_listing_photo_file_ids",
+        lambda *a, **k: pytest.fail("photos must not clear before confirmation"),
+    )
+
+    callbacks.handle_listing_callback(
+        _callback(action="photos_clear_confirm"), {"id": 7}, "bot-token"
+    )
+
+    assert "Удалить все фотографии" in calls[0][2]
+    assert calls[0][3][0][0]["callback_data"].startswith("listing|photos_clear|")
+
+
+
+def test_add_action_shows_duplicate_candidate_before_creating_property(monkeypatch):
+    payload = {
+        "address": "Москва, улица Тестовая, 1",
+        "rooms": "2",
+        "area": "50",
+        "source_url": "https://www.cian.ru/rent/flat/42",
+        "telegram_control": {"chat_id": "123", "message_id": "456"},
+    }
+    candidate = {
+        "property_id": "11111111-1111-4111-8111-111111111111",
+        "address": "Москва, улица Тестовая, 1",
+        "rooms": "2", "area": "50", "price": "120000",
+        "phone": "+79990000000", "platform": "avito",
+        "source_url": "https://www.avito.ru/item/123",
+        "last_seen_at": "2026-11-30", "photo_count": 4,
+    }
+    shown = []
+    updates = []
+    monkeypatch.setattr(callbacks, "get_listing_draft", lambda *a, **k: {"payload": payload})
+    monkeypatch.setattr(callbacks, "claim_listing_callback", lambda *a, **k: {
+        "duplicate": False, "payload": payload, "status": "draft",
+    })
+    monkeypatch.setattr(callbacks, "_answer_callback", lambda *a, **k: None)
+    monkeypatch.setattr(callbacks, "find_duplicate_candidates", lambda **kwargs: [candidate])
+    monkeypatch.setattr(
+        callbacks, "update_listing_draft",
+        lambda *a, **k: updates.append((a, k)) or True,
+    )
+    monkeypatch.setattr(callbacks, "_show_duplicate_candidate", lambda *a: shown.append(a))
+    monkeypatch.setattr(
+        callbacks, "create_or_update_property_from_draft",
+        lambda **kwargs: pytest.fail("must not create a new property before duplicate choice"),
+    )
+
+    result = callbacks.handle_listing_callback(_callback(action="add"), {"id": 7}, "bot-token")
+
+    assert result is True
+    assert updates[0][1]["changes"]["duplicate_candidate"]["property_id"] == candidate["property_id"]
+    assert shown[0][3]["property_id"] == candidate["property_id"]
+
+
+def test_duplicate_reject_immediately_continues_and_creates_new_when_no_candidates(monkeypatch):
+    candidate_id = "11111111-1111-4111-8111-111111111111"
+    payload = {
+        "address": "Москва, улица Тестовая, 1",
+        "rooms": "2", "area": "50",
+        "source_url": "https://www.cian.ru/rent/flat/42",
+        "duplicate_candidate": {"property_id": candidate_id},
+        "telegram_control": {"chat_id": "123", "message_id": "456"},
+    }
+    updates = []
+    catalog_calls = []
+    db_prompts = []
+    monkeypatch.setattr(callbacks, "get_listing_draft", lambda *a, **k: {"payload": payload})
+    monkeypatch.setattr(callbacks, "claim_listing_callback", lambda *a, **k: {
+        "duplicate": False, "payload": payload, "status": "draft",
+    })
+    monkeypatch.setattr(callbacks, "_answer_callback", lambda *a, **k: None)
+    monkeypatch.setattr(callbacks, "find_duplicate_candidates", lambda **kwargs: [])
+    monkeypatch.setattr(
+        callbacks, "update_listing_draft",
+        lambda *a, **k: updates.append((a, k)) or True,
+    )
+    monkeypatch.setattr(
+        callbacks, "create_or_update_property_from_draft",
+        lambda **kwargs: catalog_calls.append(kwargs) or {
+            "property_id": "22222222-2222-4222-8222-222222222222",
+            "source_listing_id": "33333333-3333-4333-8333-333333333333",
+        },
+    )
+    monkeypatch.setattr(
+        callbacks, "send_catalog_listing_to_vk",
+        lambda result: db_prompts.append(result) or {"status": "sent", "text": "sent"},
+    )
+    monkeypatch.setattr(callbacks, "_edit_control_message", lambda *a: None)
+
+    callback = _callback(action="dr")
+    callback["data"] += f"|{candidate_id.replace('-', '')[:12]}"
+    result = callbacks.handle_listing_callback(callback, {"id": 7}, "bot-token")
+
+    assert result == {"status": "sent", "text": "sent"}
+    assert updates[0][1]["changes"]["rejected_duplicate_property_ids"] == [candidate_id]
+    assert catalog_calls[0]["target_property_id"] is None
+    assert db_prompts
+
+
+def test_duplicate_update_links_new_source_to_selected_existing_property(monkeypatch):
+    candidate_id = "11111111-1111-4111-8111-111111111111"
+    payload = {
+        "address": "Москва, улица Тестовая, 1",
+        "rooms": "2", "area": "50",
+        "source_url": "https://www.cian.ru/rent/flat/42",
+        "duplicate_candidate": {"property_id": candidate_id},
+        "telegram_control": {"chat_id": "123", "message_id": "456"},
+    }
+    calls = []
+    monkeypatch.setattr(callbacks, "get_listing_draft", lambda *a, **k: {"payload": payload})
+    monkeypatch.setattr(callbacks, "claim_listing_callback", lambda *a, **k: {
+        "duplicate": False, "payload": payload, "status": "draft",
+    })
+    monkeypatch.setattr(callbacks, "_answer_callback", lambda *a, **k: None)
+    monkeypatch.setattr(
+        callbacks, "create_or_update_property_from_draft",
+        lambda **kwargs: calls.append(kwargs) or {
+            "property_id": candidate_id,
+            "source_listing_id": "33333333-3333-4333-8333-333333333333",
+        },
+    )
+    monkeypatch.setattr(callbacks, "update_listing_draft", lambda *a, **k: True)
+    monkeypatch.setattr(callbacks, "send_catalog_listing_to_vk", lambda result: {"status": "sent", "text": "sent"})
+    monkeypatch.setattr(callbacks, "_edit_control_message", lambda *a: None)
+
+    callback = _callback(action="du")
+    callback["data"] += f"|{candidate_id.replace('-', '')[:12]}"
+    assert callbacks.handle_listing_callback(callback, {"id": 7}, "bot-token") == {"status": "sent", "text": "sent"}
+    assert calls[0]["target_property_id"] == candidate_id
+
+
+
+def test_duplicate_resolution_callback_data_stays_within_telegram_limit(monkeypatch):
+    candidate = {
+        "property_id": "11111111-1111-4111-8111-111111111111",
+        "address": "Москва, улица Тестовая, 1",
+    }
+    calls = []
+    monkeypatch.setattr(callbacks, "_edit_control_message", lambda *a: calls.append(a))
+    callbacks._show_duplicate_candidate(
+        "bot-token",
+        {"chat_id": "123", "message_id": "456"},
+        "12345678-1234-5678-1234-567812345678",
+        candidate,
+    )
+    buttons = [button for row in calls[0][3] for button in row]
+    assert all(len(button["callback_data"].encode("utf-8")) <= 64 for button in buttons)
+
+
+
+def test_persistent_publish_confirmation_saves_success_and_edits_same_card(monkeypatch):
+    draft_id = "12345678-1234-5678-1234-567812345678"
+    payload = {
+        "title": "Дом", "address": "Москва, улица Тестовая, 1",
+        "telegram_control": {"chat_id": "123", "message_id": "456"},
+        "photos_count": 0,
+    }
+    finishes = []
+    edits = []
+    monkeypatch.setattr(callbacks, "get_listing_draft", lambda *a, **k: {"payload": payload})
+    monkeypatch.setattr(callbacks, "claim_listing_callback", lambda *a, **k: {
+        "duplicate": False, "payload": payload, "status": "draft",
+    })
+    monkeypatch.setattr(callbacks, "claim_listing_draft_action", lambda *a, **k: payload)
+    monkeypatch.setattr(callbacks, "vk_actions_enabled", lambda: True)
+    monkeypatch.setattr(callbacks, "_load_draft_photos", lambda *a: ([], None))
+    monkeypatch.setattr(
+        callbacks, "_publish_to_vk",
+        lambda draft: ("https://vk.ru/wall-1_2", None, 2, 0, 0),
+    )
+    monkeypatch.setattr(
+        callbacks, "finish_listing_draft_action",
+        lambda *a, **k: finishes.append((a, k)) or True,
+    )
+    monkeypatch.setattr(callbacks, "_answer_callback", lambda *a, **k: None)
+    monkeypatch.setattr(callbacks, "_edit_control_message", lambda *a: edits.append(a))
+
+    callback = _callback(action="pc")
+    callback["data"] += "|deadbeefdeadbeef"
+    result = callbacks.handle_listing_callback(callback, {"id": 7}, "bot-token")
+
+    assert result is True
+    assert finishes[0][1]["status"] == "published"
+    assert finishes[0][1]["changes"]["published_post_id"] == "2"
+    assert "Пост опубликован" in edits[0][2]
+    assert "https://vk.ru/wall-1_2" in edits[0][2]
+
+
+def test_persistent_publish_confirmation_is_blocked_by_runtime_policy(monkeypatch):
+    payload = {
+        "telegram_control": {"chat_id": "123", "message_id": "456"},
+        "photos_count": 0,
+    }
+    finishes = []
+    edits = []
+    monkeypatch.setattr(callbacks, "get_listing_draft", lambda *a, **k: {"payload": payload})
+    monkeypatch.setattr(callbacks, "claim_listing_callback", lambda *a, **k: {
+        "duplicate": False, "payload": payload, "status": "draft",
+    })
+    monkeypatch.setattr(callbacks, "claim_listing_draft_action", lambda *a, **k: payload)
+    monkeypatch.setattr(callbacks, "vk_actions_enabled", lambda: False)
+    monkeypatch.setattr(
+        callbacks, "_publish_to_vk",
+        lambda draft: pytest.fail("VK must not be called when policy is disabled"),
+    )
+    monkeypatch.setattr(
+        callbacks, "finish_listing_draft_action",
+        lambda *a, **k: finishes.append((a, k)) or True,
+    )
+    monkeypatch.setattr(callbacks, "_answer_callback", lambda *a, **k: None)
+    monkeypatch.setattr(callbacks, "_edit_control_message", lambda *a: edits.append(a))
+
+    callback = _callback(action="pc")
+    callback["data"] += "|deadbeefdeadbeef"
+    callbacks.handle_listing_callback(callback, {"id": 7}, "bot-token")
+
+    assert finishes[0][1]["status"] == "draft"
+    assert finishes[0][1]["changes"]["publish_status"] == "blocked"
+    assert "отключена" in edits[0][2]
+
+
+def test_persistent_publish_unknown_result_is_not_retryable(monkeypatch):
+    payload = {
+        "telegram_control": {"chat_id": "123", "message_id": "456"},
+        "photos_count": 0,
+    }
+    finishes = []
+    edits = []
+    monkeypatch.setattr(callbacks, "get_listing_draft", lambda *a, **k: {"payload": payload})
+    monkeypatch.setattr(callbacks, "claim_listing_callback", lambda *a, **k: {
+        "duplicate": False, "payload": payload, "status": "draft",
+    })
+    monkeypatch.setattr(callbacks, "claim_listing_draft_action", lambda *a, **k: payload)
+    monkeypatch.setattr(callbacks, "vk_actions_enabled", lambda: True)
+    monkeypatch.setattr(callbacks, "_load_draft_photos", lambda *a: ([], None))
+    monkeypatch.setattr(
+        callbacks, "_publish_to_vk",
+        lambda draft: (_ for _ in ()).throw(requests.RequestException("timeout")),
+    )
+    monkeypatch.setattr(
+        callbacks, "finish_listing_draft_action",
+        lambda *a, **k: finishes.append((a, k)) or True,
+    )
+    monkeypatch.setattr(callbacks, "_answer_callback", lambda *a, **k: None)
+    monkeypatch.setattr(callbacks, "_edit_control_message", lambda *a: edits.append(a))
+
+    callback = _callback(action="pc")
+    callback["data"] += "|deadbeefdeadbeef"
+    callbacks.handle_listing_callback(callback, {"id": 7}, "bot-token")
+
+    assert finishes[0][1]["status"] == "unknown"
+    assert finishes[0][1]["changes"]["publish_status"] == "unknown"
+    assert "Повтор заблокирован" in edits[0][2]

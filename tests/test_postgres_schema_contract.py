@@ -93,3 +93,69 @@ def test_incoming_event_claim_token_migration_fences_heartbeat_updates():
     assert "add column if not exists claim_token uuid" in migration
     assert "idx_incoming_events_processing_lease" in migration
     assert "where outcome = 'processing'" in migration
+
+
+
+def test_migration_versions_are_unique_and_catalog_migrations_are_ordered():
+    migrations = sorted((ROOT / "migrations").glob("[0-9][0-9][0-9]_*.sql"))
+    versions = [path.name[:3] for path in migrations]
+    assert len(versions) == len(set(versions))
+    assert [path.name for path in migrations] == [
+        "001_initial_team_bot_schema.sql",
+        "002_incoming_event_claim_tokens.sql",
+        "003_listing_draft_job_index.sql",
+        "004_property_catalog.sql",
+    ]
+
+
+def test_property_catalog_schema_keeps_media_as_external_storage_metadata():
+    migration = (
+        ROOT / "migrations" / "004_property_catalog.sql"
+    ).read_text(encoding="utf-8").lower()
+    for table in ("properties", "source_listings", "property_media", "property_events"):
+        assert f"create table if not exists {table}" in migration
+    assert "unique (platform, normalized_url)" in migration
+    assert "normalized_address text" in migration
+    assert "storage_provider text not null" in migration
+    assert "storage_key text not null" in migration
+    assert "checksum_sha256 text not null" in migration
+    assert "base64" not in migration
+    assert "bytea" not in migration
+
+
+
+def test_readonly_staging_audit_covers_property_catalog_and_new_indexes():
+    import ast
+
+    audit_path = ROOT / "scripts" / "check_staging_schema_readonly.py"
+    audit_source = audit_path.read_text(encoding="utf-8")
+    tree = ast.parse(audit_source)
+    constants = {}
+    for node in tree.body:
+        if isinstance(node, ast.Assign) and len(node.targets) == 1:
+            target = node.targets[0]
+            if isinstance(target, ast.Name) and target.id in {
+                "EXPECTED_COLUMNS", "EXPECTED_INDEXES", "EXPECTED_CONSTRAINTS",
+            }:
+                constants[target.id] = ast.literal_eval(node.value)
+
+    assert {"properties", "source_listings", "property_media", "property_events"} <= set(
+        constants["EXPECTED_COLUMNS"]
+    )
+    assert {
+        "uq_listing_drafts_job",
+        "idx_listing_drafts_status_updated",
+        "idx_properties_status_updated",
+        "idx_properties_normalized_address",
+        "idx_source_listings_property",
+        "idx_source_listings_vk_status",
+        "idx_property_media_order",
+        "idx_property_events_property",
+    } <= constants["EXPECTED_INDEXES"]
+    assert {
+        "properties_pkey",
+        "source_listings_pkey",
+        "property_media_pkey",
+        "property_events_pkey",
+        "source_listings_platform_normalized_url_key",
+    } <= constants["EXPECTED_CONSTRAINTS"]

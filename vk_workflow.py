@@ -7,6 +7,8 @@ import secrets
 import threading
 import uuid
 import requests
+
+from vk_action_policy import vk_actions_enabled
 from listing_format import extract_rooms
 
 logger = logging.getLogger(__name__)
@@ -526,6 +528,14 @@ def _publish_to_vk(draft):
 
 
 def _publish_draft(tg_token, chat_id, draft_id, draft):
+    if not vk_actions_enabled():
+        draft["status"] = "editing"
+        return _send_message(
+            tg_token, chat_id,
+            "Публикация в VK сейчас отключена настройкой безопасности. "
+            "Черновик сохранён, публикация не выполнялась.",
+            _editor_keyboard(draft_id),
+        )
     _clear_preview(draft)
     draft["status"] = "publishing"
 

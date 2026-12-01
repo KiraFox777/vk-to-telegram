@@ -288,3 +288,99 @@ PostgreSQL и VK API не участвуют в общей ACID-транзакц
 Проверить только безопасные git metadata локальной staging-копии: status, branch, HEAD и последний commit. После этого синхронизировать её с актуальной feature branch без reset/clean и без перезаписи локальных изменений. Затем провести точечный аудит Telegram delivery/callbacks и начать с единой карточки результата.
 
 Ни один кодовый файл, Render deploy, staging runtime setting, база данных, Worker или production-компонент в рамках этой документальной актуализации не изменялся. Staging Auto Deploy остаётся OFF.
+
+
+## Telegram unified-card implementation checkpoint — 2026-12-01
+
+Рабочая ветка: `feature/telegram-unified-listing-card`.
+
+Выполнено в коде ветки:
+- раннее Youla acknowledgement до парсинга;
+- unit-тесты acknowledgement;
+- persistent listing-draft repository с owner binding и idempotent upsert per job;
+- migration 003 для уникальной связи draft ↔ job;
+- CI compile coverage для нового модуля.
+
+Не выполнено и не должно считаться проверенным:
+- применение migration 003 к staging Aiven;
+- интеграция worker delivery: media group → одно control message;
+- callback handler для трёх действий на общей persistent draft;
+- перенос редактора и VK wall preview/confirmation на persistent draft;
+- E2E Telegram album + control card.
+
+Никаких изменений Render, staging DB или production в этом checkpoint нет.
+
+
+## Telegram unified-card implementation checkpoint — 2026-12-01 (CI green)
+
+Ветка: `feature/telegram-unified-listing-card`.
+
+Реализовано:
+- Telegram album delivery и отдельное управляющее сообщение после подтверждённой доставки;
+- PostgreSQL owner-bound listing drafts, album message IDs, Telegram photo file IDs и control message reference;
+- единая карточка с Publish / Edit / Add object;
+- owner/message-bound callbacks, TTL 7 дней, idempotency и no-resend при неизвестном результате;
+- persistent field editor и native Telegram photo add/remove/clear-confirm;
+- сохранены отдельные confirmation steps старых VK wall и «Домики 3.0» workflows.
+
+CI: 384 passed, 33 subtests passed; compile passed.
+
+Ограничения/следующие задачи:
+- legacy VK wall и VK DB редакторы пока in-memory compatibility adapters;
+- перенос этих workflow на тот же PostgreSQL draft/editor;
+- интеграционные тесты на реальном staging Telegram webhook + PostgreSQL;
+- применение migration 003 перед staging rollout;
+- Cloud.ru media sync;
+- полноценный end-to-end редактор/preview для VK DB, duplicate matching и album attachments.
+
+Не применялись миграции к Aiven, не было Render deploy/изменения конфигурации, production не затрагивался.
+
+
+## Property catalog implementation checkpoint — 2026-12-01
+
+Добавлена миграция `004_property_catalog.sql` и репозиторий `property_catalog.py`:
+- `properties` отделена от `source_listings`;
+- `property_events` хранит историю действий/изменений;
+- `property_media` содержит только metadata/storage keys, не бинарные данные;
+- idempotency по source + normalized URL; разные URL автоматически не объединяются;
+- «Добавить объект» сохраняет PostgreSQL property/source listing перед запуском VK «Домики 3.0» confirmation workflow;
+- PostgreSQL media/VK delivery статусы независимы;
+- VK send status сохраняется до внешнего side effect; sent/sending/unknown блокируют слепой повтор;
+- staging queue mode соблюдает `WORKER_VK_ACTIONS_ENABLED=false`, VK write calls заблокированы.
+
+CI: 417 passed, 33 subtests passed, compile passed.
+
+Не применялись новые миграции 003/004 к staging Aiven, не менялись Render или production. Cloud.ru media sync и локальная копия фотографий ещё не реализованы; `property_media` пока пустая.
+
+
+## Youla shared-card integration — 2026-12-01
+
+Youla остаётся синхронным server-side Render workflow. В team-auth mode после успешной доставки Youla media создаётся persistent listing draft и единая control card. Telegram photo file IDs сохраняются из send response, поэтому используются те же editor/callback/property-catalog paths, что и у Avito/Cian. Legacy non-team-auth path сохранён для совместимости. Unknown result control-card step не приводит к повторной отправке уже доставленного объявления.
+
+CI: 417 passed, 33 subtests passed, compile passed.
+
+
+## Duplicate matching checkpoint — 2026-12-01
+
+Реализован консервативный duplicate review:
+- normalized address + matching rooms + (area within 10% OR exact phone);
+- address alone never merges;
+- user sees old listing details and can explicitly update existing, reject as not same (immediate next candidate), or create new;
+- source URL upsert remains idempotent and non-empty values preserve old data;
+- if target property already has a sent/sending/unknown VK publication, a second VK send is blocked to prevent duplicates. Updating an existing VK message is still a separate pending implementation.
+
+
+
+## Staging migration preflight — 2026-12-01
+
+Before staging rollout:
+- The read-only schema audit now includes migration 003 indexes and all four property-catalog tables/constraints/indexes from migration 004. It loads only the dedicated `.env.staging` and validates the exact approved Aiven staging URL before connecting.
+- Added `scripts/apply_staging_migrations.py`. It loads only `.env.staging`, validates the hard-coded staging host/port/database/SSL target, then calls the existing checksum-protected migration runner. It never prints connection credentials.
+- Local commands after the unified-card PR is merged into `feature/postgres-foundation` and the staging checkout is fast-forwarded:
+  - `.\.venv\Scripts\\python.exe scripts\apply_staging_migrations.py`
+  - `.\.venv\Scripts\\python.exe scripts\check_staging_schema_readonly.py`
+- The migration command applies only pending migrations and refuses any previously applied migration whose checksum changed.
+- Render staging service remains on `feature/postgres-foundation`, Auto Deploy OFF. It has not been deployed with the new code. No staging DB migration has been executed by this work.
+- Production remains untouched.
+
+Next gate: CI green on the latest branch head, merge only into `feature/postgres-foundation`, apply and audit migrations locally against the strictly validated staging Aiven target, then manually deploy the staging Render service and perform Telegram E2E with the local staging Worker/VPN. Do not enable Auto Deploy.

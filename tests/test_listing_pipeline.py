@@ -5,6 +5,12 @@ import pytest
 import app as server
 
 
+@pytest.fixture(autouse=True)
+def _stub_early_youla_ack_for_delivery_tests(monkeypatch):
+    # These tests target listing delivery outcomes, not the receipt notice.
+    monkeypatch.setattr(server, "_send_youla_acceptance_ack", lambda chat_id: True)
+
+
 YOULA_URL = "https://www.youla.ru/moskva/realty/123"
 
 

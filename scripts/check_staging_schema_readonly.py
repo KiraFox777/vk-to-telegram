@@ -72,6 +72,47 @@ EXPECTED_COLUMNS = {
         "version": ("text", "NO"), "checksum": ("text", "NO"),
         "applied_at": ("timestamp with time zone", "NO"),
     },
+    "properties": {
+        "id": ("uuid", "NO"), "property_type": ("text", "YES"),
+        "deal_type": ("text", "YES"), "country": ("text", "YES"),
+        "region": ("text", "YES"), "city": ("text", "YES"),
+        "district": ("text", "YES"), "address": ("text", "YES"),
+        "normalized_address": ("text", "YES"), "rooms": ("text", "YES"),
+        "area": ("text", "YES"), "floor": ("text", "YES"),
+        "total_floors": ("text", "YES"), "attributes": ("jsonb", "NO"),
+        "status": ("text", "NO"), "created_by": ("bigint", "YES"),
+        "created_at": ("timestamp with time zone", "NO"),
+        "updated_at": ("timestamp with time zone", "NO"),
+    },
+    "source_listings": {
+        "id": ("uuid", "NO"), "property_id": ("uuid", "NO"),
+        "platform": ("text", "NO"), "source_url": ("text", "NO"),
+        "normalized_url": ("text", "NO"), "external_id": ("text", "YES"),
+        "title": ("text", "YES"), "description": ("text", "YES"),
+        "price": ("text", "YES"), "currency": ("text", "YES"),
+        "contact_phone": ("text", "YES"), "status": ("text", "NO"),
+        "payload": ("jsonb", "NO"), "media_status": ("text", "NO"),
+        "vk_status": ("text", "NO"), "vk_error": ("text", "YES"),
+        "vk_message_ids": ("jsonb", "NO"),
+        "first_seen_at": ("timestamp with time zone", "NO"),
+        "last_seen_at": ("timestamp with time zone", "NO"),
+        "created_at": ("timestamp with time zone", "NO"),
+        "updated_at": ("timestamp with time zone", "NO"),
+    },
+    "property_media": {
+        "id": ("uuid", "NO"), "property_id": ("uuid", "NO"),
+        "source_listing_id": ("uuid", "YES"), "storage_provider": ("text", "NO"),
+        "storage_key": ("text", "NO"), "mime_type": ("text", "NO"),
+        "size_bytes": ("bigint", "NO"), "checksum_sha256": ("text", "NO"),
+        "sort_order": ("integer", "NO"), "status": ("text", "NO"),
+        "created_at": ("timestamp with time zone", "NO"),
+    },
+    "property_events": {
+        "id": ("bigint", "NO"), "property_id": ("uuid", "NO"),
+        "actor_user_id": ("bigint", "YES"), "action": ("text", "NO"),
+        "changes": ("jsonb", "NO"),
+        "created_at": ("timestamp with time zone", "NO"),
+    },
 }
 
 EXPECTED_CONSTRAINTS = {
@@ -88,6 +129,18 @@ EXPECTED_CONSTRAINTS = {
     "jobs_source_platform_check", "jobs_destination_platform_check",
     "jobs_status_check", "jobs_attempts_check", "incoming_events_platform_check",
     "listing_drafts_platform_check",
+    "properties_pkey", "source_listings_pkey", "property_media_pkey",
+    "property_events_pkey", "properties_created_by_fkey",
+    "source_listings_property_id_fkey", "property_media_property_id_fkey",
+    "property_media_source_listing_id_fkey", "property_events_property_id_fkey",
+    "property_events_actor_user_id_fkey",
+    "source_listings_platform_normalized_url_key",
+    "property_media_storage_provider_storage_key_key",
+    "property_media_property_id_checksum_sha256_key",
+    "properties_status_check", "source_listings_platform_check",
+    "source_listings_status_check", "source_listings_media_status_check",
+    "source_listings_vk_status_check", "property_media_size_bytes_check",
+    "property_media_status_check",
 }
 
 EXPECTED_INDEXES = {
@@ -95,6 +148,10 @@ EXPECTED_INDEXES = {
     "idx_jobs_lease", "idx_jobs_sending_lease", "uq_jobs_external_event",
     "idx_listing_drafts_user", "idx_audit_log_created",
     "idx_incoming_events_processing_lease",
+    "uq_listing_drafts_job", "idx_listing_drafts_status_updated",
+    "idx_properties_status_updated", "idx_properties_normalized_address",
+    "idx_source_listings_property", "idx_source_listings_vk_status",
+    "idx_property_media_order", "idx_property_events_property",
 }
 
 # Required semantic fragments from the migration contract. PostgreSQL may add
@@ -115,6 +172,19 @@ EXPECTED_CONSTRAINT_FRAGMENTS = {
     "processed_listings_first_job_id_fkey": ("first_job_id", "jobs", "id", "set null"),
     "audit_log_actor_user_id_fkey": ("actor_user_id", "users", "id", "set null"),
     "audit_log_target_user_id_fkey": ("target_user_id", "users", "id", "set null"),
+    "properties_status_check": ("status", "'active'", "'archived'", "'removed'"),
+    "source_listings_platform_check": ("platform", "'avito'", "'cian'", "'youla'", "'vk'", "'other'"),
+    "source_listings_status_check": ("status", "'active'", "'expired'", "'removed'", "'unknown'"),
+    "source_listings_media_status_check": ("media_status", "'none'", "'pending_upload'", "'ready'", "'error'"),
+    "source_listings_vk_status_check": ("vk_status", "'pending'", "'sending'", "'sent'", "'error'", "'unknown'", "'blocked'"),
+    "property_media_size_bytes_check": ("size_bytes", "0"),
+    "property_media_status_check": ("status", "'pending'", "'ready'", "'error'"),
+    "properties_created_by_fkey": ("created_by", "users", "id", "set null"),
+    "source_listings_property_id_fkey": ("property_id", "properties", "id", "cascade"),
+    "property_media_property_id_fkey": ("property_id", "properties", "id", "cascade"),
+    "property_media_source_listing_id_fkey": ("source_listing_id", "source_listings", "id", "set null"),
+    "property_events_property_id_fkey": ("property_id", "properties", "id", "cascade"),
+    "property_events_actor_user_id_fkey": ("actor_user_id", "users", "id", "set null"),
 }
 EXPECTED_INDEX_FRAGMENTS = {
     "idx_user_identities_user_id": ("user_identities", "user_id"),
@@ -126,6 +196,14 @@ EXPECTED_INDEX_FRAGMENTS = {
     "idx_listing_drafts_user": ("listing_drafts", "user_id", "updated_at"),
     "idx_audit_log_created": ("audit_log", "created_at"),
     "idx_incoming_events_processing_lease": ("incoming_events", "received_at", "where", "processing"),
+    "uq_listing_drafts_job": ("unique", "listing_drafts", "job_id", "where", "job_id is not null"),
+    "idx_listing_drafts_status_updated": ("listing_drafts", "status", "updated_at"),
+    "idx_properties_status_updated": ("properties", "status", "updated_at"),
+    "idx_properties_normalized_address": ("properties", "normalized_address", "where", "active", "is not null"),
+    "idx_source_listings_property": ("source_listings", "property_id", "last_seen_at"),
+    "idx_source_listings_vk_status": ("source_listings", "vk_status", "updated_at", "where", "pending", "error", "unknown", "blocked"),
+    "idx_property_media_order": ("property_media", "property_id", "sort_order"),
+    "idx_property_events_property": ("property_events", "property_id", "created_at"),
 }
 
 def normalized_definition(value: str) -> str:
@@ -135,7 +213,25 @@ def fail(message: str) -> None:
     print(f"FAIL: {message}")
     raise SystemExit(1)
 
+def load_approved_staging_environment() -> None:
+    """Load only .env.staging and validate the exact staging DB target."""
+    import os
+    from dotenv import load_dotenv
+    from worker_config import resolve_worker_env_file, validate_staging_database_url
+
+    os.environ["WORKER_ENVIRONMENT"] = "staging"
+    os.environ["WORKER_ENV_FILE"] = str(REPOSITORY_ROOT / ".env.staging")
+    env_file = resolve_worker_env_file(project_dir=REPOSITORY_ROOT)
+    if env_file is None:
+        raise RuntimeError("The dedicated staging environment file is required")
+    load_dotenv(dotenv_path=env_file, override=True)
+    os.environ["WORKER_ENVIRONMENT"] = "staging"
+    os.environ["WORKER_ENV_FILE"] = str(env_file)
+    validate_staging_database_url(os.environ.get("DATABASE_URL"))
+
+
 def main() -> int:
+    load_approved_staging_environment()
     migration_files = sorted(database.DEFAULT_MIGRATIONS_DIR.glob("[0-9][0-9][0-9]_*.sql"))
     expected_migrations = {
         path.name: hashlib.sha256(path.read_bytes()).hexdigest()
@@ -236,6 +332,19 @@ def main() -> int:
                     "user_identities_platform_platform_user_id_key": ("u", ["platform", "platform_user_id"], None, None, None),
                     "user_identities_user_id_platform_key": ("u", ["user_id", "platform"], None, None, None),
                     "processed_listings_source_listing_key_key": ("u", ["source", "listing_key"], None, None, None),
+                    "properties_pkey": ("p", ["id"], None, None, None),
+                    "source_listings_pkey": ("p", ["id"], None, None, None),
+                    "property_media_pkey": ("p", ["id"], None, None, None),
+                    "property_events_pkey": ("p", ["id"], None, None, None),
+                    "properties_created_by_fkey": ("f", ["created_by"], "users", ["id"], "n"),
+                    "source_listings_property_id_fkey": ("f", ["property_id"], "properties", ["id"], "c"),
+                    "property_media_property_id_fkey": ("f", ["property_id"], "properties", ["id"], "c"),
+                    "property_media_source_listing_id_fkey": ("f", ["source_listing_id"], "source_listings", ["id"], "n"),
+                    "property_events_property_id_fkey": ("f", ["property_id"], "properties", ["id"], "c"),
+                    "property_events_actor_user_id_fkey": ("f", ["actor_user_id"], "users", ["id"], "n"),
+                    "source_listings_platform_normalized_url_key": ("u", ["platform", "normalized_url"], None, None, None),
+                    "property_media_storage_provider_storage_key_key": ("u", ["storage_provider", "storage_key"], None, None, None),
+                    "property_media_property_id_checksum_sha256_key": ("u", ["property_id", "checksum_sha256"], None, None, None),
                 }
                 key_mismatches = []
                 for row in constraint_rows:

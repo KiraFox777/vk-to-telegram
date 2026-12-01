@@ -252,3 +252,73 @@ PostgreSQL и VK API не образуют общую транзакцию. Дл
 - Не отправлять реальные VK wall posts без явного подтверждения пользователя.
 - Не включать реальные VK side effects в staging E2E без отдельного согласования.
 - Все изменения вести в feature/postgres-foundation или отдельной согласованной feature branch/PR, с CI и staging-only проверками.
+
+
+## Реализация: рабочий срез 2026-12-01
+
+- Создана отдельная ветка `feature/telegram-unified-listing-card` от staging foundation.
+- Исправлен Youla acknowledgement: после дедупликации входящего Telegram event, но до синхронного парсинга отправляется подтверждение приёма. Повторный webhook event отсекается до повторного acknowledgement.
+- Добавлены unit-тесты для успешного acknowledgement и неопределённого результата Telegram API; при неизвестном результате повторная отправка не выполняется.
+- Добавлен модуль `listing_drafts.py` для owner-bound PostgreSQL drafts: upsert по queue job UUID, чтение/обновление только владельцем, сохранение Telegram control-message reference.
+- Добавлена миграция `migrations/003_listing_draft_job_index.sql` с partial unique index по job_id. Миграция намеренно не применяется автоматически.
+- Фото/base64 не записываются в JSONB: в draft сохраняется только количество. Для полноценного восстановления/редактирования фото требуется отдельный media-storage adapter.
+- Добавлены тесты репозитория и py_compile в CI.
+- Это foundation, не готовая единая карточка: worker delivery и callback routing ещё предстоит подключить к persistent draft repository; старые VK editors пока остаются in-memory. До этого момента не включать feature на staging Render.
+
+
+## Unified Telegram card implementation — checkpoint 2026-12-01 (CI green)
+
+В ветке `feature/telegram-unified-listing-card` реализован следующий срез для результатов локальной PostgreSQL queue (Avito/Cian, destination Telegram):
+
+- Worker до внешней отправки создаёт/обновляет owner-bound draft в `listing_drafts`, с idempotency по queue job UUID. Если draft нельзя сохранить, внешняя отправка не начинается.
+- Несколько фото отправляются одним Telegram `sendMediaGroup`; один снимок — через `sendPhoto`; без фото — через `sendMessage`.
+- После подтверждённой доставки отправляется отдельное управляющее сообщение; клавиатура не прикрепляется к альбому.
+- В PostgreSQL сохраняются все Telegram message IDs альбома, Telegram photo file IDs и chat/message ID управляющей карточки.
+- При неизвестном результате отправки альбома или управляющей карточки задача переводится в unknown; автоматический повтор всей отправки не запускается.
+- В карточке три действия в согласованном порядке: `Опубликовать`; `Редактировать` + `Добавить объект`.
+- Callback-ы проверяют owner, точную пару control chat/message, срок черновика (7 дней), callback idempotency и однократность publish/add.
+- Реализован общий persistent editor в том же control message: заголовок, телефон, описание, цена, адрес, район, комнаты, площадь, этаж, этажность, залог, предоплата и коммунальные услуги.
+- Фото можно добавлять нативными Telegram photo messages/альбомами (до 10), удалять по одному и очищать только после отдельного подтверждения. Порядок file IDs сохраняется.
+- Для VK wall publish и VK «Домики 3.0» используются существующие workflows как временные compatibility adapters: publish по-прежнему требует отдельного preview/confirmation; добавление в DB сохраняет существующее подтверждение. Их внутренние draft stores пока in-memory и являются следующим этапом миграции на PostgreSQL.
+- Фото хранятся через Telegram file references в draft, а не бинарными BLOB/base64 в PostgreSQL. Отдельная Cloud.ru sync и перенос legacy VK draft state ещё не реализованы.
+
+CI для checkpoint: 384 tests passed, 33 subtests passed; compile step successful.
+Новая миграция 003 обязательна до staging rollout, но в этой работе не применялась. Render deploy, staging DB и production не изменялись.
+
+
+## Property catalog foundation — checkpoint 2026-12-01
+
+Дополнительно реализован фундамент общей PostgreSQL базы объектов:
+
+- `migrations/004_property_catalog.sql`: отдельные сущности `properties`, `source_listings`, `property_media` и `property_events`. `processed_listings` и `listing_drafts` не переиспользуются как каталог.
+- `property_catalog.py`: идемпотентный upsert по паре source + normalized URL, транзакционная сериализация одинакового URL, непустые значения не затирают существующие, история изменений пишется отдельно.
+- Совпадение разных URL/площадок по адресу автоматически не объединяется. Кросс-платформенный matching остаётся отдельным ручным этапом.
+- Кнопка «Добавить объект» теперь сначала создаёт/обновляет PostgreSQL property + source listing, затем запускает существующий VK «Домики 3.0» confirmation workflow.
+- Для source listing отдельно хранятся media status и VK status/message IDs. Перед VK send статус фиксируется в PostgreSQL; после перезапуска уже sent/sending/unknown не отправляется повторно вслепую.
+- При явном VK API rejection статус становится error; неизвестный/частичный результат — unknown и требует ручной сверки.
+- Общая политика `vk_action_policy.py` блокирует любые VK write calls при queue mode, если `WORKER_VK_ACTIONS_ENABLED` не включён явно. Текущий staging flag false соблюдается; кнопка не обходит защиту.
+- В PostgreSQL пока сохраняется media status `pending_upload`; Cloud.ru sync, локальная копия Worker и заполнение `property_media` — следующий этап.
+
+Новые миграции 003 и 004 не применялись к staging Aiven; никакой Render deploy не выполнялся.
+Последний CI checkpoint: 417 tests passed, 33 subtests passed; compile passed.
+
+
+## Youla unified-card integration — checkpoint 2026-12-01
+
+- Синхронный server-side Youla parser сохранён на Render; локальная очередь Avito/Cian не затрагивается.
+- После подтверждённой отправки Youla media (URL-based Telegram send) создаётся persistent `listing_drafts` запись и отправляется такая же отдельная управляющая карточка, как для локального Worker.
+- Сохраняются Telegram message IDs альбома и photo file IDs из ответа Bot API; callback-и ведут в тот же persistent editor и property catalog.
+- В team-auth/queue режиме старые два независимых prepare messages больше не создаются. Для legacy deployments без team auth оставлен compatibility path.
+- Если control-card delivery после уже отправленного Youla объявления имеет unknown result, входящее событие помечается unknown и album не пересылается повторно.
+- CI: 417 passed, 33 subtests passed; compile passed.
+
+
+## Duplicate candidate review — checkpoint 2026-12-01
+
+- В `properties` сохраняется `normalized_address` с индексом.
+- Кандидаты ищутся только при совпадении нормализованного адреса, номера комнат и дополнительного признака: площадь в пределах 10% либо совпадающий телефон. Один адрес никогда не является достаточным основанием.
+- При добавлении показывается старая карточка: цена, телефон, комнаты, площадь, этаж, фото-count, источник, дата обновления и ссылка.
+- Действия: «Обновить существующий», «Это не тот объект» (без подтверждения, сразу исключает кандидата и показывает следующий), «Создать новый объект».
+- Обновление существующего property выполняется только после явного выбора пользователя; новый source listing привязывается к выбранному property, непустые старые поля не затираются.
+- Одинаковый source URL обновляется идемпотентно; разные URL автоматически не объединяются.
+- Если у property уже есть VK publication, автоматическая повторная отправка блокируется, чтобы не создать дубль. VK edit/update существующего сообщения пока не реализован; статус остаётся независимым и это явно сообщается.

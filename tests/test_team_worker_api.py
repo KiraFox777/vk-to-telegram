@@ -288,3 +288,276 @@ def test_diagnostic_completion_delivers_warning_without_recording_listing_histor
     assert response.get_json() == {"status": "ok"}
     assert delivered == [(job, result)]
     assert completed == [(("job-cian-diagnostic",), {"worker_id": "worker-test"})]
+
+
+
+def test_deliver_sends_one_media_album_then_one_control_card(monkeypatch):
+    import base64
+    import json
+
+    monkeypatch.setenv("TG_BOT_TOKEN", "test-token")
+    draft_calls = []
+    media_refs = []
+    control_refs = []
+    requests_seen = []
+
+    monkeypatch.setattr(
+        api, "create_or_update_listing_draft",
+        lambda **kwargs: draft_calls.append(kwargs) or "12345678-1234-5678-1234-567812345678",
+    )
+    monkeypatch.setattr(
+        api, "set_listing_draft_media_messages",
+        lambda *args, **kwargs: media_refs.append((args, kwargs)) or True,
+    )
+    monkeypatch.setattr(
+        api, "set_listing_draft_telegram_file_ids",
+        lambda *args, **kwargs: media_refs.append((args, kwargs)) or True,
+    )
+    monkeypatch.setattr(
+        api, "set_listing_draft_control_message",
+        lambda *args, **kwargs: control_refs.append((args, kwargs)) or True,
+    )
+
+    class FakeResponse:
+        ok = True
+
+        def __init__(self, body):
+            self.body = body
+
+        def json(self):
+            return self.body
+
+    album_body = {
+        "ok": True,
+        "result": [
+            {"message_id": 101, "photo": [{"file_id": "file-a"}]},
+            {"message_id": 102, "photo": [{"file_id": "file-b"}]},
+        ],
+    }
+    control_body = {
+        "ok": True,
+        "result": {"message_id": 103},
+    }
+
+    def fake_post_state(endpoint, **kwargs):
+        requests_seen.append((endpoint, kwargs))
+        return True, FakeResponse(album_body if len(requests_seen) == 1 else control_body)
+
+    monkeypatch.setattr(api, "_telegram_post_state", fake_post_state)
+
+    job = {
+        "id": "job-album",
+        "user_id": 7,
+        "source_url": "https://www.avito.ru/item/123",
+        "destination_platform": "telegram",
+        "destination_peer_id": "555",
+    }
+    result = {
+        "title": "Дом",
+        "address": "Москва",
+        "photos": [
+            base64.b64encode(b"photo-a").decode("ascii"),
+            base64.b64encode(b"photo-b").decode("ascii"),
+        ],
+    }
+
+    delivered = api._deliver(job, result)
+
+    assert len(requests_seen) == 2
+    album_endpoint, album_kwargs = requests_seen[0]
+    assert album_endpoint.endswith("/sendMediaGroup")
+    media = json.loads(album_kwargs["data"]["media"])
+    assert len(media) == 2
+    assert media[0]["caption"]
+    assert "caption" not in media[1]
+    assert "reply_markup" not in album_kwargs["data"]
+
+    control_endpoint, control_kwargs = requests_seen[1]
+    assert control_endpoint.endswith("/sendMessage")
+    assert control_kwargs["json"]["text"] == "Объявление обработано. Выберите действие:"
+    keyboard = control_kwargs["json"]["reply_markup"]["inline_keyboard"]
+    assert [button["text"] for row in keyboard for button in row] == [
+        "📤 Опубликовать", "✏️ Редактировать", "➕ Добавить объект",
+    ]
+
+    assert draft_calls[0]["payload"]["photos_count"] == 2
+    assert "photos" not in draft_calls[0]["payload"]
+    assert len(media_refs) == 2
+    assert media_refs[0][1]["message_ids"] == [101, 102]
+    assert media_refs[1][1]["file_ids"] == ["file-a", "file-b"]
+    assert control_refs[0][1]["chat_id"] == "555"
+    assert control_refs[0][1]["message_id"] == 103
+    assert delivered["media_message_ids"] == [101, 102]
+    assert delivered["control_message_id"] == 103
+
+
+
+def test_deliver_uses_listing_text_itself_as_control_card_when_no_photos(monkeypatch):
+    monkeypatch.setenv("TG_BOT_TOKEN", "test-token")
+    control_refs = []
+    requests_seen = []
+
+    monkeypatch.setattr(
+        api, "create_or_update_listing_draft",
+        lambda **kwargs: "12345678-1234-5678-1234-567812345678",
+    )
+    monkeypatch.setattr(
+        api, "set_listing_draft_control_message",
+        lambda *args, **kwargs: control_refs.append((args, kwargs)) or True,
+    )
+
+    class FakeResponse:
+        ok = True
+
+        def json(self):
+            return {"ok": True, "result": {"message_id": 201}}
+
+    def fake_post_state(endpoint, **kwargs):
+        requests_seen.append((endpoint, kwargs))
+        return True, FakeResponse()
+
+    monkeypatch.setattr(api, "_telegram_post_state", fake_post_state)
+
+    job = {
+        "id": "job-text",
+        "user_id": 7,
+        "source_url": "https://www.avito.ru/item/456",
+        "destination_platform": "telegram",
+        "destination_peer_id": "555",
+    }
+    result = {"title": "Дом без фотографий", "photos": []}
+
+    delivered = api._deliver(job, result)
+
+    assert len(requests_seen) == 1
+    endpoint, kwargs = requests_seen[0]
+    assert endpoint.endswith("/sendMessage")
+    assert kwargs["json"]["text"].startswith("Дом без фотографий")
+    keyboard = kwargs["json"]["reply_markup"]["inline_keyboard"]
+    assert [button["text"] for row in keyboard for button in row] == [
+        "📤 Опубликовать", "✏️ Редактировать", "➕ Добавить объект",
+    ]
+    assert control_refs[0][1] == {
+        "user_id": 7, "chat_id": "555", "message_id": 201,
+    }
+    assert delivered == {
+        "draft_id": "12345678-1234-5678-1234-567812345678",
+        "media_message_ids": [],
+        "control_message_id": 201,
+    }
+
+
+
+def test_youla_text_listing_reuses_original_message_for_control_keyboard(monkeypatch):
+    monkeypatch.setenv("TG_BOT_TOKEN", "test-token")
+    control_refs = []
+    requests_seen = []
+
+    monkeypatch.setattr(
+        api, "create_or_update_listing_draft",
+        lambda **kwargs: "12345678-1234-5678-1234-567812345678",
+    )
+    monkeypatch.setattr(
+        api, "set_listing_draft_control_message",
+        lambda *args, **kwargs: control_refs.append((args, kwargs)) or True,
+    )
+
+    class FakeResponse:
+        ok = True
+
+        def json(self):
+            return {"ok": True, "result": True}
+
+    def fake_post_state(endpoint, **kwargs):
+        requests_seen.append((endpoint, kwargs))
+        return True, FakeResponse()
+
+    monkeypatch.setattr(api, "_telegram_post_state", fake_post_state)
+
+    class DeliveryResponse:
+        def json(self):
+            return {"ok": True, "result": {"message_id": 301}}
+
+    job = {
+        "user_id": 7,
+        "destination_peer_id": "555",
+        "source_url": "https://youla.ru/item/789",
+    }
+    result = {"title": "Дом", "photos": []}
+
+    delivered = api.send_listing_control_card(job, result, DeliveryResponse())
+
+    assert len(requests_seen) == 1
+    endpoint, kwargs = requests_seen[0]
+    assert endpoint.endswith("/editMessageReplyMarkup")
+    assert kwargs["json"]["chat_id"] == "555"
+    assert kwargs["json"]["message_id"] == 301
+    assert [button["text"] for row in kwargs["json"]["reply_markup"]["inline_keyboard"] for button in row] == [
+        "📤 Опубликовать", "✏️ Редактировать", "➕ Добавить объект",
+    ]
+    assert control_refs[0][1] == {
+        "user_id": 7, "chat_id": "555", "message_id": 301,
+    }
+    assert delivered["control_message_id"] == 301
+
+
+
+def test_rejected_photo_album_fallback_keeps_controls_on_text_card(monkeypatch):
+    import base64
+
+    monkeypatch.setenv("TG_BOT_TOKEN", "test-token")
+    control_refs = []
+    requests_seen = []
+
+    monkeypatch.setattr(
+        api, "create_or_update_listing_draft",
+        lambda **kwargs: "12345678-1234-5678-1234-567812345678",
+    )
+    monkeypatch.setattr(
+        api, "set_listing_draft_control_message",
+        lambda *args, **kwargs: control_refs.append((args, kwargs)) or True,
+    )
+
+    class FakeResponse:
+        def __init__(self, body):
+            self.body = body
+
+        def json(self):
+            return self.body
+
+    def fake_post_state(endpoint, **kwargs):
+        requests_seen.append((endpoint, kwargs))
+        if len(requests_seen) == 1:
+            return False, FakeResponse({"ok": False})
+        return True, FakeResponse({
+            "ok": True, "result": {"message_id": 401},
+        })
+
+    monkeypatch.setattr(api, "_telegram_post_state", fake_post_state)
+    job = {
+        "id": "job-photo-rejected",
+        "user_id": 7,
+        "source_url": "https://www.avito.ru/item/999",
+        "destination_platform": "telegram",
+        "destination_peer_id": "555",
+    }
+    result = {
+        "title": "Дом",
+        "photos": [base64.b64encode(b"photo-a").decode("ascii"), base64.b64encode(b"photo-b").decode("ascii")],
+    }
+
+    delivered = api._deliver(job, result)
+
+    assert len(requests_seen) == 2
+    assert requests_seen[0][0].endswith("/sendMediaGroup")
+    fallback_endpoint, fallback_kwargs = requests_seen[1]
+    assert fallback_endpoint.endswith("/sendMessage")
+    keyboard = fallback_kwargs["json"]["reply_markup"]["inline_keyboard"]
+    assert [button["text"] for row in keyboard for button in row] == [
+        "📤 Опубликовать", "✏️ Редактировать", "➕ Добавить объект",
+    ]
+    assert control_refs[0][1] == {
+        "user_id": 7, "chat_id": "555", "message_id": 401,
+    }
+    assert delivered["media_message_ids"] == []
+    assert delivered["control_message_id"] == 401
