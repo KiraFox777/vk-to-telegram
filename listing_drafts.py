@@ -229,9 +229,12 @@ def set_listing_draft_media_messages(
 
 def claim_listing_callback(
     draft_id: str, *, user_id: int, callback_id: str, action: str,
+    expected_chat_id: str | int | None = None,
+    expected_message_id: str | int | None = None,
+    pending_field: str | None = None,
     connection=None,
 ) -> dict | None:
-    """Atomically claim a callback once, for its owner, while the draft is fresh."""
+    """Atomically validate the control message and claim one callback."""
     owner_id = _positive_id(user_id, "user_id")
     callback = str(callback_id or "").strip()
     normalized_action = str(action or "").strip().lower()
@@ -245,6 +248,12 @@ def claim_listing_callback(
         "duplicate_reject", "duplicate_new",
     }:
         raise ValueError("unsupported listing callback action")
+    if normalized_action == "field" and pending_field not in EDITABLE_LISTING_FIELDS:
+        raise ValueError("field callbacks require a supported pending_field")
+    if normalized_action == "photos_add":
+        pending_field = "photos_add"
+    if pending_field is not None and pending_field not in EDITABLE_LISTING_FIELDS | {"photos_add"}:
+        raise ValueError("unsupported pending field")
     try:
         normalized_id = str(UUID(str(draft_id)))
     except (ValueError, TypeError, AttributeError) as exc:
@@ -267,6 +276,15 @@ def claim_listing_callback(
                 if row is None:
                     return None
                 payload = row[0] if isinstance(row[0], dict) else json.loads(row[0] or "{}")
+                control = payload.get("telegram_control") or {}
+                if (
+                    expected_chat_id is not None
+                    and str(control.get("chat_id") or "") != str(expected_chat_id)
+                ) or (
+                    expected_message_id is not None
+                    and str(control.get("message_id") or "") != str(expected_message_id)
+                ):
+                    return None
                 processed = payload.get("processed_callback_ids") or []
                 processed_actions = payload.get("processed_actions") or []
                 if callback in processed or (
@@ -279,6 +297,10 @@ def claim_listing_callback(
                     processed_actions = (processed_actions + [normalized_action])[-10:]
                 payload["processed_callback_ids"] = processed
                 payload["processed_actions"] = processed_actions
+                if pending_field is not None:
+                    payload["pending_edit"] = pending_field
+                elif normalized_action in {"back", "photos_done"}:
+                    payload.pop("pending_edit", None)
                 cursor.execute(
                     """
                     UPDATE listing_drafts
