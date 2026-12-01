@@ -26,6 +26,10 @@ from listing_drafts import (
 from vk_database import send_catalog_listing_to_vk
 from vk_action_policy import vk_actions_enabled
 from vk_workflow import _publish_to_vk, render_vk_post
+from listing_ui_state import (
+    claim_cached_navigation, refresh_listing_ui_session,
+    update_listing_ui_session, invalidate_listing_ui_session,
+)
 
 
 _telegram_http_local = threading.local()
@@ -742,30 +746,61 @@ def handle_listing_callback(
     if not callback_acknowledged:
         _answer_callback(token, callback_id)
     claim_started = time.perf_counter()
-    try:
-        claimed = claim_listing_callback_for_telegram(
-            draft_id,
-            telegram_user_id=actor["telegram_user_id"],
-            callback_id=callback_id,
-            action=action,
-            expected_chat_id=chat_id,
-            expected_message_id=message_id,
-            pending_field=field if action == "field" else None,
-            connection=connection,
-        )
-    except Exception:
-        _logger.exception("LISTING_CALLBACK_DB_CLAIM_FAILED action=%s", action)
-        _telegram_session().post(
-            _telegram_api(token, "sendMessage"),
-            json={"chat_id": chat_id, "text": "Не удалось проверить черновик. Попробуйте ещё раз."},
-            timeout=10,
-        )
-        return None
-    _logger.info(
-        "LISTING_CALLBACK_DB_CLAIM action=%s duration_ms=%d",
-        action,
-        round((time.perf_counter() - claim_started) * 1000),
+    cached_claim = claim_cached_navigation(
+        draft_id,
+        user_id=0,  # Internal user ID is resolved by the authenticated DB fallback below.
+        telegram_user_id=actor["telegram_user_id"],
+        callback_id=callback_id,
+        action=action,
+        chat_id=chat_id,
+        message_id=message_id,
     )
+    # A cached session carries the internal owner ID. The callback's Telegram
+    # ID and control-message coordinates are checked atomically by Redis.
+    # The cache helper accepts user_id=0 only as a lookup wildcard; ownership
+    # is still matched to the session's Telegram identity and stored owner.
+    if cached_claim.get("status") == "claimed":
+        claimed = cached_claim
+        _logger.info(
+            "LISTING_CALLBACK_REDIS_CLAIM action=%s duration_ms=%d",
+            action, round((time.perf_counter() - claim_started) * 1000),
+        )
+    elif cached_claim.get("status") == "duplicate":
+        _logger.info("LISTING_CALLBACK_REDIS_DUPLICATE action=%s", action)
+        return None
+    else:
+        try:
+            claimed = claim_listing_callback_for_telegram(
+                draft_id,
+                telegram_user_id=actor["telegram_user_id"],
+                callback_id=callback_id,
+                action=action,
+                expected_chat_id=chat_id,
+                expected_message_id=message_id,
+                pending_field=field if action == "field" else None,
+                connection=connection,
+            )
+        except Exception:
+            _logger.exception("LISTING_CALLBACK_DB_CLAIM_FAILED action=%s", action)
+            _telegram_session().post(
+                _telegram_api(token, "sendMessage"),
+                json={"chat_id": chat_id, "text": "Не удалось проверить черновик. Попробуйте ещё раз."},
+                timeout=10,
+            )
+            return None
+        _logger.info(
+            "LISTING_CALLBACK_DB_CLAIM action=%s cache_status=%s duration_ms=%d",
+            action, cached_claim.get("status"),
+            round((time.perf_counter() - claim_started) * 1000),
+        )
+        if claimed and claimed.get("status") == "draft":
+            refresh_listing_ui_session(
+                draft_id, user_id=claimed["actor"]["id"],
+                telegram_user_id=actor["telegram_user_id"],
+                chat_id=chat_id, control_message_id=message_id,
+                payload=claimed["payload"], role=claimed["actor"].get("role"),
+                display_name=claimed["actor"].get("display_name"),
+            )
     if claimed is None:
         return None
     if claimed.get("duplicate"):
