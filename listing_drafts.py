@@ -234,7 +234,7 @@ def claim_listing_callback(
     normalized_action = str(action or "").strip().lower()
     if not callback or len(callback) > 256:
         raise ValueError("callback_id must be a non-empty string up to 256 characters")
-    if normalized_action not in {"publish", "edit", "add"}:
+    if normalized_action not in {"publish", "edit", "add", "field", "back"}:
         raise ValueError("unsupported listing callback action")
     try:
         normalized_id = str(UUID(str(draft_id)))
@@ -260,10 +260,14 @@ def claim_listing_callback(
                 payload = row[0] if isinstance(row[0], dict) else json.loads(row[0] or "{}")
                 processed = payload.get("processed_callback_ids") or []
                 processed_actions = payload.get("processed_actions") or []
-                if callback in processed or normalized_action in processed_actions:
+                if callback in processed or (
+                    normalized_action in {"publish", "add"}
+                    and normalized_action in processed_actions
+                ):
                     return {"duplicate": True, "payload": payload, "status": row[1]}
                 processed = (processed + [callback])[-100:]
-                processed_actions = (processed_actions + [normalized_action])[-10:]
+                if normalized_action in {"publish", "add"}:
+                    processed_actions = (processed_actions + [normalized_action])[-10:]
                 payload["processed_callback_ids"] = processed
                 payload["processed_actions"] = processed_actions
                 cursor.execute(
