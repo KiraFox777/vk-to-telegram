@@ -70,6 +70,25 @@ def test_authorization_rejects_unknown_identity(monkeypatch):
         })
 
 
+def test_authorization_cache_reuses_recent_identity_lookup_and_can_be_invalidated(monkeypatch):
+    expected = {"id": 7, "role": "user", "display_name": "Staff", "is_active": True}
+    calls = []
+    monkeypatch.setattr(team_ingress, "is_database_configured", lambda: True)
+    monkeypatch.setattr(
+        team_ingress, "resolve_user",
+        lambda platform, user_id: calls.append((platform, user_id)) or expected,
+    )
+    team_ingress.invalidate_authorization_cache()
+    first = team_ingress.authorize_platform_user("telegram", "123456")
+    second = team_ingress.authorize_platform_user("telegram", "123456")
+    assert first == second == expected
+    assert calls == [("telegram", "123456")]
+
+    team_ingress.invalidate_authorization_cache()
+    team_ingress.authorize_platform_user("telegram", "123456")
+    assert calls == [("telegram", "123456"), ("telegram", "123456")]
+
+
 def test_authorization_returns_active_user(monkeypatch):
     expected = {"id": 7, "role": "user", "display_name": "Staff", "is_active": True}
     monkeypatch.setattr(team_ingress, "is_database_configured", lambda: True)
