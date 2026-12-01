@@ -1157,13 +1157,23 @@ def telegram_webhook():
     ):
         if not team_auth_enabled():
             return jsonify({"ok": True})
+        callback_started = time.perf_counter()
         try:
             # One pooled PostgreSQL connection is shared by identity lookup
             # and the atomic editor callback claim.
             with connect() as db:
+                auth_started = time.perf_counter()
                 team_user = authorize_telegram_update(data, connection=db)
+                app.logger.info(
+                    "LISTING_CALLBACK_AUTH duration_ms=%d",
+                    round((time.perf_counter() - auth_started) * 1000),
+                )
                 handle_listing_callback(
                     callback_query, team_user, TG_BOT_TOKEN or "", connection=db,
+                )
+                app.logger.info(
+                    "LISTING_CALLBACK_TOTAL duration_ms=%d",
+                    round((time.perf_counter() - callback_started) * 1000),
                 )
         except NotAuthorized:
             app.logger.warning("TEAM_AUTH_DENIED: Telegram listing callback ignored")
