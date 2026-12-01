@@ -260,3 +260,65 @@ def test_staging_connection_does_not_swallow_process_control_exceptions(
 
     with pytest.raises(exception_type):
         database.connect()
+
+def test_staging_pool_reuses_connections_and_returns_them(monkeypatch):
+    calls = {"created": [], "returned": []}
+
+    class FakeConnection:
+        def __init__(self):
+            self.info = SimpleNamespace(transaction_status=0)
+            self.commits = 0
+            self.rollbacks = 0
+
+        def commit(self):
+            self.commits += 1
+            self.info.transaction_status = 0
+
+        def rollback(self):
+            self.rollbacks += 1
+            self.info.transaction_status = 0
+
+    class FakePool:
+        def __init__(self, **kwargs):
+            calls["pool_kwargs"] = kwargs
+            self.connection = FakeConnection()
+            calls["created"].append(self.connection)
+
+        def open(self, wait=False):
+            calls["wait"] = wait
+
+        def getconn(self, timeout=None):
+            calls["timeout"] = timeout
+            return self.connection
+
+        def putconn(self, connection):
+            calls["returned"].append(connection)
+
+        def close(self):
+            calls["pool_closed"] = True
+
+    install_fake_psycopg(monkeypatch, lambda *args, **kwargs: None)
+    monkeypatch.setitem(
+        sys.modules, "psycopg_pool", SimpleNamespace(ConnectionPool=FakePool)
+    )
+    monkeypatch.setenv("RENDER", "true")
+    monkeypatch.setenv("RENDER_SERVICE_ID", "srv-dbv15mgm7kps739u5lh0")
+    monkeypatch.setenv("DATABASE_URL", STAGING_DATABASE_URL)
+    monkeypatch.setenv("DATABASE_POOL_ENABLED", "true")
+    monkeypatch.setattr(database, "_connection_pool", None)
+    monkeypatch.setattr(database, "_connection_pool_url", None)
+
+    with database.connect() as connection:
+        connection.info.transaction_status = 2
+
+    assert calls["wait"] is True
+    assert calls["pool_kwargs"]["min_size"] == 1
+    assert calls["pool_kwargs"]["max_size"] == 4
+    assert calls["created"] == calls["returned"]
+    assert calls["created"][0].commits == 1
+
+    second = database.connect()
+    second.close()
+    assert len(calls["created"]) == 1
+    assert len(calls["returned"]) == 2
+
