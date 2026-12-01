@@ -260,7 +260,7 @@ PostgreSQL и VK API не образуют общую транзакцию. Дл
 - Исправлен Youla acknowledgement: после дедупликации входящего Telegram event, но до синхронного парсинга отправляется подтверждение приёма. Повторный webhook event отсекается до повторного acknowledgement.
 - Добавлены unit-тесты для успешного acknowledgement и неопределённого результата Telegram API; при неизвестном результате повторная отправка не выполняется.
 - Добавлен модуль `listing_drafts.py` для owner-bound PostgreSQL drafts: upsert по queue job UUID, чтение/обновление только владельцем, сохранение Telegram control-message reference.
-- Добавлена миграция `migrations/002_listing_draft_job_index.sql` с partial unique index по job_id. Миграция намеренно не применяется автоматически.
+- Добавлена миграция `migrations/003_listing_draft_job_index.sql` с partial unique index по job_id. Миграция намеренно не применяется автоматически.
 - Фото/base64 не записываются в JSONB: в draft сохраняется только количество. Для полноценного восстановления/редактирования фото требуется отдельный media-storage adapter.
 - Добавлены тесты репозитория и py_compile в CI.
 - Это foundation, не готовая единая карточка: worker delivery и callback routing ещё предстоит подключить к persistent draft repository; старые VK editors пока остаются in-memory. До этого момента не включать feature на staging Render.
@@ -290,7 +290,7 @@ CI для checkpoint: 384 tests passed, 33 subtests passed; compile step success
 
 Дополнительно реализован фундамент общей PostgreSQL базы объектов:
 
-- `migrations/003_property_catalog.sql`: отдельные сущности `properties`, `source_listings`, `property_media` и `property_events`. `processed_listings` и `listing_drafts` не переиспользуются как каталог.
+- `migrations/004_property_catalog.sql`: отдельные сущности `properties`, `source_listings`, `property_media` и `property_events`. `processed_listings` и `listing_drafts` не переиспользуются как каталог.
 - `property_catalog.py`: идемпотентный upsert по паре source + normalized URL, транзакционная сериализация одинакового URL, непустые значения не затирают существующие, история изменений пишется отдельно.
 - Совпадение разных URL/площадок по адресу автоматически не объединяется. Кросс-платформенный matching остаётся отдельным ручным этапом.
 - Кнопка «Добавить объект» теперь сначала создаёт/обновляет PostgreSQL property + source listing, затем запускает существующий VK «Домики 3.0» confirmation workflow.
@@ -299,5 +299,5 @@ CI для checkpoint: 384 tests passed, 33 subtests passed; compile step success
 - Общая политика `vk_action_policy.py` блокирует любые VK write calls при queue mode, если `WORKER_VK_ACTIONS_ENABLED` не включён явно. Текущий staging flag false соблюдается; кнопка не обходит защиту.
 - В PostgreSQL пока сохраняется media status `pending_upload`; Cloud.ru sync, локальная копия Worker и заполнение `property_media` — следующий этап.
 
-Миграции 002 и 003 не применялись к staging Aiven; никакой Render deploy не выполнялся.
+Новые миграции 003 и 004 не применялись к staging Aiven; никакой Render deploy не выполнялся.
 Последний CI checkpoint: 403 tests passed, 33 subtests passed; compile passed.
