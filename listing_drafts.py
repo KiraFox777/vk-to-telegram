@@ -445,7 +445,9 @@ def claim_listing_callback_for_telegram(
                                     FROM (
                                         SELECT item.value, item.ordinality
                                         FROM jsonb_array_elements(
-                                            COALESCE(d.payload->'processed_callback_ids', '[]'::jsonb)
+                                            CASE WHEN jsonb_typeof(d.payload->'processed_callback_ids') = 'array'
+                                                 THEN d.payload->'processed_callback_ids'
+                                                 ELSE '[]'::jsonb END
                                             || jsonb_build_array(%s::text)
                                         ) WITH ORDINALITY AS item(value, ordinality)
                                         ORDER BY item.ordinality DESC
@@ -461,7 +463,9 @@ def claim_listing_callback_for_telegram(
                                     FROM (
                                         SELECT item.value, item.ordinality
                                         FROM jsonb_array_elements(
-                                            COALESCE(d.payload->'processed_actions', '[]'::jsonb)
+                                            CASE WHEN jsonb_typeof(d.payload->'processed_actions') = 'array'
+                                                 THEN d.payload->'processed_actions'
+                                                 ELSE '[]'::jsonb END
                                             || jsonb_build_array('add_confirm'::text)
                                         ) WITH ORDINALITY AS item(value, ordinality)
                                         ORDER BY item.ordinality DESC
@@ -483,10 +487,14 @@ def claim_listing_callback_for_telegram(
                           AND u.is_active = TRUE
                           AND d.payload->'telegram_control'->>'chat_id' = %s
                           AND d.payload->'telegram_control'->>'message_id' = %s
-                          AND NOT (COALESCE(d.payload->'processed_callback_ids', '[]'::jsonb) ? %s)
+                          AND NOT ((CASE WHEN jsonb_typeof(d.payload->'processed_callback_ids') = 'array'
+                                 THEN d.payload->'processed_callback_ids'
+                                 ELSE '[]'::jsonb END) ? %s)
                           AND (
                               %s::text <> 'add_confirm'
-                              OR NOT (COALESCE(d.payload->'processed_actions', '[]'::jsonb) ? 'add_confirm')
+                              OR NOT ((CASE WHEN jsonb_typeof(d.payload->'processed_actions') = 'array'
+                                       THEN d.payload->'processed_actions'
+                                       ELSE '[]'::jsonb END) ? 'add_confirm')
                           )
                         RETURNING d.payload, d.status, u.id, u.role, u.display_name, u.is_active
                         """,
