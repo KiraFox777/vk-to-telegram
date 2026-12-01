@@ -385,6 +385,7 @@ def _prepare_property_catalog_add(
                 "catalog_add_mode": None,
             },
         )
+        invalidate_listing_ui_session(draft_id, user_id=actor["id"])
     except Exception:
         _logger.exception("LISTING_CALLBACK_DB_CLAIM_FAILED action=%s", action)
         _telegram_session().post(
@@ -871,6 +872,7 @@ def handle_listing_callback(
         )
         if removed is None:
             return None
+        update_listing_ui_session(draft_id, user_id=actor["id"], payload=removed["payload"])
         _edit_control_message(
             token, control, _editor_text(removed["payload"]),
             _editor_keyboard(draft_id),
@@ -890,6 +892,9 @@ def handle_listing_callback(
     if action == "photos_clear":
         clear_listing_photo_file_ids(draft_id, user_id=actor["id"])
         refreshed = get_listing_draft(draft_id, user_id=actor["id"]) or {}
+        update_listing_ui_session(
+            draft_id, user_id=actor["id"], payload=refreshed.get("payload") or {},
+        )
         _edit_control_message(
             token, control, _editor_text(refreshed.get("payload") or {}),
             _editor_keyboard(draft_id),
@@ -948,6 +953,11 @@ def handle_listing_callback(
                     "catalog_add_mode": "database_only" if database_only else "with_vk",
                 },
             )
+            payload.update({
+                "duplicate_candidate": candidate,
+                "catalog_add_mode": "database_only" if database_only else "with_vk",
+            })
+            update_listing_ui_session(draft_id, user_id=actor["id"], payload=payload)
             _show_duplicate_candidate(token, control, draft_id, candidate)
             return True
         return _prepare_property_catalog_add(
