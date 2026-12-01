@@ -15,6 +15,7 @@ from address_utils import normalize_street_name
 from vk_workflow import send_prepare_message, is_vk_callback, handle_vk_callback, handle_vk_message
 from vk_database import send_database_prepare_message, is_vkdb_callback, handle_vkdb_callback, handle_vkdb_message
 from team_access import NotAuthorized
+from database import connect
 from team_commands import is_team_command, execute_team_command
 from team_events import (
     claim_incoming_event, begin_incoming_event_sending,
@@ -1148,6 +1149,33 @@ def telegram_webhook():
         app.logger.error("TEAM_QUEUE_BLOCKED: queue requires TEAM_BOT_AUTH_ENABLED")
         return jsonify({"ok": False, "error": "team_queue_requires_authorization"}), 503
 
+    callback_query = data.get("callback_query")
+    if (
+        callback_query
+        and isinstance(callback_query.get("data"), str)
+        and callback_query["data"].startswith("listing|")
+    ):
+        if not team_auth_enabled():
+            return jsonify({"ok": True})
+        try:
+            # One pooled PostgreSQL connection is shared by identity lookup
+            # and the atomic editor callback claim.
+            with connect() as db:
+                team_user = authorize_telegram_update(data, connection=db)
+                handle_listing_callback(
+                    callback_query, team_user, TG_BOT_TOKEN or "", connection=db,
+                )
+        except NotAuthorized:
+            app.logger.warning("TEAM_AUTH_DENIED: Telegram listing callback ignored")
+        except Exception as exc:
+            # Do not log request tracebacks here: they can contain Telegram URLs.
+            safe_detail = str(exc)[:360] if isinstance(exc, RuntimeError) else type(exc).__name__
+            app.logger.error(
+                "Telegram unified listing callback failed: %s",
+                safe_detail.replace(TG_BOT_TOKEN or "", "[REDACTED]"),
+            )
+        return jsonify({"ok": True})
+
     # When explicitly enabled, authorize every Telegram message and callback
     # before any existing command, workflow handler, URL resolver or parser runs.
     if team_auth_enabled():
@@ -1159,26 +1187,6 @@ def telegram_webhook():
         except Exception:
             app.logger.exception("TEAM_AUTH_UNAVAILABLE: Telegram update blocked")
             return jsonify({"ok": False, "error": "authorization_unavailable"}), 503
-
-    callback_query = data.get("callback_query")
-    if (
-        callback_query
-        and isinstance(callback_query.get("data"), str)
-        and callback_query["data"].startswith("listing|")
-    ):
-        if not team_auth_enabled() or not team_user:
-            return jsonify({"ok": True})
-        try:
-            handle_listing_callback(callback_query, team_user, TG_BOT_TOKEN or "")
-        except Exception as exc:
-            # Do not log request tracebacks here: requests exceptions include the
-            # Telegram Bot API URL, whose path contains the bot token.
-            safe_detail = str(exc)[:360] if isinstance(exc, RuntimeError) else type(exc).__name__
-            app.logger.error(
-                "Telegram unified listing callback failed: %s",
-                safe_detail.replace(TG_BOT_TOKEN or "", "[REDACTED]"),
-            )
-        return jsonify({"ok": True})
 
     if callback_query and is_vkdb_callback(callback_query):
         handle_vkdb_callback(callback_query, TG_BOT_TOKEN)
