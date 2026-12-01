@@ -88,3 +88,33 @@ def test_catalog_sent_status_blocks_repeated_vk_send_after_restart(monkeypatch):
     assert result == "sent"
     assert draft["status"] == "sent"
     assert "уже отправлено" in messages[0]
+
+
+
+def test_linked_property_with_existing_vk_post_blocks_duplicate_message(monkeypatch):
+    monkeypatch.setenv("TEAM_BOT_QUEUE_ENABLED", "true")
+    monkeypatch.setenv("WORKER_VK_ACTIONS_ENABLED", "true")
+    statuses = []
+    messages = []
+    monkeypatch.setattr(vk_database, "_refresh_catalog_from_database_draft", lambda draft: True)
+    monkeypatch.setattr(vk_database, "get_property_vk_publications", lambda *a, **k: [
+        {"status": "sent", "message_ids": ["123"]},
+    ])
+    monkeypatch.setattr(vk_database, "_persist_catalog_vk_status", lambda draft, status, **kwargs: statuses.append(status) or True)
+    monkeypatch.setattr(vk_database, "_token", lambda: (_ for _ in ()).throw(AssertionError("must block before token/send")))
+    monkeypatch.setattr(
+        vk_database, "_telegram_send",
+        lambda token, chat, text, keyboard=None: messages.append(text) or "sent",
+    )
+
+    draft = {
+        "status": "editing",
+        "property_id": "11111111-1111-4111-8111-111111111111",
+        "property_source_listing_id": "22222222-2222-4222-8222-222222222222",
+    }
+    result = vk_database._send_database_draft("telegram-token", "123", "draft-1", draft)
+
+    assert result == "sent"
+    assert draft["status"] == "blocked"
+    assert statuses == ["blocked"]
+    assert "не создать дубль" in messages[0]
