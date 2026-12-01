@@ -54,6 +54,7 @@ def test_create_draft_is_job_idempotent_and_does_not_store_photo_bytes():
     )
     assert result == str(draft_id)
     assert "ON CONFLICT (job_id)" in cursor.query
+    assert "listing_drafts.user_id = EXCLUDED.user_id" in cursor.query
     persisted = json.loads(cursor.params[4])
     assert persisted == {"title": "Дом", "photos_count": 2}
     assert "base64-photo-1" not in cursor.params[4]
