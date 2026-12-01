@@ -574,6 +574,8 @@ def handle_listing_callback(callback_query: dict, actor: dict, token: str):
         return None
     _, action, draft_id = parts[:3]
     field = parts[3] if len(parts) == 4 else None
+    if action == "photos_clear_confirm":
+        action = "photos_clear_q"
     if action in {"du", "dr"}:
         if not field or len(field) != 12 or not all(char in "0123456789abcdef" for char in field.lower()):
             return None
