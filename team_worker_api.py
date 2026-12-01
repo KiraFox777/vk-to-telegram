@@ -170,6 +170,7 @@ def _deliver(job: dict, result: dict):
             if key not in {"photos", "photo_bytes", "photos_base64", "media_bytes"}
         }
         draft_payload["photos_count"] = len(photos)
+        draft_payload.setdefault("source_url", job.get("source_url"))
         try:
             draft_id = create_or_update_listing_draft(
                 user_id=job["user_id"],
