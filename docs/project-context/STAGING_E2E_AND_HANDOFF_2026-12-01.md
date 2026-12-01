@@ -358,3 +358,14 @@ CI: 406 passed, 33 subtests passed, compile passed.
 Youla остаётся синхронным server-side Render workflow. В team-auth mode после успешной доставки Youla media создаётся persistent listing draft и единая control card. Telegram photo file IDs сохраняются из send response, поэтому используются те же editor/callback/property-catalog paths, что и у Avito/Cian. Legacy non-team-auth path сохранён для совместимости. Unknown result control-card step не приводит к повторной отправке уже доставленного объявления.
 
 CI: 406 passed, 33 subtests passed, compile passed.
+
+
+## Duplicate matching checkpoint — 2026-12-01
+
+Реализован консервативный duplicate review:
+- normalized address + matching rooms + (area within 10% OR exact phone);
+- address alone never merges;
+- user sees old listing details and can explicitly update existing, reject as not same (immediate next candidate), or create new;
+- source URL upsert remains idempotent and non-empty values preserve old data;
+- if target property already has a sent/sending/unknown VK publication, a second VK send is blocked to prevent duplicates. Updating an existing VK message is still a separate pending implementation.
+
