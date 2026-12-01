@@ -53,7 +53,7 @@ def test_listing_publish_callback_is_owner_bound_and_keeps_legacy_confirm_step(m
     result = callbacks.handle_listing_callback(_callback(), {"id": 7}, "bot-token")
 
     assert result == "sent"
-    assert calls == [("bot-token", "123", {"title": "Дом"})]
+    assert calls == [("bot-token", "123", {"title": "Дом", "photos": [], "photos_count": 0})]
 
 
 def test_listing_add_callback_routes_to_database_confirmation_workflow(monkeypatch):
