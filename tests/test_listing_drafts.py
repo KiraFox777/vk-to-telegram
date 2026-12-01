@@ -170,8 +170,8 @@ def test_publish_action_claim_consumes_token_and_atomically_changes_status():
     assert claimed["title"] == "Дом"
     assert "publish_preview_token" not in claimed
     assert claimed["publish_status"] == "publishing"
-    assert "FOR UPDATE" in cursor.query
-    assert "SET status = 'publishing'" in cursor.query
+    assert "FOR UPDATE" in cursor.queries[0]
+    assert "SET status = 'publishing'" in cursor.queries[1]
 
 
 def test_publish_action_claim_rejects_stale_preview_token():
