@@ -308,3 +308,112 @@ def set_listing_draft_telegram_file_ids(
                 return cursor.fetchone() is not None
 
     return _with_connection(connection, operation)
+
+
+
+EDITABLE_LISTING_FIELDS = {
+    "title", "price", "address", "district", "rooms", "area", "floor",
+    "total_floors", "deposit", "prepayment", "utilities", "phone",
+    "description",
+}
+
+
+def set_pending_listing_edit(
+    draft_id: str, *, user_id: int, field: str, connection=None,
+) -> bool:
+    owner_id = _positive_id(user_id, "user_id")
+    normalized_field = str(field or "").strip().lower()
+    if normalized_field not in EDITABLE_LISTING_FIELDS:
+        raise ValueError("unsupported listing field")
+    return update_listing_draft(
+        draft_id, user_id=owner_id, changes={"pending_edit": normalized_field},
+        connection=connection,
+    )
+
+
+def get_pending_listing_edit(
+    *, user_id: int, chat_id: str | int, connection=None,
+) -> dict | None:
+    owner_id = _positive_id(user_id, "user_id")
+    chat = str(chat_id).strip()
+    if not chat:
+        raise ValueError("chat_id is required")
+
+    def operation(db):
+        with db.cursor() as cursor:
+            cursor.execute(
+                """
+                SELECT id, payload
+                FROM listing_drafts
+                WHERE user_id = %s AND status = 'draft'
+                  AND created_at > NOW() - INTERVAL '7 days'
+                  AND payload->>'pending_edit' IS NOT NULL
+                  AND payload->'telegram_control'->>'chat_id' = %s
+                ORDER BY updated_at DESC
+                LIMIT 1
+                """,
+                (owner_id, chat),
+            )
+            row = cursor.fetchone()
+            if row is None:
+                return None
+            payload = row[1] if isinstance(row[1], dict) else json.loads(row[1] or "{}")
+            return {"id": str(row[0]), "payload": payload}
+
+    return _with_connection(connection, operation)
+
+
+def complete_pending_listing_edit(
+    draft_id: str, *, user_id: int, chat_id: str | int,
+    value: str, connection=None,
+) -> dict | None:
+    owner_id = _positive_id(user_id, "user_id")
+    chat = str(chat_id).strip()
+    normalized_value = str(value or "").strip()
+    if not chat:
+        raise ValueError("chat_id is required")
+    if not normalized_value:
+        raise ValueError("value must not be empty")
+    if len(normalized_value) > 4000:
+        raise ValueError("value exceeds 4000 characters")
+    try:
+        normalized_id = str(UUID(str(draft_id)))
+    except (ValueError, TypeError, AttributeError) as exc:
+        raise ValueError("draft_id must be a valid UUID") from exc
+
+    def operation(db):
+        with db.transaction():
+            with db.cursor() as cursor:
+                cursor.execute(
+                    """
+                    SELECT payload FROM listing_drafts
+                    WHERE id = %s AND user_id = %s AND status = 'draft'
+                      AND created_at > NOW() - INTERVAL '7 days'
+                    FOR UPDATE
+                    """,
+                    (normalized_id, owner_id),
+                )
+                row = cursor.fetchone()
+                if row is None:
+                    return None
+                payload = row[0] if isinstance(row[0], dict) else json.loads(row[0] or "{}")
+                control = payload.get("telegram_control") or {}
+                field = payload.get("pending_edit")
+                if (
+                    str(control.get("chat_id") or "") != chat
+                    or field not in EDITABLE_LISTING_FIELDS
+                ):
+                    return None
+                payload[field] = normalized_value
+                payload.pop("pending_edit", None)
+                cursor.execute(
+                    """
+                    UPDATE listing_drafts
+                    SET payload = %s::jsonb, updated_at = NOW()
+                    WHERE id = %s AND user_id = %s
+                    """,
+                    (json.dumps(payload, ensure_ascii=False), normalized_id, owner_id),
+                )
+                return {"id": normalized_id, "payload": payload, "field": field}
+
+    return _with_connection(connection, operation)
