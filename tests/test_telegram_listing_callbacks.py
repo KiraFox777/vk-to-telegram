@@ -62,11 +62,23 @@ def test_listing_add_callback_routes_to_database_confirmation_workflow(monkeypat
         "telegram_control": {"chat_id": "123", "message_id": "456"},
     }
     calls = []
+    catalog_calls = []
+    draft_updates = []
     monkeypatch.setattr(callbacks, "get_listing_draft", lambda *a, **k: {"payload": payload})
     monkeypatch.setattr(callbacks, "claim_listing_callback", lambda *a, **k: {
         "duplicate": False, "payload": payload, "status": "draft",
     })
     monkeypatch.setattr(callbacks, "_answer_callback", lambda *a, **k: None)
+    monkeypatch.setattr(
+        callbacks, "create_or_update_property_from_draft",
+        lambda **kwargs: catalog_calls.append(kwargs) or {
+            "property_id": "property-1", "source_listing_id": "source-1",
+        },
+    )
+    monkeypatch.setattr(
+        callbacks, "update_listing_draft",
+        lambda *a, **k: draft_updates.append((a, k)) or True,
+    )
     monkeypatch.setattr(
         callbacks, "send_database_prepare_message",
         lambda token, chat_id, result: calls.append((token, chat_id, result)) or "database",
@@ -75,7 +87,11 @@ def test_listing_add_callback_routes_to_database_confirmation_workflow(monkeypat
     assert callbacks.handle_listing_callback(
         _callback(action="add"), {"id": 7}, "bot-token"
     ) == "database"
-    assert calls == [("bot-token", "123", {"title": "Дом"})]
+    assert catalog_calls[0]["user_id"] == 7
+    assert catalog_calls[0]["draft"]["title"] == "Дом"
+    assert draft_updates[0][1]["changes"]["property_id"] == "property-1"
+    assert calls[0][2]["property_source_listing_id"] == "source-1"
+    assert calls[0][2]["catalog_user_id"] == 7
 
 
 def test_listing_callback_duplicate_does_not_repeat_external_action(monkeypatch):
