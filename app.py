@@ -26,6 +26,7 @@ from team_ingress import (
     telegram_webhook_secret_configured, verify_telegram_webhook_secret,
 )
 from team_worker_api import team_worker_api, queue_enabled, enqueue_for_user
+from telegram_listing_callbacks import handle_listing_callback
 from team_vk_adapter import (
     send_message as send_vk_message, callback_button as vk_callback_button,
     build_keyboard as build_vk_keyboard, answer_message_event as answer_vk_message_event,
@@ -1160,6 +1161,19 @@ def telegram_webhook():
             return jsonify({"ok": False, "error": "authorization_unavailable"}), 503
 
     callback_query = data.get("callback_query")
+    if (
+        callback_query
+        and isinstance(callback_query.get("data"), str)
+        and callback_query["data"].startswith("listing|")
+    ):
+        if not team_auth_enabled() or not team_user:
+            return jsonify({"ok": True})
+        try:
+            handle_listing_callback(callback_query, team_user, TG_BOT_TOKEN or "")
+        except Exception:
+            app.logger.exception("Telegram unified listing callback failed")
+        return jsonify({"ok": True})
+
     if callback_query and is_vkdb_callback(callback_query):
         handle_vkdb_callback(callback_query, TG_BOT_TOKEN)
         return jsonify({"ok": True})
