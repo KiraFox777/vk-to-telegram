@@ -206,6 +206,38 @@ def send_listing_control_card(job: dict, result: dict, delivery_response):
             ],
         ]
     }
+    if not photos_count:
+        if not messages:
+            raise _DeliveryOutcomeUnknown(
+                "Text listing was delivered but its Telegram message ID is unavailable"
+            )
+        control_message_id = messages[-1]["message_id"]
+        control_state, _control_response = _telegram_post_state(
+            f"https://api.telegram.org/bot{token}/editMessageReplyMarkup",
+            json={
+                "chat_id": job["destination_peer_id"],
+                "message_id": control_message_id,
+                "reply_markup": keyboard,
+            },
+            timeout=45,
+        )
+        if control_state is not True:
+            raise _DeliveryOutcomeUnknown(
+                "Text listing was delivered but its control keyboard could not be confirmed"
+            )
+        if not set_listing_draft_control_message(
+            draft_id, user_id=job["user_id"],
+            chat_id=job["destination_peer_id"], message_id=control_message_id,
+        ):
+            raise _DeliveryOutcomeUnknown(
+                "Text listing keyboard was attached but its control reference was not persisted"
+            )
+        return {
+            "draft_id": draft_id,
+            "media_message_ids": [],
+            "control_message_id": control_message_id,
+        }
+
     control_state, control_response = _telegram_post_state(
         f"https://api.telegram.org/bot{token}/sendMessage",
         json={
