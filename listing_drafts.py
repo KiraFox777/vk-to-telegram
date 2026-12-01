@@ -1,0 +1,189 @@
+"""Persistent listing draft repository shared by Telegram workflows.
+
+Photo bytes are deliberately excluded from JSONB. They belong in media storage;
+this module stores listing metadata and Telegram control-message references only.
+"""
+from __future__ import annotations
+
+import json
+from uuid import UUID, uuid4
+
+from database import connect
+
+
+class ListingDraftError(RuntimeError):
+    """A listing draft could not be safely created or updated."""
+
+
+def _positive_id(value, field: str) -> int:
+    if isinstance(value, bool):
+        raise ValueError(f"{field} must be a positive integer")
+    try:
+        normalized = int(value)
+    except (TypeError, ValueError) as exc:
+        raise ValueError(f"{field} must be a positive integer") from exc
+    if normalized <= 0:
+        raise ValueError(f"{field} must be a positive integer")
+    return normalized
+
+
+def _safe_payload(payload: dict) -> dict:
+    if not isinstance(payload, dict):
+        raise ValueError("payload must be an object")
+    safe = dict(payload)
+    photos = safe.pop("photos", None)
+    if isinstance(photos, (list, tuple)):
+        safe["photos_count"] = len(photos)
+    # Never persist raw image bytes or worker base64 blobs in PostgreSQL JSONB.
+    for key in ("photo_bytes", "photos_base64", "media_bytes"):
+        safe.pop(key, None)
+    return safe
+
+
+def _with_connection(connection, operation):
+    own_connection = connection is None
+    db = connection or connect()
+    try:
+        return operation(db)
+    finally:
+        if own_connection:
+            db.close()
+
+
+def create_or_update_listing_draft(
+    *, user_id: int, platform: str, payload: dict,
+    job_id: str | None = None, connection=None,
+) -> str:
+    """Create one persistent draft per queue job; duplicate calls are idempotent."""
+    owner_id = _positive_id(user_id, "user_id")
+    normalized_platform = str(platform or "").strip().lower()
+    if normalized_platform not in {"telegram", "vk"}:
+        raise ValueError("platform must be telegram or vk")
+    normalized_job_id = None
+    if job_id is not None:
+        try:
+            normalized_job_id = str(UUID(str(job_id)))
+        except (ValueError, TypeError, AttributeError) as exc:
+            raise ValueError("job_id must be a valid UUID") from exc
+    encoded = json.dumps(_safe_payload(payload), ensure_ascii=False)
+    draft_id = uuid4()
+
+    def operation(db):
+        with db.transaction():
+            with db.cursor() as cursor:
+                cursor.execute(
+                    """
+                    INSERT INTO listing_drafts (id, user_id, job_id, platform, payload, status)
+                    VALUES (%s, %s, %s, %s, %s::jsonb, 'draft')
+                    ON CONFLICT (job_id) WHERE job_id IS NOT NULL
+                    DO UPDATE SET
+                        payload = listing_drafts.payload || EXCLUDED.payload,
+                        updated_at = NOW()
+                    RETURNING id
+                    """,
+                    (draft_id, owner_id, normalized_job_id, normalized_platform, encoded),
+                )
+                row = cursor.fetchone()
+                if not row:
+                    raise ListingDraftError("Draft insert did not return an ID")
+                return str(row[0])
+
+    return _with_connection(connection, operation)
+
+
+def get_listing_draft(
+    draft_id: str, *, user_id: int, connection=None,
+) -> dict | None:
+    try:
+        normalized_id = str(UUID(str(draft_id)))
+    except (ValueError, TypeError, AttributeError) as exc:
+        raise ValueError("draft_id must be a valid UUID") from exc
+    owner_id = _positive_id(user_id, "user_id")
+
+    def operation(db):
+        with db.cursor() as cursor:
+            cursor.execute(
+                """
+                SELECT id, user_id, job_id, platform, payload, status,
+                       created_at, updated_at
+                FROM listing_drafts
+                WHERE id = %s AND user_id = %s
+                """,
+                (normalized_id, owner_id),
+            )
+            row = cursor.fetchone()
+            if row is None:
+                return None
+            keys = (
+                "id", "user_id", "job_id", "platform", "payload", "status",
+                "created_at", "updated_at",
+            )
+            result = dict(zip(keys, row))
+            result["id"] = str(result["id"])
+            if result["job_id"] is not None:
+                result["job_id"] = str(result["job_id"])
+            return result
+
+    return _with_connection(connection, operation)
+
+
+def update_listing_draft(
+    draft_id: str, *, user_id: int, changes: dict, connection=None,
+) -> bool:
+    try:
+        normalized_id = str(UUID(str(draft_id)))
+    except (ValueError, TypeError, AttributeError) as exc:
+        raise ValueError("draft_id must be a valid UUID") from exc
+    owner_id = _positive_id(user_id, "user_id")
+    encoded = json.dumps(_safe_payload(changes), ensure_ascii=False)
+
+    def operation(db):
+        with db.transaction():
+            with db.cursor() as cursor:
+                cursor.execute(
+                    """
+                    UPDATE listing_drafts
+                    SET payload = payload || %s::jsonb, updated_at = NOW()
+                    WHERE id = %s AND user_id = %s AND status = 'draft'
+                    RETURNING id
+                    """,
+                    (encoded, normalized_id, owner_id),
+                )
+                return cursor.fetchone() is not None
+
+    return _with_connection(connection, operation)
+
+
+def set_listing_draft_control_message(
+    draft_id: str, *, user_id: int, chat_id: str | int,
+    message_id: str | int, connection=None,
+) -> bool:
+    owner_id = _positive_id(user_id, "user_id")
+    chat = str(chat_id).strip()
+    message = str(message_id).strip()
+    if not chat or not message:
+        raise ValueError("chat_id and message_id are required")
+    encoded = json.dumps({
+        "telegram_control": {"chat_id": chat, "message_id": message}
+    })
+
+    try:
+        normalized_id = str(UUID(str(draft_id)))
+    except (ValueError, TypeError, AttributeError) as exc:
+        raise ValueError("draft_id must be a valid UUID") from exc
+
+    def operation(db):
+        with db.transaction():
+            with db.cursor() as cursor:
+                cursor.execute(
+                    """
+                    UPDATE listing_drafts
+                    SET payload = payload || %s::jsonb, updated_at = NOW()
+                    WHERE id = %s AND user_id = %s
+                    RETURNING id
+                    """,
+                    (encoded, normalized_id, owner_id),
+                )
+                return cursor.fetchone() is not None
+
+    return _with_connection(connection, operation)
