@@ -637,3 +637,29 @@ PR #117 успешно слит в main (merge SHA 257fe128673ebaf2630f15360bd47
 - TG_BOT_TOKEN, TELEGRAM_WEBHOOK_SECRET, LOCAL_SERVER_SECRET и flags в Render не добавлялись; webhook не устанавливался; Aiven и production не менялись; Worker, Chrome и парсеры не запускались.
 - Кодовые требования: staging Render должен иметь отдельный TG_BOT_TOKEN и TELEGRAM_WEBHOOK_SECRET; WORKER_VK_ACTIONS_ENABLED=false; TEAM_BOT_AUTH_ENABLED и TEAM_BOT_QUEUE_ENABLED включать только после подтверждения DB target и полного preflight. Локальный .env.staging требует отдельный LOCAL_SERVER_SECRET, TEAM_BOT_QUEUE_ENABLED=true, WORKER_ENVIRONMENT=staging и отдельные Chrome profiles; TG_BOT_TOKEN локальному Worker не нужен.
 - Следующий стоп-гейт: безопасно подтвердить DATABASE_URL target и отсутствие production credentials на test service, затем настроить только staging secrets, установить webhook только второго бота и выполнить read-only smoke test. Если для секретов нужен пользовательский ввод, просить только одно минимальное действие в Render Dashboard; никогда не просить присылать токен в чат.
+
+
+---
+
+## Контрольная точка 2026-12-01 — staging E2E пройден; следующий этап — единая кнопка сохранения
+
+Первый реальный staging E2E второго Telegram-бота успешно пройден: пользователь отправил две Avito-ссылки (один и тот же URL два раза); сервер создал два отдельных PostgreSQL queue jobs, локальный staging Worker забрал и завершил оба задания, Telegram получил два результата с карточкой и 10 фотографиями. В Render logs подтверждены два `AVITO QUEUED`, два успешных `/team-worker/claim`, два `/team-worker/complete/<job_id>` HTTP 200 и последующая пустая очередь. Пользователь подтвердил результаты экспортом Telegram.
+
+Staging: Render `vk-to-telegram-test` (`https://vk-to-telegram-test.onrender.com`), Aiven `proba-postgres-test/defaultdb`, локальная clone `D:\БОТ\GITgabClone\KiraF-Staging\vk-to-telegram-staging`, branch `feature/postgres-foundation`. Локальный Worker запускается через `start_worker_staging.bat` и использует отдельные Avito/Cian profiles. Полная контрольная точка, логи, пути, структура репозитория и границы безопасности: [STAGING_E2E_AND_HANDOFF_2026-12-01.md](STAGING_E2E_AND_HANDOFF_2026-12-01.md).
+
+### Уточнение по кнопке сохранения — решение пользователя 2026-12-01
+
+Одна Telegram-кнопка (рабочее название «➕ Добавить объект») должна запускать два действия:
+1. Сохранить/создать/связать объект в общей PostgreSQL базе недвижимости.
+2. Передать объявление в существующую VK database «Домики 3.0» через `vk_database.py`.
+
+Это не выбор между PostgreSQL и VK: пользователь ожидает оба назначения от одного нажатия. Существующий VK wall-post workflow `vk_workflow.py` остаётся отдельным и не запускается автоматически.
+
+Так как PostgreSQL и VK API не образуют общую транзакцию, нужны общий action ID, отдельные статусы двух назначений, идемпотентность, безопасное восстановление частичного успеха и ручная сверка неизвестного результата VK-отправки. Повторный клик не должен создавать дубликаты.
+
+### Статус
+
+- Завершено: PostgreSQL/team access/queue foundation, staging isolation, второй Telegram bot, локальный Worker и реальный Avito → PostgreSQL queue → Worker → Telegram E2E.
+- Не завершено: кнопочная карточка в новом delivery path, persistent drafts/callbacks, каталог объектов, двойное сохранение PostgreSQL + VK «Домики 3.0».
+- PR #124 остаётся отдельной feature-веткой/открытым PR на контрольной точке; не считать изменения слитыми в production main.
+- Production Render, bot, webhook, DB и Worker не трогать.
