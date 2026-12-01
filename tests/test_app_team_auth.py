@@ -123,3 +123,43 @@ def test_telegram_webhook_team_mode_fails_closed_without_secret_configuration(mo
     assert response.status_code == 503
     assert response.get_json()["error"] == "telegram_webhook_secret_not_configured"
 
+
+
+
+def test_youla_acceptance_ack_is_sent_before_server_side_processing(monkeypatch):
+    calls = []
+
+    def post(endpoint, **kwargs):
+        calls.append((endpoint, kwargs))
+        return True, object()
+
+    monkeypatch.setattr(app_module, "_telegram_post_state", post)
+    monkeypatch.setattr(app_module, "TG_BOT_TOKEN", "test-token")
+
+    state = app_module._send_youla_acceptance_ack(123456)
+
+    assert state is True
+    assert len(calls) == 1
+    endpoint, kwargs = calls[0]
+    assert endpoint.endswith("/sendMessage")
+    assert kwargs["json"] == {
+        "chat_id": 123456,
+        "text": "Ссылку Youla принял. Начинаю обработку объявления.",
+    }
+    assert kwargs["timeout"] == 20
+
+
+def test_youla_acceptance_ack_does_not_retry_uncertain_telegram_send(monkeypatch):
+    calls = []
+
+    def post(endpoint, **kwargs):
+        calls.append((endpoint, kwargs))
+        return None, None
+
+    monkeypatch.setattr(app_module, "_telegram_post_state", post)
+    monkeypatch.setattr(app_module, "TG_BOT_TOKEN", "test-token")
+
+    state = app_module._send_youla_acceptance_ack(123456)
+
+    assert state is None
+    assert len(calls) == 1
