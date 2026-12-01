@@ -31,7 +31,7 @@ def normalize_address(value: str | None) -> str:
 
 
 def _number(value):
-    match = re.search(r"\\d+(?:[.,]\\d+)?", str(value or ""))
+    match = re.search(r"\d+(?:[.,]\d+)?", str(value or ""))
     if not match:
         return None
     try:
@@ -46,7 +46,7 @@ def _rooms(value):
 
 
 def _phone(value):
-    return re.sub(r"\\D+", "", str(value or ""))
+    return re.sub(r"\D+", "", str(value or ""))
 
 
 class PropertyCatalogError(RuntimeError):
