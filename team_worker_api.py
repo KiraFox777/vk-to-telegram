@@ -2,13 +2,14 @@
 from __future__ import annotations
 
 import base64
+import hmac
 import json
 import os
 import requests
 from flask import Blueprint, jsonify, request
 
 from team_jobs import (
-    claim_next_job, complete_job, get_job, mark_job_sending,
+    claim_next_job, complete_job, fail_job, get_job, mark_job_sending,
     mark_job_unknown, renew_job_lease, retry_job,
 )
 from team_vk_adapter import (
@@ -16,6 +17,7 @@ from team_vk_adapter import (
     upload_message_photos as upload_vk_message_photos,
 )
 from listing_history import record_successful_processing
+from worker_config import resolve_database_environment
 
 team_worker_api = Blueprint("team_worker_api", __name__)
 
@@ -38,7 +40,9 @@ def _worker_identity() -> str:
 def _authorized() -> bool:
     expected = os.getenv("LOCAL_SERVER_SECRET", "").strip()
     supplied = request.headers.get("X-Local-Secret", "")
-    return bool(expected and supplied and supplied == expected)
+    return bool(expected and supplied) and hmac.compare_digest(
+        expected.encode("utf-8"), supplied.encode("utf-8")
+    )
 
 
 def _format_listing(result: dict) -> str:
@@ -90,6 +94,27 @@ class _DeliveryOutcomeUnknown(RuntimeError):
 
 class _DeliveryRejected(RuntimeError):
     """The remote API explicitly rejected the message; retry is safe."""
+
+
+class _DeliveryBlocked(RuntimeError):
+    """A delivery is disallowed by the resolved runtime policy."""
+
+
+def _require_production_vk_delivery() -> None:
+    try:
+        environment = resolve_database_environment()
+    except ValueError:
+        raise _DeliveryBlocked(
+            "VK delivery requires a recognized production environment"
+        ) from None
+    if environment != "production":
+        raise _DeliveryBlocked("VK delivery is disabled outside production")
+
+    configured_flag = os.getenv("WORKER_VK_ACTIONS_ENABLED")
+    if configured_flag is not None and configured_flag.strip().lower() not in {
+        "1", "true", "yes", "on",
+    }:
+        raise _DeliveryBlocked("VK delivery is disabled by configuration")
 
 
 def _telegram_post_state(endpoint: str, **kwargs):
@@ -185,6 +210,7 @@ def _deliver(job: dict, result: dict):
         return
 
     if destination == "vk":
+        _require_production_vk_delivery()
         attachments = upload_vk_message_photos(peer_id, photos) if photos else []
         send_vk_message(peer_id, text, attachments=attachments)
         return
@@ -244,6 +270,20 @@ def team_worker_complete(job_id):
         return jsonify({"status": "error", "message": "Job is not owned by this worker"}), 409
     try:
         _deliver(job, result)
+    except _DeliveryBlocked as exc:
+        failed = fail_job(
+            job_id, str(exc), worker_id=worker, delivery_rejected=True,
+        )
+        if not failed:
+            return jsonify({
+                "status": "error",
+                "message": "Delivery was blocked but the job lease was lost",
+            }), 409
+        return jsonify({
+            "status": "ok",
+            "job_status": "error",
+            "delivery_state": "blocked",
+        })
     except _DeliveryRejected as exc:
         # A definitive rejection is safe to retry. Move from sending to pending
         # here; the generic worker fail endpoint only handles parser-stage jobs.

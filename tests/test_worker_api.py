@@ -6,6 +6,11 @@ import app as server
 
 
 class WorkerApiTests(unittest.TestCase):
+    def test_vk_actions_default_off_for_team_queue_with_explicit_opt_in(self):
+        self.assertFalse(server._worker_vk_actions_enabled(True, None))
+        self.assertTrue(server._worker_vk_actions_enabled(False, None))
+        self.assertTrue(server._worker_vk_actions_enabled(True, "true"))
+
     def setUp(self):
         self.previous_secret = server.WORKER_SECRET
         server.WORKER_SECRET = "test-local-secret"

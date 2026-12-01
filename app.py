@@ -57,9 +57,17 @@ def _send_team_vk_menu(peer_id, user, *, intro="Внутренний бот ко
 
 
 WORKER_SECRET = os.getenv("LOCAL_SERVER_SECRET", "").strip()
-WORKER_VK_ACTIONS_ENABLED = os.getenv(
-    "WORKER_VK_ACTIONS_ENABLED", "true"
-).strip().lower() in {"1", "true", "yes", "on"}
+
+
+def _worker_vk_actions_enabled(team_queue_is_enabled, configured_value):
+    if configured_value is None:
+        configured_value = "false" if team_queue_is_enabled else "true"
+    return str(configured_value).strip().lower() in {"1", "true", "yes", "on"}
+
+
+WORKER_VK_ACTIONS_ENABLED = _worker_vk_actions_enabled(
+    queue_enabled(), os.getenv("WORKER_VK_ACTIONS_ENABLED")
+)
 
 TG_BOT_TOKEN = os.getenv("TG_BOT_TOKEN")
 TG_CHANNEL_ID = os.getenv("TG_CHANNEL_ID")

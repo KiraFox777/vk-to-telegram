@@ -42,6 +42,29 @@ def test_claim_requires_worker_secret(client, monkeypatch):
     assert response.status_code == 401
 
 
+@pytest.mark.parametrize(
+    ("configured", "supplied", "authorized"),
+    [
+        (None, "unit-test-secret", False),
+        ("", "unit-test-secret", False),
+        ("unit-test-secret", "", False),
+        ("unit-test-secret", "different-test-secret", False),
+        ("unit-test-secret", "unit-test-secret", True),
+    ],
+)
+def test_worker_authorization_handles_empty_and_mismatched_secrets(
+    monkeypatch, configured, supplied, authorized
+):
+    if configured is None:
+        monkeypatch.delenv("LOCAL_SERVER_SECRET", raising=False)
+    else:
+        monkeypatch.setenv("LOCAL_SERVER_SECRET", configured)
+
+    app = Flask(__name__)
+    with app.test_request_context(headers={"X-Local-Secret": supplied}):
+        assert api._authorized() is authorized
+
+
 def test_complete_marks_ambiguous_delivery_unknown_and_does_not_retry(client, monkeypatch):
     job = {
         "id": "job-1",
@@ -65,6 +88,55 @@ def test_complete_marks_ambiguous_delivery_unknown_and_does_not_retry(client, mo
     assert response.status_code == 200
     assert response.get_json()["delivery_state"] == "unknown"
     assert transitions == [("unknown", "job-1", "worker-test")]
+
+
+def test_complete_terminally_fails_vk_delivery_blocked_by_runtime_policy(
+    client, monkeypatch
+):
+    job = {
+        "id": "job-vk",
+        "destination_platform": "vk",
+        "destination_peer_id": "7654321",
+    }
+    failed = []
+    monkeypatch.setattr(api, "get_job", lambda job_id: job)
+    monkeypatch.setattr(api, "mark_job_sending", lambda *a, **k: True)
+    monkeypatch.setattr(
+        api, "_deliver",
+        lambda *a, **k: (_ for _ in ()).throw(
+            api._DeliveryBlocked("VK delivery is disabled outside production")
+        ),
+    )
+    monkeypatch.setattr(
+        api, "fail_job",
+        lambda *a, **k: failed.append((a, k)) or True,
+    )
+    monkeypatch.setattr(
+        api, "mark_job_unknown",
+        lambda *a, **k: pytest.fail("A policy block is a definitive failure"),
+    )
+    monkeypatch.setattr(
+        api, "retry_job",
+        lambda *a, **k: pytest.fail("A policy block must not be retried"),
+    )
+
+    response = client.post(
+        "/team-worker/complete/job-vk",
+        json={"result": {"title": "Flat"}},
+    )
+
+    assert response.status_code == 200
+    assert response.get_json() == {
+        "status": "ok",
+        "job_status": "error",
+        "delivery_state": "blocked",
+    }
+    assert failed == [
+        (
+            ("job-vk", "VK delivery is disabled outside production"),
+            {"worker_id": "worker-test", "delivery_rejected": True},
+        )
+    ]
 
 
 def test_complete_is_idempotent_after_job_was_already_delivered(client, monkeypatch):
