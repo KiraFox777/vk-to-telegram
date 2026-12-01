@@ -4,6 +4,13 @@ import team_ingress
 from team_access import NotAuthorized
 
 
+@pytest.fixture(autouse=True)
+def clear_authorization_cache():
+    team_ingress.invalidate_authorization_cache()
+    yield
+    team_ingress.invalidate_authorization_cache()
+
+
 def test_team_auth_is_disabled_by_default(monkeypatch):
     monkeypatch.delenv("TEAM_BOT_AUTH_ENABLED", raising=False)
     assert team_ingress.team_auth_enabled() is False
