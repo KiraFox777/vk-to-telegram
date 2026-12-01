@@ -80,18 +80,19 @@ def test_listing_add_callback_routes_to_database_confirmation_workflow(monkeypat
         lambda *a, **k: draft_updates.append((a, k)) or True,
     )
     monkeypatch.setattr(
-        callbacks, "send_database_prepare_message",
-        lambda token, chat_id, result: calls.append((token, chat_id, result)) or "database",
+        callbacks, "send_catalog_listing_to_vk",
+        lambda result: calls.append(result) or {"status": "sent", "text": "VK ok"},
     )
+    monkeypatch.setattr(callbacks, "_edit_control_message", lambda *a: None)
 
     assert callbacks.handle_listing_callback(
         _callback(action="add"), {"id": 7}, "bot-token"
-    ) == "database"
+    ) == {"status": "sent", "text": "VK ok"}
     assert catalog_calls[0]["user_id"] == 7
     assert catalog_calls[0]["draft"]["title"] == "Дом"
     assert draft_updates[0][1]["changes"]["property_id"] == "property-1"
-    assert calls[0][2]["property_source_listing_id"] == "source-1"
-    assert calls[0][2]["catalog_user_id"] == 7
+    assert calls[0]["property_source_listing_id"] == "source-1"
+    assert calls[0]["catalog_user_id"] == 7
 
 
 def test_listing_callback_duplicate_does_not_repeat_external_action(monkeypatch):
@@ -331,15 +332,16 @@ def test_duplicate_reject_immediately_continues_and_creates_new_when_no_candidat
         },
     )
     monkeypatch.setattr(
-        callbacks, "send_database_prepare_message",
-        lambda *a: db_prompts.append(a) or "prepared",
+        callbacks, "send_catalog_listing_to_vk",
+        lambda result: db_prompts.append(result) or {"status": "sent", "text": "sent"},
     )
+    monkeypatch.setattr(callbacks, "_edit_control_message", lambda *a: None)
 
     callback = _callback(action="dr")
     callback["data"] += f"|{candidate_id.replace('-', '')[:12]}"
     result = callbacks.handle_listing_callback(callback, {"id": 7}, "bot-token")
 
-    assert result == "prepared"
+    assert result == {"status": "sent", "text": "sent"}
     assert updates[0][1]["changes"]["rejected_duplicate_property_ids"] == [candidate_id]
     assert catalog_calls[0]["target_property_id"] is None
     assert db_prompts
@@ -368,11 +370,12 @@ def test_duplicate_update_links_new_source_to_selected_existing_property(monkeyp
         },
     )
     monkeypatch.setattr(callbacks, "update_listing_draft", lambda *a, **k: True)
-    monkeypatch.setattr(callbacks, "send_database_prepare_message", lambda *a: "prepared")
+    monkeypatch.setattr(callbacks, "send_catalog_listing_to_vk", lambda result: {"status": "sent", "text": "sent"})
+    monkeypatch.setattr(callbacks, "_edit_control_message", lambda *a: None)
 
     callback = _callback(action="du")
     callback["data"] += f"|{candidate_id.replace('-', '')[:12]}"
-    assert callbacks.handle_listing_callback(callback, {"id": 7}, "bot-token") == "prepared"
+    assert callbacks.handle_listing_callback(callback, {"id": 7}, "bot-token") == {"status": "sent", "text": "sent"}
     assert calls[0]["target_property_id"] == candidate_id
 
 
