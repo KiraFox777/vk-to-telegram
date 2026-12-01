@@ -348,6 +348,25 @@ def _telegram_post_state(endpoint, **kwargs):
         return None, response
 
 
+def _send_youla_acceptance_ack(chat_id):
+    """Tell the user Youla was accepted before starting its server-side parse."""
+    state, response = _telegram_post_state(
+        f"https://api.telegram.org/bot{TG_BOT_TOKEN}/sendMessage",
+        json={
+            "chat_id": chat_id,
+            "text": "Ссылку Youla принял. Начинаю обработку объявления.",
+        },
+        timeout=20,
+    )
+    if state is True:
+        app.logger.info("YOULA_ACCEPTANCE_ACK_SENT")
+    elif state is False:
+        app.logger.warning("YOULA_ACCEPTANCE_ACK_REJECTED")
+    else:
+        app.logger.warning("YOULA_ACCEPTANCE_ACK_OUTCOME_UNKNOWN")
+    return state
+
+
 def resolve_url(url):
     """Resolve redirect links, but never request an Avito or Cian listing on Render."""
     current = str(url or "").strip()
@@ -1255,6 +1274,10 @@ def telegram_webhook():
                     if not event_claimed:
                         app.logger.info("Duplicate Telegram Youla event ignored: %s", event_key)
                         return jsonify({"ok": True})
+
+                # Unlike Avito/Cian, Youla is parsed synchronously on Render.
+                # Acknowledge it now so the user is not left waiting in silence.
+                _send_youla_acceptance_ack(chat_id)
 
                 previous = None
                 if team_auth_enabled():
