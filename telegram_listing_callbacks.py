@@ -2,6 +2,8 @@
 from __future__ import annotations
 
 import base64
+import secrets
+from datetime import datetime, timezone
 
 import requests
 
@@ -9,13 +11,15 @@ from property_catalog import create_or_update_property_from_draft, find_duplicat
 
 from listing_drafts import (
     EDITABLE_LISTING_FIELDS,
-    claim_listing_callback,
+    claim_listing_callback, claim_listing_draft_action,
     add_listing_photo_file_id, clear_listing_photo_file_ids,
-    complete_pending_listing_edit, get_listing_draft, get_pending_listing_edit,
-    remove_listing_photo_file_id, set_pending_listing_edit, update_listing_draft,
+    complete_pending_listing_edit, finish_listing_draft_action,
+    get_listing_draft, get_pending_listing_edit,
+    remove_listing_photo_file_id, set_listing_draft_preview_token,
+    set_pending_listing_edit, update_listing_draft,
 )
 from vk_database import send_catalog_listing_to_vk
-from vk_workflow import send_prepare_message
+from vk_action_policy import vk_actions_enabled\nfrom vk_workflow import _publish_to_vk, render_vk_post
 
 
 _FIELD_LABELS = {
@@ -260,37 +264,30 @@ def _prepare_property_catalog_add(
 
 
 
-def _restore_draft_photos(payload: dict, result: dict, token: str, chat_id: str) -> bool:
+def _load_draft_photos(payload: dict, token: str):
     photo_file_ids = payload.get("telegram_photo_file_ids") or []
     expected_photos = int(payload.get("photos_count") or 0)
     if expected_photos and len(photo_file_ids) != expected_photos:
+        return None, "Не все фотографии доступны для восстановления."
+    if not photo_file_ids:
+        return [], None
+    try:
+        return _download_photos(token, photo_file_ids), None
+    except Exception:
+        return None, "Не удалось восстановить фотографии из Telegram."
+
+
+def _restore_draft_photos(payload: dict, result: dict, token: str, chat_id: str) -> bool:
+    photos, error = _load_draft_photos(payload, token)
+    if error:
         requests.post(
             _telegram_api(token, "sendMessage"),
-            json={
-                "chat_id": chat_id,
-                "text": "Не все фотографии доступны для восстановления. "
-                        "Действие остановлено, чтобы не отправлять объявление без фото.",
-            },
+            json={"chat_id": chat_id, "text": error + " Действие остановлено."},
             timeout=20,
         )
         return False
-    if photo_file_ids:
-        try:
-            result["photos"] = _download_photos(token, photo_file_ids)
-        except Exception:
-            requests.post(
-                _telegram_api(token, "sendMessage"),
-                json={
-                    "chat_id": chat_id,
-                    "text": "Не удалось восстановить фотографии из Telegram. "
-                            "Черновик сохранён; действие остановлено без отправки в VK.",
-                },
-                timeout=20,
-            )
-            return False
-    else:
-        result["photos"] = []
-    result["photos_count"] = expected_photos
+    result["photos"] = photos
+    result["photos_count"] = len(photos)
     return True
 
 
