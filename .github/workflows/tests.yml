@@ -31,4 +31,4 @@ jobs:
         run: python -m pytest -q
       - name: Compile application and database modules
         if: always()
-        run: python -m py_compile app.py avito_queue.py avito_worker.py database.py team_access.py team_commands.py team_ingress.py team_vk_adapter.py team_jobs.py team_worker_api.py team_events.py listing_history.py listing_drafts.py property_catalog.py telegram_listing_callbacks.py scripts/check_staging_schema_readonly.py
+        run: python -m py_compile app.py avito_queue.py avito_worker.py database.py team_access.py team_commands.py team_ingress.py team_vk_adapter.py team_jobs.py team_worker_api.py team_events.py listing_history.py listing_drafts.py property_catalog.py telegram_listing_callbacks.py vk_action_policy.py scripts/check_staging_schema_readonly.py
