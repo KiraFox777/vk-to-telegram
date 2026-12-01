@@ -160,7 +160,7 @@ def test_telegram_confirmed_media_rejection_falls_back_once(monkeypatch):
         ok = True
         status_code = 200
         def json(self):
-            return {"ok": True}
+            return {"ok": True, "result": {"message_id": 100, "photo": [{"file_id": "photo-file"}]}}
 
     monkeypatch.setenv("TG_BOT_TOKEN", "token")
     def fake_post(url, **kwargs):
