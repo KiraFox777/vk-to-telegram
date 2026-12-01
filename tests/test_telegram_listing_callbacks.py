@@ -511,3 +511,41 @@ def test_persistent_publish_unknown_result_is_not_retryable(monkeypatch):
     assert finishes[0][1]["status"] == "unknown"
     assert finishes[0][1]["changes"]["publish_status"] == "unknown"
     assert "Повтор заблокирован" in edits[0][2]
+
+
+
+def test_telegram_api_error_does_not_expose_bot_token():
+    class Response:
+        status_code = 400
+
+        def json(self):
+            return {
+                "ok": False,
+                "error_code": 400,
+                "description": "Bad Request: wrong file identifier",
+            }
+
+    error = callbacks._telegram_api_error(Response(), "getFile", "secret-staging-token")
+
+    assert "wrong file identifier" in str(error)
+    assert "secret-staging-token" not in str(error)
+    assert "api.telegram.org" not in str(error)
+
+
+def test_photo_restore_reports_safe_telegram_api_diagnostic(monkeypatch):
+    class Response:
+        ok = False
+        status_code = 400
+
+        def json(self):
+            return {
+                "ok": False,
+                "error_code": 400,
+                "description": "Bad Request: wrong file identifier",
+            }
+
+    monkeypatch.setattr(callbacks.requests, "get", lambda *args, **kwargs: Response())
+
+    with pytest.raises(callbacks._TelegramAPIError, match="wrong file identifier"):
+        callbacks._download_photos("secret-staging-token", ["file-id"])
+
