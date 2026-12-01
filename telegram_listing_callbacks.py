@@ -9,7 +9,7 @@ from listing_drafts import (
     EDITABLE_LISTING_FIELDS,
     claim_listing_callback,
     complete_pending_listing_edit,
-    get_listing_draft,
+    get_listing_draft, get_pending_listing_edit,
     set_pending_listing_edit,
     update_listing_draft,
 )
@@ -204,7 +204,6 @@ def handle_listing_callback(callback_query: dict, actor: dict, token: str):
 
     if action == "back":
         update_listing_draft(draft_id, user_id=actor["id"], changes={"pending_edit": None})
-        refreshed = get_listing_draft(draft_id, user_id=actor["id"]) or {}
         _edit_control_message(
             token, control, "Объявление обработано. Выберите действие:",
             _main_keyboard(draft_id),
@@ -264,9 +263,7 @@ def handle_pending_listing_message(message: dict, actor: dict, token: str) -> bo
     if not chat_id or not text_value or not actor or not actor.get("id"):
         return False
     try:
-        pending = __import__("listing_drafts").get_pending_listing_edit(
-            user_id=actor["id"], chat_id=chat_id,
-        )
+        pending = get_pending_listing_edit(user_id=actor["id"], chat_id=chat_id)
     except Exception:
         return False
     if pending is None:
