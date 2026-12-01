@@ -327,8 +327,11 @@ def set_pending_listing_edit(
 ) -> bool:
     owner_id = _positive_id(user_id, "user_id")
     normalized_field = str(field or "").strip().lower()
-    if normalized_field not in EDITABLE_LISTING_FIELDS:
+    if normalized_field not in EDITABLE_LISTING_FIELDS and normalized_field != "photos_add":
         raise ValueError("unsupported listing field")
+    normalized_chat = str(chat_id).strip()
+    if not normalized_chat:
+        raise ValueError("chat_id is required")
     try:
         normalized_id = str(UUID(str(draft_id)))
     except (ValueError, TypeError, AttributeError) as exc:
@@ -346,7 +349,7 @@ def set_pending_listing_edit(
                     WHERE user_id = %s AND status = 'draft'
                       AND payload->'telegram_control'->>'chat_id' = %s
                     """,
-                    (owner_id, str(chat_id)),
+                    (owner_id, normalized_chat),
                 )
                 cursor.execute(
                     """
@@ -447,5 +450,140 @@ def complete_pending_listing_edit(
                     (json.dumps(payload, ensure_ascii=False), normalized_id, owner_id),
                 )
                 return {"id": normalized_id, "payload": payload, "field": field}
+
+    return _with_connection(connection, operation)
+
+
+
+def add_listing_photo_file_id(
+    draft_id: str, *, user_id: int, chat_id: str | int,
+    file_id: str, connection=None,
+) -> dict | None:
+    owner_id = _positive_id(user_id, "user_id")
+    chat = str(chat_id).strip()
+    photo_id = str(file_id or "").strip()
+    if not chat or not photo_id:
+        raise ValueError("chat_id and file_id are required")
+    try:
+        normalized_id = str(UUID(str(draft_id)))
+    except (ValueError, TypeError, AttributeError) as exc:
+        raise ValueError("draft_id must be a valid UUID") from exc
+
+    def operation(db):
+        with db.transaction():
+            with db.cursor() as cursor:
+                cursor.execute(
+                    """
+                    SELECT payload FROM listing_drafts
+                    WHERE id = %s AND user_id = %s AND status = 'draft'
+                      AND created_at > NOW() - INTERVAL '7 days'
+                    FOR UPDATE
+                    """,
+                    (normalized_id, owner_id),
+                )
+                row = cursor.fetchone()
+                if row is None:
+                    return None
+                payload = row[0] if isinstance(row[0], dict) else json.loads(row[0] or "{}")
+                control = payload.get("telegram_control") or {}
+                if (
+                    str(control.get("chat_id") or "") != chat
+                    or payload.get("pending_edit") != "photos_add"
+                ):
+                    return None
+                file_ids = list(payload.get("telegram_photo_file_ids") or [])
+                if photo_id in file_ids:
+                    return {"duplicate": True, "count": len(file_ids)}
+                if len(file_ids) >= 10:
+                    return {"limit_reached": True, "count": len(file_ids)}
+                file_ids.append(photo_id)
+                payload["telegram_photo_file_ids"] = file_ids
+                payload["photos_count"] = len(file_ids)
+                cursor.execute(
+                    """
+                    UPDATE listing_drafts
+                    SET payload = %s::jsonb, updated_at = NOW()
+                    WHERE id = %s AND user_id = %s
+                    """,
+                    (json.dumps(payload, ensure_ascii=False), normalized_id, owner_id),
+                )
+                return {"duplicate": False, "count": len(file_ids)}
+
+    return _with_connection(connection, operation)
+
+
+def remove_listing_photo_file_id(
+    draft_id: str, *, user_id: int, index: int, connection=None,
+) -> dict | None:
+    owner_id = _positive_id(user_id, "user_id")
+    try:
+        normalized_id = str(UUID(str(draft_id)))
+    except (ValueError, TypeError, AttributeError) as exc:
+        raise ValueError("draft_id must be a valid UUID") from exc
+    if isinstance(index, bool) or not isinstance(index, int) or index < 0:
+        raise ValueError("photo index must be a non-negative integer")
+
+    def operation(db):
+        with db.transaction():
+            with db.cursor() as cursor:
+                cursor.execute(
+                    """
+                    SELECT payload FROM listing_drafts
+                    WHERE id = %s AND user_id = %s AND status = 'draft'
+                      AND created_at > NOW() - INTERVAL '7 days'
+                    FOR UPDATE
+                    """,
+                    (normalized_id, owner_id),
+                )
+                row = cursor.fetchone()
+                if row is None:
+                    return None
+                payload = row[0] if isinstance(row[0], dict) else json.loads(row[0] or "{}")
+                file_ids = list(payload.get("telegram_photo_file_ids") or [])
+                if index >= len(file_ids):
+                    return None
+                file_ids.pop(index)
+                payload["telegram_photo_file_ids"] = file_ids
+                payload["photos_count"] = len(file_ids)
+                cursor.execute(
+                    """
+                    UPDATE listing_drafts
+                    SET payload = %s::jsonb, updated_at = NOW()
+                    WHERE id = %s AND user_id = %s
+                    """,
+                    (json.dumps(payload, ensure_ascii=False), normalized_id, owner_id),
+                )
+                return {"payload": payload, "count": len(file_ids)}
+
+    return _with_connection(connection, operation)
+
+
+def clear_listing_photo_file_ids(
+    draft_id: str, *, user_id: int, connection=None,
+) -> bool:
+    owner_id = _positive_id(user_id, "user_id")
+    try:
+        normalized_id = str(UUID(str(draft_id)))
+    except (ValueError, TypeError, AttributeError) as exc:
+        raise ValueError("draft_id must be a valid UUID") from exc
+    encoded = json.dumps({
+        "telegram_photo_file_ids": [],
+        "photos_count": 0,
+        "pending_edit": None,
+    })
+
+    def operation(db):
+        with db.transaction():
+            with db.cursor() as cursor:
+                cursor.execute(
+                    """
+                    UPDATE listing_drafts
+                    SET payload = payload || %s::jsonb, updated_at = NOW()
+                    WHERE id = %s AND user_id = %s AND status = 'draft'
+                    RETURNING id
+                    """,
+                    (encoded, normalized_id, owner_id),
+                )
+                return cursor.fetchone() is not None
 
     return _with_connection(connection, operation)
