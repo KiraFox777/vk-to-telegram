@@ -113,6 +113,7 @@ def _start_staging_telegram_webhook_probe():
                 "STAGING_TELEGRAM_WEBHOOK_INFO "
                 f"configured={bool(webhook_url)} host={parsed.hostname or ''} path={safe_path} "
                 f"pending={info.get('pending_update_count', 0)} ip={info.get('ip_address') or ''} "
+                f"allowed_updates={info.get('allowed_updates') if isinstance(info.get('allowed_updates'), list) else '[not-reported]'} "
                 f"last_error_date={info.get('last_error_date') or ''}",
                 flush=True,
             )
