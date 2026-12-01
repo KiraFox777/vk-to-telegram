@@ -4,7 +4,9 @@ from __future__ import annotations
 import base64
 import hmac
 import json
+import logging
 import os
+import time
 import requests
 from flask import Blueprint, jsonify, request
 
@@ -20,10 +22,19 @@ from listing_history import record_successful_processing
 from listing_drafts import (
     create_or_update_listing_draft, set_listing_draft_media_messages,
     set_listing_draft_control_message, set_listing_draft_telegram_file_ids,
+    set_listing_draft_media_metadata,
 )
 from worker_config import resolve_database_environment
 
 team_worker_api = Blueprint("team_worker_api", __name__)
+logger = logging.getLogger(__name__)
+
+
+def _log_telegram_delivery_stage(stage: str, started_at: float) -> None:
+    logger.info(
+        "TELEGRAM_DELIVERY_STAGE stage=%s duration_ms=%.1f",
+        stage, (time.perf_counter() - started_at) * 1000,
+    )
 
 
 def queue_enabled() -> bool:
@@ -308,6 +319,7 @@ def _deliver(job: dict, result: dict):
         }
         draft_payload["photos_count"] = len(photos)
         draft_payload.setdefault("source_url", job.get("source_url"))
+        draft_started = time.perf_counter()
         try:
             draft_id = create_or_update_listing_draft(
                 user_id=job["user_id"],
@@ -319,6 +331,7 @@ def _deliver(job: dict, result: dict):
             raise _DeliveryRejected(
                 "Could not persist Telegram listing draft before delivery"
             ) from exc
+        _log_telegram_delivery_stage("draft_create", draft_started)
 
         keyboard = {
             "inline_keyboard": [
@@ -369,7 +382,11 @@ def _deliver(job: dict, result: dict):
             }
 
         media_sent = bool(photos)
+        send_started = time.perf_counter()
         delivery_state, response = _telegram_post_state(endpoint, **send_kwargs)
+        _log_telegram_delivery_stage(
+            "album_send" if photos else "initial_message_send", send_started,
+        )
         if photos and delivery_state is False:
             media_sent = False
             # The media request was explicitly rejected or never connected.
@@ -421,14 +438,14 @@ def _deliver(job: dict, result: dict):
                         photo_file_ids.append(str(largest["file_id"]))
             if media_sent and len(photo_file_ids) != len(photos):
                 raise ValueError("Telegram response did not contain every uploaded photo reference")
-            if media_sent and not set_listing_draft_media_messages(
-                draft_id, user_id=job["user_id"], message_ids=media_ids,
-            ):
-                raise RuntimeError("Could not persist Telegram media message IDs")
-            if media_sent and photo_file_ids and not set_listing_draft_telegram_file_ids(
-                draft_id, user_id=job["user_id"], file_ids=photo_file_ids,
-            ):
-                raise RuntimeError("Could not persist Telegram photo file references")
+            if media_sent:
+                metadata_started = time.perf_counter()
+                if not set_listing_draft_media_metadata(
+                    draft_id, user_id=job["user_id"],
+                    message_ids=media_ids, file_ids=photo_file_ids,
+                ):
+                    raise RuntimeError("Could not persist Telegram album metadata")
+                _log_telegram_delivery_stage("album_metadata_persist", metadata_started)
         except Exception as exc:
             raise _DeliveryOutcomeUnknown(
                 "Telegram media was sent but its message references were not persisted"
@@ -449,6 +466,7 @@ def _deliver(job: dict, result: dict):
                 "control_message_id": control_message_id,
             }
 
+        control_send_started = time.perf_counter()
         control_state, control_response = _telegram_post_state(
             f"{api}/sendMessage",
             json={
@@ -458,6 +476,7 @@ def _deliver(job: dict, result: dict):
             },
             timeout=45,
         )
+        _log_telegram_delivery_stage("control_panel_send", control_send_started)
         if control_state is None:
             raise _DeliveryOutcomeUnknown(
                 "Listing delivered; management message outcome is unknown"
@@ -468,6 +487,7 @@ def _deliver(job: dict, result: dict):
             raise _DeliveryOutcomeUnknown(
                 "Listing delivered but Telegram rejected the management message"
             )
+        control_persist_started = time.perf_counter()
         try:
             control_body = control_response.json()
             control_result = control_body.get("result") if isinstance(control_body, dict) else None
@@ -484,6 +504,7 @@ def _deliver(job: dict, result: dict):
             raise _DeliveryOutcomeUnknown(
                 "Listing and management message were sent but control reference was not persisted"
             ) from exc
+        _log_telegram_delivery_stage("control_reference_persist", control_persist_started)
         return {"draft_id": draft_id, "media_message_ids": media_ids if media_sent else [],
                 "control_message_id": control_message_id}
 
