@@ -10,7 +10,7 @@ import os
 
 import requests
 
-from listing_drafts import claim_listing_callback
+from listing_drafts import claim_listing_callback, get_listing_draft
 from vk_database import send_database_prepare_message
 from vk_workflow import send_prepare_message
 
@@ -77,6 +77,22 @@ def handle_listing_callback(callback_query: dict, actor: dict, token: str):
         return None
 
     try:
+        existing = get_listing_draft(draft_id, user_id=actor["id"])
+    except Exception:
+        _answer_callback(token, callback_id, "Не удалось проверить черновик")
+        return None
+    if existing is None:
+        _answer_callback(token, callback_id, "Черновик не найден")
+        return None
+    control = (existing.get("payload") or {}).get("telegram_control") or {}
+    if (
+        str(control.get("chat_id") or "") != chat_id
+        or str(control.get("message_id") or "") != message_id
+    ):
+        _answer_callback(token, callback_id, "Эта кнопка не принадлежит данному сообщению")
+        return None
+
+    try:
         claimed = claim_listing_callback(
             draft_id,
             user_id=actor["id"],
@@ -86,7 +102,6 @@ def handle_listing_callback(callback_query: dict, actor: dict, token: str):
     except Exception:
         _answer_callback(token, callback_id, "Не удалось проверить черновик")
         return None
-
     if claimed is None:
         _answer_callback(token, callback_id, "Черновик не найден или срок действия истёк")
         return None
@@ -95,14 +110,6 @@ def handle_listing_callback(callback_query: dict, actor: dict, token: str):
         return None
 
     payload = claimed["payload"]
-    control = payload.get("telegram_control") or {}
-    if (
-        str(control.get("chat_id") or "") != chat_id
-        or str(control.get("message_id") or "") != message_id
-    ):
-        _answer_callback(token, callback_id, "Эта кнопка не принадлежит данному сообщению")
-        return None
-
     _answer_callback(token, callback_id, "Принято")
     result = dict(payload)
     result.pop("telegram_control", None)
