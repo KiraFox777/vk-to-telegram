@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import base64
+from concurrent.futures import ThreadPoolExecutor
 import logging
 import secrets
 import threading
@@ -29,6 +30,9 @@ from vk_workflow import _publish_to_vk, render_vk_post
 
 _telegram_http_local = threading.local()
 _logger = logging.getLogger(__name__)
+# Keep callback acknowledgements off the webhook's critical path without
+# creating an unbounded thread for every Telegram update.
+_callback_ack_executor = ThreadPoolExecutor(max_workers=2, thread_name_prefix="telegram-callback-ack")
 
 
 def _telegram_session():
@@ -103,6 +107,18 @@ def _answer_callback(token: str, callback_id: str, text: str = "") -> None:
             "TELEGRAM_CALLBACK_ACK duration_ms=%d",
             round((time.perf_counter() - started) * 1000),
         )
+
+
+def schedule_listing_callback_ack(token: str, callback_id: str):
+    """Acknowledge a listing button immediately on a bounded background pool."""
+    if not token or not callback_id:
+        return None
+    try:
+        return _callback_ack_executor.submit(_answer_callback, token, callback_id)
+    except RuntimeError:
+        # During interpreter shutdown, preserve correctness over latency.
+        _answer_callback(token, callback_id)
+        return None
 
 
 def _edit_control_message(token: str, control: dict, text: str, keyboard: list) -> None:
@@ -598,7 +614,10 @@ def _confirm_persistent_publish(
     return True
 
 
-def handle_listing_callback(callback_query: dict, actor: dict, token: str, *, connection=None):
+def handle_listing_callback(
+    callback_query: dict, actor: dict, token: str, *, connection=None,
+    callback_acknowledged: bool = False,
+):
     data = callback_query.get("data")
     if not isinstance(data, str) or not data.startswith("listing|"):
         return None
@@ -642,9 +661,10 @@ def handle_listing_callback(callback_query: dict, actor: dict, token: str, *, co
     if not callback_id or not chat_id or not message_id or not actor or not actor.get("id"):
         return None
 
-    # Acknowledge immediately so Telegram does not keep the button spinner
-    # visible while PostgreSQL validates and claims the action.
-    _answer_callback(token, callback_id)
+    # The webhook may already have scheduled this acknowledgement before
+    # authorization/DB work. Direct callers retain the synchronous fallback.
+    if not callback_acknowledged:
+        _answer_callback(token, callback_id)
     claim_started = time.perf_counter()
     try:
         claimed = claim_listing_callback(
@@ -671,13 +691,10 @@ def handle_listing_callback(callback_query: dict, actor: dict, token: str, *, co
         round((time.perf_counter() - claim_started) * 1000),
     )
     if claimed is None:
-        _answer_callback(token, callback_id, "Черновик не найден или срок действия истёк")
         return None
     if claimed.get("duplicate"):
-        _answer_callback(token, callback_id, "Это действие уже принято")
         return None
     if claimed.get("status") != "draft":
-        _answer_callback(token, callback_id, "Этот черновик уже обработан или находится в работе")
         return None
 
     payload = claimed["payload"]
@@ -741,7 +758,6 @@ def handle_listing_callback(callback_query: dict, actor: dict, token: str, *, co
             draft_id, user_id=actor["id"], index=photo_index,
         )
         if removed is None:
-            _answer_callback(token, callback_id, "Фото уже отсутствует")
             return None
         _edit_control_message(
             token, control, _editor_text(removed["payload"]),
@@ -834,7 +850,6 @@ def handle_listing_callback(callback_query: dict, actor: dict, token: str, *, co
         if action == "duplicate_update":
             target_id = candidate.get("property_id")
             if not target_id or str(target_id).replace("-", "")[:12] != str(field).lower():
-                _answer_callback(token, callback_id, "Кандидат уже изменился")
                 return None
         return _prepare_property_catalog_add(
             token=token, chat_id=chat_id, draft_id=draft_id,
@@ -847,7 +862,6 @@ def handle_listing_callback(callback_query: dict, actor: dict, token: str, *, co
         candidate = payload.get("duplicate_candidate") or {}
         candidate_id = candidate.get("property_id")
         if not candidate_id or str(candidate_id).replace("-", "")[:12] != str(field).lower():
-            _answer_callback(token, callback_id, "Кандидат уже изменился")
             return None
         rejected = list(payload.get("rejected_duplicate_property_ids") or [])
         if candidate_id not in rejected:
