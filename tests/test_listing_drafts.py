@@ -126,7 +126,7 @@ def test_claim_listing_callback_is_owner_bound_and_action_is_one_shot():
     db = FakeDatabase(cursor)
     result = listing_drafts.claim_listing_callback(
         str(draft_id), user_id=7, callback_id="callback-1",
-        action="publish", connection=db,
+        action="publish_confirm", connection=db,
     )
     assert result["duplicate"] is False
     saved = json.loads(cursor.params[0])
