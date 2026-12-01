@@ -252,3 +252,15 @@ PostgreSQL и VK API не образуют общую транзакцию. Дл
 - Не отправлять реальные VK wall posts без явного подтверждения пользователя.
 - Не включать реальные VK side effects в staging E2E без отдельного согласования.
 - Все изменения вести в feature/postgres-foundation или отдельной согласованной feature branch/PR, с CI и staging-only проверками.
+
+
+## Реализация: рабочий срез 2026-12-01
+
+- Создана отдельная ветка `feature/telegram-unified-listing-card` от staging foundation.
+- Исправлен Youla acknowledgement: после дедупликации входящего Telegram event, но до синхронного парсинга отправляется подтверждение приёма. Повторный webhook event отсекается до повторного acknowledgement.
+- Добавлены unit-тесты для успешного acknowledgement и неопределённого результата Telegram API; при неизвестном результате повторная отправка не выполняется.
+- Добавлен модуль `listing_drafts.py` для owner-bound PostgreSQL drafts: upsert по queue job UUID, чтение/обновление только владельцем, сохранение Telegram control-message reference.
+- Добавлена миграция `migrations/002_listing_draft_job_index.sql` с partial unique index по job_id. Миграция намеренно не применяется автоматически.
+- Фото/base64 не записываются в JSONB: в draft сохраняется только количество. Для полноценного восстановления/редактирования фото требуется отдельный media-storage adapter.
+- Добавлены тесты репозитория и py_compile в CI.
+- Это foundation, не готовая единая карточка: worker delivery и callback routing ещё предстоит подключить к persistent draft repository; старые VK editors пока остаются in-memory. До этого момента не включать feature на staging Render.
