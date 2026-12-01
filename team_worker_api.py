@@ -215,8 +215,10 @@ def _deliver(job: dict, result: dict):
                 "timeout": 45,
             }
 
+        media_sent = bool(photos)
         delivery_state, response = _telegram_post_state(endpoint, **send_kwargs)
         if photos and delivery_state is False:
+            media_sent = False
             # The media request was explicitly rejected or never connected.
             # Only in this case is one text-only fallback safe.
             delivery_state, response = _telegram_post_state(
@@ -260,11 +262,13 @@ def _deliver(job: dict, result: dict):
                     largest = sizes[-1]
                     if isinstance(largest, dict) and largest.get("file_id"):
                         photo_file_ids.append(str(largest["file_id"]))
-            if photos and not set_listing_draft_media_messages(
+            if media_sent and len(photo_file_ids) != len(photos):
+                raise ValueError("Telegram response did not contain every uploaded photo reference")
+            if media_sent and not set_listing_draft_media_messages(
                 draft_id, user_id=job["user_id"], message_ids=media_ids,
             ):
                 raise RuntimeError("Could not persist Telegram media message IDs")
-            if photo_file_ids and not set_listing_draft_telegram_file_ids(
+            if media_sent and photo_file_ids and not set_listing_draft_telegram_file_ids(
                 draft_id, user_id=job["user_id"], file_ids=photo_file_ids,
             ):
                 raise RuntimeError("Could not persist Telegram photo file references")
@@ -317,7 +321,7 @@ def _deliver(job: dict, result: dict):
             raise _DeliveryOutcomeUnknown(
                 "Listing and management message were sent but control reference was not persisted"
             ) from exc
-        return {"draft_id": draft_id, "media_message_ids": media_ids,
+        return {"draft_id": draft_id, "media_message_ids": media_ids if media_sent else [],
                 "control_message_id": control_message_id}
 
     if destination == "vk":
