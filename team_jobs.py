@@ -132,10 +132,17 @@ def enqueue_job(
     return _with_connection(connection, operation)
 
 
-def claim_next_job(*, worker_id: str, lease_seconds: int = 180, connection=None):
-    """Atomically claim pending or expired-processing work using SKIP LOCKED."""
+def claim_next_job(
+    *,
+    worker_id: str,
+    lease_seconds: int = 180,
+    max_attempts: int = 3,
+    connection=None,
+):
+    """Atomically claim eligible work and terminate exhausted lease recoveries."""
     worker = _worker_id(worker_id)
     lease = max(30, min(int(lease_seconds), 3600))
+    attempts_limit = max(1, min(int(max_attempts), 10))
 
     def operation(db):
         with db.transaction():
@@ -152,11 +159,37 @@ def claim_next_job(*, worker_id: str, lease_seconds: int = 180, connection=None)
                 )
                 cursor.execute(
                     """
+                    UPDATE jobs
+                    SET status = 'error',
+                        error = LEFT(
+                            CONCAT_WS(
+                                '; ',
+                                NULLIF(error, ''),
+                                'Maximum attempts reached (' || %s::text
+                                    || '); moved to terminal error'
+                            ),
+                            1000
+                        ),
+                        lease_until = NULL, lease_owner = NULL,
+                        completed_at = NOW(), updated_at = NOW()
+                    WHERE attempts >= %s
+                      AND (
+                          status = 'pending'
+                          OR (status = 'processing' AND lease_until <= NOW())
+                      )
+                    """,
+                    (attempts_limit, attempts_limit),
+                )
+                cursor.execute(
+                    """
                     WITH candidate AS (
                         SELECT id
                         FROM jobs
-                        WHERE status = 'pending'
-                           OR (status = 'processing' AND lease_until <= NOW())
+                        WHERE attempts < %s
+                          AND (
+                              status = 'pending'
+                              OR (status = 'processing' AND lease_until <= NOW())
+                          )
                         ORDER BY created_at, id
                         FOR UPDATE SKIP LOCKED
                         LIMIT 1
@@ -176,7 +209,7 @@ def claim_next_job(*, worker_id: str, lease_seconds: int = 180, connection=None)
                         job.external_event_key, job.source_url, job.source,
                         job.status, job.attempts, job.result, job.lease_owner
                     """,
-                    (lease, worker),
+                    (attempts_limit, lease, worker),
                 )
                 row = cursor.fetchone()
                 if row is None:
