@@ -101,3 +101,67 @@ def test_deliver_requires_persistent_owner_before_external_telegram_send(monkeyp
             {"title": "Дом", "photos": []},
         )
     assert sent == []
+
+
+
+def test_render_side_control_card_persists_you_la_album_refs(monkeypatch):
+    draft_calls = []
+    persisted = []
+    monkeypatch.setattr(
+        api, "create_or_update_listing_draft",
+        lambda **kwargs: draft_calls.append(kwargs) or "12345678-1234-5678-1234-567812345678",
+    )
+    monkeypatch.setattr(api, "set_listing_draft_media_messages", lambda *a, **k: persisted.append(("media", a, k)) or True)
+    monkeypatch.setattr(api, "set_listing_draft_telegram_file_ids", lambda *a, **k: persisted.append(("files", a, k)) or True)
+    monkeypatch.setattr(api, "set_listing_draft_control_message", lambda *a, **k: persisted.append(("control", a, k)) or True)
+    control_response = TelegramResponse({"ok": True, "result": {"message_id": 999}})
+    calls = []
+    monkeypatch.setattr(
+        api, "_telegram_post_state",
+        lambda url, **kwargs: calls.append((url, kwargs)) or (True, control_response),
+    )
+    album_response = TelegramResponse({"ok": True, "result": [
+        {"message_id": 101, "photo": [{"file_id": "file-a"}]},
+        {"message_id": 102, "photo": [{"file_id": "file-b"}]},
+    ]})
+
+    result = api.send_listing_control_card(
+        {
+            "user_id": 7,
+            "source_url": "https://youla.ru/item/42",
+            "destination_peer_id": "123",
+        },
+        {
+            "title": "Дом",
+            "photos": ["https://cdn.example/1.jpg", "https://cdn.example/2.jpg"],
+        },
+        album_response,
+    )
+
+    assert result["control_message_id"] == 999
+    assert draft_calls[0]["job_id"] is None
+    assert draft_calls[0]["payload"]["source_url"] == "https://youla.ru/item/42"
+    assert draft_calls[0]["payload"]["photos_count"] == 2
+    assert [item[0] for item in persisted] == ["media", "files", "control"]
+    assert calls[0][0].endswith("/sendMessage")
+
+
+def test_render_side_control_card_does_not_claim_photo_refs_for_text_fallback(monkeypatch):
+    persisted = []
+    monkeypatch.setattr(api, "create_or_update_listing_draft", lambda **kwargs: "12345678-1234-5678-1234-567812345678")
+    monkeypatch.setattr(api, "set_listing_draft_media_messages", lambda *a, **k: persisted.append("media") or True)
+    monkeypatch.setattr(api, "set_listing_draft_telegram_file_ids", lambda *a, **k: persisted.append("files") or True)
+    monkeypatch.setattr(api, "set_listing_draft_control_message", lambda *a, **k: persisted.append("control") or True)
+    monkeypatch.setattr(
+        api, "_telegram_post_state",
+        lambda *a, **k: (True, TelegramResponse({"ok": True, "result": {"message_id": 999}})),
+    )
+
+    result = api.send_listing_control_card(
+        {"user_id": 7, "source_url": "https://youla.ru/item/42", "destination_peer_id": "123"},
+        {"title": "Дом", "photos": ["https://cdn.example/1.jpg"]},
+        TelegramResponse({"ok": True, "result": {"message_id": 101}}),
+    )
+
+    assert result["media_message_ids"] == []
+    assert persisted == ["control"]
