@@ -8,10 +8,9 @@ import requests
 from listing_drafts import (
     EDITABLE_LISTING_FIELDS,
     claim_listing_callback,
-    complete_pending_listing_edit,
-    get_listing_draft, get_pending_listing_edit,
-    set_pending_listing_edit,
-    update_listing_draft,
+    add_listing_photo_file_id, clear_listing_photo_file_ids,
+    complete_pending_listing_edit, get_listing_draft, get_pending_listing_edit,
+    remove_listing_photo_file_id, set_pending_listing_edit, update_listing_draft,
 )
 from vk_database import send_database_prepare_message
 from vk_workflow import send_prepare_message
@@ -87,7 +86,14 @@ def _editor_keyboard(draft_id: str) -> list:
             }
             for key, _label in keys[index:index + 2]
         ])
-    keyboard.append([{"text": "⬅️ Назад", "callback_data": f"listing|back|{draft_id}"}])
+    keyboard.extend([
+        [
+            {"text": "📷 Добавить фото", "callback_data": f"listing|photos_add|{draft_id}"},
+            {"text": "➖ Удалить фото", "callback_data": f"listing|photos_remove|{draft_id}"},
+        ],
+        [{"text": "🗑 Очистить все фото", "callback_data": f"listing|photos_clear_confirm|{draft_id}"}],
+        [{"text": "⬅️ Назад", "callback_data": f"listing|back|{draft_id}"}],
+    ])
     return keyboard
 
 
@@ -140,6 +146,15 @@ def handle_listing_callback(callback_query: dict, actor: dict, token: str):
     field = parts[3] if len(parts) == 4 else None
     if action == "field" and field not in EDITABLE_LISTING_FIELDS:
         return None
+    if action == "photo_remove":
+        try:
+            photo_index = int(field)
+        except (TypeError, ValueError):
+            return None
+        if photo_index < 0:
+            return None
+    else:
+        photo_index = None
 
     callback_id = str(callback_query.get("id") or "")
     message = callback_query.get("message") or {}
@@ -191,7 +206,9 @@ def handle_listing_callback(callback_query: dict, actor: dict, token: str):
         return True
 
     if action == "field":
-        set_pending_listing_edit(draft_id, user_id=actor["id"], field=field)
+        set_pending_listing_edit(
+            draft_id, user_id=actor["id"], field=field, chat_id=chat_id,
+        )
         prompt = (
             f"Введите новое значение поля «{_FIELD_LABELS[field]}».\n"
             "Отправьте одним сообщением. Для возврата нажмите кнопку ниже."
@@ -199,6 +216,87 @@ def handle_listing_callback(callback_query: dict, actor: dict, token: str):
         _edit_control_message(
             token, control, prompt,
             [[{"text": "⬅️ Назад", "callback_data": f"listing|back|{draft_id}"}]],
+        )
+        return True
+
+    if action == "photos_add":
+        set_pending_listing_edit(
+            draft_id, user_id=actor["id"], field="photos_add", chat_id=chat_id,
+        )
+        _edit_control_message(
+            token, control,
+            "Отправляйте фотографии сюда отдельными сообщениями или альбомом. "
+            "Порядок сохранится. Максимум — 10 фото.",
+            [[
+                {"text": "Готово", "callback_data": f"listing|photos_done|{draft_id}"},
+                {"text": "⬅️ Назад", "callback_data": f"listing|back|{draft_id}"},
+            ]],
+        )
+        return True
+
+    if action == "photos_done":
+        update_listing_draft(draft_id, user_id=actor["id"], changes={"pending_edit": None})
+        refreshed = get_listing_draft(draft_id, user_id=actor["id"]) or {}
+        _edit_control_message(
+            token, control, _editor_text(refreshed.get("payload") or {}),
+            _editor_keyboard(draft_id),
+        )
+        return True
+
+    if action == "photos_remove":
+        photo_ids = payload.get("telegram_photo_file_ids") or []
+        if not photo_ids:
+            _edit_control_message(
+                token, control, "В черновике нет доступных фотографий для удаления.",
+                _editor_keyboard(draft_id),
+            )
+            return True
+        keyboard = [
+            [{"text": f"Удалить фото {index + 1}", "callback_data": f"listing|photo_remove|{draft_id}|{index}"}]
+            for index in range(len(photo_ids))
+        ]
+        keyboard.append([{"text": "⬅️ Назад", "callback_data": f"listing|back|{draft_id}"}])
+        _edit_control_message(
+            token, control, f"В черновике {len(photo_ids)} фото. Выберите, какое удалить:",
+            keyboard,
+        )
+        return True
+
+    if action == "photo_remove":
+        removed = remove_listing_photo_file_id(
+            draft_id, user_id=actor["id"], index=photo_index,
+        )
+        if removed is None:
+            _answer_callback(token, callback_id, "Фото уже отсутствует")
+            return None
+        _edit_control_message(
+            token, control, _editor_text(removed["payload"]),
+            _editor_keyboard(draft_id),
+        )
+        return True
+
+    if action == "photos_clear_confirm":
+        _edit_control_message(
+            token, control, "Удалить все фотографии из черновика? Это действие нельзя отменить.",
+            [[
+                {"text": "Да, очистить все фото", "callback_data": f"listing|photos_clear|{draft_id}"},
+                {"text": "Отмена", "callback_data": f"listing|photos_clear_cancel|{draft_id}"},
+            ]],
+        )
+        return True
+
+    if action == "photos_clear":
+        clear_listing_photo_file_ids(draft_id, user_id=actor["id"])
+        refreshed = get_listing_draft(draft_id, user_id=actor["id"]) or {}
+        _edit_control_message(
+            token, control, _editor_text(refreshed.get("payload") or {}),
+            _editor_keyboard(draft_id),
+        )
+        return True
+
+    if action == "photos_clear_cancel":
+        _edit_control_message(
+            token, control, _editor_text(payload), _editor_keyboard(draft_id),
         )
         return True
 
@@ -268,6 +366,40 @@ def handle_pending_listing_message(message: dict, actor: dict, token: str) -> bo
         return False
     if pending is None:
         return False
+    payload = pending.get("payload") or {}
+    control = payload.get("telegram_control") or {}
+    if payload.get("pending_edit") == "photos_add":
+        photo_sizes = message.get("photo") or []
+        if not photo_sizes:
+            requests.post(
+                _telegram_api(token, "sendMessage"),
+                json={"chat_id": chat_id, "text": "Отправьте фотографию или нажмите «Готово»."},
+                timeout=20,
+            )
+            return True
+        largest = photo_sizes[-1] if isinstance(photo_sizes, list) else {}
+        file_id = largest.get("file_id") if isinstance(largest, dict) else None
+        if not file_id:
+            return True
+        added = add_listing_photo_file_id(
+            pending["id"], user_id=actor["id"], chat_id=chat_id, file_id=file_id,
+        )
+        if not added:
+            return True
+        if added.get("limit_reached"):
+            note = "Достигнут лимит в 10 фотографий. Нажмите «Готово»."
+        elif added.get("duplicate"):
+            note = f"Это фото уже добавлено. Сейчас фотографий: {added['count']}."
+        else:
+            note = f"Фото добавлено. Сейчас фотографий: {added['count']} из 10."
+        _edit_control_message(
+            token, control, note,
+            [[
+                {"text": "Готово", "callback_data": f"listing|photos_done|{pending['id']}"},
+                {"text": "⬅️ Назад", "callback_data": f"listing|back|{pending['id']}"},
+            ]],
+        )
+        return True
     try:
         updated = complete_pending_listing_edit(
             pending["id"], user_id=actor["id"], chat_id=chat_id,
