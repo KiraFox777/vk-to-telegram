@@ -748,7 +748,7 @@ def handle_listing_callback(
     claim_started = time.perf_counter()
     cached_claim = claim_cached_navigation(
         draft_id,
-        user_id=0,  # Internal user ID is resolved by the authenticated DB fallback below.
+        user_id=None,  # Redis session resolves the internal owner after matching Telegram identity.
         telegram_user_id=actor["telegram_user_id"],
         callback_id=callback_id,
         action=action,
