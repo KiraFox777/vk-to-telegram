@@ -300,7 +300,7 @@ CI для checkpoint: 384 tests passed, 33 subtests passed; compile step success
 - В PostgreSQL пока сохраняется media status `pending_upload`; Cloud.ru sync, локальная копия Worker и заполнение `property_media` — следующий этап.
 
 Новые миграции 003 и 004 не применялись к staging Aiven; никакой Render deploy не выполнялся.
-Последний CI checkpoint: 406 tests passed, 33 subtests passed; compile passed.
+Последний CI checkpoint: 417 tests passed, 33 subtests passed; compile passed.
 
 
 ## Youla unified-card integration — checkpoint 2026-12-01
@@ -310,7 +310,7 @@ CI для checkpoint: 384 tests passed, 33 subtests passed; compile step success
 - Сохраняются Telegram message IDs альбома и photo file IDs из ответа Bot API; callback-и ведут в тот же persistent editor и property catalog.
 - В team-auth/queue режиме старые два независимых prepare messages больше не создаются. Для legacy deployments без team auth оставлен compatibility path.
 - Если control-card delivery после уже отправленного Youla объявления имеет unknown result, входящее событие помечается unknown и album не пересылается повторно.
-- CI: 406 passed, 33 subtests passed; compile passed.
+- CI: 417 passed, 33 subtests passed; compile passed.
 
 
 ## Duplicate candidate review — checkpoint 2026-12-01
