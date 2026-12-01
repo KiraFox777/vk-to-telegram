@@ -111,8 +111,7 @@ def test_render_side_control_card_persists_you_la_album_refs(monkeypatch):
         api, "create_or_update_listing_draft",
         lambda **kwargs: draft_calls.append(kwargs) or "12345678-1234-5678-1234-567812345678",
     )
-    monkeypatch.setattr(api, "set_listing_draft_media_messages", lambda *a, **k: persisted.append(("media", a, k)) or True)
-    monkeypatch.setattr(api, "set_listing_draft_telegram_file_ids", lambda *a, **k: persisted.append(("files", a, k)) or True)
+    monkeypatch.setattr(api, "set_listing_draft_media_metadata", lambda *a, **k: persisted.append(("album", a, k)) or True)
     monkeypatch.setattr(api, "set_listing_draft_control_message", lambda *a, **k: persisted.append(("control", a, k)) or True)
     control_response = TelegramResponse({"ok": True, "result": {"message_id": 999}})
     calls = []
@@ -142,7 +141,9 @@ def test_render_side_control_card_persists_you_la_album_refs(monkeypatch):
     assert draft_calls[0]["job_id"] is None
     assert draft_calls[0]["payload"]["source_url"] == "https://youla.ru/item/42"
     assert draft_calls[0]["payload"]["photos_count"] == 2
-    assert [item[0] for item in persisted] == ["media", "files", "control"]
+    assert [item[0] for item in persisted] == ["album", "control"]
+    assert persisted[0][2]["message_ids"] == [101, 102]
+    assert persisted[0][2]["file_ids"] == ["file-a", "file-b"]
     assert calls[0][0].endswith("/sendMessage")
 
 
@@ -150,8 +151,7 @@ def test_render_side_control_card_does_not_claim_photo_refs_for_text_fallback(mo
     monkeypatch.setenv("TG_BOT_TOKEN", "test-token")
     persisted = []
     monkeypatch.setattr(api, "create_or_update_listing_draft", lambda **kwargs: "12345678-1234-5678-1234-567812345678")
-    monkeypatch.setattr(api, "set_listing_draft_media_messages", lambda *a, **k: persisted.append("media") or True)
-    monkeypatch.setattr(api, "set_listing_draft_telegram_file_ids", lambda *a, **k: persisted.append("files") or True)
+    monkeypatch.setattr(api, "set_listing_draft_media_metadata", lambda *a, **k: persisted.append("album") or True)
     monkeypatch.setattr(api, "set_listing_draft_control_message", lambda *a, **k: persisted.append("control") or True)
     monkeypatch.setattr(
         api, "_telegram_post_state",
