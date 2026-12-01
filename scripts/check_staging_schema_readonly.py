@@ -234,7 +234,8 @@ def main() -> int:
     load_approved_staging_environment()
     migration_files = sorted(database.DEFAULT_MIGRATIONS_DIR.glob("[0-9][0-9][0-9]_*.sql"))
     expected_migrations = {
-        path.name: hashlib.sha256(path.read_bytes()).hexdigest()
+        # Match database.apply_migrations(): read_text() normalizes CRLF to LF on Windows.
+        path.name: hashlib.sha256(path.read_text(encoding="utf-8").encode("utf-8")).hexdigest()
         for path in migration_files
     }
     if not expected_migrations:
