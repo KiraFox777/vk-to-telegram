@@ -115,6 +115,7 @@ def test_property_catalog_schema_keeps_media_as_external_storage_metadata():
     for table in ("properties", "source_listings", "property_media", "property_events"):
         assert f"create table if not exists {table}" in migration
     assert "unique (platform, normalized_url)" in migration
+    assert "normalized_address text" in migration
     assert "storage_provider text not null" in migration
     assert "storage_key text not null" in migration
     assert "checksum_sha256 text not null" in migration
