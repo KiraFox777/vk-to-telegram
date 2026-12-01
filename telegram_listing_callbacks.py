@@ -731,7 +731,10 @@ def handle_listing_callback(
     chat = message.get("chat") or {}
     chat_id = str(chat.get("id") or "")
     message_id = str(message.get("message_id") or "")
-    if not callback_id or not chat_id or not message_id or not actor or not actor.get("id"):
+    if (
+        not callback_id or not chat_id or not message_id
+        or not actor or not actor.get("telegram_user_id")
+    ):
         return None
 
     # The webhook may already have scheduled this acknowledgement before
@@ -740,9 +743,9 @@ def handle_listing_callback(
         _answer_callback(token, callback_id)
     claim_started = time.perf_counter()
     try:
-        claimed = claim_listing_callback(
+        claimed = claim_listing_callback_for_telegram(
             draft_id,
-            user_id=actor["id"],
+            telegram_user_id=actor["telegram_user_id"],
             callback_id=callback_id,
             action=action,
             expected_chat_id=chat_id,
@@ -770,6 +773,7 @@ def handle_listing_callback(
     if claimed.get("status") != "draft":
         return None
 
+    actor = claimed["actor"]
     payload = claimed["payload"]
     control = payload.get("telegram_control") or {}
 
