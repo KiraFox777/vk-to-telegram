@@ -376,7 +376,11 @@ def _deliver(job: dict, result: dict):
             # Only in this case is one text-only fallback safe.
             delivery_state, response = _telegram_post_state(
                 f"{api}/sendMessage",
-                json={"chat_id": peer_id, "text": text},
+                json={
+                    "chat_id": peer_id,
+                    "text": text,
+                    "reply_markup": keyboard,
+                },
                 timeout=45,
             )
 
