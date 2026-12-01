@@ -35,6 +35,9 @@ _logger = logging.getLogger(__name__)
 _callback_ack_executor = ThreadPoolExecutor(max_workers=2, thread_name_prefix="telegram-callback-ack")
 
 
+_callback_timing_local = threading.local()
+
+
 def _telegram_session():
     """Reuse HTTPS connections per Gunicorn thread for Telegram API calls."""
     session = getattr(_telegram_http_local, "session", None)
@@ -93,26 +96,55 @@ def _telegram_api_error(response, operation: str, token: str) -> _TelegramAPIErr
 
 
 def _answer_callback(
-    token: str, callback_id: str, text: str = "", *, queued_at: float | None = None,
+    token: str, callback_id: str, text: str = "", *,
+    queued_at: float | None = None, timing: dict | None = None,
 ) -> None:
     started = time.perf_counter()
+    trace_id = (timing or {}).get("trace_id", "-")
     if queued_at is not None:
         _logger.info(
-            "TELEGRAM_CALLBACK_ACK_QUEUE_WAIT duration_ms=%d",
-            round((started - queued_at) * 1000),
+            "TELEGRAM_CALLBACK_ACK_QUEUE_WAIT trace_id=%s duration_ms=%d",
+            trace_id, round((started - queued_at) * 1000),
         )
+    response = None
+    body = {}
+    transport_error = None
     try:
-        _telegram_session().post(
+        response = _telegram_session().post(
             _telegram_api(token, "answerCallbackQuery"),
             json={"callback_query_id": callback_id, "text": text[:180]},
             timeout=15,
         )
-    except requests.RequestException:
-        _logger.warning("TELEGRAM_CALLBACK_ACK_FAILED")
-    finally:
+        returned_at = time.perf_counter()
+        try:
+            body = response.json()
+        except (ValueError, AttributeError):
+            body = {}
+        if timing is not None:
+            timing["ack_returned_at"] = returned_at
+            timing["ack_http_status"] = getattr(response, "status_code", None)
+            timing["ack_api_ok"] = bool(response.ok and isinstance(body, dict) and body.get("ok") is True)
+            timing["ack_error_code"] = body.get("error_code") if isinstance(body, dict) else None
+            parameters = body.get("parameters") if isinstance(body, dict) else None
+            timing["ack_retry_after"] = parameters.get("retry_after") if isinstance(parameters, dict) else None
         _logger.info(
-            "TELEGRAM_CALLBACK_ACK duration_ms=%d",
-            round((time.perf_counter() - started) * 1000),
+            "TELEGRAM_CALLBACK_ACK_RESULT trace_id=%s http_status=%s api_ok=%s error_code=%s retry_after=%s",
+            trace_id, getattr(response, "status_code", "unknown"),
+            bool(response.ok and isinstance(body, dict) and body.get("ok") is True),
+            body.get("error_code") if isinstance(body, dict) else None,
+            (body.get("parameters", {}).get("retry_after")
+             if isinstance(body, dict) and isinstance(body.get("parameters"), dict) else None),
+        )
+    except requests.RequestException as exc:
+        transport_error = type(exc).__name__
+        _logger.warning("TELEGRAM_CALLBACK_ACK_FAILED trace_id=%s error_type=%s", trace_id, transport_error)
+    finally:
+        if timing is not None and timing.get("ack_returned_at") is None:
+            timing["ack_returned_at"] = time.perf_counter()
+            timing["ack_transport_error"] = transport_error or "unknown"
+        _logger.info(
+            "TELEGRAM_CALLBACK_ACK trace_id=%s duration_ms=%d",
+            trace_id, round((time.perf_counter() - started) * 1000),
         )
 
 
@@ -121,38 +153,64 @@ def schedule_listing_callback_ack(token: str, callback_id: str):
     if not token or not callback_id:
         return None
     queued_at = time.perf_counter()
+    timing = {"trace_id": secrets.token_hex(4), "queued_at": queued_at}
     try:
-        return _callback_ack_executor.submit(
-            _answer_callback, token, callback_id, "", queued_at=queued_at,
+        future = _callback_ack_executor.submit(
+            _answer_callback, token, callback_id, "",
+            queued_at=queued_at, timing=timing,
         )
+        future.callback_timing = timing
+        return future
     except RuntimeError:
-        # During interpreter shutdown, preserve correctness over latency.
-        _answer_callback(token, callback_id)
+        _answer_callback(token, callback_id, queued_at=queued_at, timing=timing)
         return None
 
 
 def _edit_control_message(token: str, control: dict, text: str, keyboard: list) -> None:
+    timing = getattr(_callback_timing_local, "state", None)
+    _callback_timing_local.state = None
     started = time.perf_counter()
-    response = _telegram_session().post(
-        _telegram_api(token, "editMessageText"),
-        json={
-            "chat_id": control["chat_id"],
-            "message_id": control["message_id"],
-            "text": text[:4000],
-            "reply_markup": {"inline_keyboard": keyboard},
-        },
-        timeout=30,
-    )
-    try:
-        body = response.json()
-    except (ValueError, AttributeError):
-        body = {}
-    if not response.ok or not isinstance(body, dict) or body.get("ok") is not True:
-        raise _telegram_api_error(response, "editMessageText", token)
+    trace_id = (timing or {}).get("trace_id", "-")
+    ack_at = (timing or {}).get("ack_returned_at")
     _logger.info(
-        "TELEGRAM_CONTROL_EDIT duration_ms=%d",
-        round((time.perf_counter() - started) * 1000),
+        "TELEGRAM_CONTROL_EDIT_START trace_id=%s ack_finished=%s gap_after_ack_ms=%s",
+        trace_id, ack_at is not None,
+        round((started - ack_at) * 1000) if ack_at is not None else "pending",
     )
+    response = None
+    body = {}
+    try:
+        response = _telegram_session().post(
+            _telegram_api(token, "editMessageText"),
+            json={
+                "chat_id": control["chat_id"],
+                "message_id": control["message_id"],
+                "text": text[:4000],
+                "reply_markup": {"inline_keyboard": keyboard},
+            },
+            timeout=30,
+        )
+        try:
+            body = response.json()
+        except (ValueError, AttributeError):
+            body = {}
+        if not response.ok or not isinstance(body, dict) or body.get("ok") is not True:
+            raise _telegram_api_error(response, "editMessageText", token)
+    finally:
+        returned_at = time.perf_counter()
+        parameters = body.get("parameters") if isinstance(body, dict) else None
+        ack_at = (timing or {}).get("ack_returned_at")
+        _logger.info(
+            "TELEGRAM_CONTROL_EDIT_RETURN trace_id=%s duration_ms=%d http_status=%s api_ok=%s error_code=%s retry_after=%s ack_finished_before_edit_start=%s gap_after_ack_ms=%s",
+            trace_id, round((returned_at - started) * 1000),
+            getattr(response, "status_code", "no-response"),
+            bool(response is not None and response.ok and isinstance(body, dict) and body.get("ok") is True),
+            body.get("error_code") if isinstance(body, dict) else None,
+            parameters.get("retry_after") if isinstance(parameters, dict) else None,
+            ack_at is not None and ack_at <= started,
+            round((started - ack_at) * 1000) if ack_at is not None and ack_at <= started else "pending",
+        )
+    _logger.info("TELEGRAM_CONTROL_EDIT duration_ms=%d", round((time.perf_counter() - started) * 1000))
 
 
 def _main_keyboard(draft_id: str) -> list:
@@ -626,7 +684,7 @@ def _confirm_persistent_publish(
 
 def handle_listing_callback(
     callback_query: dict, actor: dict, token: str, *, connection=None,
-    callback_acknowledged: bool = False,
+    callback_acknowledged: bool = False, callback_timing: dict | None = None,
 ):
     data = callback_query.get("data")
     if not isinstance(data, str) or not data.startswith("listing|"):
@@ -649,6 +707,9 @@ def handle_listing_callback(
         action = "publish_confirm"
     if action == "field" and field not in EDITABLE_LISTING_FIELDS:
         return None
+    _callback_timing_local.state = callback_timing
+    if callback_timing is not None:
+        callback_timing["action"] = action
     if action == "photo_remove":
         try:
             photo_index = int(field)
