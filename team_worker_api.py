@@ -142,6 +142,111 @@ def _telegram_post_state(endpoint: str, **kwargs):
     return None, response
 
 
+def send_listing_control_card(job: dict, result: dict, delivery_response):
+    """Attach the persistent unified control panel after a source-specific delivery."""
+    token = _telegram_token()
+    if not token:
+        raise _DeliveryRejected("Telegram bot token is not configured")
+    if not job.get("user_id"):
+        raise _DeliveryRejected("Telegram listing has no authorized owner")
+
+    photos_count = min(len(result.get("photos") or []), 10)
+    draft_payload = {
+        key: value for key, value in result.items()
+        if key not in {"photos", "photo_bytes", "photos_base64", "media_bytes"}
+    }
+    draft_payload["photos_count"] = photos_count
+    draft_payload.setdefault("source_url", job.get("source_url"))
+
+    draft_id = create_or_update_listing_draft(
+        user_id=job["user_id"], platform="telegram", job_id=None,
+        payload=draft_payload,
+    )
+    body = delivery_response.json() if delivery_response is not None else {}
+    delivered = body.get("result") if isinstance(body, dict) else None
+    if isinstance(delivered, list):
+        messages = [
+            item for item in delivered
+            if isinstance(item, dict) and item.get("message_id") is not None
+        ]
+    elif isinstance(delivered, dict) and delivered.get("message_id") is not None:
+        messages = [delivered]
+    else:
+        messages = []
+
+    message_ids = [item["message_id"] for item in messages]
+    photo_file_ids = []
+    for item in messages:
+        sizes = item.get("photo") or []
+        if isinstance(sizes, list) and sizes:
+            largest = sizes[-1]
+            if isinstance(largest, dict) and largest.get("file_id"):
+                photo_file_ids.append(str(largest["file_id"]))
+
+    if photos_count and len(photo_file_ids) == photos_count:
+        if not set_listing_draft_media_messages(
+            draft_id, user_id=job["user_id"], message_ids=message_ids,
+        ):
+            raise _DeliveryOutcomeUnknown(
+                "Source album was delivered but Telegram message IDs were not persisted"
+            )
+        if not set_listing_draft_telegram_file_ids(
+            draft_id, user_id=job["user_id"], file_ids=photo_file_ids,
+        ):
+            raise _DeliveryOutcomeUnknown(
+                "Source album was delivered but Telegram photo file IDs were not persisted"
+            )
+
+    keyboard = {
+        "inline_keyboard": [
+            [{"text": "📤 Опубликовать", "callback_data": f"listing|publish|{draft_id}"}],
+            [
+                {"text": "✏️ Редактировать", "callback_data": f"listing|edit|{draft_id}"},
+                {"text": "➕ Добавить объект", "callback_data": f"listing|add|{draft_id}"},
+            ],
+        ]
+    }
+    control_state, control_response = _telegram_post_state(
+        f"https://api.telegram.org/bot{token}/sendMessage",
+        json={
+            "chat_id": job["destination_peer_id"],
+            "text": "Объявление обработано. Выберите действие:",
+            "reply_markup": keyboard,
+        },
+        timeout=45,
+    )
+    if control_state is None:
+        raise _DeliveryOutcomeUnknown(
+            "Source listing delivered; management message outcome is unknown"
+        )
+    if control_state is False:
+        raise _DeliveryOutcomeUnknown(
+            "Source listing delivered but Telegram rejected its management message"
+        )
+    try:
+        control_body = control_response.json()
+        control_result = control_body.get("result") if isinstance(control_body, dict) else None
+        control_message_id = (
+            control_result.get("message_id")
+            if isinstance(control_result, dict) else None
+        )
+        if control_message_id is None or not set_listing_draft_control_message(
+            draft_id, user_id=job["user_id"],
+            chat_id=job["destination_peer_id"], message_id=control_message_id,
+        ):
+            raise RuntimeError("Could not persist control-message reference")
+    except Exception as exc:
+        raise _DeliveryOutcomeUnknown(
+            "Listing and control message were sent but control reference was not persisted"
+        ) from exc
+
+    return {
+        "draft_id": draft_id,
+        "media_message_ids": message_ids if len(photo_file_ids) == photos_count else [],
+        "control_message_id": control_message_id,
+    }
+
+
 def _deliver(job: dict, result: dict):
     text = _format_listing(result)
     destination = job["destination_platform"]
@@ -175,7 +280,7 @@ def _deliver(job: dict, result: dict):
             draft_id = create_or_update_listing_draft(
                 user_id=job["user_id"],
                 platform="telegram",
-                job_id=job["id"],
+                job_id=job.get("id"),
                 payload=draft_payload,
             )
         except Exception as exc:
