@@ -111,7 +111,7 @@ def test_telegram_media_connect_timeout_falls_back_to_text_once(monkeypatch):
         ok = True
         status_code = 200
         def json(self):
-            return {"ok": True}
+            return {"ok": True, "result": {"message_id": 100}}
 
     monkeypatch.setenv("TG_BOT_TOKEN", "token")
     def fake_post(url, **kwargs):
