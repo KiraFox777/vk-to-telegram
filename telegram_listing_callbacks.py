@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import base64
+import logging
 import secrets
 from datetime import datetime, timezone
 
@@ -44,6 +45,27 @@ def _telegram_api(token: str, method: str) -> str:
     return f"https://api.telegram.org/bot{token}/{method}"
 
 
+class _TelegramAPIError(RuntimeError):
+    """Sanitized Telegram API failure; never includes request URLs or bot tokens."""
+
+
+def _telegram_api_error(response, operation: str, token: str) -> _TelegramAPIError:
+    try:
+        body = response.json()
+    except (ValueError, AttributeError):
+        body = {}
+    code = body.get("error_code") if isinstance(body, dict) else None
+    description = body.get("description") if isinstance(body, dict) else None
+    description = str(description or "").replace(token, "[REDACTED]")[:300]
+    status = getattr(response, "status_code", "unknown")
+    details = f"HTTP {status}"
+    if code is not None:
+        details += f", API {code}"
+    if description:
+        details += f": {description}"
+    return _TelegramAPIError(f"Telegram {operation} failed ({details})")
+
+
 def _answer_callback(token: str, callback_id: str, text: str = "") -> None:
     try:
         requests.post(
@@ -66,10 +88,12 @@ def _edit_control_message(token: str, control: dict, text: str, keyboard: list) 
         },
         timeout=30,
     )
-    response.raise_for_status()
-    body = response.json()
-    if not isinstance(body, dict) or body.get("ok") is not True:
-        raise RuntimeError("Telegram did not accept the control-card update")
+    try:
+        body = response.json()
+    except (ValueError, AttributeError):
+        body = {}
+    if not response.ok or not isinstance(body, dict) or body.get("ok") is not True:
+        raise _telegram_api_error(response, "editMessageText", token)
 
 
 def _main_keyboard(draft_id: str) -> list:
@@ -132,16 +156,21 @@ def _download_photos(token: str, file_ids: list[str]) -> list[str]:
             params={"file_id": file_id},
             timeout=20,
         )
-        response.raise_for_status()
-        payload = response.json()
+        try:
+            payload = response.json()
+        except (ValueError, AttributeError):
+            payload = {}
+        if not response.ok or not isinstance(payload, dict) or payload.get("ok") is not True:
+            raise _telegram_api_error(response, "getFile", token)
         file_path = (payload.get("result") or {}).get("file_path")
-        if not payload.get("ok") or not isinstance(file_path, str) or not file_path:
-            raise RuntimeError("Telegram did not return a photo file path")
+        if not isinstance(file_path, str) or not file_path:
+            raise RuntimeError("Telegram getFile response omitted file_path")
         image_response = requests.get(
             f"https://api.telegram.org/file/bot{token}/{file_path}",
             timeout=(10, 60),
         )
-        image_response.raise_for_status()
+        if not image_response.ok:
+            raise _telegram_api_error(image_response, "downloadFile", token)
         content_type = image_response.headers.get("Content-Type", "").split(";")[0].lower()
         if not content_type.startswith("image/"):
             raise RuntimeError("Telegram photo download returned a non-image file")
@@ -274,7 +303,14 @@ def _load_draft_photos(payload: dict, token: str):
         return [], None
     try:
         return _download_photos(token, photo_file_ids), None
-    except Exception:
+    except Exception as exc:
+        # Never log requests exceptions: their string form may contain the bot token URL.
+        if isinstance(exc, _TelegramAPIError):
+            logging.getLogger(__name__).warning("Draft photo restore failed: %s", str(exc)[:360])
+        else:
+            logging.getLogger(__name__).warning(
+                "Draft photo restore failed: %s", type(exc).__name__,
+            )
         return None, "Не удалось восстановить фотографии из Telegram."
 
 
