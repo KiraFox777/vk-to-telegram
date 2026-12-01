@@ -369,3 +369,18 @@ CI: 417 passed, 33 subtests passed, compile passed.
 - source URL upsert remains idempotent and non-empty values preserve old data;
 - if target property already has a sent/sending/unknown VK publication, a second VK send is blocked to prevent duplicates. Updating an existing VK message is still a separate pending implementation.
 
+
+
+## Staging migration preflight — 2026-12-01
+
+Before staging rollout:
+- The read-only schema audit now includes migration 003 indexes and all four property-catalog tables/constraints/indexes from migration 004. It loads only the dedicated `.env.staging` and validates the exact approved Aiven staging URL before connecting.
+- Added `scripts/apply_staging_migrations.py`. It loads only `.env.staging`, validates the hard-coded staging host/port/database/SSL target, then calls the existing checksum-protected migration runner. It never prints connection credentials.
+- Local commands after the unified-card PR is merged into `feature/postgres-foundation` and the staging checkout is fast-forwarded:
+  - `.`.venv\Scripts\python.exe scripts\apply_staging_migrations.py`
+  - `.`.venv\Scripts\python.exe scripts\check_staging_schema_readonly.py`
+- The migration command applies only pending migrations and refuses any previously applied migration whose checksum changed.
+- Render staging service remains on `feature/postgres-foundation`, Auto Deploy OFF. It has not been deployed with the new code. No staging DB migration has been executed by this work.
+- Production remains untouched.
+
+Next gate: CI green on the latest branch head, merge only into `feature/postgres-foundation`, apply and audit migrations locally against the strictly validated staging Aiven target, then manually deploy the staging Render service and perform Telegram E2E with the local staging Worker/VPN. Do not enable Auto Deploy.
