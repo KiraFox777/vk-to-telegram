@@ -92,8 +92,15 @@ def _telegram_api_error(response, operation: str, token: str) -> _TelegramAPIErr
     return _TelegramAPIError(f"Telegram {operation} failed ({details})")
 
 
-def _answer_callback(token: str, callback_id: str, text: str = "") -> None:
+def _answer_callback(
+    token: str, callback_id: str, text: str = "", *, queued_at: float | None = None,
+) -> None:
     started = time.perf_counter()
+    if queued_at is not None:
+        _logger.info(
+            "TELEGRAM_CALLBACK_ACK_QUEUE_WAIT duration_ms=%d",
+            round((started - queued_at) * 1000),
+        )
     try:
         _telegram_session().post(
             _telegram_api(token, "answerCallbackQuery"),
@@ -113,8 +120,11 @@ def schedule_listing_callback_ack(token: str, callback_id: str):
     """Acknowledge a listing button immediately on a bounded background pool."""
     if not token or not callback_id:
         return None
+    queued_at = time.perf_counter()
     try:
-        return _callback_ack_executor.submit(_answer_callback, token, callback_id)
+        return _callback_ack_executor.submit(
+            _answer_callback, token, callback_id, "", queued_at=queued_at,
+        )
     except RuntimeError:
         # During interpreter shutdown, preserve correctness over latency.
         _answer_callback(token, callback_id)
