@@ -194,6 +194,46 @@ def set_listing_draft_control_message(
 
 
 
+
+def set_listing_draft_media_metadata(
+    draft_id: str, *, user_id: int, message_ids: list[int | str],
+    file_ids: list[str], connection=None,
+) -> bool:
+    """Persist Telegram album message IDs and photo file IDs in one transaction."""
+    owner_id = _positive_id(user_id, "user_id")
+    normalized_message_ids = [str(value).strip() for value in message_ids]
+    normalized_file_ids = [str(value).strip() for value in file_ids[:10]]
+    if not normalized_message_ids or any(not value for value in normalized_message_ids):
+        raise ValueError("message_ids must contain non-empty IDs")
+    if not normalized_file_ids or any(not value for value in normalized_file_ids):
+        raise ValueError("file_ids must contain non-empty IDs")
+    encoded = json.dumps({
+        "telegram_media_message_ids": normalized_message_ids,
+        "telegram_photo_file_ids": normalized_file_ids,
+    })
+    try:
+        normalized_id = str(UUID(str(draft_id)))
+    except (ValueError, TypeError, AttributeError) as exc:
+        raise ValueError("draft_id must be a valid UUID") from exc
+
+    def operation(db):
+        with db.transaction():
+            with db.cursor() as cursor:
+                cursor.execute(
+                    """
+                    UPDATE listing_drafts
+                    SET payload = (payload - 'publish_preview_token') || %s::jsonb,
+                        updated_at = NOW()
+                    WHERE id = %s AND user_id = %s
+                    RETURNING id
+                    """,
+                    (encoded, normalized_id, owner_id),
+                )
+                return cursor.fetchone() is not None
+
+    return _with_connection(connection, operation)
+
+
 def set_listing_draft_media_messages(
     draft_id: str, *, user_id: int, message_ids: list[int | str],
     connection=None,
