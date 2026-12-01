@@ -215,7 +215,8 @@ def set_listing_draft_media_messages(
                 cursor.execute(
                     """
                     UPDATE listing_drafts
-                    SET payload = payload || %s::jsonb, updated_at = NOW()
+                    SET payload = (payload - 'publish_preview_token') || %s::jsonb,
+                        updated_at = NOW()
                     WHERE id = %s AND user_id = %s
                     RETURNING id
                     """,
@@ -510,7 +511,6 @@ def add_listing_photo_file_id(
                 payload["telegram_photo_file_ids"] = file_ids
                 payload["photos_count"] = len(file_ids)
                 payload.pop("publish_preview_token", None)
-                payload.pop("publish_preview_token", None)
                 cursor.execute(
                     """
                     UPDATE listing_drafts
@@ -557,6 +557,7 @@ def remove_listing_photo_file_id(
                 file_ids.pop(index)
                 payload["telegram_photo_file_ids"] = file_ids
                 payload["photos_count"] = len(file_ids)
+                payload.pop("publish_preview_token", None)
                 cursor.execute(
                     """
                     UPDATE listing_drafts
@@ -582,6 +583,7 @@ def clear_listing_photo_file_ids(
         "telegram_photo_file_ids": [],
         "photos_count": 0,
         "pending_edit": None,
+        "publish_preview_token": None,
     })
 
     def operation(db):
