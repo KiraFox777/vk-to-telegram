@@ -136,6 +136,75 @@ def test_claim_listing_callback_is_owner_bound_and_action_is_one_shot():
     assert any("FOR UPDATE" in query for query in cursor.queries)
 
 
+def test_atomic_telegram_callback_claim_authenticates_actor_and_updates_draft_in_one_statement():
+    draft_id = UUID("12345678-1234-5678-1234-567812345678")
+    payload = {
+        "telegram_control": {"chat_id": "123", "message_id": "456"},
+        "processed_callback_ids": [],
+        "processed_actions": [],
+        "pending_edit": "price",
+    }
+    cursor = FakeCursor(row=(payload, "draft", 7, "admin", "Алексей", True))
+    claimed = listing_drafts.claim_listing_callback_for_telegram(
+        str(draft_id),
+        telegram_user_id="987654",
+        callback_id="callback-atomic",
+        action="back",
+        expected_chat_id="123",
+        expected_message_id="456",
+        connection=FakeDatabase(cursor),
+    )
+    assert claimed["duplicate"] is False
+    assert claimed["actor"] == {
+        "id": 7, "role": "admin", "display_name": "Алексей", "is_active": True,
+    }
+    assert claimed["status"] == "draft"
+    assert len(cursor.queries) == 1
+    query = cursor.query
+    assert "UPDATE listing_drafts AS d" in query
+    assert "JOIN users AS u" in query
+    assert "i.platform = 'telegram'" in query
+    assert "i.platform_user_id = %s" in query
+    assert "u.is_active = TRUE" in query
+    assert "d.user_id = u.id" in query
+    assert "telegram_control" in query
+    assert "processed_callback_ids" in query
+    assert "processed_actions" in query
+    assert "created_at > NOW() - INTERVAL '7 days'" in query
+    assert "FOR UPDATE" not in query
+    assert cursor.params[5] == str(draft_id)
+    assert cursor.params[6] == "987654"
+    assert cursor.params[-2:] == ("callback-atomic", "back")
+
+
+def test_atomic_telegram_callback_claim_fails_closed_for_unknown_actor_or_draft():
+    cursor = FakeCursor(row=None)
+    claimed = listing_drafts.claim_listing_callback_for_telegram(
+        "12345678-1234-5678-1234-567812345678",
+        telegram_user_id="987654",
+        callback_id="callback-unknown",
+        action="edit",
+        expected_chat_id="123",
+        expected_message_id="456",
+        connection=FakeDatabase(cursor),
+    )
+    assert claimed is None
+    assert len(cursor.queries) == 1
+
+
+def test_atomic_telegram_callback_claim_rejects_invalid_telegram_identity():
+    with pytest.raises(ValueError, match="telegram_user_id"):
+        listing_drafts.claim_listing_callback_for_telegram(
+            "12345678-1234-5678-1234-567812345678",
+            telegram_user_id="not-numeric",
+            callback_id="callback-1",
+            action="edit",
+            expected_chat_id="123",
+            expected_message_id="456",
+            connection=FakeDatabase(FakeCursor()),
+        )
+
+
 def test_claim_listing_callback_rejects_unknown_action():
     with pytest.raises(ValueError, match="action"):
         listing_drafts.claim_listing_callback(
