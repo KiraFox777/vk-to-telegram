@@ -193,5 +193,5 @@ def test_publish_action_finish_persists_published_status():
         connection=FakeDatabase(cursor),
     )
     assert finished is True
-    assert cursor.params[0] == ("published", '{"published_post_id": "42"}', str(draft_id), 7)
+    assert cursor.params == ("published", '{"published_post_id": "42"}', str(draft_id), 7)
     assert "status = 'publishing'" in cursor.query
