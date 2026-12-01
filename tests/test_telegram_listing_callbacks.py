@@ -89,6 +89,7 @@ def test_listing_add_callback_routes_to_database_confirmation_workflow(monkeypat
         callbacks, "update_listing_draft",
         lambda *a, **k: draft_updates.append((a, k)) or True,
     )
+    monkeypatch.setattr(callbacks, "vk_actions_enabled", lambda: True)
     monkeypatch.setattr(
         callbacks, "send_catalog_listing_to_vk",
         lambda result: calls.append(result) or {"status": "sent", "text": "VK ok"},
@@ -581,3 +582,97 @@ def test_photo_restore_logs_safe_runtime_error_detail(monkeypatch, caplog):
     assert error == "Не удалось восстановить фотографии из Telegram."
     assert "non-image file" in caplog.text
     assert "secret-staging-token" not in caplog.text
+
+
+def test_editor_keyboard_has_database_button_and_updated_fields():
+    keyboard = callbacks._editor_keyboard("12345678-1234-5678-1234-567812345678")
+    buttons = [button for row in keyboard for button in row]
+    labels = [button["text"] for button in buttons]
+    callback_data = [button["callback_data"] for button in buttons]
+
+    assert "💾 Добавить в БД" in labels
+    assert "📞 Телефон" in labels
+    assert "🗑 Очистить фото" in labels
+    assert "Этажность" not in labels
+    assert "Предоплата" not in labels
+    assert not any(data.endswith("|total_floors") for data in callback_data)
+
+
+def test_add_db_from_editor_saves_postgres_without_photo_restore_or_vk(monkeypatch):
+    payload = {
+        "title": "Студия",
+        "photos_count": 8,
+        "telegram_photo_file_ids": ["photo-1"],
+        "telegram_control": {"chat_id": "123", "message_id": "456"},
+    }
+    catalog_calls = []
+    draft_updates = []
+    edits = []
+    monkeypatch.setattr(callbacks, "get_listing_draft", lambda *a, **k: {"payload": payload})
+    monkeypatch.setattr(callbacks, "claim_listing_callback", lambda *a, **k: {
+        "duplicate": False, "payload": payload, "status": "draft",
+    })
+    monkeypatch.setattr(callbacks, "_answer_callback", lambda *a, **k: None)
+    monkeypatch.setattr(callbacks, "find_duplicate_candidates", lambda **kwargs: [])
+    monkeypatch.setattr(
+        callbacks, "create_or_update_property_from_draft",
+        lambda **kwargs: catalog_calls.append(kwargs) or {
+            "property_id": "property-1", "source_listing_id": "source-1",
+        },
+    )
+    monkeypatch.setattr(
+        callbacks, "update_listing_draft",
+        lambda *a, **k: draft_updates.append((a, k)) or True,
+    )
+    monkeypatch.setattr(
+        callbacks, "_load_draft_photos",
+        lambda *a: pytest.fail("database-only save must not download Telegram photos"),
+    )
+    monkeypatch.setattr(
+        callbacks, "send_catalog_listing_to_vk",
+        lambda *a: pytest.fail("database-only save must not call VK"),
+    )
+    monkeypatch.setattr(callbacks, "_edit_control_message", lambda *a: edits.append(a))
+
+    result = callbacks.handle_listing_callback(
+        _callback(action="add_db"), {"id": 7}, "bot-token"
+    )
+
+    assert result["status"] == "not_requested"
+    assert catalog_calls[0]["draft"]["photos_count"] == 8
+    assert edits[0][2].startswith("Объект сохранён в PostgreSQL.")
+    assert edits[0][2].find("VK не запрашивалась") >= 0
+
+
+def test_add_to_database_keeps_working_when_vk_is_disabled(monkeypatch):
+    payload = {
+        "title": "Студия",
+        "telegram_control": {"chat_id": "123", "message_id": "456"},
+    }
+    catalog_calls = []
+    monkeypatch.setattr(callbacks, "get_listing_draft", lambda *a, **k: {"payload": payload})
+    monkeypatch.setattr(callbacks, "claim_listing_callback", lambda *a, **k: {
+        "duplicate": False, "payload": payload, "status": "draft",
+    })
+    monkeypatch.setattr(callbacks, "_answer_callback", lambda *a, **k: None)
+    monkeypatch.setattr(callbacks, "find_duplicate_candidates", lambda **kwargs: [])
+    monkeypatch.setattr(
+        callbacks, "create_or_update_property_from_draft",
+        lambda **kwargs: catalog_calls.append(kwargs) or {
+            "property_id": "property-1", "source_listing_id": "source-1",
+        },
+    )
+    monkeypatch.setattr(callbacks, "update_listing_draft", lambda *a, **k: True)
+    monkeypatch.setattr(callbacks, "vk_actions_enabled", lambda: False)
+    monkeypatch.setattr(
+        callbacks, "send_catalog_listing_to_vk",
+        lambda *a: pytest.fail("VK must not be called when disabled"),
+    )
+    monkeypatch.setattr(callbacks, "_edit_control_message", lambda *a: None)
+
+    result = callbacks.handle_listing_callback(
+        _callback(action="add"), {"id": 7}, "bot-token"
+    )
+
+    assert result["status"] == "blocked"
+    assert catalog_calls
