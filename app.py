@@ -80,53 +80,54 @@ TG_CHANNEL_ID = os.getenv("TG_CHANNEL_ID")
 PINNED_MESSAGE_ID = os.getenv("PINNED_MESSAGE_ID")
 
 def _start_staging_telegram_webhook_probe():
-    # One-shot, read-only diagnostic. Never log the Bot API URL/token or the
-    # webhook secret; expose only the configured webhook host and safe status.
-    enabled = (
-        os.getenv("TEAM_BOT_QUEUE_ENABLED", "").strip().lower() in {"1", "true", "yes", "on"}
-        and os.getenv("TEAM_BOT_AUTH_ENABLED", "").strip().lower() in {"1", "true", "yes", "on"}
-        and bool(TG_BOT_TOKEN)
+    # One-shot, read-only diagnostic. Never log the Bot API URL/token or webhook secret.
+    queue_flag = os.getenv("TEAM_BOT_QUEUE_ENABLED", "").strip().lower() in {"1", "true", "yes", "on"}
+    auth_flag = os.getenv("TEAM_BOT_AUTH_ENABLED", "").strip().lower() in {"1", "true", "yes", "on"}
+    token_present = bool(TG_BOT_TOKEN)
+    print(
+        f"STAGING_TELEGRAM_WEBHOOK_PROBE startup queue_enabled={queue_flag} "
+        f"auth_enabled={auth_flag} token_present={token_present}",
+        flush=True,
     )
-    if not enabled:
+    if not (queue_flag and auth_flag and token_present):
         return
 
     def probe():
         try:
             response = requests.get(
                 f"https://api.telegram.org/bot{TG_BOT_TOKEN}/getWebhookInfo",
-                timeout=(3, 6),
+                timeout=(5, 10),
             )
             body = response.json() if response.ok else {}
             info = body.get("result") if isinstance(body, dict) else None
             if not isinstance(info, dict):
-                app.logger.warning(
-                    "STAGING_TELEGRAM_WEBHOOK_PROBE failed http_status=%s",
-                    response.status_code,
+                print(
+                    f"STAGING_TELEGRAM_WEBHOOK_PROBE invalid_response http_status={response.status_code}",
+                    flush=True,
                 )
                 return
             webhook_url = str(info.get("url") or "")
             parsed = urlparse(webhook_url)
-            safe_path = parsed.path if parsed.path in {"/telegram"} else ("[other-path]" if parsed.path else "")
-            app.logger.info(
-                "STAGING_TELEGRAM_WEBHOOK_INFO configured=%s host=%s path=%s pending=%s ip=%s last_error_date=%s",
-                bool(webhook_url),
-                parsed.hostname or "",
-                safe_path,
-                info.get("pending_update_count", 0),
-                info.get("ip_address") or "",
-                info.get("last_error_date") or "",
+            safe_path = parsed.path if parsed.path == "/telegram" else ("[other-path]" if parsed.path else "")
+            print(
+                "STAGING_TELEGRAM_WEBHOOK_INFO "
+                f"configured={bool(webhook_url)} host={parsed.hostname or ''} path={safe_path} "
+                f"pending={info.get('pending_update_count', 0)} ip={info.get('ip_address') or ''} "
+                f"last_error_date={info.get('last_error_date') or ''}",
+                flush=True,
             )
         except Exception as exc:
-            app.logger.warning(
-                "STAGING_TELEGRAM_WEBHOOK_PROBE failed error=%s",
-                type(exc).__name__,
+            print(
+                f"STAGING_TELEGRAM_WEBHOOK_PROBE failed error={type(exc).__name__}",
+                flush=True,
             )
 
-    threading.Thread(
+    thread = threading.Thread(
         target=probe,
         name="staging-telegram-webhook-probe",
-        daemon=True,
-    ).start()
+        daemon=False,
+    )
+    thread.start()
 
 
 _start_staging_telegram_webhook_probe()
