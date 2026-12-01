@@ -534,6 +534,10 @@ def test_telegram_youla_sets_sending_before_early_notice_and_delivery(monkeypatc
     )
     monkeypatch.setattr(app_module, "send_prepare_message", lambda *args: Response())
     monkeypatch.setattr(app_module, "send_database_prepare_message", lambda *args: Response())
+    monkeypatch.setattr(
+        app_module, "send_listing_control_card",
+        lambda *args: events.append("control_card") or {"draft_id": "draft"},
+    )
 
     client = app_module.app.test_client()
     update = {
@@ -548,10 +552,10 @@ def test_telegram_youla_sets_sending_before_early_notice_and_delivery(monkeypatc
     response = client.post("/telegram", json=update)
 
     assert response.status_code == 200
-    assert events == ["sending", "notice", "delivery", "done"]
+    assert events == ["sending", "notice", "delivery", "control_card", "done"]
     duplicate = client.post("/telegram", json=update)
     assert duplicate.status_code == 200
-    assert events == ["sending", "notice", "delivery", "done"]
+    assert events == ["sending", "notice", "delivery", "control_card", "done"]
 
 
 def test_telegram_youla_crash_after_external_acceptance_leaves_event_sending(monkeypatch):
@@ -877,7 +881,7 @@ def test_telegram_youla_post_delivery_claim_loss_is_not_swallowed(monkeypatch):
     monkeypatch.setattr(app_module, "team_auth_enabled", lambda: True)
     monkeypatch.setattr(app_module, "authorize_telegram_update", lambda update: {"id": 8})
     monkeypatch.setattr(app_module, "claim_incoming_event", lambda *args: True)
-    checks = iter([True, True, True, True, False])
+    checks = iter([True, True, True, False])
     monkeypatch.setattr(
         app_module, "ensure_incoming_event_claim",
         lambda *args: next(checks),
