@@ -271,3 +271,34 @@ def claim_listing_callback(
                 return {"duplicate": False, "payload": payload, "status": row[1]}
 
     return _with_connection(connection, operation)
+
+
+
+def set_listing_draft_telegram_file_ids(
+    draft_id: str, *, user_id: int, file_ids: list[str], connection=None,
+) -> bool:
+    owner_id = _positive_id(user_id, "user_id")
+    normalized_ids = [str(value).strip() for value in file_ids]
+    if any(not value for value in normalized_ids):
+        raise ValueError("file_ids must be non-empty strings")
+    encoded = json.dumps({"telegram_photo_file_ids": normalized_ids[:10]})
+    try:
+        normalized_id = str(UUID(str(draft_id)))
+    except (ValueError, TypeError, AttributeError) as exc:
+        raise ValueError("draft_id must be a valid UUID") from exc
+
+    def operation(db):
+        with db.transaction():
+            with db.cursor() as cursor:
+                cursor.execute(
+                    """
+                    UPDATE listing_drafts
+                    SET payload = payload || %s::jsonb, updated_at = NOW()
+                    WHERE id = %s AND user_id = %s
+                    RETURNING id
+                    """,
+                    (encoded, normalized_id, owner_id),
+                )
+                return cursor.fetchone() is not None
+
+    return _with_connection(connection, operation)
