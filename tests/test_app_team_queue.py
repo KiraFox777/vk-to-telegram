@@ -894,7 +894,7 @@ def test_telegram_youla_post_delivery_claim_loss_is_not_swallowed(monkeypatch):
     monkeypatch.setattr(app_module, "team_auth_enabled", lambda: True)
     monkeypatch.setattr(app_module, "authorize_telegram_update", lambda update: {"id": 8})
     monkeypatch.setattr(app_module, "claim_incoming_event", lambda *args: True)
-    checks = iter([True, True, True, True, True, False])
+    checks = iter([True, True, True, True, False])
     monkeypatch.setattr(
         app_module, "ensure_incoming_event_claim",
         lambda *args: next(checks),
