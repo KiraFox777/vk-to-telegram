@@ -549,3 +549,35 @@ def test_photo_restore_reports_safe_telegram_api_diagnostic(monkeypatch):
     with pytest.raises(callbacks._TelegramAPIError, match="wrong file identifier"):
         callbacks._download_photos("secret-staging-token", ["file-id"])
 
+
+
+def test_editor_keyboard_callback_data_stays_within_telegram_limit():
+    draft_id = "12345678-1234-5678-1234-567812345678"
+    buttons = [
+        button
+        for row in callbacks._editor_keyboard(draft_id)
+        for button in row
+    ]
+
+    assert buttons
+    assert all(len(button["callback_data"].encode("utf-8")) <= 64 for button in buttons)
+
+
+def test_photo_restore_logs_safe_runtime_error_detail(monkeypatch, caplog):
+    monkeypatch.setattr(
+        callbacks,
+        "_download_photos",
+        lambda *args: (_ for _ in ()).throw(
+            RuntimeError("Telegram photo download returned a non-image file")
+        ),
+    )
+
+    photos, error = callbacks._load_draft_photos(
+        {"telegram_photo_file_ids": ["file-id"], "photos_count": 1},
+        "secret-staging-token",
+    )
+
+    assert photos is None
+    assert error == "Не удалось восстановить фотографии из Telegram."
+    assert "non-image file" in caplog.text
+    assert "secret-staging-token" not in caplog.text
