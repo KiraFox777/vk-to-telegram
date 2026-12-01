@@ -10,7 +10,10 @@ from urllib.parse import urljoin, urlsplit
 
 import requests
 
-from property_catalog import (\n    create_or_update_property_from_draft, get_source_listing_vk_status,\n    set_source_listing_vk_status,\n)
+from property_catalog import (
+    create_or_update_property_from_draft, get_source_listing_vk_status,
+    set_source_listing_vk_status,
+)
 from vk_action_policy import vk_actions_enabled
 from listing_format import extract_rooms, filter_characteristics, format_rooms
 
