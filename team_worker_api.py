@@ -434,7 +434,7 @@ def _deliver(job: dict, result: dict):
                 "Telegram media was sent but its message references were not persisted"
             ) from exc
 
-        if not photos:
+        if not media_sent:
             control_message_id = media_ids[-1]
             if not set_listing_draft_control_message(
                 draft_id, user_id=job["user_id"], chat_id=peer_id,
