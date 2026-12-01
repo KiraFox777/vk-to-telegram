@@ -1170,8 +1170,14 @@ def telegram_webhook():
             return jsonify({"ok": True})
         try:
             handle_listing_callback(callback_query, team_user, TG_BOT_TOKEN or "")
-        except Exception:
-            app.logger.exception("Telegram unified listing callback failed")
+        except Exception as exc:
+            # Do not log request tracebacks here: requests exceptions include the
+            # Telegram Bot API URL, whose path contains the bot token.
+            safe_detail = str(exc)[:360] if isinstance(exc, RuntimeError) else type(exc).__name__
+            app.logger.error(
+                "Telegram unified listing callback failed: %s",
+                safe_detail.replace(TG_BOT_TOKEN or "", "[REDACTED]"),
+            )
         return jsonify({"ok": True})
 
     if callback_query and is_vkdb_callback(callback_query):
