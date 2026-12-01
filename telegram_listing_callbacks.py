@@ -4,9 +4,12 @@ from __future__ import annotations
 import base64
 import logging
 import secrets
+import threading
+import time
 from datetime import datetime, timezone
 
 import requests
+from requests.adapters import HTTPAdapter
 
 from property_catalog import create_or_update_property_from_draft, find_duplicate_candidates
 
@@ -22,6 +25,25 @@ from listing_drafts import (
 from vk_database import send_catalog_listing_to_vk
 from vk_action_policy import vk_actions_enabled
 from vk_workflow import _publish_to_vk, render_vk_post
+
+
+_telegram_http_local = threading.local()
+_logger = logging.getLogger(__name__)
+
+
+def _telegram_session():
+    """Reuse HTTPS connections per Gunicorn thread for Telegram API calls."""
+    session = getattr(_telegram_http_local, "session", None)
+    if session is None:
+        session = requests.Session()
+        adapter = HTTPAdapter(
+            pool_connections=2,
+            pool_maxsize=8,
+            max_retries=0,
+        )
+        session.mount("https://", adapter)
+        _telegram_http_local.session = session
+    return session
 
 
 _FIELD_LABELS = {
@@ -67,18 +89,25 @@ def _telegram_api_error(response, operation: str, token: str) -> _TelegramAPIErr
 
 
 def _answer_callback(token: str, callback_id: str, text: str = "") -> None:
+    started = time.perf_counter()
     try:
-        requests.post(
+        _telegram_session().post(
             _telegram_api(token, "answerCallbackQuery"),
             json={"callback_query_id": callback_id, "text": text[:180]},
             timeout=15,
         )
     except requests.RequestException:
-        pass
+        _logger.warning("TELEGRAM_CALLBACK_ACK_FAILED")
+    finally:
+        _logger.info(
+            "TELEGRAM_CALLBACK_ACK duration_ms=%d",
+            round((time.perf_counter() - started) * 1000),
+        )
 
 
 def _edit_control_message(token: str, control: dict, text: str, keyboard: list) -> None:
-    response = requests.post(
+    started = time.perf_counter()
+    response = _telegram_session().post(
         _telegram_api(token, "editMessageText"),
         json={
             "chat_id": control["chat_id"],
@@ -94,6 +123,10 @@ def _edit_control_message(token: str, control: dict, text: str, keyboard: list) 
         body = {}
     if not response.ok or not isinstance(body, dict) or body.get("ok") is not True:
         raise _telegram_api_error(response, "editMessageText", token)
+    _logger.info(
+        "TELEGRAM_CONTROL_EDIT duration_ms=%d",
+        round((time.perf_counter() - started) * 1000),
+    )
 
 
 def _main_keyboard(draft_id: str) -> list:
@@ -263,7 +296,8 @@ def _prepare_property_catalog_add(
             },
         )
     except Exception:
-        requests.post(
+        _logger.exception("LISTING_CALLBACK_DB_CLAIM_FAILED action=%s", action)
+        _telegram_session().post(
             _telegram_api(token, "sendMessage"),
             json={
                 "chat_id": chat_id,
@@ -564,7 +598,7 @@ def _confirm_persistent_publish(
     return True
 
 
-def handle_listing_callback(callback_query: dict, actor: dict, token: str):
+def handle_listing_callback(callback_query: dict, actor: dict, token: str, *, connection=None):
     data = callback_query.get("data")
     if not isinstance(data, str) or not data.startswith("listing|"):
         return None
@@ -611,6 +645,7 @@ def handle_listing_callback(callback_query: dict, actor: dict, token: str):
     # Acknowledge immediately so Telegram does not keep the button spinner
     # visible while PostgreSQL validates and claims the action.
     _answer_callback(token, callback_id)
+    claim_started = time.perf_counter()
     try:
         claimed = claim_listing_callback(
             draft_id,
@@ -620,6 +655,7 @@ def handle_listing_callback(callback_query: dict, actor: dict, token: str):
             expected_chat_id=chat_id,
             expected_message_id=message_id,
             pending_field=field if action == "field" else None,
+            connection=connection,
         )
     except Exception:
         requests.post(
@@ -628,6 +664,11 @@ def handle_listing_callback(callback_query: dict, actor: dict, token: str):
             timeout=10,
         )
         return None
+    _logger.info(
+        "LISTING_CALLBACK_DB_CLAIM action=%s duration_ms=%d",
+        action,
+        round((time.perf_counter() - claim_started) * 1000),
+    )
     if claimed is None:
         _answer_callback(token, callback_id, "Черновик не найден или срок действия истёк")
         return None
