@@ -6,7 +6,9 @@ separately tested integration step. Importing this module never connects to a DB
 from __future__ import annotations
 
 import hashlib
+import logging
 import os
+import time
 from pathlib import Path
 
 from worker_config import resolve_database_environment, validate_staging_database_url
@@ -19,6 +21,9 @@ DEFAULT_MIGRATIONS_DIR = Path(__file__).resolve().parent / "migrations"
 # configured, so this optimization cannot change production behavior.
 import threading
 
+
+_logger = logging.getLogger("app")
+_logger.setLevel(logging.INFO)
 
 _pool_lock = threading.Lock()
 _connection_pool = None
@@ -84,10 +89,17 @@ def _pooled_connection(database_url: str, timeout: int):
     except Exception:
         raise RuntimeError("Staging PostgreSQL pool initialization failed") from None
 
+    checkout_started = time.perf_counter()
     try:
         connection = pool.getconn(timeout=timeout)
     except Exception:
+        _logger.exception("STAGING_DB_POOL_CHECKOUT outcome=error")
         raise RuntimeError("Staging PostgreSQL pool is unavailable") from None
+    checkout_ms = (time.perf_counter() - checkout_started) * 1000
+    _logger.info(
+        "STAGING_DB_POOL_CHECKOUT outcome=ok duration_ms=%.1f",
+        checkout_ms,
+    )
     return _PooledConnection(pool, connection)
 
 
