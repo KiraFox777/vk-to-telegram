@@ -189,3 +189,85 @@ def set_listing_draft_control_message(
                 return cursor.fetchone() is not None
 
     return _with_connection(connection, operation)
+
+
+
+def set_listing_draft_media_messages(
+    draft_id: str, *, user_id: int, message_ids: list[int | str],
+    connection=None,
+) -> bool:
+    owner_id = _positive_id(user_id, "user_id")
+    normalized_ids = [str(value).strip() for value in message_ids]
+    if not normalized_ids or any(not value for value in normalized_ids):
+        raise ValueError("message_ids must contain non-empty IDs")
+    encoded = json.dumps({"telegram_media_message_ids": normalized_ids})
+
+    try:
+        normalized_id = str(UUID(str(draft_id)))
+    except (ValueError, TypeError, AttributeError) as exc:
+        raise ValueError("draft_id must be a valid UUID") from exc
+
+    def operation(db):
+        with db.transaction():
+            with db.cursor() as cursor:
+                cursor.execute(
+                    """
+                    UPDATE listing_drafts
+                    SET payload = payload || %s::jsonb, updated_at = NOW()
+                    WHERE id = %s AND user_id = %s
+                    RETURNING id
+                    """,
+                    (encoded, normalized_id, owner_id),
+                )
+                return cursor.fetchone() is not None
+
+    return _with_connection(connection, operation)
+
+
+def claim_listing_callback(
+    draft_id: str, *, user_id: int, callback_id: str,
+    connection=None,
+) -> dict | None:
+    """Atomically claim a callback once, for its owner, while the draft is fresh."""
+    owner_id = _positive_id(user_id, "user_id")
+    callback = str(callback_id or "").strip()
+    if not callback or len(callback) > 256:
+        raise ValueError("callback_id must be a non-empty string up to 256 characters")
+    try:
+        normalized_id = str(UUID(str(draft_id)))
+    except (ValueError, TypeError, AttributeError) as exc:
+        raise ValueError("draft_id must be a valid UUID") from exc
+
+    def operation(db):
+        with db.transaction():
+            with db.cursor() as cursor:
+                cursor.execute(
+                    """
+                    SELECT payload, status
+                    FROM listing_drafts
+                    WHERE id = %s AND user_id = %s
+                      AND created_at > NOW() - INTERVAL '7 days'
+                    FOR UPDATE
+                    """,
+                    (normalized_id, owner_id),
+                )
+                row = cursor.fetchone()
+                if row is None:
+                    return None
+                payload = row[0] if isinstance(row[0], dict) else json.loads(row[0] or "{}")
+                processed = payload.get("processed_callback_ids") or []
+                if callback in processed:
+                    return {"duplicate": True, "payload": payload, "status": row[1]}
+                processed = (processed + [callback])[-100:]
+                payload["processed_callback_ids"] = processed
+                cursor.execute(
+                    """
+                    UPDATE listing_drafts
+                    SET payload = %s::jsonb, updated_at = NOW()
+                    WHERE id = %s AND user_id = %s
+                    """,
+                    (json.dumps(payload, ensure_ascii=False), normalized_id, owner_id),
+                )
+                return {"duplicate": False, "payload": payload, "status": row[1]}
+
+    return _with_connection(connection, operation)
