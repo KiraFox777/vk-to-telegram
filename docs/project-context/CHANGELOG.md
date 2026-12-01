@@ -1,3 +1,16 @@
+## 2026-12-01 — staging E2E Avito → PostgreSQL queue → local Worker → Telegram пройден
+
+- На staging Render `vk-to-telegram-test` подключён второй Telegram-бот `@KiraF_StagingBot`, а локальный Worker запущен из отдельной clone `D:\БОТ\GITgabClone\KiraF-Staging\vk-to-telegram-staging` через `start_worker_staging.bat`.
+- Пользователь отправил один и тот же Avito URL дважды. Сервер создал два самостоятельных queue jobs; локальный Worker забрал и завершил оба. Render logs подтвердили два `AVITO QUEUED`, два успешных claim и два completion HTTP 200; затем очередь стала пустой.
+- Пользователь предоставил Telegram export: два ack о принятии и два результата объявления с 10 фотографиями. E2E считается успешно пройденным.
+- Staging DB — Aiven `proba-postgres-test/defaultdb`; Render PostgreSQL connector к этой БД неприменим. Прямой SQL-аудит статусов именно этих двух job после E2E не выполнялся — не утверждать обратное.
+- PR #124 фиксирует 362 tests + 33 subtests и compile checks. PR #124 на контрольной точке остаётся открытым; его код не считать слитым в production main.
+- Copilot участвовал в coding workflow; GitHub PR/commit metadata не содержит достоверной построчной атрибуции agent vs ручных изменений. В handoff зафиксированы проверяемый scope PR и CI, без выдуманного авторства.
+- Уточнено продуктовое решение: одна кнопка «Добавить объект» должна запускать сохранение и в общей PostgreSQL базе недвижимости, и в VK «Домики 3.0». Нужны независимые статусы, идемпотентность и обработка частичного/неизвестного результата.
+- Полный handoff: [STAGING_E2E_AND_HANDOFF_2026-12-01.md](STAGING_E2E_AND_HANDOFF_2026-12-01.md). Production bot, Render, DB и local clone не изменялись.
+
+---
+
 ## 2026-11-20 — зафиксировано решение об изоляции staging Telegram
 
 - Пользователь уточнил: фактически сейчас один Telegram-бот; он обслуживает прежнюю функциональность через `vk-to-telegram-1`. Прежнее предположение, что тестовый бот уже существует, было ошибочным.
