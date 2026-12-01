@@ -1168,20 +1168,24 @@ def telegram_webhook():
             TG_BOT_TOKEN or "", str(callback_query.get("id") or ""),
         )
         try:
-            # Release the authorization connection before the callback handler
-            # performs Telegram HTTP calls. The handler claims the draft in its
-            # own short DB scope and returns that connection before editing UI.
+            # Reuse the same PostgreSQL connection for identity authorization
+            # and the atomic draft/callback claim. Previously the connection
+            # was closed after authorization and handle_listing_callback()
+            # silently opened a second one because its connection argument
+            # was not passed. Keep DB work in this scope; the claim transaction
+            # completes before the handler performs its Telegram API edit.
             auth_started = time.perf_counter()
             with connect() as db:
                 team_user = authorize_telegram_update(data, connection=db)
-            app.logger.info(
-                "LISTING_CALLBACK_AUTH duration_ms=%d",
-                round((time.perf_counter() - auth_started) * 1000),
-            )
-            handle_listing_callback(
-                callback_query, team_user, TG_BOT_TOKEN or "",
-                callback_acknowledged=True,
-            )
+                app.logger.info(
+                    "LISTING_CALLBACK_AUTH duration_ms=%d",
+                    round((time.perf_counter() - auth_started) * 1000),
+                )
+                handle_listing_callback(
+                    callback_query, team_user, TG_BOT_TOKEN or "",
+                    connection=db,
+                    callback_acknowledged=True,
+                )
             app.logger.info(
                 "LISTING_CALLBACK_TOTAL duration_ms=%d",
                 round((time.perf_counter() - callback_started) * 1000),
