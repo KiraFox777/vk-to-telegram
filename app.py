@@ -1344,6 +1344,7 @@ def telegram_webhook():
                         app.logger.warning(
                             "Telegram Youla event claim lost before delivery: %s", event_key
                         )
+                        finish_incoming_event("telegram", event_key, "unknown")
                         return jsonify({"ok": True})
                     if event_claimed and not begin_incoming_event_sending(
                         "telegram", event_key
