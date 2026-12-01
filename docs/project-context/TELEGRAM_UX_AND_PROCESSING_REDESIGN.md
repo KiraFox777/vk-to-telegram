@@ -284,3 +284,20 @@ PostgreSQL и VK API не образуют общую транзакцию. Дл
 
 CI для checkpoint: 384 tests passed, 33 subtests passed; compile step successful.
 Миграция 002 обязательна до staging rollout, но в этой работе не применялась. Render deploy, staging DB и production не изменялись.
+
+
+## Property catalog foundation — checkpoint 2026-12-01
+
+Дополнительно реализован фундамент общей PostgreSQL базы объектов:
+
+- `migrations/003_property_catalog.sql`: отдельные сущности `properties`, `source_listings`, `property_media` и `property_events`. `processed_listings` и `listing_drafts` не переиспользуются как каталог.
+- `property_catalog.py`: идемпотентный upsert по паре source + normalized URL, транзакционная сериализация одинакового URL, непустые значения не затирают существующие, история изменений пишется отдельно.
+- Совпадение разных URL/площадок по адресу автоматически не объединяется. Кросс-платформенный matching остаётся отдельным ручным этапом.
+- Кнопка «Добавить объект» теперь сначала создаёт/обновляет PostgreSQL property + source listing, затем запускает существующий VK «Домики 3.0» confirmation workflow.
+- Для source listing отдельно хранятся media status и VK status/message IDs. Перед VK send статус фиксируется в PostgreSQL; после перезапуска уже sent/sending/unknown не отправляется повторно вслепую.
+- При явном VK API rejection статус становится error; неизвестный/частичный результат — unknown и требует ручной сверки.
+- Общая политика `vk_action_policy.py` блокирует любые VK write calls при queue mode, если `WORKER_VK_ACTIONS_ENABLED` не включён явно. Текущий staging flag false соблюдается; кнопка не обходит защиту.
+- В PostgreSQL пока сохраняется media status `pending_upload`; Cloud.ru sync, локальная копия Worker и заполнение `property_media` — следующий этап.
+
+Миграции 002 и 003 не применялись к staging Aiven; никакой Render deploy не выполнялся.
+Последний CI checkpoint: 403 tests passed, 33 subtests passed; compile passed.
