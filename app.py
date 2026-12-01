@@ -1275,25 +1275,26 @@ def telegram_webhook():
                         app.logger.info("Duplicate Telegram Youla event ignored: %s", event_key)
                         return jsonify({"ok": True})
 
-                # Validate ownership of the incoming event before any Telegram side effect.
-                if event_claimed and not ensure_incoming_event_claim("telegram", event_key):
-                    app.logger.warning(
-                        "Telegram Youla event claim lost before acknowledgement: %s", event_key
-                    )
-                    return jsonify({"ok": True})
-
-                # Unlike Avito/Cian, Youla is parsed synchronously on Render.
-                # Confirm receipt before parsing without claiming delivery is complete.
-                _send_youla_acceptance_ack(chat_id)
-
-                previous = None
-                if team_auth_enabled():
-                    try:
-                        previous = get_previous_success(resolved_url)
-                    except Exception:
-                        app.logger.exception("Could not read previous Telegram Youla history")
                 delivery_attempted = False
                 try:
+                    # Validate ownership before the receipt message is sent.
+                    if event_claimed and not ensure_incoming_event_claim("telegram", event_key):
+                        app.logger.warning(
+                            "Telegram Youla event claim lost before acknowledgement: %s", event_key
+                        )
+                        finish_incoming_event("telegram", event_key, "unknown")
+                        return jsonify({"ok": True})
+
+                    # Unlike Avito/Cian, Youla is parsed synchronously on Render.
+                    # Confirm receipt before parsing without claiming delivery is complete.
+                    _send_youla_acceptance_ack(chat_id)
+
+                    previous = None
+                    if team_auth_enabled():
+                        try:
+                            previous = get_previous_success(resolved_url)
+                        except Exception:
+                            app.logger.exception("Could not read previous Telegram Youla history")
 
                     # -------------------------------------------------
                     # Парсим Youla
