@@ -7,3 +7,4 @@ python-telegram-bot==20.8
 playwright==1.62.0
 Pillow==12.3.0
 psycopg[binary]>=3.2,<4
+psycopg-pool>=3.2,<4
