@@ -18,7 +18,8 @@ class TelegramResponse:
 
 def test_deliver_sends_album_then_one_control_message_and_persists_refs(monkeypatch):
     monkeypatch.setenv("TG_BOT_TOKEN", "test-token")
-    monkeypatch.setattr(api, "create_or_update_listing_draft", lambda **kwargs: "12345678-1234-5678-1234-567812345678")
+    draft_calls = []
+    monkeypatch.setattr(api, "create_or_update_listing_draft", lambda **kwargs: draft_calls.append(kwargs) or "12345678-1234-5678-1234-567812345678")
     persisted = []
     monkeypatch.setattr(api, "set_listing_draft_media_messages", lambda *a, **k: persisted.append(("media", a, k)) or True)
     monkeypatch.setattr(api, "set_listing_draft_telegram_file_ids", lambda *a, **k: persisted.append(("files", a, k)) or True)
@@ -53,6 +54,7 @@ def test_deliver_sends_album_then_one_control_message_and_persists_refs(monkeypa
     assert result["draft_id"] == "12345678-1234-5678-1234-567812345678"
     assert result["media_message_ids"] == [101, 102]
     assert result["control_message_id"] == 103
+    assert draft_calls[0]["payload"]["photos_count"] == 2
     assert len(calls) == 2
     assert calls[0][0].endswith("/sendMediaGroup")
     assert calls[1][0].endswith("/sendMessage")
