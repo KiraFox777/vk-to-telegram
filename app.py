@@ -109,12 +109,19 @@ def _start_staging_telegram_webhook_probe():
             webhook_url = str(info.get("url") or "")
             parsed = urlparse(webhook_url)
             safe_path = parsed.path if parsed.path == "/telegram" else ("[other-path]" if parsed.path else "")
+            raw_last_error = str(info.get("last_error_message") or "")
+            safe_last_error = re.sub(r"https?://\\S+", "[url]", raw_last_error)
+            safe_last_error = re.sub(r"bot\\d+:[A-Za-z0-9_-]+", "[bot-token]", safe_last_error)
+            safe_last_error = re.sub(r"[\\r\\n\\t]+", " ", safe_last_error).strip()[:240] or "[none]"
             print(
                 "STAGING_TELEGRAM_WEBHOOK_INFO "
                 f"configured={bool(webhook_url)} host={parsed.hostname or ''} path={safe_path} "
                 f"pending={info.get('pending_update_count', 0)} ip={info.get('ip_address') or ''} "
+                f"max_connections={info.get('max_connections') or '[not-reported]'} "
+                f"has_custom_certificate={bool(info.get('has_custom_certificate', False))} "
                 f"allowed_updates={info.get('allowed_updates') if isinstance(info.get('allowed_updates'), list) else '[not-reported]'} "
-                f"last_error_date={info.get('last_error_date') or ''}",
+                f"last_error_date={info.get('last_error_date') or ''} "
+                f"last_error_message={safe_last_error}",
                 flush=True,
             )
         except Exception as exc:
