@@ -8,6 +8,7 @@ def _stub_telegram_draft_storage(monkeypatch):
     monkeypatch.setattr(api, "create_or_update_listing_draft", lambda **kwargs: "12345678-1234-5678-1234-567812345678")
     monkeypatch.setattr(api, "set_listing_draft_media_messages", lambda *a, **k: True)
     monkeypatch.setattr(api, "set_listing_draft_telegram_file_ids", lambda *a, **k: True)
+    monkeypatch.setattr(api, "set_listing_draft_media_metadata", lambda *a, **k: True)
     monkeypatch.setattr(api, "set_listing_draft_control_message", lambda *a, **k: True)
 
 
