@@ -10,10 +10,12 @@ class FakeCursor:
     def __init__(self, row=None):
         self.row = row
         self.query = ""
+        self.queries = []
         self.params = None
 
     def execute(self, query, params=None):
         self.query = query
+        self.queries.append(query)
         self.params = params
 
     def fetchone(self):
@@ -130,8 +132,8 @@ def test_claim_listing_callback_is_owner_bound_and_action_is_one_shot():
     saved = json.loads(cursor.params[0])
     assert saved["processed_callback_ids"] == ["callback-1"]
     assert saved["processed_actions"] == ["publish"]
-    assert "created_at > NOW() - INTERVAL '7 days'" in cursor.query
-    assert "FOR UPDATE" in cursor.query
+    assert any("created_at > NOW() - INTERVAL '7 days'" in query for query in cursor.queries)
+    assert any("FOR UPDATE" in query for query in cursor.queries)
 
 
 def test_claim_listing_callback_rejects_unknown_action():
