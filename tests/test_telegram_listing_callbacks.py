@@ -60,7 +60,7 @@ def test_listing_publish_callback_shows_persistent_preview_on_same_card(monkeypa
     result = callbacks.handle_listing_callback(_callback(), {"id": 7}, "bot-token")
 
     assert result is True
-    assert len(tokens[0]) == 8
+    assert len(tokens[0]) == 16
     assert edits[0][1] == {"chat_id": "123", "message_id": "456"}
     assert "VK PREVIEW TEXT" in edits[0][2]
     assert edits[0][3][0][0]["callback_data"].startswith(
@@ -438,7 +438,7 @@ def test_persistent_publish_confirmation_saves_success_and_edits_same_card(monke
     monkeypatch.setattr(callbacks, "_edit_control_message", lambda *a: edits.append(a))
 
     callback = _callback(action="pc")
-    callback["data"] += "|deadbeef"
+    callback["data"] += "|deadbeefdeadbeef"
     result = callbacks.handle_listing_callback(callback, {"id": 7}, "bot-token")
 
     assert result is True
