@@ -26,7 +26,6 @@ from vk_workflow import _publish_to_vk, render_vk_post
 
 _FIELD_LABELS = {
     "title": "Заголовок",
-    "phone": "Телефон",
     "description": "Описание",
     "price": "Цена",
     "address": "Адрес",
@@ -34,10 +33,11 @@ _FIELD_LABELS = {
     "rooms": "Комнаты",
     "area": "Площадь",
     "floor": "Этаж",
-    "total_floors": "Этажность",
+    # The editor exposes one canonical "Залог" field; legacy prepayment is
+    # used as a fallback when older parser payloads have not populated deposit.
     "deposit": "Залог",
-    "prepayment": "Предоплата",
     "utilities": "Коммунальные услуги",
+    "phone": "Телефон",
 }
 
 
@@ -117,22 +117,34 @@ def _main_keyboard(draft_id: str) -> list:
 
 
 def _editor_keyboard(draft_id: str) -> list:
-    keys = list(_FIELD_LABELS.items())
+    # Keep the most-used fields first and place the photo-clear action beside
+    # the final contact field, rather than burying it below the whole form.
+    field_rows = [
+        ("title", "description"),
+        ("price", "address"),
+        ("district", "rooms"),
+        ("area", "floor"),
+        ("deposit", "utilities"),
+    ]
     keyboard = []
-    for index in range(0, len(keys), 2):
+    for row in field_rows:
         keyboard.append([
             {
                 "text": _FIELD_LABELS[key],
                 "callback_data": f"listing|field|{draft_id}|{key}",
             }
-            for key, _label in keys[index:index + 2]
+            for key in row
         ])
     keyboard.extend([
         [
             {"text": "📷 Добавить фото", "callback_data": f"listing|photos_add|{draft_id}"},
             {"text": "➖ Удалить фото", "callback_data": f"listing|photos_remove|{draft_id}"},
         ],
-        [{"text": "🗑 Очистить все фото", "callback_data": f"listing|photos_clear_q|{draft_id}"}],
+        [
+            {"text": "📞 Телефон", "callback_data": f"listing|field|{draft_id}|phone"},
+            {"text": "🗑 Очистить фото", "callback_data": f"listing|photos_clear_q|{draft_id}"},
+        ],
+        [{"text": "💾 Добавить в БД", "callback_data": f"listing|add_db|{draft_id}"}],
         [{"text": "⬅️ Назад", "callback_data": f"listing|back|{draft_id}"}],
     ])
     return keyboard
@@ -141,7 +153,7 @@ def _editor_keyboard(draft_id: str) -> list:
 def _editor_text(payload: dict) -> str:
     lines = ["Редактирование объявления. Выберите поле:"]
     for key, label in _FIELD_LABELS.items():
-        value = str(payload.get(key) or payload.get("owner_phone" if key == "phone" else key) or "").strip()
+        value = str(payload.get(key) or (payload.get("prepayment") if key == "deposit" else None) or payload.get("owner_phone" if key == "phone" else key) or "").strip()
         lines.append(f"{label}: {value or '—'}")
     photo_count = int(payload.get("photos_count") or len(payload.get("telegram_photo_file_ids") or []))
     lines.append(f"Фотографии: {photo_count}")
@@ -226,6 +238,7 @@ def _show_duplicate_candidate(token: str, control: dict, draft_id: str, candidat
 def _prepare_property_catalog_add(
     *, token: str, chat_id: str, draft_id: str, actor: dict,
     payload: dict, result: dict, target_property_id: str | None = None,
+    send_to_vk: bool = True,
 ):
     try:
         catalog = create_or_update_property_from_draft(
@@ -240,6 +253,7 @@ def _prepare_property_catalog_add(
                 "source_listing_id": catalog["source_listing_id"],
                 "catalog_status": "saved",
                 "duplicate_candidate": None,
+                "catalog_add_mode": None,
             },
         )
     except Exception:
@@ -260,15 +274,35 @@ def _prepare_property_catalog_add(
     result["url"] = result.get("url") or result.get("source_url")
     result["photos_count"] = int(payload.get("photos_count") or len(result.get("photos") or []))
     result["status"] = "editing"
-    try:
-        vk_result = send_catalog_listing_to_vk(result)
-    except Exception as exc:
+    if not send_to_vk:
         vk_result = {
-            "status": "unknown",
-            "text": "Не удалось достоверно определить результат VK. "
-                    "Повторную отправку не запускай.",
-            "vk_error": type(exc).__name__,
+            "status": "not_requested",
+            "text": "VK не запускался: выбрано сохранение только в PostgreSQL.",
         }
+    elif not vk_actions_enabled():
+        vk_result = {
+            "status": "blocked",
+            "text": "VK не настроен или отключён. Объект при этом сохранён в PostgreSQL.",
+        }
+    else:
+        photos, photo_error = _load_draft_photos(payload, token)
+        if photo_error:
+            vk_result = {
+                "status": "error",
+                "text": "Объект сохранён в PostgreSQL, но VK не запускался: "
+                        + photo_error,
+            }
+        else:
+            result["photos"] = photos
+            try:
+                vk_result = send_catalog_listing_to_vk(result)
+            except Exception as exc:
+                vk_result = {
+                    "status": "unknown",
+                    "text": "Не удалось достоверно определить результат VK. "
+                            "Повторную отправку не запускай.",
+                    "vk_error": type(exc).__name__,
+                }
     update_listing_draft(
         draft_id, user_id=actor["id"],
         changes={"vk_status": vk_result.get("status", "unknown")},
@@ -281,6 +315,7 @@ def _prepare_property_catalog_add(
         "sending": "VK: отправка отмечена как выполняющаяся.",
         "pending": "VK: отправка пока не подтверждена.",
         "editing": "VK: отправка не выполнена.",
+        "not_requested": "VK: не запрашивалась (сохранение только в БД).",
     }.get(vk_result.get("status"), "VK: статус не определён.")
     text = (
         "Объект сохранён в PostgreSQL.\n"
@@ -342,7 +377,7 @@ def _duplicate_result_payload(payload: dict) -> dict:
         "processed_callback_ids", "processed_actions", "pending_edit",
         "duplicate_candidate", "duplicate_candidate_ids",
         "rejected_duplicate_property_ids", "property_id", "source_listing_id",
-        "catalog_status",
+        "catalog_status", "catalog_add_mode",
     ):
         result.pop(key, None)
     return result
@@ -723,7 +758,12 @@ def handle_listing_callback(callback_query: dict, actor: dict, token: str):
         return _confirm_persistent_publish(
             token, callback_id, draft_id, actor, str(field), payload,
         )
-    if action == "add":
+    if action in {"add", "add_db"}:
+        database_only = action == "add_db"
+        update_listing_draft(
+            draft_id, user_id=actor["id"],
+            changes={"catalog_add_mode": "database_only" if database_only else "with_vk"},
+        )
         rejected = payload.get("rejected_duplicate_property_ids") or []
         try:
             candidates = find_duplicate_candidates(
@@ -745,15 +785,17 @@ def handle_listing_callback(callback_query: dict, actor: dict, token: str):
             candidate["last_seen_at"] = str(candidate.get("last_seen_at") or "")
             update_listing_draft(
                 draft_id, user_id=actor["id"],
-                changes={"duplicate_candidate": candidate},
+                changes={
+                    "duplicate_candidate": candidate,
+                    "catalog_add_mode": "database_only" if database_only else "with_vk",
+                },
             )
             _show_duplicate_candidate(token, control, draft_id, candidate)
             return True
-        if not _restore_draft_photos(payload, result, token, chat_id):
-            return None
         return _prepare_property_catalog_add(
             token=token, chat_id=chat_id, draft_id=draft_id,
             actor=actor, payload=payload, result=result,
+            send_to_vk=not database_only,
         )
 
     if action in {"duplicate_update", "duplicate_new"}:
@@ -764,12 +806,11 @@ def handle_listing_callback(callback_query: dict, actor: dict, token: str):
             if not target_id or str(target_id).replace("-", "")[:12] != str(field).lower():
                 _answer_callback(token, callback_id, "Кандидат уже изменился")
                 return None
-        if not _restore_draft_photos(payload, result, token, chat_id):
-            return None
         return _prepare_property_catalog_add(
             token=token, chat_id=chat_id, draft_id=draft_id,
             actor=actor, payload=payload, result=result,
             target_property_id=target_id,
+            send_to_vk=payload.get("catalog_add_mode") != "database_only",
         )
 
     if action == "duplicate_reject":
@@ -812,11 +853,10 @@ def handle_listing_callback(callback_query: dict, actor: dict, token: str):
             )
             _show_duplicate_candidate(token, control, draft_id, next_candidate)
             return True
-        if not _restore_draft_photos(payload, result, token, chat_id):
-            return None
         return _prepare_property_catalog_add(
             token=token, chat_id=chat_id, draft_id=draft_id,
             actor=actor, payload=payload, result=result,
+            send_to_vk=payload.get("catalog_add_mode") != "database_only",
         )
     return None
 
