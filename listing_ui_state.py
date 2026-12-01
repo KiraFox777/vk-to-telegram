@@ -107,8 +107,11 @@ def warm_listing_ui_session(
     chat = str(chat_id).strip()
     telegram_id = str(telegram_user_id).strip()
     message = str(control_message_id).strip()
-    if not chat or not telegram_id or not message or chat != telegram_id:
-        # Only private-chat sessions are eligible for the fast path.
+    if (
+        not chat or not telegram_id or not message
+        or chat != telegram_id or not chat.isdigit() or int(chat) <= 0
+    ):
+        # Only positive-ID private-chat sessions are eligible for the fast path.
         return False
     session = {
         "draft_id": str(draft_id),
@@ -200,7 +203,10 @@ def refresh_listing_ui_session(
         chat = str(chat_id).strip()
         telegram_id = str(telegram_user_id).strip()
         message = str(control_message_id).strip()
-        if not chat or not telegram_id or not message or chat != telegram_id:
+        if (
+            not chat or not telegram_id or not message
+            or chat != telegram_id or not chat.isdigit() or int(chat) <= 0
+        ):
             return False
         session = {
             "draft_id": str(draft_id),
