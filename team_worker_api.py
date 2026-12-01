@@ -242,7 +242,7 @@ def send_listing_control_card(job: dict, result: dict, delivery_response):
 
     return {
         "draft_id": draft_id,
-        "media_message_ids": message_ids if len(photo_file_ids) == photos_count else [],
+        "media_message_ids": message_ids if photos_count and len(photo_file_ids) == photos_count else [],
         "control_message_id": control_message_id,
     }
 
