@@ -16,7 +16,7 @@ from property_catalog import create_or_update_property_from_draft, find_duplicat
 
 from listing_drafts import (
     EDITABLE_LISTING_FIELDS,
-    claim_listing_callback, claim_listing_draft_action,
+    claim_listing_callback_for_telegram, claim_listing_draft_action,
     add_listing_photo_file_id, clear_listing_photo_file_ids,
     complete_pending_listing_edit, finish_listing_draft_action,
     get_listing_draft, get_pending_listing_edit,
