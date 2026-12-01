@@ -43,7 +43,7 @@ def test_telegram_delivery_sends_media_group(monkeypatch):
 
     monkeypatch.setenv("TG_BOT_TOKEN", "token")
     monkeypatch.setattr(api.requests, "post", lambda *a, **kw: calls.append((a, kw)) or Response())
-    job = {"destination_platform": "telegram", "destination_peer_id": "123"}
+    job = {"id": "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa", "user_id": 7, "destination_platform": "telegram", "destination_peer_id": "123"}
     photos = [base64.b64encode(b"one").decode(), base64.b64encode(b"two").decode()]
     api._deliver(job, {"title": "Flat", "photos": photos})
 
@@ -120,7 +120,7 @@ def test_telegram_media_connect_timeout_falls_back_to_text_once(monkeypatch):
             raise api.requests.exceptions.ConnectTimeout("not connected")
         return Accepted()
     monkeypatch.setattr(api.requests, "post", fake_post)
-    job = {"destination_platform": "telegram", "destination_peer_id": "123"}
+    job = {"id": "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa", "user_id": 7, "destination_platform": "telegram", "destination_peer_id": "123"}
     photo = base64.b64encode(b"jpeg").decode("ascii")
 
     api._deliver(job, {"title": "Flat", "photos": [photo]})
@@ -138,7 +138,7 @@ def test_telegram_media_read_timeout_is_unknown_and_never_falls_back(monkeypatch
         calls.append((url, kwargs))
         raise api.requests.exceptions.ReadTimeout("response lost")
     monkeypatch.setattr(api.requests, "post", fake_post)
-    job = {"destination_platform": "telegram", "destination_peer_id": "123"}
+    job = {"id": "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa", "user_id": 7, "destination_platform": "telegram", "destination_peer_id": "123"}
     photo = base64.b64encode(b"jpeg").decode("ascii")
 
     with pytest.raises(api._DeliveryOutcomeUnknown):
@@ -167,7 +167,7 @@ def test_telegram_confirmed_media_rejection_falls_back_once(monkeypatch):
         calls.append((url, kwargs))
         return Rejected() if url.endswith("/sendPhoto") else Accepted()
     monkeypatch.setattr(api.requests, "post", fake_post)
-    job = {"destination_platform": "telegram", "destination_peer_id": "123"}
+    job = {"id": "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa", "user_id": 7, "destination_platform": "telegram", "destination_peer_id": "123"}
     photo = base64.b64encode(b"jpeg").decode("ascii")
 
     api._deliver(job, {"title": "Flat", "photos": [photo]})
