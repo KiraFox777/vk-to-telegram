@@ -354,7 +354,7 @@ def _send_youla_acceptance_ack(chat_id):
         f"https://api.telegram.org/bot{TG_BOT_TOKEN}/sendMessage",
         json={
             "chat_id": chat_id,
-            "text": "Ссылку Youla принял. Начинаю обработку объявления.",
+            "text": "Ссылку Youla принял. Готовлю объявление…",
         },
         timeout=20,
     )
@@ -1275,8 +1275,15 @@ def telegram_webhook():
                         app.logger.info("Duplicate Telegram Youla event ignored: %s", event_key)
                         return jsonify({"ok": True})
 
+                # Validate ownership of the incoming event before any Telegram side effect.
+                if event_claimed and not ensure_incoming_event_claim("telegram", event_key):
+                    app.logger.warning(
+                        "Telegram Youla event claim lost before acknowledgement: %s", event_key
+                    )
+                    return jsonify({"ok": True})
+
                 # Unlike Avito/Cian, Youla is parsed synchronously on Render.
-                # Acknowledge it now so the user is not left waiting in silence.
+                # Confirm receipt before parsing without claiming delivery is complete.
                 _send_youla_acceptance_ack(chat_id)
 
                 previous = None
