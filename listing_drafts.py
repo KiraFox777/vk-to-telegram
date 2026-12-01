@@ -28,34 +28,30 @@ def _start_pg_wait_sampler(db, label: str):
     errors = []
 
     def sample():
-        monitor_db = None
         try:
-            monitor_db = connect()
-            with monitor_db.cursor() as monitor_cursor:
-                while not stop.is_set():
-                    monitor_cursor.execute(
-                        """
-                        SELECT state, wait_event_type, wait_event,
-                               GREATEST(
-                                   0,
-                                   (EXTRACT(EPOCH FROM (
-                                       clock_timestamp() - query_start
-                                   )) * 1000)::bigint
-                               )
-                        FROM pg_stat_activity
-                        WHERE pid = %s
-                        """,
-                        (backend_pid,),
-                    )
-                    row = monitor_cursor.fetchone()
-                    if row and row[0] == "active":
-                        samples.append((row[1], row[2], int(row[3] or 0)))
-                    stop.wait(0.08)
+            with connect() as monitor_db:
+                with monitor_db.cursor() as monitor_cursor:
+                    while not stop.is_set():
+                        monitor_cursor.execute(
+                            """
+                            SELECT state, wait_event_type, wait_event,
+                                   GREATEST(
+                                       0,
+                                       (EXTRACT(EPOCH FROM (
+                                           clock_timestamp() - query_start
+                                       )) * 1000)::bigint
+                                   )
+                            FROM pg_stat_activity
+                            WHERE pid = %s
+                            """,
+                            (backend_pid,),
+                        )
+                        row = monitor_cursor.fetchone()
+                        if row and row[0] == "active":
+                            samples.append((row[1], row[2], int(row[3] or 0)))
+                        stop.wait(0.08)
         except Exception as exc:
             errors.append(type(exc).__name__)
-        finally:
-            if monitor_db is not None:
-                monitor_db.close()
 
     thread = threading.Thread(
         target=sample,
