@@ -164,11 +164,11 @@ def _show_duplicate_candidate(token: str, control: dict, draft_id: str, candidat
     keyboard = [
         [{
             "text": "🔄 Обновить существующий",
-            "callback_data": f"listing|duplicate_update|{draft_id}|{candidate['property_id']}",
+            "callback_data": f"listing|duplicate_update|{draft_id}",
         }],
         [{
             "text": "Это не тот объект",
-            "callback_data": f"listing|duplicate_reject|{draft_id}|{candidate['property_id']}",
+            "callback_data": f"listing|duplicate_reject|{draft_id}",
         }],
         [{
             "text": "Создать новый объект",
@@ -490,10 +490,10 @@ def handle_listing_callback(callback_query: dict, actor: dict, token: str):
         candidate = payload.get("duplicate_candidate") or {}
         target_id = None
         if action == "duplicate_update":
-            if str(candidate.get("property_id") or "") != str(field or ""):
+            target_id = candidate.get("property_id")
+            if not target_id:
                 _answer_callback(token, callback_id, "Кандидат уже изменился")
                 return None
-            target_id = field
         if not _restore_draft_photos(payload, result, token, chat_id):
             return None
         return _prepare_property_catalog_add(
@@ -504,12 +504,13 @@ def handle_listing_callback(callback_query: dict, actor: dict, token: str):
 
     if action == "duplicate_reject":
         candidate = payload.get("duplicate_candidate") or {}
-        if str(candidate.get("property_id") or "") != str(field or ""):
+        candidate_id = candidate.get("property_id")
+        if not candidate_id:
             _answer_callback(token, callback_id, "Кандидат уже изменился")
             return None
         rejected = list(payload.get("rejected_duplicate_property_ids") or [])
-        if field not in rejected:
-            rejected.append(field)
+        if candidate_id not in rejected:
+            rejected.append(candidate_id)
         update_listing_draft(
             draft_id, user_id=actor["id"],
             changes={
