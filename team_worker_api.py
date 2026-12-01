@@ -223,6 +223,7 @@ def send_listing_control_card(job: dict, result: dict, delivery_response):
                 "Source album was delivered but Telegram media metadata was not persisted"
             )
         _log_telegram_delivery_stage("album_metadata_persist", metadata_started)
+        draft_payload["telegram_photo_file_ids"] = photo_file_ids[:10]
 
     keyboard = {
         "inline_keyboard": [
