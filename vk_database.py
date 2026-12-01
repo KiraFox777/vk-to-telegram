@@ -162,6 +162,9 @@ def send_database_prepare_message(token, chat_id, result):
 
     if existing:
         draft_id, draft = existing
+        for key in ("property_id", "property_source_listing_id", "catalog_user_id"):
+            if result.get(key) is not None:
+                draft[key] = result[key]
         status = draft.get("status")
 
         if status == "editing":
