@@ -1684,15 +1684,37 @@ def telegram_webhook():
                         )
                     else:
                         job_id = enqueue(resolved_url, chat_id)
-                    r = requests.post(
+                    ack_state, ack_response = _telegram_post_state(
                         f"https://api.telegram.org/bot{TG_BOT_TOKEN}/sendMessage",
                         json={
                             "chat_id": chat_id,
                             "text": "Объявление Avito принято в обработку."
                         },
-                        timeout=30
+                        timeout=30,
                     )
-                    print("AVITO QUEUED:", job_id, "TELEGRAM:", r.status_code)
+                    if ack_state is True:
+                        print("AVITO QUEUED:", job_id, "TELEGRAM_ACK: confirmed")
+                    elif ack_state is False:
+                        payload = {}
+                        try:
+                            payload = ack_response.json() if ack_response is not None else {}
+                        except (ValueError, AttributeError):
+                            pass
+                        description = str(payload.get("description") or "")[:240]
+                        description = description.replace(TG_BOT_TOKEN or "", "[REDACTED]")
+                        app.logger.warning(
+                            "AVITO_ACCEPTANCE_ACK_REJECTED http_status=%s telegram_error_code=%s description=%s",
+                            getattr(ack_response, "status_code", None),
+                            payload.get("error_code"),
+                            description,
+                        )
+                        print("AVITO QUEUED:", job_id, "TELEGRAM_ACK: rejected")
+                    else:
+                        app.logger.warning(
+                            "AVITO_ACCEPTANCE_ACK_OUTCOME_UNKNOWN http_status=%s",
+                            getattr(ack_response, "status_code", None),
+                        )
+                        print("AVITO QUEUED:", job_id, "TELEGRAM_ACK: unknown")
 
                 except Exception as e:
                     print("AVITO QUEUE ERROR:", repr(e))
