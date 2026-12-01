@@ -499,3 +499,64 @@ def test_youla_text_listing_reuses_original_message_for_control_keyboard(monkeyp
         "user_id": 7, "chat_id": "555", "message_id": 301,
     }
     assert delivered["control_message_id"] == 301
+
+
+
+def test_rejected_photo_album_fallback_keeps_controls_on_text_card(monkeypatch):
+    import base64
+
+    monkeypatch.setenv("TG_BOT_TOKEN", "test-token")
+    control_refs = []
+    requests_seen = []
+
+    monkeypatch.setattr(
+        api, "create_or_update_listing_draft",
+        lambda **kwargs: "12345678-1234-5678-1234-567812345678",
+    )
+    monkeypatch.setattr(
+        api, "set_listing_draft_control_message",
+        lambda *args, **kwargs: control_refs.append((args, kwargs)) or True,
+    )
+
+    class FakeResponse:
+        def __init__(self, body):
+            self.body = body
+
+        def json(self):
+            return self.body
+
+    def fake_post_state(endpoint, **kwargs):
+        requests_seen.append((endpoint, kwargs))
+        if len(requests_seen) == 1:
+            return False, FakeResponse({"ok": False})
+        return True, FakeResponse({
+            "ok": True, "result": {"message_id": 401},
+        })
+
+    monkeypatch.setattr(api, "_telegram_post_state", fake_post_state)
+    job = {
+        "id": "job-photo-rejected",
+        "user_id": 7,
+        "source_url": "https://www.avito.ru/item/999",
+        "destination_platform": "telegram",
+        "destination_peer_id": "555",
+    }
+    result = {
+        "title": "Дом",
+        "photos": [base64.b64encode(b"photo").decode("ascii")],
+    }
+
+    delivered = api._deliver(job, result)
+
+    assert len(requests_seen) == 2
+    assert requests_seen[0][0].endswith("/sendPhoto")
+    fallback_endpoint, fallback_kwargs = requests_seen[1]
+    assert fallback_endpoint.endswith("/sendMessage")
+    keyboard = fallback_kwargs["json"]["reply_markup"]["inline_keyboard"]
+    assert [button["text"] for row in keyboard for button in row] == [
+        "📤 Опубликовать", "✏️ Редактировать", "➕ Добавить объект",
+    ]
+    assert control_refs[0][1] == {
+        "user_id": 7, "chat_id": "555", "message_id": 401,
+    }
+    assert delivered["control_message_id"] == 401
