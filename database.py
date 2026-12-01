@@ -80,7 +80,7 @@ def _pooled_connection(database_url: str, timeout: int):
                     min_size=1,
                     max_size=4,
                     timeout=timeout,
-                    kwargs={"connect_timeout": timeout},
+                    kwargs={"connect_timeout": timeout, "application_name": "kiraf-staging"},
                     open=False,
                 )
                 _connection_pool.open(wait=True)
