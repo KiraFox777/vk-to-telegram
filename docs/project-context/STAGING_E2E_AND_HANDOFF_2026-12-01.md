@@ -288,3 +288,24 @@ PostgreSQL и VK API не участвуют в общей ACID-транзакц
 Проверить только безопасные git metadata локальной staging-копии: status, branch, HEAD и последний commit. После этого синхронизировать её с актуальной feature branch без reset/clean и без перезаписи локальных изменений. Затем провести точечный аудит Telegram delivery/callbacks и начать с единой карточки результата.
 
 Ни один кодовый файл, Render deploy, staging runtime setting, база данных, Worker или production-компонент в рамках этой документальной актуализации не изменялся. Staging Auto Deploy остаётся OFF.
+
+
+## Telegram unified-card implementation checkpoint — 2026-12-01
+
+Рабочая ветка: `feature/telegram-unified-listing-card`.
+
+Выполнено в коде ветки:
+- раннее Youla acknowledgement до парсинга;
+- unit-тесты acknowledgement;
+- persistent listing-draft repository с owner binding и idempotent upsert per job;
+- migration 002 для уникальной связи draft ↔ job;
+- CI compile coverage для нового модуля.
+
+Не выполнено и не должно считаться проверенным:
+- применение migration 002 к staging Aiven;
+- интеграция worker delivery: media group → одно control message;
+- callback handler для трёх действий на общей persistent draft;
+- перенос редактора и VK wall preview/confirmation на persistent draft;
+- E2E Telegram album + control card.
+
+Никаких изменений Render, staging DB или production в этом checkpoint нет.
