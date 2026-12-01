@@ -136,10 +136,13 @@ def test_telegram_media_connect_timeout_falls_back_to_text_once(monkeypatch):
 
     api._deliver(job, {"title": "Flat", "photos": [photo]})
 
-    assert len(calls) == 3
+    assert len(calls) == 2
     assert calls[0][0].endswith("/sendPhoto")
     assert calls[1][0].endswith("/sendMessage")
-    assert calls[2][0].endswith("/sendMessage")
+    keyboard = calls[1][1]["json"]["reply_markup"]["inline_keyboard"]
+    assert [button["text"] for row in keyboard for button in row] == [
+        "📤 Опубликовать", "✏️ Редактировать", "➕ Добавить объект",
+    ]
 
 
 def test_telegram_media_read_timeout_is_unknown_and_never_falls_back(monkeypatch):
@@ -184,7 +187,10 @@ def test_telegram_confirmed_media_rejection_falls_back_once(monkeypatch):
 
     api._deliver(job, {"title": "Flat", "photos": [photo]})
 
-    assert len(calls) == 3
+    assert len(calls) == 2
     assert calls[0][0].endswith("/sendPhoto")
     assert calls[1][0].endswith("/sendMessage")
-    assert calls[2][0].endswith("/sendMessage")
+    keyboard = calls[1][1]["json"]["reply_markup"]["inline_keyboard"]
+    assert [button["text"] for row in keyboard for button in row] == [
+        "📤 Опубликовать", "✏️ Редактировать", "➕ Добавить объект",
+    ]
