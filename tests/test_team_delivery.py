@@ -42,13 +42,24 @@ def test_telegram_delivery_sends_media_group(monkeypatch):
             return {"ok": True, "result": {"message_id": 100, "photo": [{"file_id": "photo-file"}]}}
 
     monkeypatch.setenv("TG_BOT_TOKEN", "token")
-    monkeypatch.setattr(api.requests, "post", lambda *a, **kw: calls.append((a, kw)) or Response())
+    def fake_post(url, **kwargs):
+        calls.append(((url,), kwargs))
+        if url.endswith("/sendMediaGroup"):
+            return type("GroupResponse", (), {
+                "ok": True, "json": lambda self: {"ok": True, "result": [
+                    {"message_id": 100, "photo": [{"file_id": "photo-one"}]},
+                    {"message_id": 101, "photo": [{"file_id": "photo-two"}]},
+                ]},
+            })()
+        return Response()
+    monkeypatch.setattr(api.requests, "post", fake_post)
     job = {"id": "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa", "user_id": 7, "destination_platform": "telegram", "destination_peer_id": "123"}
     photos = [base64.b64encode(b"one").decode(), base64.b64encode(b"two").decode()]
     api._deliver(job, {"title": "Flat", "photos": photos})
 
     assert calls[0][0][0].endswith("/sendMediaGroup")
     assert len(calls[0][1]["files"]) == 2
+    assert calls[1][0][0].endswith("/sendMessage")
 
 
 def test_vk_delivery_uploads_photos_then_sends_attachments(monkeypatch):
@@ -125,9 +136,10 @@ def test_telegram_media_connect_timeout_falls_back_to_text_once(monkeypatch):
 
     api._deliver(job, {"title": "Flat", "photos": [photo]})
 
-    assert len(calls) == 2
+    assert len(calls) == 3
     assert calls[0][0].endswith("/sendPhoto")
     assert calls[1][0].endswith("/sendMessage")
+    assert calls[2][0].endswith("/sendMessage")
 
 
 def test_telegram_media_read_timeout_is_unknown_and_never_falls_back(monkeypatch):
