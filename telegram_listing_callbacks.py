@@ -19,7 +19,8 @@ from listing_drafts import (
     set_pending_listing_edit, update_listing_draft,
 )
 from vk_database import send_catalog_listing_to_vk
-from vk_action_policy import vk_actions_enabled\nfrom vk_workflow import _publish_to_vk, render_vk_post
+from vk_action_policy import vk_actions_enabled
+from vk_workflow import _publish_to_vk, render_vk_post
 
 
 _FIELD_LABELS = {
