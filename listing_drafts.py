@@ -323,16 +323,44 @@ EDITABLE_LISTING_FIELDS = {
 
 
 def set_pending_listing_edit(
-    draft_id: str, *, user_id: int, field: str, connection=None,
+    draft_id: str, *, user_id: int, field: str, chat_id: str | int, connection=None,
 ) -> bool:
     owner_id = _positive_id(user_id, "user_id")
     normalized_field = str(field or "").strip().lower()
     if normalized_field not in EDITABLE_LISTING_FIELDS:
         raise ValueError("unsupported listing field")
-    return update_listing_draft(
-        draft_id, user_id=owner_id, changes={"pending_edit": normalized_field},
-        connection=connection,
-    )
+    try:
+        normalized_id = str(UUID(str(draft_id)))
+    except (ValueError, TypeError, AttributeError) as exc:
+        raise ValueError("draft_id must be a valid UUID") from exc
+    encoded = json.dumps({"pending_edit": normalized_field})
+
+    def operation(db):
+        with db.transaction():
+            with db.cursor() as cursor:
+                # A user can have only one active field prompt in a private chat.
+                cursor.execute(
+                    """
+                    UPDATE listing_drafts
+                    SET payload = payload - 'pending_edit', updated_at = NOW()
+                    WHERE user_id = %s AND status = 'draft'
+                      AND payload->'telegram_control'->>'chat_id' = %s
+                    """,
+                    (owner_id, str(chat_id)),
+                )
+                cursor.execute(
+                    """
+                    UPDATE listing_drafts
+                    SET payload = payload || %s::jsonb, updated_at = NOW()
+                    WHERE id = %s AND user_id = %s AND status = 'draft'
+                      AND created_at > NOW() - INTERVAL '7 days'
+                    RETURNING id
+                    """,
+                    (encoded, normalized_id, owner_id),
+                )
+                return cursor.fetchone() is not None
+
+    return _with_connection(connection, operation)
 
 
 def get_pending_listing_edit(
