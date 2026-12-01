@@ -1204,7 +1204,7 @@ def telegram_webhook():
             ""
         ).strip()
 
-        if team_auth_enabled() and team_user and not is_team_command(text):
+        if team_auth_enabled() and team_user and not is_team_command(text) and not extract_listing_url(message):
             try:
                 if handle_pending_listing_message(message, team_user, TG_BOT_TOKEN or ""):
                     return jsonify({"ok": True})
