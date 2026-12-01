@@ -22,14 +22,15 @@ def test_listing_callback_reuses_supplied_database_connection(monkeypatch):
     }
     connection = object()
     calls = []
-    monkeypatch.setattr(callbacks, "claim_listing_callback", lambda *a, **k: (
-        calls.append(k) or {"duplicate": False, "payload": payload, "status": "draft"}
+    monkeypatch.setattr(callbacks, "claim_listing_callback_for_telegram", lambda *a, **k: (
+        calls.append(k) or {"duplicate": False, "payload": payload, "status": "draft",
+            "actor": {"id": 7, "role": "member", "display_name": "Test", "is_active": True}}
     ))
     monkeypatch.setattr(callbacks, "_answer_callback", lambda *a, **k: None)
     monkeypatch.setattr(callbacks, "_edit_control_message", lambda *a: None)
 
     assert callbacks.handle_listing_callback(
-        _callback(action="edit"), {"id": 7}, "bot-token",
+        _callback(action="edit"), {"id": 7, "telegram_user_id": 123}, "bot-token",
         connection=connection, callback_acknowledged=True,
     ) is True
     assert calls[0]["connection"] is connection
@@ -38,12 +39,12 @@ def test_listing_callback_reuses_supplied_database_connection(monkeypatch):
 def test_listing_callback_validates_control_message_inside_atomic_claim(monkeypatch):
     claimed = []
     monkeypatch.setattr(
-        callbacks, "claim_listing_callback",
+        callbacks, "claim_listing_callback_for_telegram",
         lambda *a, **k: claimed.append((a, k)),
     )
     monkeypatch.setattr(callbacks, "_answer_callback", lambda *a, **k: None)
 
-    callbacks.handle_listing_callback(_callback(), {"id": 7}, "token")
+    callbacks.handle_listing_callback(_callback(), {"id": 7, "telegram_user_id": 123}, "token")
 
     assert len(claimed) == 1
     assert claimed[0][1]["expected_chat_id"] == "123"
@@ -64,8 +65,9 @@ def test_listing_publish_callback_shows_persistent_preview_on_same_card(monkeypa
         lambda draft_id, **kwargs: {"payload": payload, "user_id": kwargs["user_id"]},
     )
     monkeypatch.setattr(
-        callbacks, "claim_listing_callback",
-        lambda draft_id, **kwargs: {"duplicate": False, "payload": payload, "status": "draft"},
+        callbacks, "claim_listing_callback_for_telegram",
+        lambda draft_id, **kwargs: {"duplicate": False, "payload": payload, "status": "draft",
+            "actor": {"id": 7, "role": "member", "display_name": "Test", "is_active": True}},
     )
     monkeypatch.setattr(callbacks, "_answer_callback", lambda *a, **k: None)
     monkeypatch.setattr(
@@ -75,7 +77,7 @@ def test_listing_publish_callback_shows_persistent_preview_on_same_card(monkeypa
     monkeypatch.setattr(callbacks, "render_vk_post", lambda draft: "VK PREVIEW TEXT")
     monkeypatch.setattr(callbacks, "_edit_control_message", lambda *a: edits.append(a))
 
-    result = callbacks.handle_listing_callback(_callback(), {"id": 7}, "bot-token")
+    result = callbacks.handle_listing_callback(_callback(), {"id": 7, "telegram_user_id": 123}, "bot-token")
 
     assert result is True
     assert len(tokens[0]) == 16
@@ -93,8 +95,9 @@ def test_listing_add_callback_routes_to_database_confirmation_workflow(monkeypat
     catalog_calls = []
     draft_updates = []
     monkeypatch.setattr(callbacks, "get_listing_draft", lambda *a, **k: {"payload": payload})
-    monkeypatch.setattr(callbacks, "claim_listing_callback", lambda *a, **k: {
+    monkeypatch.setattr(callbacks, "claim_listing_callback_for_telegram", lambda *a, **k: {
         "duplicate": False, "payload": payload, "status": "draft",
+        "actor": {"id": 7, "role": "member", "display_name": "Test", "is_active": True},
     })
     monkeypatch.setattr(callbacks, "_answer_callback", lambda *a, **k: None)
     monkeypatch.setattr(
@@ -115,7 +118,7 @@ def test_listing_add_callback_routes_to_database_confirmation_workflow(monkeypat
     monkeypatch.setattr(callbacks, "_edit_control_message", lambda *a: None)
 
     assert callbacks.handle_listing_callback(
-        _callback(action="add"), {"id": 7}, "bot-token"
+        _callback(action="add"), {"id": 7, "telegram_user_id": 123}, "bot-token"
     ) == {"status": "sent", "text": "VK ok"}
     assert catalog_calls[0]["user_id"] == 7
     assert catalog_calls[0]["draft"]["title"] == "Дом"
@@ -128,11 +131,11 @@ def test_listing_callback_duplicate_does_not_repeat_external_action(monkeypatch)
     payload = {"telegram_control": {"chat_id": "123", "message_id": "456"}}
     sent = []
     monkeypatch.setattr(callbacks, "get_listing_draft", lambda *a, **k: {"payload": payload})
-    monkeypatch.setattr(callbacks, "claim_listing_callback", lambda *a, **k: {"duplicate": True})
+    monkeypatch.setattr(callbacks, "claim_listing_callback_for_telegram", lambda *a, **k: {"duplicate": True})
     monkeypatch.setattr(callbacks, "_answer_callback", lambda *a, **k: None)
     monkeypatch.setattr(callbacks, "set_listing_draft_preview_token", lambda *a, **k: sent.append(a))
 
-    callbacks.handle_listing_callback(_callback(), {"id": 7}, "bot-token")
+    callbacks.handle_listing_callback(_callback(), {"id": 7, "telegram_user_id": 123}, "bot-token")
 
     assert sent == []
 
@@ -145,14 +148,15 @@ def test_listing_edit_opens_persistent_field_editor_in_same_control_message(monk
     }
     calls = []
     monkeypatch.setattr(callbacks, "get_listing_draft", lambda *a, **k: {"payload": payload})
-    monkeypatch.setattr(callbacks, "claim_listing_callback", lambda *a, **k: {
+    monkeypatch.setattr(callbacks, "claim_listing_callback_for_telegram", lambda *a, **k: {
         "duplicate": False, "payload": payload, "status": "draft",
+        "actor": {"id": 7, "role": "member", "display_name": "Test", "is_active": True},
     })
     monkeypatch.setattr(callbacks, "_answer_callback", lambda *a, **k: None)
     monkeypatch.setattr(callbacks, "_edit_control_message", lambda *a: calls.append(a))
 
     assert callbacks.handle_listing_callback(
-        _callback(action="edit"), {"id": 7}, "bot-token"
+        _callback(action="edit"), {"id": 7, "telegram_user_id": 123}, "bot-token"
     ) is True
     assert calls[0][1] == {"chat_id": "123", "message_id": "456"}
     assert "Редактирование объявления" in calls[0][2]
@@ -163,9 +167,10 @@ def test_listing_field_callback_sets_pending_edit_in_atomic_claim(monkeypatch):
     payload = {"telegram_control": {"chat_id": "123", "message_id": "456"}}
     claimed = []
     calls = []
-    monkeypatch.setattr(callbacks, "claim_listing_callback", lambda *a, **k: (
+    monkeypatch.setattr(callbacks, "claim_listing_callback_for_telegram", lambda *a, **k: (
         claimed.append((a, k)) or {
             "duplicate": False, "payload": payload, "status": "draft",
+            "actor": {"id": 7, "role": "member", "display_name": "Test", "is_active": True},
         }
     ))
     monkeypatch.setattr(callbacks, "_answer_callback", lambda *a, **k: None)
@@ -173,7 +178,7 @@ def test_listing_field_callback_sets_pending_edit_in_atomic_claim(monkeypatch):
 
     callback = _callback(action="field")
     callback["data"] += "|phone"
-    callbacks.handle_listing_callback(callback, {"id": 7}, "bot-token")
+    callbacks.handle_listing_callback(callback, {"id": 7, "telegram_user_id": 123}, "bot-token")
 
     assert claimed[0][1]["pending_field"] == "phone"
     assert "Введите новое значение" in calls[0][2]
@@ -198,7 +203,7 @@ def test_pending_listing_message_updates_owned_field_and_restores_card(monkeypat
 
     handled = module.handle_pending_listing_message(
         {"chat": {"id": 123}, "text": "нету"},
-        {"id": 7},
+        {"id": 7, "telegram_user_id": 123},
         "bot-token",
     )
 
@@ -240,7 +245,7 @@ def test_photo_edit_accepts_native_telegram_photo_messages(monkeypatch):
             {"file_id": "small"},
             {"file_id": "largest"},
         ]},
-        {"id": 7},
+        {"id": 7, "telegram_user_id": 123},
         "bot-token",
     )
 
@@ -258,8 +263,9 @@ def test_photo_remove_callback_updates_editor_without_creating_legacy_draft(monk
     removed = []
     calls = []
     monkeypatch.setattr(callbacks, "get_listing_draft", lambda *a, **k: {"payload": payload})
-    monkeypatch.setattr(callbacks, "claim_listing_callback", lambda *a, **k: {
+    monkeypatch.setattr(callbacks, "claim_listing_callback_for_telegram", lambda *a, **k: {
         "duplicate": False, "payload": payload, "status": "draft",
+        "actor": {"id": 7, "role": "member", "display_name": "Test", "is_active": True},
     })
     monkeypatch.setattr(
         callbacks, "remove_listing_photo_file_id",
@@ -270,7 +276,7 @@ def test_photo_remove_callback_updates_editor_without_creating_legacy_draft(monk
 
     callback = _callback(action="photo_remove")
     callback["data"] += "|1"
-    callbacks.handle_listing_callback(callback, {"id": 7}, "bot-token")
+    callbacks.handle_listing_callback(callback, {"id": 7, "telegram_user_id": 123}, "bot-token")
 
     assert removed[0][1]["index"] == 1
     assert "Фотографии: 1" in calls[0][2]
@@ -280,8 +286,9 @@ def test_clear_photos_requires_separate_confirmation_callback(monkeypatch):
     payload = {"telegram_control": {"chat_id": "123", "message_id": "456"}}
     calls = []
     monkeypatch.setattr(callbacks, "get_listing_draft", lambda *a, **k: {"payload": payload})
-    monkeypatch.setattr(callbacks, "claim_listing_callback", lambda *a, **k: {
+    monkeypatch.setattr(callbacks, "claim_listing_callback_for_telegram", lambda *a, **k: {
         "duplicate": False, "payload": payload, "status": "draft",
+        "actor": {"id": 7, "role": "member", "display_name": "Test", "is_active": True},
     })
     monkeypatch.setattr(callbacks, "_answer_callback", lambda *a, **k: None)
     monkeypatch.setattr(callbacks, "_edit_control_message", lambda *a: calls.append(a))
@@ -291,7 +298,7 @@ def test_clear_photos_requires_separate_confirmation_callback(monkeypatch):
     )
 
     callbacks.handle_listing_callback(
-        _callback(action="photos_clear_confirm"), {"id": 7}, "bot-token"
+        _callback(action="photos_clear_confirm"), {"id": 7, "telegram_user_id": 123}, "bot-token"
     )
 
     assert "Удалить все фотографии" in calls[0][2]
@@ -318,8 +325,9 @@ def test_add_action_shows_duplicate_candidate_before_creating_property(monkeypat
     shown = []
     updates = []
     monkeypatch.setattr(callbacks, "get_listing_draft", lambda *a, **k: {"payload": payload})
-    monkeypatch.setattr(callbacks, "claim_listing_callback", lambda *a, **k: {
+    monkeypatch.setattr(callbacks, "claim_listing_callback_for_telegram", lambda *a, **k: {
         "duplicate": False, "payload": payload, "status": "draft",
+        "actor": {"id": 7, "role": "member", "display_name": "Test", "is_active": True},
     })
     monkeypatch.setattr(callbacks, "_answer_callback", lambda *a, **k: None)
     monkeypatch.setattr(callbacks, "find_duplicate_candidates", lambda **kwargs: [candidate])
@@ -333,7 +341,7 @@ def test_add_action_shows_duplicate_candidate_before_creating_property(monkeypat
         lambda **kwargs: pytest.fail("must not create a new property before duplicate choice"),
     )
 
-    result = callbacks.handle_listing_callback(_callback(action="add"), {"id": 7}, "bot-token")
+    result = callbacks.handle_listing_callback(_callback(action="add"), {"id": 7, "telegram_user_id": 123}, "bot-token")
 
     assert result is True
     assert updates[0][1]["changes"]["duplicate_candidate"]["property_id"] == candidate["property_id"]
@@ -353,8 +361,9 @@ def test_duplicate_reject_immediately_continues_and_creates_new_when_no_candidat
     catalog_calls = []
     db_prompts = []
     monkeypatch.setattr(callbacks, "get_listing_draft", lambda *a, **k: {"payload": payload})
-    monkeypatch.setattr(callbacks, "claim_listing_callback", lambda *a, **k: {
+    monkeypatch.setattr(callbacks, "claim_listing_callback_for_telegram", lambda *a, **k: {
         "duplicate": False, "payload": payload, "status": "draft",
+        "actor": {"id": 7, "role": "member", "display_name": "Test", "is_active": True},
     })
     monkeypatch.setattr(callbacks, "_answer_callback", lambda *a, **k: None)
     monkeypatch.setattr(callbacks, "find_duplicate_candidates", lambda **kwargs: [])
@@ -377,7 +386,7 @@ def test_duplicate_reject_immediately_continues_and_creates_new_when_no_candidat
 
     callback = _callback(action="dr")
     callback["data"] += f"|{candidate_id.replace('-', '')[:12]}"
-    result = callbacks.handle_listing_callback(callback, {"id": 7}, "bot-token")
+    result = callbacks.handle_listing_callback(callback, {"id": 7, "telegram_user_id": 123}, "bot-token")
 
     assert result == {"status": "sent", "text": "sent"}
     assert updates[0][1]["changes"]["rejected_duplicate_property_ids"] == [candidate_id]
@@ -396,8 +405,9 @@ def test_duplicate_update_links_new_source_to_selected_existing_property(monkeyp
     }
     calls = []
     monkeypatch.setattr(callbacks, "get_listing_draft", lambda *a, **k: {"payload": payload})
-    monkeypatch.setattr(callbacks, "claim_listing_callback", lambda *a, **k: {
+    monkeypatch.setattr(callbacks, "claim_listing_callback_for_telegram", lambda *a, **k: {
         "duplicate": False, "payload": payload, "status": "draft",
+        "actor": {"id": 7, "role": "member", "display_name": "Test", "is_active": True},
     })
     monkeypatch.setattr(callbacks, "_answer_callback", lambda *a, **k: None)
     monkeypatch.setattr(
@@ -413,7 +423,7 @@ def test_duplicate_update_links_new_source_to_selected_existing_property(monkeyp
 
     callback = _callback(action="du")
     callback["data"] += f"|{candidate_id.replace('-', '')[:12]}"
-    assert callbacks.handle_listing_callback(callback, {"id": 7}, "bot-token") == {"status": "sent", "text": "sent"}
+    assert callbacks.handle_listing_callback(callback, {"id": 7, "telegram_user_id": 123}, "bot-token") == {"status": "sent", "text": "sent"}
     assert calls[0]["target_property_id"] == candidate_id
 
 
@@ -446,8 +456,9 @@ def test_persistent_publish_confirmation_saves_success_and_edits_same_card(monke
     finishes = []
     edits = []
     monkeypatch.setattr(callbacks, "get_listing_draft", lambda *a, **k: {"payload": payload})
-    monkeypatch.setattr(callbacks, "claim_listing_callback", lambda *a, **k: {
+    monkeypatch.setattr(callbacks, "claim_listing_callback_for_telegram", lambda *a, **k: {
         "duplicate": False, "payload": payload, "status": "draft",
+        "actor": {"id": 7, "role": "member", "display_name": "Test", "is_active": True},
     })
     monkeypatch.setattr(callbacks, "claim_listing_draft_action", lambda *a, **k: payload)
     monkeypatch.setattr(callbacks, "vk_actions_enabled", lambda: True)
@@ -465,7 +476,7 @@ def test_persistent_publish_confirmation_saves_success_and_edits_same_card(monke
 
     callback = _callback(action="pc")
     callback["data"] += "|deadbeefdeadbeef"
-    result = callbacks.handle_listing_callback(callback, {"id": 7}, "bot-token")
+    result = callbacks.handle_listing_callback(callback, {"id": 7, "telegram_user_id": 123}, "bot-token")
 
     assert result is True
     assert finishes[0][1]["status"] == "published"
@@ -482,8 +493,9 @@ def test_persistent_publish_confirmation_is_blocked_by_runtime_policy(monkeypatc
     finishes = []
     edits = []
     monkeypatch.setattr(callbacks, "get_listing_draft", lambda *a, **k: {"payload": payload})
-    monkeypatch.setattr(callbacks, "claim_listing_callback", lambda *a, **k: {
+    monkeypatch.setattr(callbacks, "claim_listing_callback_for_telegram", lambda *a, **k: {
         "duplicate": False, "payload": payload, "status": "draft",
+        "actor": {"id": 7, "role": "member", "display_name": "Test", "is_active": True},
     })
     monkeypatch.setattr(callbacks, "claim_listing_draft_action", lambda *a, **k: payload)
     monkeypatch.setattr(callbacks, "vk_actions_enabled", lambda: False)
@@ -500,7 +512,7 @@ def test_persistent_publish_confirmation_is_blocked_by_runtime_policy(monkeypatc
 
     callback = _callback(action="pc")
     callback["data"] += "|deadbeefdeadbeef"
-    callbacks.handle_listing_callback(callback, {"id": 7}, "bot-token")
+    callbacks.handle_listing_callback(callback, {"id": 7, "telegram_user_id": 123}, "bot-token")
 
     assert finishes[0][1]["status"] == "draft"
     assert finishes[0][1]["changes"]["publish_status"] == "blocked"
@@ -515,8 +527,9 @@ def test_persistent_publish_unknown_result_is_not_retryable(monkeypatch):
     finishes = []
     edits = []
     monkeypatch.setattr(callbacks, "get_listing_draft", lambda *a, **k: {"payload": payload})
-    monkeypatch.setattr(callbacks, "claim_listing_callback", lambda *a, **k: {
+    monkeypatch.setattr(callbacks, "claim_listing_callback_for_telegram", lambda *a, **k: {
         "duplicate": False, "payload": payload, "status": "draft",
+        "actor": {"id": 7, "role": "member", "display_name": "Test", "is_active": True},
     })
     monkeypatch.setattr(callbacks, "claim_listing_draft_action", lambda *a, **k: payload)
     monkeypatch.setattr(callbacks, "vk_actions_enabled", lambda: True)
@@ -534,7 +547,7 @@ def test_persistent_publish_unknown_result_is_not_retryable(monkeypatch):
 
     callback = _callback(action="pc")
     callback["data"] += "|deadbeefdeadbeef"
-    callbacks.handle_listing_callback(callback, {"id": 7}, "bot-token")
+    callbacks.handle_listing_callback(callback, {"id": 7, "telegram_user_id": 123}, "bot-token")
 
     assert finishes[0][1]["status"] == "unknown"
     assert finishes[0][1]["changes"]["publish_status"] == "unknown"
@@ -636,8 +649,9 @@ def test_add_db_from_editor_saves_postgres_without_photo_restore_or_vk(monkeypat
     draft_updates = []
     edits = []
     monkeypatch.setattr(callbacks, "get_listing_draft", lambda *a, **k: {"payload": payload})
-    monkeypatch.setattr(callbacks, "claim_listing_callback", lambda *a, **k: {
+    monkeypatch.setattr(callbacks, "claim_listing_callback_for_telegram", lambda *a, **k: {
         "duplicate": False, "payload": payload, "status": "draft",
+        "actor": {"id": 7, "role": "member", "display_name": "Test", "is_active": True},
     })
     monkeypatch.setattr(callbacks, "_answer_callback", lambda *a, **k: None)
     monkeypatch.setattr(callbacks, "find_duplicate_candidates", lambda **kwargs: [])
@@ -662,7 +676,7 @@ def test_add_db_from_editor_saves_postgres_without_photo_restore_or_vk(monkeypat
     monkeypatch.setattr(callbacks, "_edit_control_message", lambda *a: edits.append(a))
 
     result = callbacks.handle_listing_callback(
-        _callback(action="add_db"), {"id": 7}, "bot-token"
+        _callback(action="add_db"), {"id": 7, "telegram_user_id": 123}, "bot-token"
     )
 
     assert result["status"] == "not_requested"
@@ -678,8 +692,9 @@ def test_add_to_database_keeps_working_when_vk_is_disabled(monkeypatch):
     }
     catalog_calls = []
     monkeypatch.setattr(callbacks, "get_listing_draft", lambda *a, **k: {"payload": payload})
-    monkeypatch.setattr(callbacks, "claim_listing_callback", lambda *a, **k: {
+    monkeypatch.setattr(callbacks, "claim_listing_callback_for_telegram", lambda *a, **k: {
         "duplicate": False, "payload": payload, "status": "draft",
+        "actor": {"id": 7, "role": "member", "display_name": "Test", "is_active": True},
     })
     monkeypatch.setattr(callbacks, "_answer_callback", lambda *a, **k: None)
     monkeypatch.setattr(callbacks, "find_duplicate_candidates", lambda **kwargs: [])
@@ -698,8 +713,61 @@ def test_add_to_database_keeps_working_when_vk_is_disabled(monkeypatch):
     monkeypatch.setattr(callbacks, "_edit_control_message", lambda *a: None)
 
     result = callbacks.handle_listing_callback(
-        _callback(action="add"), {"id": 7}, "bot-token"
+        _callback(action="add"), {"id": 7, "telegram_user_id": 123}, "bot-token"
     )
 
     assert result["status"] == "blocked"
     assert catalog_calls
+
+
+def test_cached_navigation_callback_skips_postgres_claim(monkeypatch):
+    payload = {
+        "title": "Дом",
+        "telegram_control": {"chat_id": "123", "message_id": "456"},
+    }
+    edits = []
+    monkeypatch.setattr(
+        callbacks, "claim_cached_navigation",
+        lambda *a, **k: {
+            "status": "claimed",
+            "payload": payload,
+            "actor": {
+                "id": 7, "role": "member",
+                "display_name": "Test", "is_active": True,
+            },
+        },
+    )
+    monkeypatch.setattr(
+        callbacks, "claim_listing_callback_for_telegram",
+        lambda *a, **k: pytest.fail("cached navigation must not call PostgreSQL"),
+    )
+    monkeypatch.setattr(callbacks, "_answer_callback", lambda *a, **k: None)
+    monkeypatch.setattr(callbacks, "_edit_control_message", lambda *a: edits.append(a))
+
+    result = callbacks.handle_listing_callback(
+        _callback(action="edit"),
+        {"id": 7, "telegram_user_id": 123},
+        "bot-token",
+    )
+
+    assert result is True
+    assert "Редактирование объявления" in edits[0][2]
+
+
+def test_cached_duplicate_navigation_callback_is_ignored_without_database(monkeypatch):
+    monkeypatch.setattr(
+        callbacks, "claim_cached_navigation",
+        lambda *a, **k: {"status": "duplicate"},
+    )
+    monkeypatch.setattr(
+        callbacks, "claim_listing_callback_for_telegram",
+        lambda *a, **k: pytest.fail("duplicate callback must not fall through to PostgreSQL"),
+    )
+    monkeypatch.setattr(callbacks, "_answer_callback", lambda *a, **k: None)
+
+    assert callbacks.handle_listing_callback(
+        _callback(action="back"),
+        {"id": 7, "telegram_user_id": 123},
+        "bot-token",
+    ) is None
+

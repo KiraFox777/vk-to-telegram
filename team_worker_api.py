@@ -23,6 +23,7 @@ from listing_drafts import (
     create_or_update_listing_draft, set_listing_draft_control_message,
     set_listing_draft_media_metadata,
 )
+from listing_ui_state import warm_listing_ui_session
 from worker_config import resolve_database_environment
 
 team_worker_api = Blueprint("team_worker_api", __name__)
@@ -33,6 +34,23 @@ def _log_telegram_delivery_stage(stage: str, started_at: float) -> None:
     logger.info(
         "TELEGRAM_DELIVERY_STAGE stage=%s duration_ms=%.1f",
         stage, (time.perf_counter() - started_at) * 1000,
+    )
+
+
+def _warm_telegram_listing_ui_session(
+    draft_id: str, *, user_id: int, chat_id: str | int,
+    control_message_id: str | int, payload: dict,
+) -> None:
+    """Warm the Redis UI cache only after the control reference is durable."""
+    cached_payload = dict(payload or {})
+    cached_payload["telegram_control"] = {
+        "chat_id": str(chat_id),
+        "message_id": str(control_message_id),
+    }
+    warm_listing_ui_session(
+        draft_id, user_id=user_id, telegram_user_id=chat_id,
+        chat_id=chat_id, control_message_id=control_message_id,
+        payload=cached_payload,
     )
 
 
@@ -205,6 +223,7 @@ def send_listing_control_card(job: dict, result: dict, delivery_response):
                 "Source album was delivered but Telegram media metadata was not persisted"
             )
         _log_telegram_delivery_stage("album_metadata_persist", metadata_started)
+        draft_payload["telegram_photo_file_ids"] = photo_file_ids[:10]
 
     keyboard = {
         "inline_keyboard": [
@@ -245,6 +264,11 @@ def send_listing_control_card(job: dict, result: dict, delivery_response):
                 "Text listing keyboard was attached but its control reference was not persisted"
             )
         _log_telegram_delivery_stage("control_reference_persist", control_persist_started)
+        _warm_telegram_listing_ui_session(
+            draft_id, user_id=job["user_id"],
+            chat_id=job["destination_peer_id"],
+            control_message_id=control_message_id, payload=draft_payload,
+        )
         return {
             "draft_id": draft_id,
             "media_message_ids": [],
@@ -284,6 +308,11 @@ def send_listing_control_card(job: dict, result: dict, delivery_response):
         ):
             raise RuntimeError("Could not persist control-message reference")
         _log_telegram_delivery_stage("control_reference_persist", control_persist_started)
+        _warm_telegram_listing_ui_session(
+            draft_id, user_id=job["user_id"],
+            chat_id=job["destination_peer_id"],
+            control_message_id=control_message_id, payload=draft_payload,
+        )
     except Exception as exc:
         raise _DeliveryOutcomeUnknown(
             "Listing and control message were sent but control reference was not persisted"
@@ -452,6 +481,7 @@ def _deliver(job: dict, result: dict):
                 ):
                     raise RuntimeError("Could not persist Telegram album metadata")
                 _log_telegram_delivery_stage("album_metadata_persist", metadata_started)
+                draft_payload["telegram_photo_file_ids"] = photo_file_ids[:10]
         except Exception as exc:
             raise _DeliveryOutcomeUnknown(
                 "Telegram media was sent but its message references were not persisted"
@@ -466,6 +496,10 @@ def _deliver(job: dict, result: dict):
                 raise _DeliveryOutcomeUnknown(
                     "Telegram text card was sent but its control reference was not persisted"
                 )
+            _warm_telegram_listing_ui_session(
+                draft_id, user_id=job["user_id"], chat_id=peer_id,
+                control_message_id=control_message_id, payload=draft_payload,
+            )
             return {
                 "draft_id": draft_id,
                 "media_message_ids": [],
@@ -511,6 +545,10 @@ def _deliver(job: dict, result: dict):
                 "Listing and management message were sent but control reference was not persisted"
             ) from exc
         _log_telegram_delivery_stage("control_reference_persist", control_persist_started)
+        _warm_telegram_listing_ui_session(
+            draft_id, user_id=job["user_id"], chat_id=peer_id,
+            control_message_id=control_message_id, payload=draft_payload,
+        )
         return {"draft_id": draft_id, "media_message_ids": media_ids if media_sent else [],
                 "control_message_id": control_message_id}
 
