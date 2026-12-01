@@ -112,3 +112,32 @@ def test_control_message_reference_is_stored_in_draft_payload():
     assert json.loads(cursor.params[0]) == {
         "telegram_control": {"chat_id": "123", "message_id": "456"}
     }
+
+
+
+def test_claim_listing_callback_is_owner_bound_and_action_is_one_shot():
+    from uuid import UUID
+
+    draft_id = UUID("12345678-1234-5678-1234-123456789abc")
+    payload = {"telegram_control": {"chat_id": "123", "message_id": "456"}}
+    cursor = FakeCursor(row=(payload, "draft"))
+    db = FakeDatabase(cursor)
+    result = listing_drafts.claim_listing_callback(
+        str(draft_id), user_id=7, callback_id="callback-1",
+        action="publish", connection=db,
+    )
+    assert result["duplicate"] is False
+    saved = json.loads(cursor.params[0])
+    assert saved["processed_callback_ids"] == ["callback-1"]
+    assert saved["processed_actions"] == ["publish"]
+    assert "created_at > NOW() - INTERVAL '7 days'" in cursor.query
+    assert "FOR UPDATE" in cursor.query
+
+
+def test_claim_listing_callback_rejects_unknown_action():
+    with pytest.raises(ValueError, match="action"):
+        listing_drafts.claim_listing_callback(
+            "12345678-1234-5678-1234-567812345678",
+            user_id=7, callback_id="callback-1", action="delete",
+            connection=FakeDatabase(FakeCursor()),
+        )
