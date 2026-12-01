@@ -144,7 +144,7 @@ def _telegram_post_state(endpoint: str, **kwargs):
 
 def send_listing_control_card(job: dict, result: dict, delivery_response):
     """Attach the persistent unified control panel after a source-specific delivery."""
-    token = _telegram_token()
+    token = os.getenv("TG_BOT_TOKEN", "").strip()
     if not token:
         raise _DeliveryRejected("Telegram bot token is not configured")
     if not job.get("user_id"):
