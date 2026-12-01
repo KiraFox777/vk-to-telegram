@@ -21,8 +21,7 @@ def test_deliver_sends_album_then_one_control_message_and_persists_refs(monkeypa
     draft_calls = []
     monkeypatch.setattr(api, "create_or_update_listing_draft", lambda **kwargs: draft_calls.append(kwargs) or "12345678-1234-5678-1234-567812345678")
     persisted = []
-    monkeypatch.setattr(api, "set_listing_draft_media_messages", lambda *a, **k: persisted.append(("media", a, k)) or True)
-    monkeypatch.setattr(api, "set_listing_draft_telegram_file_ids", lambda *a, **k: persisted.append(("files", a, k)) or True)
+    monkeypatch.setattr(api, "set_listing_draft_media_metadata", lambda *a, **k: persisted.append(("album", a, k)) or True)
     monkeypatch.setattr(api, "set_listing_draft_control_message", lambda *a, **k: persisted.append(("control", a, k)) or True)
 
     calls = []
@@ -65,7 +64,7 @@ def test_deliver_sends_album_then_one_control_message_and_persists_refs(monkeypa
             {"text": "➕ Добавить объект", "callback_data": "listing|add|12345678-1234-5678-1234-567812345678"},
         ],
     ]
-    assert [item[0] for item in persisted] == ["media", "files", "control"]
+    assert [item[0] for item in persisted] == ["album", "control"]
 
 
 def test_deliver_does_not_send_control_panel_when_album_outcome_unknown(monkeypatch):
