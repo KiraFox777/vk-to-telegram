@@ -131,7 +131,7 @@ def test_claim_listing_callback_is_owner_bound_and_action_is_one_shot():
     assert result["duplicate"] is False
     saved = json.loads(cursor.params[0])
     assert saved["processed_callback_ids"] == ["callback-1"]
-    assert saved["processed_actions"] == ["publish"]
+    assert saved["processed_actions"] == ["publish_confirm"]
     assert any("created_at > NOW() - INTERVAL '7 days'" in query for query in cursor.queries)
     assert any("FOR UPDATE" in query for query in cursor.queries)
 
