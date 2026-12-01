@@ -15,12 +15,8 @@ def _callback(action="publish", chat_id=123, message_id=456):
     }
 
 
-def test_listing_callback_rejects_wrong_control_message_before_claim(monkeypatch):
+def test_listing_callback_validates_control_message_inside_atomic_claim(monkeypatch):
     claimed = []
-    monkeypatch.setattr(
-        callbacks, "get_listing_draft",
-        lambda *a, **k: {"payload": {"telegram_control": {"chat_id": "123", "message_id": "999"}}},
-    )
     monkeypatch.setattr(
         callbacks, "claim_listing_callback",
         lambda *a, **k: claimed.append((a, k)),
@@ -29,7 +25,9 @@ def test_listing_callback_rejects_wrong_control_message_before_claim(monkeypatch
 
     callbacks.handle_listing_callback(_callback(), {"id": 7}, "token")
 
-    assert claimed == []
+    assert len(claimed) == 1
+    assert claimed[0][1]["expected_chat_id"] == "123"
+    assert claimed[0][1]["expected_message_id"] == "456"
 
 
 def test_listing_publish_callback_shows_persistent_preview_on_same_card(monkeypatch):
@@ -141,15 +139,15 @@ def test_listing_edit_opens_persistent_field_editor_in_same_control_message(monk
     assert calls[0][3][-1][0]["callback_data"].startswith("listing|back|")
 
 
-def test_listing_field_callback_sets_persistent_pending_edit(monkeypatch):
+def test_listing_field_callback_sets_pending_edit_in_atomic_claim(monkeypatch):
     payload = {"telegram_control": {"chat_id": "123", "message_id": "456"}}
-    pending = []
+    claimed = []
     calls = []
-    monkeypatch.setattr(callbacks, "get_listing_draft", lambda *a, **k: {"payload": payload})
-    monkeypatch.setattr(callbacks, "claim_listing_callback", lambda *a, **k: {
-        "duplicate": False, "payload": payload, "status": "draft",
-    })
-    monkeypatch.setattr(callbacks, "set_pending_listing_edit", lambda *a, **k: pending.append((a, k)) or True)
+    monkeypatch.setattr(callbacks, "claim_listing_callback", lambda *a, **k: (
+        claimed.append((a, k)) or {
+            "duplicate": False, "payload": payload, "status": "draft",
+        }
+    ))
     monkeypatch.setattr(callbacks, "_answer_callback", lambda *a, **k: None)
     monkeypatch.setattr(callbacks, "_edit_control_message", lambda *a: calls.append(a))
 
@@ -157,7 +155,7 @@ def test_listing_field_callback_sets_persistent_pending_edit(monkeypatch):
     callback["data"] += "|phone"
     callbacks.handle_listing_callback(callback, {"id": 7}, "bot-token")
 
-    assert pending[0][1] == {"user_id": 7, "field": "phone", "chat_id": "123"}
+    assert claimed[0][1]["pending_field"] == "phone"
     assert "Введите новое значение" in calls[0][2]
 
 
