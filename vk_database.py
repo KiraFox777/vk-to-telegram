@@ -10,7 +10,7 @@ from urllib.parse import urljoin, urlsplit
 
 import requests
 
-from property_catalog import create_or_update_property_from_draft, set_source_listing_vk_status
+from property_catalog import (\n    create_or_update_property_from_draft, get_source_listing_vk_status,\n    set_source_listing_vk_status,\n)
 from vk_action_policy import vk_actions_enabled
 from listing_format import extract_rooms, filter_characteristics, format_rooms
 
@@ -798,6 +798,45 @@ def _refresh_catalog_from_database_draft(draft):
 
 
 def _send_database_draft(tg_token, chat_id, draft_id, draft):
+    try:
+        _refresh_catalog_from_database_draft(draft)
+    except Exception:
+        draft["status"] = "editing"
+        _persist_catalog_vk_status(
+            draft, "error", error="PostgreSQL catalog update failed before VK send",
+        )
+        return _telegram_send(
+            tg_token, chat_id,
+            "Не удалось обновить карточку объекта в PostgreSQL. "
+            "В VK ничего не отправлял.",
+        )
+
+    source_listing_id = draft.get("property_source_listing_id")
+    if source_listing_id:
+        try:
+            previous = get_source_listing_vk_status(source_listing_id)
+        except Exception:
+            previous = None
+            return _telegram_send(
+                tg_token, chat_id,
+                "Не удалось проверить историю отправки в PostgreSQL. "
+                "В VK ничего не отправлял.",
+            )
+        if previous is None:
+            return _telegram_send(
+                tg_token, chat_id,
+                "Связь с объявлением в PostgreSQL не найдена. В VK ничего не отправлял.",
+            )
+        if previous["status"] in {"sent", "sending", "unknown"}:
+            draft["status"] = previous["status"]
+            note = {
+                "sent": "Объявление уже отправлено в VK. Повторную отправку заблокировал.",
+                "sending": "Отправка в VK уже отмечена как выполняющаяся. Повтор заблокирован.",
+                "unknown": "Результат предыдущей отправки в VK неизвестен. "
+                           "Сначала проверь «Домики 3.0» вручную.",
+            }[previous["status"]]
+            return _telegram_send(tg_token, chat_id, note)
+
     if not vk_actions_enabled():
         draft["status"] = "blocked"
         _persist_catalog_vk_status(
@@ -834,19 +873,6 @@ def _send_database_draft(tg_token, chat_id, draft_id, draft):
                 "Повторная отправка заблокирована.",
             )
         draft["status"] = "sending"
-
-    try:
-        _refresh_catalog_from_database_draft(draft)
-    except Exception:
-        draft["status"] = "editing"
-        _persist_catalog_vk_status(
-            draft, "error", error="PostgreSQL catalog update failed before VK send",
-        )
-        return _telegram_send(
-            tg_token, chat_id,
-            "Не удалось обновить карточку объекта в PostgreSQL. "
-            "В VK ничего не отправлял.",
-        )
 
     if not _persist_catalog_vk_status(draft, "sending"):
         draft["status"] = "editing"
