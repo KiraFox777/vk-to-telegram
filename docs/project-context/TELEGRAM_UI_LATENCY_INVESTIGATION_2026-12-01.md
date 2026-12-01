@@ -39,6 +39,8 @@ Commit `0842c4294caba59dfb40da40fac28b361b140927` changes the listing callback r
 
 A regression test was added in `tests/test_telegram_listing_callbacks.py` to verify that a supplied connection reaches `claim_listing_callback()`.
 
+The callback acknowledgement executor now also records `TELEGRAM_CALLBACK_ACK_QUEUE_WAIT` separately from `TELEGRAM_CALLBACK_ACK`. This distinguishes time spent waiting for one of the two executor threads from the actual Telegram Bot API request duration.
+
 This is a targeted code correction, not yet proof that the perceived latency is solved. The connection is held for the duration of the handler, including the subsequent Telegram edit request; after staging measurement, we should consider a cleaner two-phase design that completes authorization + claim and releases the DB connection before making the Telegram API request, if that materially improves pool occupancy or latency.
 
 ## Next verification steps
