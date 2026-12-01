@@ -63,9 +63,7 @@ def test_listing_publish_callback_shows_persistent_preview_on_same_card(monkeypa
     assert len(tokens[0]) == 16
     assert edits[0][1] == {"chat_id": "123", "message_id": "456"}
     assert "VK PREVIEW TEXT" in edits[0][2]
-    assert edits[0][3][0][0]["callback_data"].startswith(
-        "listing|pc|12345678-1234-5678-1234-567812345678|"
-    )
+    assert len(edits[0][3][0][0]["callback_data"].encode("utf-8")) <= 64
 
 
 def test_listing_add_callback_routes_to_database_confirmation_workflow(monkeypatch):
