@@ -424,9 +424,12 @@ def claim_listing_callback_for_telegram(
     def operation(db):
         started = time.perf_counter()
         outcome = "error"
+        execute_ms = fetch_ms = transaction_ms = 0.0
+        transaction_started = time.perf_counter()
         try:
             with db.transaction():
                 with db.cursor() as cursor:
+                    phase_started = time.perf_counter()
                     cursor.execute(
                         """
                         UPDATE listing_drafts AS d
@@ -509,7 +512,10 @@ def claim_listing_callback_for_telegram(
                             callback, normalized_action,
                         ),
                     )
+                    execute_ms = (time.perf_counter() - phase_started) * 1000
+                    phase_started = time.perf_counter()
                     row = cursor.fetchone()
+                    fetch_ms = (time.perf_counter() - phase_started) * 1000
                     if row is None:
                         outcome = "not_claimed"
                         return None
@@ -527,9 +533,15 @@ def claim_listing_callback_for_telegram(
                         },
                     }
         finally:
+            transaction_ms = max(
+                0.0, (time.perf_counter() - transaction_started) * 1000
+                - execute_ms - fetch_ms,
+            )
             _logger.info(
-                "LISTING_CALLBACK_ATOMIC_CLAIM action=%s outcome=%s duration_ms=%.1f",
-                normalized_action, outcome, (time.perf_counter() - started) * 1000,
+                "LISTING_CALLBACK_ATOMIC_CLAIM_PHASES action=%s outcome=%s "
+                "execute_ms=%.1f fetch_ms=%.1f transaction_overhead_ms=%.1f total_ms=%.1f",
+                normalized_action, outcome, execute_ms, fetch_ms, transaction_ms,
+                (time.perf_counter() - started) * 1000,
             )
 
     return _with_connection(connection, operation)
