@@ -129,7 +129,7 @@ def test_listing_field_callback_sets_persistent_pending_edit(monkeypatch):
     callback["data"] += "|phone"
     callbacks.handle_listing_callback(callback, {"id": 7}, "bot-token")
 
-    assert pending[0][1] == {"user_id": 7, "field": "phone"}
+    assert pending[0][1] == {"user_id": 7, "field": "phone", "chat_id": "123"}
     assert "Введите новое значение" in calls[0][2]
 
 
@@ -158,3 +158,86 @@ def test_pending_listing_message_updates_owned_field_and_restores_card(monkeypat
     assert handled is True
     assert calls[0][1] == {"chat_id": "123", "message_id": "456"}
     assert calls[0][3] == module._editor_keyboard(pending["id"])
+
+
+
+def test_photo_edit_accepts_native_telegram_photo_messages(monkeypatch):
+    import telegram_listing_callbacks as module
+
+    pending = {
+        "id": "12345678-1234-5678-1234-567812345678",
+        "payload": {
+            "pending_edit": "photos_add",
+            "telegram_control": {"chat_id": "123", "message_id": "456"},
+        },
+    }
+    added = []
+    calls = []
+    monkeypatch.setattr(module, "get_pending_listing_edit", lambda **kwargs: pending)
+    monkeypatch.setattr(
+        module, "add_listing_photo_file_id",
+        lambda *a, **k: added.append((a, k)) or {"duplicate": False, "count": 3},
+    )
+    monkeypatch.setattr(module, "_edit_control_message", lambda *a: calls.append(a))
+
+    handled = module.handle_pending_listing_message(
+        {"chat": {"id": 123}, "photo": [
+            {"file_id": "small"},
+            {"file_id": "largest"},
+        ]},
+        {"id": 7},
+        "bot-token",
+    )
+
+    assert handled is True
+    assert added[0][1]["file_id"] == "largest"
+    assert calls[0][1] == {"chat_id": "123", "message_id": "456"}
+    assert "3 из 10" in calls[0][2]
+
+
+def test_photo_remove_callback_updates_editor_without_creating_legacy_draft(monkeypatch):
+    payload = {
+        "telegram_control": {"chat_id": "123", "message_id": "456"},
+        "telegram_photo_file_ids": ["one", "two"],
+    }
+    removed = []
+    calls = []
+    monkeypatch.setattr(callbacks, "get_listing_draft", lambda *a, **k: {"payload": payload})
+    monkeypatch.setattr(callbacks, "claim_listing_callback", lambda *a, **k: {
+        "duplicate": False, "payload": payload, "status": "draft",
+    })
+    monkeypatch.setattr(
+        callbacks, "remove_listing_photo_file_id",
+        lambda *a, **k: removed.append((a, k)) or {"payload": {"photos_count": 1}},
+    )
+    monkeypatch.setattr(callbacks, "_answer_callback", lambda *a, **k: None)
+    monkeypatch.setattr(callbacks, "_edit_control_message", lambda *a: calls.append(a))
+
+    callback = _callback(action="photo_remove")
+    callback["data"] += "|1"
+    callbacks.handle_listing_callback(callback, {"id": 7}, "bot-token")
+
+    assert removed[0][1]["index"] == 1
+    assert "Фотографии: 1" in calls[0][2]
+
+
+def test_clear_photos_requires_separate_confirmation_callback(monkeypatch):
+    payload = {"telegram_control": {"chat_id": "123", "message_id": "456"}}
+    calls = []
+    monkeypatch.setattr(callbacks, "get_listing_draft", lambda *a, **k: {"payload": payload})
+    monkeypatch.setattr(callbacks, "claim_listing_callback", lambda *a, **k: {
+        "duplicate": False, "payload": payload, "status": "draft",
+    })
+    monkeypatch.setattr(callbacks, "_answer_callback", lambda *a, **k: None)
+    monkeypatch.setattr(callbacks, "_edit_control_message", lambda *a: calls.append(a))
+    monkeypatch.setattr(
+        callbacks, "clear_listing_photo_file_ids",
+        lambda *a, **k: pytest.fail("photos must not clear before confirmation"),
+    )
+
+    callbacks.handle_listing_callback(
+        _callback(action="photos_clear_confirm"), {"id": 7}, "bot-token"
+    )
+
+    assert "Удалить все фотографии" in calls[0][2]
+    assert calls[0][3][0][0]["callback_data"].startswith("listing|photos_clear|")
