@@ -100,10 +100,11 @@ def test_create_property_and_source_listing_is_transactional_and_idempotent_by_s
     assert result["vk_status"] == "pending"
     assert len(cursor.queries) == 6
     assert "pg_advisory_xact_lock" in cursor.queries[0]
-    assert "INSERT INTO properties" in cursor.queries[1]
-    assert "INSERT INTO source_listings" in cursor.queries[2]
-    assert "INSERT INTO property_events" in cursor.queries[3]
-    assert "SELECT media_status, vk_status" in cursor.queries[4]
+    assert "SELECT id, property_id" in cursor.queries[1]
+    assert "INSERT INTO properties" in cursor.queries[2]
+    assert "INSERT INTO source_listings" in cursor.queries[3]
+    assert "INSERT INTO property_events" in cursor.queries[4]
+    assert "SELECT media_status, vk_status" in cursor.queries[5]
     listing_payload = json.loads(cursor.params[3][10])
     assert "telegram_photo_file_ids" not in listing_payload
     assert listing_payload["photos_count"] == 4
