@@ -3,6 +3,7 @@ from flask import Flask, request, jsonify
 from avito_queue import enqueue, claim, complete, fail, get_job, begin_send, release_send
 
 import requests
+import logging
 import time
 import threading
 import os
@@ -40,6 +41,8 @@ from team_vk_adapter import (
 
 
 app = Flask(__name__)
+# Ensure diagnostic and operational INFO records reach Render logs.
+app.logger.setLevel(logging.INFO)
 app.register_blueprint(team_worker_api)
 
 def _team_vk_keyboard(user):
