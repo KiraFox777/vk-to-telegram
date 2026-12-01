@@ -264,3 +264,23 @@ PostgreSQL и VK API не образуют общую транзакцию. Дл
 - Фото/base64 не записываются в JSONB: в draft сохраняется только количество. Для полноценного восстановления/редактирования фото требуется отдельный media-storage adapter.
 - Добавлены тесты репозитория и py_compile в CI.
 - Это foundation, не готовая единая карточка: worker delivery и callback routing ещё предстоит подключить к persistent draft repository; старые VK editors пока остаются in-memory. До этого момента не включать feature на staging Render.
+
+
+## Unified Telegram card implementation — checkpoint 2026-12-01 (CI green)
+
+В ветке `feature/telegram-unified-listing-card` реализован следующий срез для результатов локальной PostgreSQL queue (Avito/Cian, destination Telegram):
+
+- Worker до внешней отправки создаёт/обновляет owner-bound draft в `listing_drafts`, с idempotency по queue job UUID. Если draft нельзя сохранить, внешняя отправка не начинается.
+- Несколько фото отправляются одним Telegram `sendMediaGroup`; один снимок — через `sendPhoto`; без фото — через `sendMessage`.
+- После подтверждённой доставки отправляется отдельное управляющее сообщение; клавиатура не прикрепляется к альбому.
+- В PostgreSQL сохраняются все Telegram message IDs альбома, Telegram photo file IDs и chat/message ID управляющей карточки.
+- При неизвестном результате отправки альбома или управляющей карточки задача переводится в unknown; автоматический повтор всей отправки не запускается.
+- В карточке три действия в согласованном порядке: `Опубликовать`; `Редактировать` + `Добавить объект`.
+- Callback-ы проверяют owner, точную пару control chat/message, срок черновика (7 дней), callback idempotency и однократность publish/add.
+- Реализован общий persistent editor в том же control message: заголовок, телефон, описание, цена, адрес, район, комнаты, площадь, этаж, этажность, залог, предоплата и коммунальные услуги.
+- Фото можно добавлять нативными Telegram photo messages/альбомами (до 10), удалять по одному и очищать только после отдельного подтверждения. Порядок file IDs сохраняется.
+- Для VK wall publish и VK «Домики 3.0» используются существующие workflows как временные compatibility adapters: publish по-прежнему требует отдельного preview/confirmation; добавление в DB сохраняет существующее подтверждение. Их внутренние draft stores пока in-memory и являются следующим этапом миграции на PostgreSQL.
+- Фото хранятся через Telegram file references в draft, а не бинарными BLOB/base64 в PostgreSQL. Отдельная Cloud.ru sync и перенос legacy VK draft state ещё не реализованы.
+
+CI для checkpoint: 384 tests passed, 33 subtests passed; compile step successful.
+Миграция 002 обязательна до staging rollout, но в этой работе не применялась. Render deploy, staging DB и production не изменялись.
