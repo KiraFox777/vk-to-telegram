@@ -917,11 +917,13 @@ def handle_listing_callback(
     result = _duplicate_result_payload(payload)
 
     if action == "publish":
+        invalidate_listing_ui_session(draft_id, user_id=actor["id"])
         return _publish_preview(
             token, callback_id, control, draft_id, actor, payload, result,
         )
 
     if action == "publish_confirm":
+        invalidate_listing_ui_session(draft_id, user_id=actor["id"])
         return _confirm_persistent_publish(
             token, callback_id, draft_id, actor, str(field), payload,
         )
@@ -995,6 +997,9 @@ def handle_listing_callback(
                 "duplicate_candidate": None,
             },
         )
+        payload["rejected_duplicate_property_ids"] = rejected
+        payload["duplicate_candidate"] = None
+        update_listing_ui_session(draft_id, user_id=actor["id"], payload=payload)
         try:
             candidates = find_duplicate_candidates(
                 draft=result, excluded_property_ids=rejected,
@@ -1017,6 +1022,8 @@ def handle_listing_callback(
                 draft_id, user_id=actor["id"],
                 changes={"duplicate_candidate": next_candidate},
             )
+            payload["duplicate_candidate"] = next_candidate
+            update_listing_ui_session(draft_id, user_id=actor["id"], payload=payload)
             _show_duplicate_candidate(token, control, draft_id, next_candidate)
             return True
         return _prepare_property_catalog_add(
