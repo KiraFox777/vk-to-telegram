@@ -213,7 +213,25 @@ def fail(message: str) -> None:
     print(f"FAIL: {message}")
     raise SystemExit(1)
 
+def load_approved_staging_environment() -> None:
+    """Load only .env.staging and validate the exact staging DB target."""
+    import os
+    from dotenv import load_dotenv
+    from worker_config import resolve_worker_env_file, validate_staging_database_url
+
+    os.environ["WORKER_ENVIRONMENT"] = "staging"
+    os.environ["WORKER_ENV_FILE"] = str(REPOSITORY_ROOT / ".env.staging")
+    env_file = resolve_worker_env_file(project_dir=REPOSITORY_ROOT)
+    if env_file is None:
+        raise RuntimeError("The dedicated staging environment file is required")
+    load_dotenv(dotenv_path=env_file, override=True)
+    os.environ["WORKER_ENVIRONMENT"] = "staging"
+    os.environ["WORKER_ENV_FILE"] = str(env_file)
+    validate_staging_database_url(os.environ.get("DATABASE_URL"))
+
+
 def main() -> int:
+    load_approved_staging_environment()
     migration_files = sorted(database.DEFAULT_MIGRATIONS_DIR.glob("[0-9][0-9][0-9]_*.sql"))
     expected_migrations = {
         path.name: hashlib.sha256(path.read_bytes()).hexdigest()
