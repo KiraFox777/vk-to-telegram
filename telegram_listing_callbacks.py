@@ -30,6 +30,7 @@ from vk_workflow import _publish_to_vk, render_vk_post
 
 _telegram_http_local = threading.local()
 _logger = logging.getLogger(__name__)
+_logger.setLevel(logging.INFO)
 # Keep callback acknowledgements off the webhook's critical path without
 # creating an unbounded thread for every Telegram update.
 _callback_ack_executor = ThreadPoolExecutor(max_workers=2, thread_name_prefix="telegram-callback-ack")
