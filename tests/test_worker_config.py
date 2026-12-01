@@ -18,13 +18,18 @@ STAGING_DATABASE_URL = (
 
 class WorkerConfigTests(unittest.TestCase):
     def test_confirmed_render_service_ids_resolve_environment(self):
-        self.assertEqual(
-            resolve_database_environment({
-                "RENDER": "true",
-                "RENDER_SERVICE_ID": "srv-dbv15mgm7kps739u5lh0",
-            }),
-            "staging",
-        )
+        for service_id in (
+            "srv-dbv15mgm7kps739u5lh0",
+            "srv-dc7loojm8hqs738499bg",
+        ):
+            with self.subTest(service_id=service_id):
+                self.assertEqual(
+                    resolve_database_environment({
+                        "RENDER": "true",
+                        "RENDER_SERVICE_ID": service_id,
+                    }),
+                    "staging",
+                )
         self.assertEqual(
             resolve_database_environment({
                 "RENDER": "true",
@@ -53,6 +58,7 @@ class WorkerConfigTests(unittest.TestCase):
     def test_render_service_and_worker_environment_must_agree(self):
         for service_id, worker_environment in (
             ("srv-dbv15mgm7kps739u5lh0", "production"),
+            ("srv-dc7loojm8hqs738499bg", "production"),
             ("srv-d90ja4btqb8s73ft58a0", "staging"),
         ):
             with self.subTest(service_id=service_id):
