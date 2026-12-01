@@ -760,10 +760,6 @@ def handle_listing_callback(callback_query: dict, actor: dict, token: str):
         )
     if action in {"add", "add_db"}:
         database_only = action == "add_db"
-        update_listing_draft(
-            draft_id, user_id=actor["id"],
-            changes={"catalog_add_mode": "database_only" if database_only else "with_vk"},
-        )
         rejected = payload.get("rejected_duplicate_property_ids") or []
         try:
             candidates = find_duplicate_candidates(
