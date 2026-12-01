@@ -39,7 +39,7 @@ def test_telegram_delivery_sends_media_group(monkeypatch):
         ok = True
         status_code = 200
         def json(self):
-            return {"ok": True}
+            return {"ok": True, "result": {"message_id": 100, "photo": [{"file_id": "photo-file"}]}}
 
     monkeypatch.setenv("TG_BOT_TOKEN", "token")
     monkeypatch.setattr(api.requests, "post", lambda *a, **kw: calls.append((a, kw)) or Response())
