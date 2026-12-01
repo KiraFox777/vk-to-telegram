@@ -543,13 +543,13 @@ def test_rejected_photo_album_fallback_keeps_controls_on_text_card(monkeypatch):
     }
     result = {
         "title": "Дом",
-        "photos": [base64.b64encode(b"photo").decode("ascii")],
+        "photos": [base64.b64encode(b"photo-a").decode("ascii"), base64.b64encode(b"photo-b").decode("ascii")],
     }
 
     delivered = api._deliver(job, result)
 
     assert len(requests_seen) == 2
-    assert requests_seen[0][0].endswith("/sendPhoto")
+    assert requests_seen[0][0].endswith("/sendMediaGroup")
     fallback_endpoint, fallback_kwargs = requests_seen[1]
     assert fallback_endpoint.endswith("/sendMessage")
     keyboard = fallback_kwargs["json"]["reply_markup"]["inline_keyboard"]
