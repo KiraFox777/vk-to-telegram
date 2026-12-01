@@ -120,7 +120,10 @@ def _editor_keyboard(draft_id: str) -> list:
     # Keep the most-used fields first and place the photo-clear action beside
     # the final contact field, rather than burying it below the whole form.
     field_rows = [
-        ("title", "description"),
+        # Keep the requested positions stable: Utilities takes Description's
+        # former top-row position; Description takes Phone's former position;
+        # Phone takes Utilities' former position.
+        ("title", "utilities"),
         ("price", "address"),
         ("district", "rooms"),
         ("area", "floor"),
@@ -144,8 +147,8 @@ def _editor_keyboard(draft_id: str) -> list:
             {"text": "➖ Удалить фото", "callback_data": f"listing|photos_remove|{draft_id}"},
         ],
         [
+            {"text": _FIELD_LABELS["description"], "callback_data": f"listing|field|{draft_id}|description"},
             {"text": "📞 Телефон", "callback_data": f"listing|field|{draft_id}|phone"},
-            {"text": _FIELD_LABELS["utilities"], "callback_data": f"listing|field|{draft_id}|utilities"},
         ],
         [{"text": "💾 Добавить в БД", "callback_data": f"listing|add_db|{draft_id}"}],
         [{"text": "⬅️ Назад", "callback_data": f"listing|back|{draft_id}"}],
@@ -869,8 +872,19 @@ def handle_pending_listing_message(message: dict, actor: dict, token: str) -> bo
         return False
     try:
         pending = get_pending_listing_edit(user_id=actor["id"], chat_id=chat_id)
-    except Exception:
-        return False
+    except Exception as exc:
+        logging.getLogger(__name__).exception(
+            "Pending listing edit lookup failed (%s)", type(exc).__name__,
+        )
+        try:
+            requests.post(
+                _telegram_api(token, "sendMessage"),
+                json={"chat_id": chat_id, "text": "Не удалось получить состояние редактора. Черновик не изменён; попробуйте ещё раз."},
+                timeout=15,
+            )
+        except requests.RequestException:
+            pass
+        return True
     if pending is None:
         return False
     payload = pending.get("payload") or {}
@@ -918,14 +932,47 @@ def handle_pending_listing_message(message: dict, actor: dict, token: str) -> bo
         requests.post(
             _telegram_api(token, "sendMessage"),
             json={"chat_id": chat_id, "text": str(exc)},
-            timeout=20,
+            timeout=15,
         )
         return True
+    except Exception as exc:
+        logging.getLogger(__name__).exception(
+            "Pending listing edit save failed (%s)", type(exc).__name__,
+        )
+        try:
+            requests.post(
+                _telegram_api(token, "sendMessage"),
+                json={"chat_id": chat_id, "text": "Не удалось сохранить значение в базе. Черновик не подтверждён; попробуйте отправить значение ещё раз."},
+                timeout=15,
+            )
+        except requests.RequestException:
+            pass
+        return True
     if updated is None:
-        return False
+        requests.post(
+            _telegram_api(token, "sendMessage"),
+            json={"chat_id": chat_id, "text": "Не нашёл активное поле для сохранения. Откройте редактор объявления и выберите поле ещё раз."},
+            timeout=15,
+        )
+        return True
     payload = updated["payload"]
     control = payload.get("telegram_control") or {}
-    _edit_control_message(
-        token, control, _editor_text(payload), _editor_keyboard(updated["id"]),
-    )
+    try:
+        _edit_control_message(
+            token, control, _editor_text(payload), _editor_keyboard(updated["id"]),
+        )
+    except Exception as exc:
+        logging.getLogger(__name__).exception(
+            "Listing field saved but editor refresh failed (%s)", type(exc).__name__,
+        )
+        # The value is already persisted; provide an explicit acknowledgement
+        # even if Telegram refuses to edit the control message.
+        try:
+            requests.post(
+                _telegram_api(token, "sendMessage"),
+                json={"chat_id": chat_id, "text": f"Сохранил значение поля «{_FIELD_LABELS.get(updated.get('field'), 'объявления')}». Откройте редактор повторно, чтобы увидеть обновлённую карточку."},
+                timeout=15,
+            )
+        except requests.RequestException:
+            pass
     return True
