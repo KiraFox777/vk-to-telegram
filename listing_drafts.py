@@ -306,15 +306,11 @@ def claim_listing_callback(
 
     def operation(db):
         started = time.perf_counter()
-        probe_ms = select_ms = fetch_ms = payload_ms = update_ms = 0.0
+        select_ms = fetch_ms = payload_ms = update_ms = 0.0
         outcome = "error"
         try:
             with db.transaction():
                 with db.cursor() as cursor:
-                    phase = time.perf_counter()
-                    cursor.execute("SELECT 1")
-                    cursor.fetchone()
-                    probe_ms = (time.perf_counter() - phase) * 1000
                     phase = time.perf_counter()
                     cursor.execute(
                         """
@@ -379,10 +375,9 @@ def claim_listing_callback(
             total_ms = (time.perf_counter() - started) * 1000
             _logger.info(
                 "LISTING_CALLBACK_CLAIM_PHASES action=%s outcome=%s "
-                "select1_roundtrip_ms=%.1f select_for_update_ms=%.1f "
-                "fetch_row_ms=%.1f payload_ms=%.1f update_ms=%.1f "
-                "transaction_total_ms=%.1f",
-                normalized_action, outcome, probe_ms, select_ms, fetch_ms,
+                "select_for_update_ms=%.1f fetch_row_ms=%.1f "
+                "payload_ms=%.1f update_ms=%.1f transaction_total_ms=%.1f",
+                normalized_action, outcome, select_ms, fetch_ms,
                 payload_ms, update_ms, total_ms,
             )
 
