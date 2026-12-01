@@ -1127,6 +1127,9 @@ def handle_pending_listing_message(message: dict, actor: dict, token: str) -> bo
         )
         return True
     payload = updated["payload"]
+    update_listing_ui_session(
+        pending["id"], user_id=actor["id"], payload=payload,
+    )
     control = payload.get("telegram_control") or {}
     try:
         _edit_control_message(
