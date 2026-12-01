@@ -19,6 +19,11 @@ class Cursor:
     def fetchone(self):
         return self.rows.pop(0) if self.rows else None
 
+    def fetchall(self):
+        rows = self.rows
+        self.rows = []
+        return rows
+
 
 class Database:
     def __init__(self, cursor):
@@ -157,3 +162,93 @@ def test_vk_status_rejects_unknown_state():
             status="done",
             connection=Database(Cursor([])),
         )
+
+
+
+def test_normalize_address_and_candidate_numeric_helpers():
+    assert property_catalog.normalize_address("Москва, ул. Ёлочная, д. 5") == "москваулелочнаяд5"
+    assert property_catalog._rooms("2-комнатная") == 2
+    assert property_catalog._number("52,5 м²") == 52.5
+    assert property_catalog._phone("+7 (999) 123-45-67") == "79991234567"
+
+
+def test_duplicate_matching_requires_address_rooms_and_area_or_phone():
+    property_id = UUID("11111111-1111-4111-8111-111111111111")
+    listing_id = UUID("22222222-2222-4222-8222-222222222222")
+    cursor = Cursor([(
+        property_id, "Москва, ул. Тестовая, 1", "2", "50", "3", "9",
+        listing_id, "avito", "https://www.avito.ru/item/123",
+        "Квартира", "120000", "+79990000000", "2026-11-30T12:00:00Z", 5,
+    )])
+    candidates = property_catalog.find_duplicate_candidates(
+        draft={
+            "source_url": "https://www.cian.ru/rent/flat/42",
+            "address": "Москва ул Тестовая 1",
+            "rooms": "2 комнаты",
+            "area": "54",
+            "phone": "+79990000000",
+        },
+        connection=Database(cursor),
+    )
+    assert len(candidates) == 1
+    assert candidates[0]["property_id"] == str(property_id)
+    assert candidates[0]["score"] == 100
+    assert "NOT EXISTS" in cursor.queries[0]
+
+
+def test_duplicate_matching_never_uses_address_alone():
+    assert property_catalog.find_duplicate_candidates(
+        draft={
+            "source_url": "https://www.cian.ru/rent/flat/42",
+            "address": "Москва, ул. Тестовая, 1",
+        },
+        connection=Database(Cursor([])),
+    ) == []
+
+
+def test_duplicate_matching_respects_user_rejected_candidates():
+    property_id = UUID("11111111-1111-4111-8111-111111111111")
+    listing_id = UUID("22222222-2222-4222-8222-222222222222")
+    cursor = Cursor([(
+        property_id, "Москва, ул. Тестовая, 1", "2", "50", "3", "9",
+        listing_id, "avito", "https://www.avito.ru/item/123",
+        "Квартира", "120000", "+79990000000", "2026-11-30T12:00:00Z", 5,
+    )])
+    candidates = property_catalog.find_duplicate_candidates(
+        draft={
+            "source_url": "https://www.cian.ru/rent/flat/42",
+            "address": "Москва, ул. Тестовая, 1",
+            "rooms": "2",
+            "area": "50",
+            "phone": "+79990000000",
+        },
+        excluded_property_ids=[str(property_id)],
+        connection=Database(cursor),
+    )
+    assert candidates == []
+
+
+def test_new_source_listing_can_be_linked_to_user_selected_existing_property():
+    property_id = UUID("11111111-1111-4111-8111-111111111111")
+    cursor = Cursor([
+        None,
+        (property_id,),
+        ("pending_upload", "pending"),
+    ])
+    result = property_catalog.create_or_update_property_from_draft(
+        user_id=7,
+        target_property_id=str(property_id),
+        draft={
+            "source_url": "https://www.cian.ru/rent/flat/42",
+            "address": "Москва, ул. Тестовая, 1",
+            "rooms": 2,
+            "area": 50,
+            "photos_count": 2,
+        },
+        connection=Database(cursor),
+    )
+    assert result["property_id"] == str(property_id)
+    assert result["is_new_property"] is False
+    assert result["is_new_listing"] is True
+    assert "INSERT INTO properties" not in "\n".join(cursor.queries)
+    assert "INSERT INTO source_listings" in "\n".join(cursor.queries)
