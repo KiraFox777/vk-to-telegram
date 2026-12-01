@@ -512,3 +512,47 @@ def get_source_listing_vk_status(
             return {"status": row[0], "error": row[1], "message_ids": ids}
 
     return _with_connection(connection, operation)
+
+
+
+def get_property_vk_publications(
+    property_id: str, *, exclude_source_listing_id: str | None = None,
+    connection=None,
+) -> list[dict]:
+    from uuid import UUID
+    try:
+        normalized_property_id = str(UUID(str(property_id)))
+        excluded_listing_id = (
+            str(UUID(str(exclude_source_listing_id)))
+            if exclude_source_listing_id else None
+        )
+    except (ValueError, TypeError, AttributeError) as exc:
+        raise ValueError("property and source listing IDs must be valid UUIDs") from exc
+
+    def operation(db):
+        with db.cursor() as cursor:
+            cursor.execute(
+                """
+                SELECT id, platform, vk_status, vk_message_ids, source_url
+                FROM source_listings
+                WHERE property_id = %s
+                  AND (%s::uuid IS NULL OR id <> %s::uuid)
+                  AND vk_status IN ('sent', 'sending', 'unknown')
+                ORDER BY updated_at DESC
+                """,
+                (normalized_property_id, excluded_listing_id, excluded_listing_id),
+            )
+            rows = cursor.fetchall()
+            result = []
+            for row in rows:
+                ids = row[3] if isinstance(row[3], list) else json.loads(row[3] or "[]")
+                result.append({
+                    "source_listing_id": str(row[0]),
+                    "platform": row[1],
+                    "status": row[2],
+                    "message_ids": ids,
+                    "source_url": row[4],
+                })
+            return result
+
+    return _with_connection(connection, operation)
