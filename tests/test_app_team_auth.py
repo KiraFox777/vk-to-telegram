@@ -144,7 +144,7 @@ def test_youla_acceptance_ack_is_sent_before_server_side_processing(monkeypatch)
     assert endpoint.endswith("/sendMessage")
     assert kwargs["json"] == {
         "chat_id": 123456,
-        "text": "Ссылку Youla принял. Начинаю обработку объявления.",
+        "text": "Ссылку Youla принял. Готовлю объявление…",
     }
     assert kwargs["timeout"] == 20
 
