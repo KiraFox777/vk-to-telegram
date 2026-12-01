@@ -335,7 +335,7 @@ def test_duplicate_reject_immediately_continues_and_creates_new_when_no_candidat
         lambda *a: db_prompts.append(a) or "prepared",
     )
 
-    callback = _callback(action="du")
+    callback = _callback(action="dr")
     callback["data"] += f"|{candidate_id.replace('-', '')[:12]}"
     result = callbacks.handle_listing_callback(callback, {"id": 7}, "bot-token")
 
