@@ -312,7 +312,7 @@ def _publish_preview(
     token: str, callback_id: str, control: dict, draft_id: str,
     actor: dict, payload: dict, result: dict,
 ) -> bool:
-    preview_token = secrets.token_hex(4)
+    preview_token = secrets.token_hex(8)
     if not set_listing_draft_preview_token(
         draft_id, user_id=actor["id"], token=preview_token,
     ):
@@ -495,7 +495,7 @@ def handle_listing_callback(callback_query: dict, actor: dict, token: str):
             return None
         action = "duplicate_update" if action == "du" else "duplicate_reject"
     elif action == "pc":
-        if not field or len(field) != 8 or not all(char in "0123456789abcdef" for char in field.lower()):
+        if not field or len(field) != 16 or not all(char in "0123456789abcdef" for char in field.lower()):
             return None
         action = "publish_confirm"
     if action == "field" and field not in EDITABLE_LISTING_FIELDS:
