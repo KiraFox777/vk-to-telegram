@@ -270,12 +270,12 @@ def claim_listing_callback(
                 processed = payload.get("processed_callback_ids") or []
                 processed_actions = payload.get("processed_actions") or []
                 if callback in processed or (
-                    normalized_action in {"publish_confirm", "add_confirm"}
+                    normalized_action == "add_confirm"
                     and normalized_action in processed_actions
                 ):
                     return {"duplicate": True, "payload": payload, "status": row[1]}
                 processed = (processed + [callback])[-100:]
-                if normalized_action in {"publish_confirm", "add_confirm"}:
+                if normalized_action == "add_confirm":
                     processed_actions = (processed_actions + [normalized_action])[-10:]
                 payload["processed_callback_ids"] = processed
                 payload["processed_actions"] = processed_actions
