@@ -118,3 +118,30 @@ def test_linked_property_with_existing_vk_post_blocks_duplicate_message(monkeypa
     assert draft["status"] == "blocked"
     assert statuses == ["blocked"]
     assert "не создать дубль" in messages[0]
+
+
+
+def test_persistent_catalog_send_returns_status_without_extra_telegram_message(monkeypatch):
+    draft = {
+        "status": "editing",
+        "property_source_listing_id": "22222222-2222-4222-8222-222222222222",
+    }
+    monkeypatch.setattr(
+        vk_database, "_send_database_draft",
+        lambda token, chat, draft_id, actual, notify=True: {
+            "status": "blocked", "text": "VK disabled",
+        },
+    )
+    monkeypatch.setattr(
+        vk_database, "get_source_listing_vk_status",
+        lambda source_id: {"status": "blocked", "error": None, "message_ids": []},
+    )
+    monkeypatch.setattr(
+        vk_database, "_telegram_send",
+        lambda *a, **k: (_ for _ in ()).throw(AssertionError("persistent path must not send extra Telegram messages")),
+    )
+
+    result = vk_database.send_catalog_listing_to_vk(draft)
+
+    assert result["status"] == "blocked"
+    assert result["text"] == "VK disabled"
