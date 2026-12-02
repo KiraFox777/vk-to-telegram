@@ -66,9 +66,11 @@ For Youla/Telegram, the bytes currently originate on Render or Telegram. A Rende
 ### Required benchmark before choosing the Youla/Telegram executor
 
 Use the same representative image set (for example 10 photos across small/typical/large sizes), same Cloud.ru region/bucket, and at least 5 repeated runs from:
-1. the actual Windows Worker host in Russia → Cloud.ru;
+1. the actual Windows Worker host in Russia **with the VPN enabled exactly as it is during real Avito/Cian work** → Cloud.ru;
 2. Frankfurt Render staging → Cloud.ru;
-3. only if technically feasible, Render → Windows Worker → Cloud.ru relay.
+3. only if technically feasible, Render → Windows Worker (VPN on) → Cloud.ru relay.
+
+**VPN state is part of the test environment, not an incidental detail.** Do not benchmark the Windows host with VPN disabled and extrapolate to production. Record VPN client/profile, whether full-tunnel or split-tunnel is in effect, observed public egress IP/country, DNS resolver, and whether the Cloud.ru route goes through the VPN tunnel or directly through the local ISP. Do not expose credentials or private VPN configuration. If VPN routing policy changes, repeat the benchmark.
 
 Record per route: DNS/connect/TLS time, upload duration per file and total, throughput, p50/p95, failures/timeouts, retry count, and end-to-end time until HEAD + size + SHA-256 metadata verification. Run both cold and warm connections where relevant. Test at different times of day if routes are variable. Use synthetic/non-sensitive test images first.
 
