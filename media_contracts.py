@@ -21,7 +21,7 @@ ASSET_STATES = frozenset({
 })
 
 ASSET_TRANSITIONS = {
-    "source_pending": frozenset({"upload_pending", "source_unavailable", "failed_permanent"}),
+    "source_pending": frozenset({"upload_pending", "retry_wait", "source_unavailable", "failed_permanent"}),
     "upload_pending": frozenset({"uploading", "retry_wait", "failed_permanent", "source_unavailable"}),
     "uploading": frozenset({"verify_pending", "retry_wait", "failed_permanent"}),
     "verify_pending": frozenset({"ready", "retry_wait", "failed_permanent"}),
