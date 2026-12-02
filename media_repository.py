@@ -316,7 +316,7 @@ def complete_media_sync_job(
                     (normalized_id, worker),
                 )
                 row = cursor.fetchone()
-                if row is None or row[1] not in {"upload_object", "verify_object"}:
+                if row is None or row[1] not in {"ingest_source", "upload_object", "verify_object"}:
                     return False
                 asset_id = row[0]
                 cursor.execute(
@@ -503,7 +503,8 @@ def enqueue_media_assets(
         file_id = str(item.get("file_id") or "").strip()
         if not file_id or len(file_id) > 1024:
             raise ValueError("Telegram file_id is missing or invalid")
-        digest = hashlib.sha256(file_id.encode("utf-8")).hexdigest()
+        draft_scope = str(draft_id or "").strip()[:128]
+        digest = hashlib.sha256(f"{draft_scope}\\0{file_id}".encode("utf-8")).hexdigest()
         normalized.append({
             "source_platform": "telegram",
             "source_ref_key": digest,
