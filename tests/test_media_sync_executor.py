@@ -72,6 +72,14 @@ def test_cloudru_authentication_errors_are_deferred():
     assert executor._is_deferred_media_error(error) is True
 
 
+def test_missing_cloudru_bucket_is_deferred_as_runtime_configuration():
+    error = ClientError(
+        {"Error": {"Code": "NoSuchBucket"}, "ResponseMetadata": {"HTTPStatusCode": 404}},
+        "PutObject",
+    )
+    assert executor._is_deferred_media_error(error) is True
+
+
 def test_cloudru_client_errors_distinguish_bad_digest_from_access_denied():
     bad_digest = ClientError(
         {"Error": {"Code": "BadDigest"}, "ResponseMetadata": {"HTTPStatusCode": 400}},
