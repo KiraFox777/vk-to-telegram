@@ -1699,3 +1699,16 @@ git push origin main
 - Пользовательский визуальный E2E именно новых emoji/toast/акцента «Добавить объект» ожидает проверки. Не считать UI полностью принятым до подтверждения пользователя.
 - Сохранить существующую архитектуру control-message/media album из PR #150/#151; не менять порядок отправки/персистирования новых album/control references.
 - Цель — только Frankfurt staging srv-dc7loojm8hqs738499bg, Auto Deploy OFF. Oregon и production не трогать. Перенос в production — только отдельным отобранным change set и после подтверждения пользователя.
+
+
+## 61. TELEGRAM EDITOR QUICK CHOICES AND SAFE DISTRICT LEARNING (02.12.2026)
+
+- PR #156 is open against `feature/postgres-foundation`; it is not merged or deployed.
+- The editor now proposes direct choices for utilities (Включены / Не включены), price terms (За всё / +КУ), and room/object type (Студия, 2х ком кв, 3х ком кв, Дом, Комната). The price menu retains a separate action to edit the numeric amount.
+- Room choices are stored in normalized card form: `2х комнатная квартира`, `3х комнатная квартира`; `Дом` and `Комната` remain valid standalone values through extraction and formatting.
+- The district picker is derived from the parser's two JSON dictionaries and special street+house rules. It currently exposes 53 distinct raw labels, 10 per page (6 pages). Similar-looking labels such as «Арбеково Застава» and «Арбековская застава» are intentionally not merged without review.
+- Manual district selection updates the current draft. A dedicated PostgreSQL table stores learned rules by normalized street+house or street key. Existing special street+house rules and curated exact-address/street dictionaries keep priority; learned exact-address rules can override only generic street fallbacks; learned street-only rules are the final fallback. Existing learned rules are never overwritten on conflict.
+- Learned rules are read by Frankfurt Render for Youla parsing and exposed through authenticated `GET /worker/district-rules` for the local Avito Worker to sync before parsing each job. Static dictionaries remain the fallback if the endpoint or learning table is unavailable.
+- Migration `005_district_learning_rules.sql` creates the learned-rules table. It has NOT been applied. Applying it to shared staging Aiven PostgreSQL requires explicit user approval via the guarded `APPLY_STAGING_MIGRATION` workflow. Until then, quick-choice menus can be deployed independently, but district learning will report that persistence is unavailable.
+- CI on current code head `1f21654f4e0d396dd286eff64b99f3ad3e04b6f9`: 512 Python tests and 38 subtests passed; Listing UI/cache workflow passed; compile step passed.
+- No Render deploy, DB migration, webhook change, local Worker restart, VK post, production or Oregon action performed. Auto Deploy remains OFF.
