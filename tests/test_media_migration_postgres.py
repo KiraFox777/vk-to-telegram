@@ -183,6 +183,47 @@ def test_full_migration_chain_and_media_constraints_on_clean_postgres():
             failed_asset = media.get_media_asset(terminal["asset_id"], connection=connection)
             assert failed_asset["status"] == "failed_permanent"
 
+            # A worker crash must release an expired lease and make the job
+            # claimable again without creating a duplicate job.
+            lease_asset = media.enqueue_media_asset(
+                source_platform="telegram",
+                source_ref_key="repository-expired-lease-test",
+                source_reference={"kind": "telegram_file_id", "file_id": "expired-lease-file"},
+                connection=connection,
+            )
+            first_lease = media.claim_next_media_sync_job(
+                worker_id="pg-integration-worker",
+                source_platforms=("telegram",),
+                operations=("ingest_source",),
+                connection=connection,
+            )
+            assert first_lease is not None
+            assert first_lease["media_asset_id"] == lease_asset["asset_id"]
+            cursor.execute(
+                "UPDATE media_sync_jobs SET lease_until = NOW() - INTERVAL '1 second' WHERE id = %s",
+                (first_lease["id"],),
+            )
+            recovered_lease = media.claim_next_media_sync_job(
+                worker_id="pg-integration-worker-recovered",
+                source_platforms=("telegram",),
+                operations=("ingest_source",),
+                connection=connection,
+            )
+            assert recovered_lease is not None
+            assert recovered_lease["id"] == first_lease["id"]
+            assert recovered_lease["attempts"] == 2
+            assert media.complete_media_sync_job(
+                recovered_lease["id"],
+                worker_id="pg-integration-worker-recovered",
+                storage_provider="cloudru",
+                storage_key="media/pg-expired-lease/v1/original.jpg",
+                size_bytes=77,
+                checksum_sha256="c" * 64,
+                mime_type="image/jpeg",
+                result={"verified": True},
+                connection=connection,
+            ) is True
+
             with pytest.raises(psycopg.errors.CheckViolation):
                 with connection.transaction():
                     cursor.execute(
