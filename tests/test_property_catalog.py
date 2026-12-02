@@ -281,3 +281,44 @@ def test_get_property_vk_publications_excludes_current_source_listing():
     assert result[0]["source_listing_id"] == str(previous_listing)
     assert "vk_status IN ('sent', 'sending', 'unknown')" in cursor.queries[0]
     assert cursor.params[0] == (str(property_id), str(current_listing), str(current_listing))
+
+
+def test_atomic_vk_delivery_claim_updates_only_pending_or_error_status():
+    listing_id = UUID("22222222-2222-4222-8222-222222222222")
+    cursor = Cursor([("sending",)])
+    claim = property_catalog.claim_source_listing_vk_delivery(
+        str(listing_id), connection=Database(cursor),
+    )
+
+    assert claim == {"claimed": True, "status": "sending", "error": None}
+    assert "UPDATE source_listings" in cursor.queries[0]
+    assert "vk_status IN ('pending', 'error')" in cursor.queries[0]
+    assert "RETURNING vk_status" in cursor.queries[0]
+
+
+@pytest.mark.parametrize("status", ["sent", "sending", "unknown", "blocked"])
+def test_atomic_vk_delivery_claim_does_not_reclaim_unsafe_states(status):
+    listing_id = UUID("22222222-2222-4222-8222-222222222222")
+    cursor = Cursor([None, (status, "previous result")])
+    claim = property_catalog.claim_source_listing_vk_delivery(
+        str(listing_id), connection=Database(cursor),
+    )
+
+    assert claim == {"claimed": False, "status": status, "error": "previous result"}
+    assert len(cursor.queries) == 2
+    assert "SELECT vk_status, vk_error" in cursor.queries[1]
+
+
+def test_atomic_vk_delivery_claim_returns_none_for_missing_source_listing():
+    listing_id = UUID("22222222-2222-4222-8222-222222222222")
+    cursor = Cursor([None, None])
+    assert property_catalog.claim_source_listing_vk_delivery(
+        str(listing_id), connection=Database(cursor),
+    ) is None
+
+
+def test_atomic_vk_delivery_claim_rejects_invalid_uuid():
+    with pytest.raises(ValueError, match="UUID"):
+        property_catalog.claim_source_listing_vk_delivery(
+            "not-a-uuid", connection=Database(Cursor([])),
+        )
