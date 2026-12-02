@@ -54,6 +54,9 @@ def test_special_house_rule_has_priority_over_learned_exact_rule(monkeypatch):
     assert youla_parser.get_district_by_address(
         "Пенза, проспект Строителей, 90"
     ) == "Арбеково дальнее"
+    assert youla_parser.get_district_by_address(
+        "Пенза, проспект Строителей, 90 к2"
+    ) == "Арбеково дальнее"
 
 
 def test_curated_street_rule_has_priority_over_learned_street_rule(monkeypatch):
