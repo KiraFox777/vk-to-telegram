@@ -289,3 +289,11 @@ Frankfurt использует staging PostgreSQL Aiven и общий Oregon Red
 - PR #147 documentation ledger merged squash, SHA `d522b8181f1ef0347543bf30bd12518357e16402`.
 - CI: Python tests run #1734 — success; Listing UI cache tests run #27 — success.
 - Documentation only; no deploy or runtime side effects.
+
+
+## PR-LEDGER-004 — PR #148 (02.12.2026)
+
+- PR #148 documentation alignment merged squash, SHA `f3ca3cf95666dfc5eb7daffb31f3b8ca3276d646`.
+- CI: Python tests run #1742 — success; Listing UI cache tests run #28 — success.
+- Updated four project docs to clarify Frankfurt as active staging endpoint and Oregon as legacy. No deployment/runtime side effects.
+- Local Worker `.env.staging` was not read; actual running Worker target remains unverified.
