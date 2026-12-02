@@ -20,6 +20,8 @@ jobs:
     if: github.ref == 'refs/heads/feature/postgres-foundation' && inputs.confirmation == 'APPLY_STAGING_MIGRATION'
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    env:
+      WORKER_ENVIRONMENT: staging
     steps:
       - name: Checkout staging feature branch
         uses: actions/checkout@v4
