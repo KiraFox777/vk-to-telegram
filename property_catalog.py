@@ -108,6 +108,64 @@ def _clean_payload(draft: dict) -> dict:
     return clean
 
 
+def _prepare_catalog_vk_delivery_request(
+    *,
+    user_id: int,
+    telegram_chat_id: str | int,
+    draft_id: str,
+    listing: dict,
+    telegram_photo_file_ids: list[str] | None = None,
+) -> dict:
+    from uuid import UUID
+
+    if isinstance(user_id, bool) or not isinstance(user_id, int) or user_id <= 0:
+        raise ValueError("user_id must be a positive internal user ID")
+    chat_id = str(telegram_chat_id or "").strip()
+    if not chat_id or len(chat_id) > 32 or not chat_id.lstrip("-").isdigit():
+        raise ValueError("telegram_chat_id must be a numeric Telegram chat ID")
+    normalized_draft_id = str(draft_id or "").strip()
+    if not normalized_draft_id or len(normalized_draft_id) > 128:
+        raise ValueError("draft_id must be a non-empty string up to 128 characters")
+    if not isinstance(listing, dict):
+        raise ValueError("listing must be an object")
+    if telegram_photo_file_ids is None:
+        photo_values = []
+    elif isinstance(telegram_photo_file_ids, list):
+        photo_values = telegram_photo_file_ids
+    else:
+        raise ValueError("telegram_photo_file_ids must be a list")
+    photo_ids = [str(value or "").strip() for value in photo_values]
+    if len(photo_ids) > 10 or any(not value or len(value) > 512 for value in photo_ids):
+        raise ValueError("telegram_photo_file_ids must contain up to 10 valid file IDs")
+
+    safe_listing = _clean_payload({
+        key: value for key, value in listing.items()
+        if key not in {
+            "property_id", "property_source_listing_id", "catalog_user_id",
+            "status", "photos_count",
+        }
+    })
+    payload = {"listing": safe_listing, "telegram_photo_file_ids": photo_ids}
+    encoded_payload = json.dumps(payload, ensure_ascii=False)
+    if len(encoded_payload.encode("utf-8")) > 128_000:
+        raise ValueError("catalog VK delivery payload is too large")
+    initial_progress = {
+        "photo_count": len(photo_ids),
+        "next_photo_index": 0,
+        "vk_attachments": [],
+        "photo_stats": {
+            "expected": len(photo_ids), "uploaded": 0, "failed": 0,
+        },
+    }
+    return {
+        "user_id": user_id,
+        "telegram_chat_id": chat_id,
+        "draft_id": normalized_draft_id,
+        "encoded_payload": encoded_payload,
+        "encoded_progress": json.dumps(initial_progress, ensure_ascii=False),
+    }
+
+
 def _nonempty_fields(source: dict, fields: tuple[str, ...]) -> dict:
     values = {}
     for field in fields:
