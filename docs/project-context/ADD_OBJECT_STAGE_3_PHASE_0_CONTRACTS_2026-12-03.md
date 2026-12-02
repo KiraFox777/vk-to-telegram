@@ -50,10 +50,10 @@ Youla and Telegram remain server-side and must continue to work when the Windows
 
 ## Execution and deployment boundaries
 
-- The server executor is ready as a batch/long-running process, but is not yet deployed as a Render background worker/cron. Recommended future Frankfurt-only worker command: `python media_sync_executor.py --loop --limit 10 --poll-interval 2`. Service creation/configuration and rollout require a later explicit staging-only step.
+- The server executor is ready as a batch/long-running process, but is not yet deployed as a Render background worker/cron. Recommended future Frankfurt-only worker command: `python media_sync_executor.py --loop --limit 10 --poll-interval 2`; use the dedicated lightweight `requirements-media-sync.txt` dependency set instead of installing the parser/browser stack. Service creation/configuration and rollout require a later explicit staging-only step.
 - Runtime configuration names are `DATABASE_URL`, `TG_BOT_TOKEN`, `CLOUDRU_S3_ENDPOINT`, `CLOUDRU_S3_REGION`, `CLOUDRU_S3_BUCKET`, `CLOUDRU_S3_ACCESS_KEY_ID`, and `CLOUDRU_S3_SECRET_ACCESS_KEY`. No values were read, requested, or tested here.
 - Migration 009 is authored only. It has not been applied to Aiven or any other database.
-- No Cloud.ru API calls, bucket creation, paid resources, Worker runs, Telegram/VK API writes, Render changes or deployments occurred.
+- No Cloud.ru API calls, bucket creation, paid resources, Worker runs, Telegram/VK API writes, Render changes or deployments occurred. The future Render worker ID must be added explicitly to the staging service-ID allowlist in `worker_config.py` before first start; see the worker runbook.
 - Frankfurt staging Auto Deploy remains OFF. Production and both Oregon services remain untouched.
 
 ## Validation
