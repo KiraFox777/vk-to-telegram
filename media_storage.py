@@ -16,7 +16,8 @@ _SHA256_RE = re.compile(r"^[0-9a-f]{64}$")
 
 def _validate_key(bucket: str, key: str) -> None:
     if (
-        not bucket or not key or key.startswith("/")
+        not re.fullmatch(r"[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]", bucket or "")
+        or not key or key.startswith("/")
         or any(part in {"", ".", ".."} for part in key.split("/"))
         or "\\" in key or any(ord(char) < 32 for char in key)
     ):
