@@ -317,6 +317,15 @@ def run_forever(
         stop.wait(interval)
 
 
+def _worker_instance_id(prefix: str, suffix: str | None = None) -> str:
+    """Return a unique process owner ID derived from a bounded logical prefix."""
+    normalized = str(prefix or "render-media-sync").strip()[:100] or "render-media-sync"
+    instance = suffix or uuid4().hex[:12]
+    if not re.fullmatch(r"[A-Za-z0-9_.-]{1,24}", instance):
+        raise ValueError("worker instance suffix is invalid")
+    return f"{normalized}-{instance}"
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Process Telegram media sync jobs")
     parser.add_argument("--worker-id", default=os.getenv("MEDIA_SYNC_WORKER_ID", "render-media-sync"))
@@ -326,7 +335,7 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     # The environment value is a logical worker prefix. A per-process suffix
     # fences stale instances during overlapping Render restarts/deploys.
-    process_worker_id = f"{args.worker_id[:100]}-{uuid4().hex[:12]}"
+    process_worker_id = _worker_instance_id(args.worker_id)
     if args.loop:
         stop = threading.Event()
         signal.signal(signal.SIGTERM, lambda *_: stop.set())
