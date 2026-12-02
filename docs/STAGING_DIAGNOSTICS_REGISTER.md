@@ -270,3 +270,12 @@ Frankfurt использует staging PostgreSQL Aiven и общий Oregon Red
 - Field lookup found in 129 ms; field save succeeded in 136 ms; final editor message handled.
 - One first claim took 486.7 ms; later claims took 79.6–124.3 ms. This is a small sample, not a p95 benchmark.
 - This is a partial live E2E pass. Photo workflows, duplicate/replay behavior, Youla after bypass, and Avito/Cian Worker E2E on Frankfurt remain open.
+
+
+
+## DIAG-001 — Telegram Update type log classification (02.12.2026)
+
+- Frankfurt logs showed real message/callback updates tagged `type=unknown`, because `app.py` inspected a top-level `type` field not present in Telegram's standard Update shape.
+- Fix under review classifies the known Telegram Update variant keys (including `message` and `callback_query`) without logging payload contents.
+- Unit coverage added for message, callback, custom type, unknown and invalid input.
+- No deployment/webhook/configuration changes; production and Oregon untouched.

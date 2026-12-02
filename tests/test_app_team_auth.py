@@ -90,7 +90,7 @@ def test_telegram_webhook_does_not_log_private_message_payload(monkeypatch, capl
         response = app_module.app.test_client().post("/telegram", json=update)
 
     assert response.status_code == 200
-    assert "TELEGRAM_UPDATE_RECEIVED" in caplog.text
+    assert "TELEGRAM_UPDATE_RECEIVED type=message message_present=True" in caplog.text
     assert private_marker not in caplog.text
     assert "987654321" not in caplog.text
     assert "456789" not in caplog.text
@@ -255,3 +255,11 @@ def test_frankfurt_staging_webhook_setup_refuses_wrong_bot_identity(monkeypatch)
     )
 
     assert app_module._configure_frankfurt_staging_telegram_webhook() is False
+
+
+def test_telegram_update_type_classifies_callback_and_unknown_payloads():
+    assert app_module._telegram_update_type({"callback_query": {"id": "x"}}) == "callback_query"
+    assert app_module._telegram_update_type({"message": {"text": "private"}}) == "message"
+    assert app_module._telegram_update_type({"type": "custom_update"}) == "custom_update"
+    assert app_module._telegram_update_type({"update_id": 123}) == "unknown"
+    assert app_module._telegram_update_type(None) == "invalid"
