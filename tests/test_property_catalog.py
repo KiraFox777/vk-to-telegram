@@ -178,8 +178,14 @@ def test_foreigners_eligibility_is_kept_as_boolean_for_property_filtering():
 
 
 def test_normalize_address_and_candidate_numeric_helpers():
-    assert property_catalog.normalize_address("Москва, ул. Ёлочная, д. 5") == "москваулелочнаяд5"
+    assert property_catalog.normalize_address("Москва, ул. Ёлочная, д. 5") == "москваелочнаяд5"
     assert property_catalog._rooms("2-комнатная") == 2
+    assert property_catalog.normalize_address("Пенза, пр-т Победы, д. 12") == property_catalog.normalize_address("Пенза, проспект Победы, дом 12")
+    assert property_catalog.normalize_address("ул. Суворова, 10") == property_catalog.normalize_address("улица Суворова, 10")
+    assert property_catalog._room_key("Студия") == "studio"
+    assert property_catalog._room_key("Дом") == "house"
+    assert property_catalog._room_key("Комната") == "room"
+    assert property_catalog._room_key("2х комнатная") == "rooms:2"
     assert property_catalog._number("52,5 м²") == 52.5
     assert property_catalog._phone("+7 (999) 123-45-67") == "79991234567"
 
@@ -189,7 +195,7 @@ def test_duplicate_matching_requires_address_rooms_and_area_or_phone():
     listing_id = UUID("22222222-2222-4222-8222-222222222222")
     cursor = Cursor([(
         property_id, "Москва, ул. Тестовая, 1", "2", "50", "3", "9",
-        listing_id, "avito", "https://www.avito.ru/item/123",
+        "Квартира", listing_id, "avito", "https://www.avito.ru/item/123",
         "Квартира", "120000", "+79990000000", "2026-11-30T12:00:00Z", 5,
     )])
     candidates = property_catalog.find_duplicate_candidates(
