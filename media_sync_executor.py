@@ -20,6 +20,7 @@ from typing import Any
 import requests
 from PIL import Image
 
+from media_contracts import retryable_http_status
 from media_repository import (
     claim_next_media_sync_job, complete_media_sync_job,
     reconcile_telegram_draft_media, renew_media_sync_lease, retry_media_sync_job,
@@ -120,6 +121,35 @@ def download_telegram_photo(
     data = b"".join(chunks)
     mime_type, extension = validate_image_bytes(data)
     return data, mime_type, extension
+
+
+def _is_permanent_media_error(exc: Exception) -> bool:
+    """Avoid spending all retry attempts on invalid sources or malformed images."""
+    if isinstance(exc, requests.exceptions.RequestException):
+        response = getattr(exc, "response", None)
+        status = getattr(response, "status_code", None)
+        return status is not None and not retryable_http_status(status)
+
+    try:
+        from botocore.exceptions import BotoCoreError, ClientError
+    except ImportError:
+        BotoCoreError = ClientError = ()  # pragma: no cover - boto3 is a worker dependency
+
+    if ClientError and isinstance(exc, ClientError):
+        response = getattr(exc, "response", {}) or {}
+        metadata = response.get("ResponseMetadata") or {}
+        status = metadata.get("HTTPStatusCode")
+        code = str((response.get("Error") or {}).get("Code") or "")
+        if code in {"RequestTimeout", "RequestTimeoutException", "SlowDown", "Throttling", "ServiceUnavailable", "InternalError"}:
+            return False
+        return status is not None and not retryable_http_status(int(status))
+    if BotoCoreError and isinstance(exc, BotoCoreError):
+        return False
+
+    return isinstance(
+        exc,
+        (ValueError, OSError, Image.DecompressionBombError),
+    )
 
 
 class _LeaseHeartbeat:
@@ -258,9 +288,12 @@ def process_one_telegram_media_job(
         }
     except Exception as exc:
         heartbeat.stop()
+        permanent = _is_permanent_media_error(exc)
         status = retry_media_sync_job(
             job["id"], f"{type(exc).__name__}: media sync operation failed",
-            worker_id=worker_id, connection=connection,
+            worker_id=worker_id,
+            max_attempts=1 if permanent else 8,
+            connection=connection,
         )
         logger.warning(
             "MEDIA_SYNC_JOB outcome=%s source=telegram attempt=%s error_type=%s total_ms=%.1f",
