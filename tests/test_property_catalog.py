@@ -499,3 +499,39 @@ def test_enqueue_catalog_vk_delivery_retry_resets_photo_progress():
     assert reset_progress["next_photo_index"] == 0
     assert reset_progress["vk_attachments"] == []
 
+
+
+def test_catalog_save_and_vk_outbox_insert_share_one_transaction():
+    delivery_id = UUID("44444444-4444-4444-8444-444444444444")
+    cursor = Cursor([
+        None,
+        ("pending_upload", "pending"),
+        (delivery_id, "pending", 0),
+    ])
+    result = property_catalog.create_or_update_property_from_draft(
+        user_id=7,
+        draft={
+            "source_url": "https://www.avito.ru/item/atomic-outbox",
+            "title": "Дом",
+            "address": "Пенза, улица Тестовая, 1",
+            "photos_count": 1,
+        },
+        vk_delivery={
+            "telegram_chat_id": "123",
+            "draft_id": "33333333-3333-4333-8333-333333333333",
+            "listing": {"title": "Дом", "source_url": "https://www.avito.ru/item/atomic-outbox"},
+            "telegram_photo_file_ids": ["telegram-photo-1"],
+        },
+        connection=Database(cursor),
+    )
+
+    queries = cursor.queries
+    event_index = next(i for i, query in enumerate(queries) if "INSERT INTO property_events" in query)
+    savepoint_index = next(i for i, query in enumerate(queries) if "SAVEPOINT catalog_vk_outbox_enqueue" in query)
+    outbox_index = next(i for i, query in enumerate(queries) if "INSERT INTO catalog_vk_outbox" in query)
+    assert event_index < savepoint_index < outbox_index
+    assert result["vk_delivery"] == {
+        "id": str(delivery_id), "status": "pending", "attempts": 0, "created": True,
+    }
+    assert result["source_listing_id"] in str(cursor.params[outbox_index])
+
