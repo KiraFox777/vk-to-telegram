@@ -791,7 +791,7 @@ def catalog_vk_process_next():
             source_listing_id, status="error",
             error="Catalog VK outbox photo progress does not match the stored Telegram file references",
         )
-        finish("error", error="Invalid persisted photo progress")
+        finish("error", error="Invalid persisted photo progress", result=progress)
         return jsonify({"status": "ok", "processed": True, "job_status": "error"})
 
     if not token:
@@ -799,7 +799,7 @@ def catalog_vk_process_next():
             source_listing_id, status="error",
             error="Telegram bot token is not configured for photo restore",
         )
-        finish("error", error="Telegram bot token is not configured")
+        finish("error", error="Telegram bot token is not configured", result=progress)
         return jsonify({"status": "ok", "processed": True, "job_status": "error"})
 
     if not vk_actions_enabled():
@@ -825,7 +825,7 @@ def catalog_vk_process_next():
         set_source_listing_vk_status(
             source_listing_id, status="error", error="VK token is not configured",
         )
-        finish("error", error="VK token is not configured")
+        finish("error", error="VK token is not configured", result=progress)
         return jsonify({"status": "ok", "processed": True, "job_status": "error"})
 
     if next_photo_index < photo_count:
