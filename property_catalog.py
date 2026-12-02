@@ -644,3 +644,301 @@ def claim_source_listing_vk_delivery(source_listing_id: str, *, connection=None)
                 return {"claimed": False, "status": current[0], "error": current[1]}
 
     return _with_connection(connection, operation)
+
+
+_CATALOG_VK_OUTBOX_STATUSES = {
+    "pending", "processing", "sending", "sent", "partial", "error", "unknown", "blocked",
+}
+
+
+def enqueue_catalog_vk_delivery(
+    *,
+    source_listing_id: str,
+    property_id: str,
+    user_id: int,
+    telegram_chat_id: str | int,
+    draft_id: str,
+    listing: dict,
+    telegram_photo_file_ids: list[str] | None = None,
+    connection=None,
+) -> dict:
+    """Persist a single idempotent VK delivery request without downloading photos."""
+    from uuid import UUID
+
+    try:
+        normalized_listing_id = str(UUID(str(source_listing_id)))
+        normalized_property_id = str(UUID(str(property_id)))
+    except (ValueError, TypeError, AttributeError) as exc:
+        raise ValueError("source_listing_id and property_id must be valid UUIDs") from exc
+    if isinstance(user_id, bool) or not isinstance(user_id, int) or user_id <= 0:
+        raise ValueError("user_id must be a positive internal user ID")
+    chat_id = str(telegram_chat_id or "").strip()
+    if not chat_id or len(chat_id) > 32 or not chat_id.lstrip("-").isdigit():
+        raise ValueError("telegram_chat_id must be a numeric Telegram chat ID")
+    normalized_draft_id = str(draft_id or "").strip()
+    if not normalized_draft_id or len(normalized_draft_id) > 128:
+        raise ValueError("draft_id must be a non-empty string up to 128 characters")
+    if not isinstance(listing, dict):
+        raise ValueError("listing must be an object")
+
+    photo_ids = [str(value).strip() for value in (telegram_photo_file_ids or [])]
+    if len(photo_ids) > 10 or any(not value or len(value) > 512 for value in photo_ids):
+        raise ValueError("telegram_photo_file_ids must contain up to 10 valid file IDs")
+    safe_listing = _clean_payload(listing)
+    payload = {
+        "listing": safe_listing,
+        "telegram_photo_file_ids": photo_ids,
+    }
+    encoded_payload = json.dumps(payload, ensure_ascii=False)
+    if len(encoded_payload.encode("utf-8")) > 128_000:
+        raise ValueError("catalog VK delivery payload is too large")
+    delivery_id = uuid4()
+
+    def operation(db):
+        with db.transaction():
+            with db.cursor() as cursor:
+                cursor.execute(
+                    """
+                    INSERT INTO catalog_vk_outbox (
+                        id, source_listing_id, property_id, user_id,
+                        telegram_chat_id, draft_id, payload, status
+                    )
+                    VALUES (%s, %s, %s, %s, %s, %s, %s::jsonb, 'pending')
+                    ON CONFLICT (source_listing_id) DO NOTHING
+                    RETURNING id, status, attempts
+                    """,
+                    (
+                        delivery_id, normalized_listing_id, normalized_property_id,
+                        user_id, chat_id, normalized_draft_id, encoded_payload,
+                    ),
+                )
+                inserted = cursor.fetchone()
+                if inserted is not None:
+                    return {
+                        "id": str(inserted[0]), "status": inserted[1],
+                        "attempts": inserted[2], "created": True,
+                    }
+
+                cursor.execute(
+                    """
+                    UPDATE catalog_vk_outbox
+                    SET property_id = %s, user_id = %s, telegram_chat_id = %s,
+                        draft_id = %s, payload = %s::jsonb, status = 'pending',
+                        attempts = 0, lease_owner = NULL, lease_until = NULL,
+                        result = '{}'::jsonb, error = NULL,
+                        completed_at = NULL, updated_at = NOW()
+                    WHERE source_listing_id = %s AND status = 'error'
+                    RETURNING id, status, attempts
+                    """,
+                    (
+                        normalized_property_id, user_id, chat_id,
+                        normalized_draft_id, encoded_payload, normalized_listing_id,
+                    ),
+                )
+                retried = cursor.fetchone()
+                if retried is not None:
+                    return {
+                        "id": str(retried[0]), "status": retried[1],
+                        "attempts": retried[2], "created": False,
+                    }
+
+                cursor.execute(
+                    """
+                    SELECT id, status, attempts
+                    FROM catalog_vk_outbox WHERE source_listing_id = %s
+                    """,
+                    (normalized_listing_id,),
+                )
+                existing = cursor.fetchone()
+                if existing is None:
+                    raise PropertyCatalogError(
+                        "Catalog VK delivery conflict was detected but its row is missing"
+                    )
+                return {
+                    "id": str(existing[0]), "status": existing[1],
+                    "attempts": existing[2], "created": False,
+                }
+
+    return _with_connection(connection, operation)
+
+
+def claim_next_catalog_vk_delivery(
+    *,
+    worker_id: str,
+    lease_seconds: int = 300,
+    max_attempts: int = 3,
+    connection=None,
+) -> dict | None:
+    worker = str(worker_id or "").strip()
+    if not worker or len(worker) > 128:
+        raise ValueError("worker_id must be a non-empty string up to 128 characters")
+    lease = max(60, min(int(lease_seconds), 1800))
+    attempts_limit = max(1, min(int(max_attempts), 10))
+
+    def operation(db):
+        with db.transaction():
+            with db.cursor() as cursor:
+                # A crash before VK sending is safe to retry; a crash after the
+                # external send begins is ambiguous and must never auto-resend.
+                cursor.execute(
+                    """
+                    UPDATE catalog_vk_outbox
+                    SET status = 'unknown',
+                        error = COALESCE(error, 'VK delivery outcome unknown after sending lease expired'),
+                        lease_until = NULL, lease_owner = NULL,
+                        completed_at = NOW(), updated_at = NOW()
+                    WHERE status = 'sending' AND lease_until <= NOW()
+                    """
+                )
+                cursor.execute(
+                    """
+                    UPDATE catalog_vk_outbox
+                    SET status = 'pending', lease_until = NULL, lease_owner = NULL,
+                        error = COALESCE(error, 'Worker lease expired before VK sending began'),
+                        updated_at = NOW()
+                    WHERE status = 'processing' AND lease_until <= NOW()
+                      AND attempts < %s
+                    """,
+                    (attempts_limit,),
+                )
+                cursor.execute(
+                    """
+                    UPDATE catalog_vk_outbox
+                    SET status = 'error', lease_until = NULL, lease_owner = NULL,
+                        error = COALESCE(error, 'Maximum VK delivery attempts reached'),
+                        completed_at = NOW(), updated_at = NOW()
+                    WHERE status = 'processing' AND lease_until <= NOW()
+                      AND attempts >= %s
+                    """,
+                    (attempts_limit,),
+                )
+                cursor.execute(
+                    """
+                    WITH candidate AS (
+                        SELECT id
+                        FROM catalog_vk_outbox
+                        WHERE attempts < %s
+                          AND (
+                              status = 'pending'
+                              OR (
+                                  status = 'error'
+                                  AND updated_at <= NOW()
+                                      - (LEAST(300, 5 * GREATEST(attempts, 1)) * INTERVAL '1 second')
+                              )
+                          )
+                        ORDER BY created_at, id
+                        FOR UPDATE SKIP LOCKED
+                        LIMIT 1
+                    )
+                    UPDATE catalog_vk_outbox AS delivery
+                    SET status = 'processing',
+                        attempts = delivery.attempts + 1,
+                        lease_until = NOW() + (%s * INTERVAL '1 second'),
+                        lease_owner = %s, updated_at = NOW()
+                    FROM candidate
+                    WHERE delivery.id = candidate.id
+                    RETURNING delivery.id, delivery.source_listing_id,
+                        delivery.property_id, delivery.user_id,
+                        delivery.telegram_chat_id, delivery.draft_id,
+                        delivery.payload, delivery.attempts
+                    """,
+                    (attempts_limit, lease, worker),
+                )
+                row = cursor.fetchone()
+                if row is None:
+                    return None
+                keys = (
+                    "id", "source_listing_id", "property_id", "user_id",
+                    "telegram_chat_id", "draft_id", "payload", "attempts",
+                )
+                result = dict(zip(keys, row))
+                result["id"] = str(result["id"])
+                result["source_listing_id"] = str(result["source_listing_id"])
+                result["property_id"] = str(result["property_id"])
+                if not isinstance(result["payload"], dict):
+                    result["payload"] = json.loads(result["payload"] or "{}")
+                return result
+
+    return _with_connection(connection, operation)
+
+
+def mark_catalog_vk_delivery_sending(
+    delivery_id: str, *, worker_id: str, lease_seconds: int = 300, connection=None,
+) -> bool:
+    worker = str(worker_id or "").strip()
+    if not worker or len(worker) > 128:
+        raise ValueError("worker_id must be a non-empty string up to 128 characters")
+    try:
+        normalized_id = str(UUID(str(delivery_id)))
+    except (ValueError, TypeError, AttributeError) as exc:
+        raise ValueError("delivery_id must be a valid UUID") from exc
+    lease = max(60, min(int(lease_seconds), 1800))
+
+    def operation(db):
+        with db.transaction():
+            with db.cursor() as cursor:
+                cursor.execute(
+                    """
+                    UPDATE catalog_vk_outbox
+                    SET status = 'sending',
+                        lease_until = NOW() + (%s * INTERVAL '1 second'),
+                        updated_at = NOW()
+                    WHERE id = %s AND status = 'processing'
+                      AND lease_owner = %s AND lease_until > NOW()
+                    RETURNING id
+                    """,
+                    (lease, normalized_id, worker),
+                )
+                return cursor.fetchone() is not None
+
+    return _with_connection(connection, operation)
+
+
+def finish_catalog_vk_delivery(
+    delivery_id: str,
+    *,
+    worker_id: str,
+    status: str,
+    result: dict | None = None,
+    error: str | None = None,
+    connection=None,
+) -> bool:
+    normalized_status = str(status or "").strip().lower()
+    if normalized_status not in _CATALOG_VK_OUTBOX_STATUSES - {"pending", "processing", "sending"}:
+        raise ValueError("invalid catalog VK delivery status")
+    worker = str(worker_id or "").strip()
+    if not worker or len(worker) > 128:
+        raise ValueError("worker_id must be a non-empty string up to 128 characters")
+    try:
+        normalized_id = str(UUID(str(delivery_id)))
+    except (ValueError, TypeError, AttributeError) as exc:
+        raise ValueError("delivery_id must be a valid UUID") from exc
+    encoded_result = json.dumps(result or {}, ensure_ascii=False)
+    safe_error = str(error or "").strip()[:1000] or None
+
+    def operation(db):
+        with db.transaction():
+            with db.cursor() as cursor:
+                cursor.execute(
+                    """
+                    UPDATE catalog_vk_outbox
+                    SET status = %s, result = %s::jsonb, error = %s,
+                        lease_until = NULL, lease_owner = NULL,
+                        completed_at = CASE
+                            WHEN %s IN ('sent', 'partial', 'unknown', 'blocked')
+                                 OR attempts >= 3 THEN NOW()
+                            ELSE NULL
+                        END,
+                        updated_at = NOW()
+                    WHERE id = %s AND status IN ('processing', 'sending')
+                      AND lease_owner = %s
+                    RETURNING id
+                    """,
+                    (
+                        normalized_status, encoded_result, safe_error,
+                        normalized_status, normalized_id, worker,
+                    ),
+                )
+                return cursor.fetchone() is not None
+
+    return _with_connection(connection, operation)
