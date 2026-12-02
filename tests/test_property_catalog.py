@@ -229,6 +229,33 @@ def test_duplicate_matching_supports_non_numeric_property_kinds(
     assert property_catalog._room_key(room_value, property_type) == expected_key
 
 
+@pytest.mark.parametrize(
+    ("rooms", "property_type"),
+    [("Студия", "Квартира"), ("Дом", "Дом"), ("Комната", "Комната")],
+)
+def test_duplicate_candidate_query_returns_categorical_matches(rooms, property_type):
+    property_id = UUID("11111111-1111-4111-8111-111111111111")
+    listing_id = UUID("22222222-2222-4222-8222-222222222222")
+    cursor = Cursor([(
+        property_id, "Пенза, улица Тестовая, 1", rooms, "40", "1", "5",
+        property_type, listing_id, "avito", "https://www.avito.ru/item/123",
+        "Объект", "100000", "+79990000000", "2026-11-30T12:00:00Z", 2,
+    )])
+    candidates = property_catalog.find_duplicate_candidates(
+        draft={
+            "source_url": "https://www.cian.ru/rent/flat/42",
+            "address": "Пенза, ул. Тестовая, 1",
+            "rooms": rooms,
+            "property_type": property_type,
+            "area": "40",
+        },
+        connection=Database(cursor),
+    )
+    assert len(candidates) == 1
+    assert candidates[0]["property_id"] == str(property_id)
+    assert "area" in candidates[0]["match_reasons"]
+
+
 def test_duplicate_matching_never_uses_address_alone():
     assert property_catalog.find_duplicate_candidates(
         draft={
