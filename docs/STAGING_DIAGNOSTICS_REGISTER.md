@@ -219,3 +219,15 @@ Frankfurt использует staging PostgreSQL Aiven и общий Oregon Red
 4. Migration/schema diff и раздельность production dependencies.
 5. Backup/restore и rollback plan.
 6. Точный список проверенных PR/commit SHA для отдельного production change set; production — только после отдельного явного подтверждения.
+
+
+## REDIS-001 — Frankfurt → Oregon Redis: timeout diagnosis (02.12.2026)
+
+- **Frankfurt app:** `srv-dc7loojm8hqs738499bg`, region Frankfurt, Free, one instance, Auto Deploy OFF.
+- **Redis:** `kiraf-staging-session-cache`, `red-dc7lfmijnfac73d7pebg`, Oregon, Free, status available, Redis 8.1.10. Shared staging resource; do not delete or repurpose without consumer inventory.
+- **Code:** `listing_ui_state.py` uses connect/socket timeout 0.35 s and max_connections 32. `refresh_listing_ui_session` performs sequential GET + SET; warm performs SET; callback claim is one Lua EVAL. PostgreSQL remains source of truth and fallback.
+- **Logs:** successful callback Redis claims at 01:50:52–01:51:53 UTC mostly 155–157 ms, one 310 ms. Warm timeout at 01:53:58 UTC. Refresh timeouts at 01:54:04, 01:54:08, 01:54:21, 01:54:25, 01:54:30, 01:56:47, 01:56:50 UTC.
+- **Metrics:** sampled Redis CPU approx 0.0013–0.0023 units, memory approx 3.6–9.5 MB, 1–2 active connections. No evidence of resource saturation in sampled metrics. Redis resource logs returned no events for the queried interval.
+- **Assessment:** cross-region network + 350 ms timeout is a plausible contributor, not a proven root cause. Redis health/status is available; metrics do not indicate CPU/memory/connection pressure. Existing unit tests use FakeRedis and do not exercise real network timeout behavior.
+- **Safety:** read-only investigation only. No Redis keys or env values read; no configuration, deploy, webhook, DB, Worker, VK, Telegram, Oregon or production changes.
+- **Next:** preserve PostgreSQL fallback. Compare Frankfurt-local Redis vs disabling cross-region cache for Frankfurt (DB fallback). Resource creation, env update and deploy require separate approval. Validate with p50/p95 latency, timeout count and callback timing before calling it fixed.
