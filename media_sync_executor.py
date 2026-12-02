@@ -66,7 +66,7 @@ def download_telegram_photo(
     if (
         not isinstance(file_path, str) or not file_path
         or file_path.startswith("/") or ".." in file_path.split("/")
-        or len(file_path) > 1024
+        or not re.fullmatch(r"[A-Za-z0-9_./-]{1,1024}", file_path)
     ):
         raise ValueError("Telegram did not return a safe file path")
 
