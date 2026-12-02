@@ -1365,9 +1365,12 @@ def test_catalog_add_exception_handler_preserves_original_failure(monkeypatch, c
     session = FakeSession()
     vk_calls = []
     draft_updates = []
+
     def fail_catalog_save(**kwargs):
         raise RuntimeError("database unavailable")
-    monkeypatch.setattr(callbacks, "create_or_update_property_from_draft", fail_catalog_save)
+    monkeypatch.setattr(
+        callbacks, "create_or_update_property_from_draft", fail_catalog_save,
+    )
     monkeypatch.setattr(callbacks, "_telegram_session", lambda: session)
     monkeypatch.setattr(
         callbacks, "update_listing_draft",
