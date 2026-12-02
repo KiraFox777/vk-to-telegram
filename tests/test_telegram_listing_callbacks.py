@@ -1350,3 +1350,44 @@ def test_manual_district_selection_saves_and_attempts_learning(monkeypatch):
     assert learned[0][0][1] == selected
     assert payload["district"] == selected
     assert "добавлено новое правило района" in edits[0][2]
+
+
+def test_catalog_add_exception_handler_preserves_original_failure(monkeypatch, caplog):
+    import logging
+
+    class FakeSession:
+        def __init__(self):
+            self.calls = []
+
+        def post(self, *args, **kwargs):
+            self.calls.append((args, kwargs))
+
+    session = FakeSession()
+    vk_calls = []
+    draft_updates = []
+    def fail_catalog_save(**kwargs):
+        raise RuntimeError("database unavailable")
+    monkeypatch.setattr(callbacks, "create_or_update_property_from_draft", fail_catalog_save)
+    monkeypatch.setattr(callbacks, "_telegram_session", lambda: session)
+    monkeypatch.setattr(callbacks, "update_listing_draft", lambda *a, **k: draft_updates.append((a, k)))
+    monkeypatch.setattr(callbacks, "send_catalog_listing_to_vk", lambda result: vk_calls.append(result))
+    monkeypatch.setattr(callbacks, "invalidate_listing_ui_session", lambda *a, **k: None)
+
+    caplog.set_level(logging.ERROR, logger="app")
+    result = callbacks._prepare_property_catalog_add(
+        token="test-token",
+        chat_id="123",
+        draft_id="draft-1",
+        actor={"id": 7},
+        payload={},
+        result={"title": "Дом"},
+        send_to_vk=True,
+    )
+
+    assert result is None
+    assert "LISTING_CALLBACK_CATALOG_SAVE_FAILED" in caplog.text
+    assert "NameError" not in caplog.text
+    assert len(session.calls) == 1
+    assert "Не удалось сохранить объект" in session.calls[0][1]["json"]["text"]
+    assert draft_updates == []
+    assert vk_calls == []
