@@ -103,6 +103,86 @@ def test_full_migration_chain_and_media_constraints_on_clean_postgres():
             )
             assert cursor.fetchone() == (1, 7)
 
+            # Exercise the actual repository SQL against PostgreSQL, not only
+            # migration shape: duplicate enqueue, claim, verified completion,
+            # property_media linking, and terminal retry state.
+            import media_repository as media
+
+            source_ref = "repository-test-opaque-ref"
+            enqueue_args = {
+                "source_platform": "telegram",
+                "source_ref_key": source_ref,
+                "source_reference": {
+                    "kind": "telegram_file_id",
+                    "file_id": "integration-test-file-id",
+                },
+                "source_listing_id": str(listing_id),
+                "property_id": str(property_id),
+                "draft_id": "repository-integration-draft",
+                "connection": connection,
+            }
+            first = media.enqueue_media_asset(**enqueue_args)
+            second = media.enqueue_media_asset(**enqueue_args)
+            assert first["asset_id"] == second["asset_id"]
+            assert first["queued"] is True and second["queued"] is True
+            cursor.execute(
+                "SELECT count(*) FROM media_sync_jobs WHERE media_asset_id = %s",
+                (first["asset_id"],),
+            )
+            assert cursor.fetchone()[0] == 1
+
+            claimed = media.claim_next_media_sync_job(
+                worker_id="pg-integration-worker",
+                source_platforms=("telegram",),
+                operations=("ingest_source",),
+                connection=connection,
+            )
+            assert claimed is not None
+            assert claimed["media_asset_id"] == first["asset_id"]
+            checksum_from_worker = "b" * 64
+            assert media.complete_media_sync_job(
+                claimed["id"],
+                worker_id="pg-integration-worker",
+                storage_provider="cloudru",
+                storage_key="media/pg-integration-test/v1/original.jpg",
+                size_bytes=456,
+                checksum_sha256=checksum_from_worker,
+                mime_type="image/jpeg",
+                result={"verified": True},
+                connection=connection,
+            ) is True
+            ready_asset = media.get_media_asset(first["asset_id"], connection=connection)
+            assert ready_asset["status"] == "ready"
+            cursor.execute(
+                "SELECT count(*) FROM property_media WHERE property_id = %s AND checksum_sha256 = %s",
+                (property_id, checksum_from_worker),
+            )
+            assert cursor.fetchone()[0] == 1
+
+            terminal = media.enqueue_media_asset(
+                source_platform="telegram",
+                source_ref_key="repository-deadletter-test",
+                source_reference={"kind": "telegram_file_id", "file_id": "deadletter-file"},
+                connection=connection,
+            )
+            deadletter_claim = media.claim_next_media_sync_job(
+                worker_id="pg-integration-worker",
+                source_platforms=("telegram",),
+                operations=("ingest_source",),
+                connection=connection,
+            )
+            assert deadletter_claim is not None
+            assert deadletter_claim["media_asset_id"] == terminal["asset_id"]
+            assert media.retry_media_sync_job(
+                deadletter_claim["id"],
+                "integration test retry failure",
+                worker_id="pg-integration-worker",
+                max_attempts=1,
+                connection=connection,
+            ) == "dead_letter"
+            failed_asset = media.get_media_asset(terminal["asset_id"], connection=connection)
+            assert failed_asset["status"] == "failed_permanent"
+
             with pytest.raises(psycopg.errors.CheckViolation):
                 with connection.transaction():
                     cursor.execute(
