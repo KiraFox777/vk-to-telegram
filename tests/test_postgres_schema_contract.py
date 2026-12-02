@@ -106,6 +106,7 @@ def test_migration_versions_are_unique_and_catalog_migrations_are_ordered():
         "003_listing_draft_job_index.sql",
         "004_property_catalog.sql",
         "005_district_learning_rules.sql",
+        "006_property_foreigners_allowed.sql",
     ]
 
 
@@ -149,6 +150,7 @@ def test_readonly_staging_audit_covers_property_catalog_and_new_indexes():
         "idx_listing_drafts_status_updated",
         "idx_properties_status_updated",
         "idx_properties_normalized_address",
+        "idx_properties_foreigners_allowed",
         "idx_source_listings_property",
         "idx_source_listings_vk_status",
         "idx_property_media_order",
@@ -176,3 +178,12 @@ def test_district_learning_migration_keeps_curated_rules_separate():
     assert "unique (rule_type, normalized_key)" in migration
     assert "references users(id) on delete set null" in migration
     assert "source_address" not in migration
+
+
+def test_foreigners_eligibility_migration_adds_searchable_boolean_column():
+    migration = (
+        ROOT / "migrations" / "006_property_foreigners_allowed.sql"
+    ).read_text(encoding="utf-8").lower()
+    assert "add column if not exists foreigners_allowed boolean" in migration
+    assert "idx_properties_foreigners_allowed" in migration
+    assert "where status = 'active' and foreigners_allowed is not null" in migration
