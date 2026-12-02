@@ -571,4 +571,5 @@
 - Proposed durable PostgreSQL media-sync jobs for Youla/Telegram, retaining Telegram file IDs as recovery references until verified Cloud.ru objects exist.
 - Explicitly recorded that the server-originated route is an exception to the former universal local-copy requirement and needs user approval before implementation.
 - Kept VK photo upload sequential; no code or VK delivery behavior changed.
+- Added a network-performance decision gate: Russia-based Worker → Cloud.ru is the expected direct path for Avito/Cian; Render Frankfurt → Cloud.ru versus Worker relay for Youla/Telegram must be benchmarked with identical files before choosing. No speed superiority is assumed.
 - No migration was executed, no Cloud.ru resource/account/bucket was created, no Render setting/deploy changed, no Worker was launched, and no Telegram/VK writes were performed. Production untouched; Frankfurt Auto Deploy OFF.
