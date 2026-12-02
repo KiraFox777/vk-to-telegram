@@ -1155,7 +1155,7 @@ def test_foreigners_button_is_between_photo_actions_and_description_phone():
     assert photo_row < foreigners_row < description_row
 
 
-def test_foreigners_choice_persists_boolean_and_returns_to_editor(monkeypatch):
+def test_foreigners_button_directly_sets_true_without_choice_menu(monkeypatch):
     payload = {"telegram_control": {"chat_id": "123", "message_id": "456"}}
     updates, edits = [], []
     monkeypatch.setattr(callbacks, "claim_listing_callback_for_telegram", lambda *a, **k: {
@@ -1167,8 +1167,8 @@ def test_foreigners_choice_persists_boolean_and_returns_to_editor(monkeypatch):
     monkeypatch.setattr(callbacks, "update_listing_ui_session", lambda *a, **k: None)
     monkeypatch.setattr(callbacks, "_edit_control_message", lambda *a: edits.append(a))
 
-    callback = _callback(action="pk")
-    callback["data"] += "|f1"
+    callback = _callback(action="field")
+    callback["data"] += "|fa"
     assert callbacks.handle_listing_callback(
         callback, {"id": 7, "telegram_user_id": 123}, "bot-token"
     ) is True
@@ -1176,6 +1176,9 @@ def test_foreigners_choice_persists_boolean_and_returns_to_editor(monkeypatch):
     assert updates[0]["changes"] == {"foreigners_allowed": True}
     assert payload["foreigners_allowed"] is True
     assert "Можно иностранцев" in edits[0][2]
+    assert "Можно" not in {button["text"] for row in edits[0][3] for button in row}
+    assert "Нельзя" not in {button["text"] for row in edits[0][3] for button in row}
+
 
 
 def test_manual_district_selection_saves_and_attempts_learning(monkeypatch):
