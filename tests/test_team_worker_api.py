@@ -596,6 +596,7 @@ def test_catalog_vk_process_next_restores_photos_and_finishes_delivery(client, m
     sent = []
     updated = []
     monkeypatch.setenv("TG_BOT_TOKEN", "test-telegram-token")
+    monkeypatch.setattr(vk_database, "_token", lambda: "test-vk-token")
     monkeypatch.setattr(api, "claim_next_catalog_vk_delivery", lambda **kwargs: delivery)
     monkeypatch.setattr(api, "vk_actions_enabled", lambda: True)
     monkeypatch.setattr(api, "mark_catalog_vk_delivery_sending", lambda *a, **k: True)
@@ -631,15 +632,19 @@ def test_catalog_vk_process_next_restores_photos_and_finishes_delivery(client, m
     assert updated[0][1]["changes"]["vk_status"] == "sent"
 
 
-def test_catalog_vk_photo_restore_failure_is_retryable_and_does_not_start_vk(client, monkeypatch):
+def test_catalog_vk_photo_restore_failure_is_recorded_and_next_step_continues(client, monkeypatch):
     import telegram_listing_callbacks
     import vk_database
 
     delivery = _catalog_delivery_fixture()
     delivery["payload"]["telegram_photo_file_ids"] = ["telegram-file"]
-    finished = []
-    statuses = []
+    delivery["result"] = {
+        "photo_count": 1, "next_photo_index": 0, "vk_attachments": [],
+        "photo_stats": {"expected": 1, "uploaded": 0, "failed": 0},
+    }
+    progress = []
     monkeypatch.setenv("TG_BOT_TOKEN", "test-telegram-token")
+    monkeypatch.setattr(vk_database, "_token", lambda: "test-vk-token")
     monkeypatch.setattr(api, "claim_next_catalog_vk_delivery", lambda **kwargs: delivery)
     monkeypatch.setattr(api, "vk_actions_enabled", lambda: True)
     monkeypatch.setattr(
@@ -647,30 +652,67 @@ def test_catalog_vk_photo_restore_failure_is_retryable_and_does_not_start_vk(cli
         lambda payload, token: (None, "photo restore failed"),
     )
     monkeypatch.setattr(
+        api, "update_catalog_vk_delivery_progress",
+        lambda *a, **k: progress.append((a, k)) or True,
+    )
+    monkeypatch.setattr(
         api, "mark_catalog_vk_delivery_sending",
-        lambda *a, **k: pytest.fail("VK sending state must not begin before photos are restored"),
+        lambda *a, **k: pytest.fail("final VK send must wait until all photo steps finish"),
     )
-    monkeypatch.setattr(
-        api, "set_source_listing_vk_status",
-        lambda *a, **k: statuses.append((a, k)) or True,
-    )
-    monkeypatch.setattr(
-        api, "finish_catalog_vk_delivery",
-        lambda *a, **k: finished.append((a, k)) or True,
-    )
-    monkeypatch.setattr(api, "update_listing_draft", lambda *a, **k: True)
     monkeypatch.setattr(
         vk_database, "send_catalog_listing_to_vk",
-        lambda *a, **k: pytest.fail("VK sender must not run when Telegram photos cannot be restored"),
+        lambda *a, **k: pytest.fail("final VK sender must not run during a photo step"),
     )
-    monkeypatch.setattr(vk_database, "_telegram_send", lambda *a, **k: "sent")
 
     response = client.post("/catalog-vk/process-next")
 
     assert response.status_code == 200
-    assert response.get_json()["job_status"] == "error"
-    assert statuses[0][1]["status"] == "error"
-    assert finished[0][1]["status"] == "error"
+    assert response.get_json()["step"] == "photo"
+    saved = progress[0][1]["result"]
+    assert saved["next_photo_index"] == 1
+    assert saved["photo_stats"] == {"expected": 1, "uploaded": 0, "failed": 1}
+
+
+def test_catalog_vk_photo_upload_step_persists_attachment_without_sending_post(client, monkeypatch):
+    import telegram_listing_callbacks
+    import vk_database
+
+    delivery = _catalog_delivery_fixture()
+    delivery["payload"]["telegram_photo_file_ids"] = ["telegram-file"]
+    delivery["result"] = {
+        "photo_count": 1, "next_photo_index": 0, "vk_attachments": [],
+        "photo_stats": {"expected": 1, "uploaded": 0, "failed": 0},
+    }
+    progress = []
+    monkeypatch.setenv("TG_BOT_TOKEN", "test-telegram-token")
+    monkeypatch.setattr(vk_database, "_token", lambda: "test-vk-token")
+    monkeypatch.setattr(api, "claim_next_catalog_vk_delivery", lambda **kwargs: delivery)
+    monkeypatch.setattr(api, "vk_actions_enabled", lambda: True)
+    monkeypatch.setattr(
+        telegram_listing_callbacks, "_load_draft_photos",
+        lambda payload, token: (["base64-photo"], None),
+    )
+    monkeypatch.setattr(
+        vk_database, "_upload_message_photo",
+        lambda token, photo, index: f"photo-attachment-{index}",
+    )
+    monkeypatch.setattr(
+        api, "update_catalog_vk_delivery_progress",
+        lambda *a, **k: progress.append((a, k)) or True,
+    )
+    monkeypatch.setattr(
+        vk_database, "send_catalog_listing_to_vk",
+        lambda *a, **k: pytest.fail("VK post must wait until the next outbox step"),
+    )
+
+    response = client.post("/catalog-vk/process-next")
+
+    assert response.status_code == 200
+    assert response.get_json()["step"] == "photo"
+    saved = progress[0][1]["result"]
+    assert saved["vk_attachments"] == ["photo-attachment-1"]
+    assert saved["photo_stats"] == {"expected": 1, "uploaded": 1, "failed": 0}
+
 
 
 def test_catalog_vk_unexpected_sender_failure_is_marked_unknown(client, monkeypatch):
@@ -681,6 +723,7 @@ def test_catalog_vk_unexpected_sender_failure_is_marked_unknown(client, monkeypa
     finished = []
     statuses = []
     monkeypatch.setenv("TG_BOT_TOKEN", "test-telegram-token")
+    monkeypatch.setattr(vk_database, "_token", lambda: "test-vk-token")
     monkeypatch.setattr(api, "claim_next_catalog_vk_delivery", lambda **kwargs: delivery)
     monkeypatch.setattr(api, "vk_actions_enabled", lambda: True)
     monkeypatch.setattr(api, "mark_catalog_vk_delivery_sending", lambda *a, **k: True)
