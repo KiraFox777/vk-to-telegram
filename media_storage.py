@@ -85,3 +85,89 @@ def signed_headers_from_url(url: str) -> set[str]:
     """Expose the SigV4 signed-header list for deterministic SDK contract tests."""
     query = parse_qs(urlparse(url).query)
     return set(query.get("X-Amz-SignedHeaders", [""])[0].lower().split(";"))
+
+
+def create_cloudru_s3_client(environ=None):
+    """Build a private Cloud.ru S3 client from explicit environment configuration."""
+    import os
+    from botocore.config import Config
+
+    values = os.environ if environ is None else environ
+    endpoint = str(values.get("CLOUDRU_S3_ENDPOINT", "https://s3.cloud.ru")).strip().rstrip("/")
+    region = str(values.get("CLOUDRU_S3_REGION", "ru-central-1")).strip()
+    access_key = str(values.get("CLOUDRU_S3_ACCESS_KEY_ID", "")).strip()
+    secret_key = str(values.get("CLOUDRU_S3_SECRET_ACCESS_KEY", "")).strip()
+    if not endpoint.startswith("https://") or not region or not access_key or not secret_key:
+        raise RuntimeError("Cloud.ru S3 configuration is incomplete or insecure")
+    parsed = urlparse(endpoint)
+    if parsed.hostname != "s3.cloud.ru" or parsed.path not in ("", "/") or parsed.query or parsed.fragment:
+        raise RuntimeError("Cloud.ru S3 endpoint is not an approved endpoint")
+    import boto3
+    return boto3.client(
+        "s3",
+        endpoint_url=endpoint,
+        region_name=region,
+        aws_access_key_id=access_key,
+        aws_secret_access_key=secret_key,
+        config=Config(signature_version="s3v4", s3={"addressing_style": "path"}),
+    )
+
+
+def cloudru_bucket_name(environ=None) -> str:
+    import os
+    values = os.environ if environ is None else environ
+    bucket = str(values.get("CLOUDRU_S3_BUCKET", "")).strip()
+    if not bucket or "/" in bucket or len(bucket) > 63:
+        raise RuntimeError("CLOUDRU_S3_BUCKET is not configured")
+    return bucket
+
+
+def upload_verified_bytes(
+    s3_client: Any,
+    *,
+    bucket: str,
+    key: str,
+    body: bytes,
+    content_type: str,
+    expected_sha256: str | None = None,
+) -> dict:
+    """Upload bytes to a deterministic private key and verify with HEAD before success."""
+    import hashlib
+
+    if not isinstance(body, (bytes, bytearray, memoryview)) or not body:
+        raise ValueError("body must contain non-empty bytes")
+    raw = bytes(body)
+    digest = hashlib.sha256(raw).hexdigest()
+    if expected_sha256 is not None and expected_sha256 != digest:
+        raise ValueError("body checksum does not match expected_sha256")
+    _validate_object_args(bucket, key, content_type, digest)
+    s3_client.put_object(
+        Bucket=bucket,
+        Key=key,
+        Body=raw,
+        ContentType=content_type,
+        Metadata={"sha256": digest},
+    )
+    if not verify_head_object(
+        s3_client, bucket=bucket, key=key,
+        expected_size=len(raw), expected_sha256=digest,
+    ):
+        raise RuntimeError("Cloud.ru object verification failed")
+    return {
+        "storage_provider": "cloudru",
+        "storage_key": key,
+        "size_bytes": len(raw),
+        "checksum_sha256": digest,
+        "verified": True,
+    }
+
+
+def download_object_bytes(s3_client: Any, *, bucket: str, key: str) -> bytes:
+    """Restore a private object; caller is responsible for writing to durable storage."""
+    if not bucket or not key or key.startswith("/") or ".." in key.split("/"):
+        raise ValueError("bucket and a safe relative object key are required")
+    response = s3_client.get_object(Bucket=bucket, Key=key)
+    body = response.get("Body")
+    if body is None:
+        raise RuntimeError("Cloud.ru returned an empty object body")
+    return body.read()
