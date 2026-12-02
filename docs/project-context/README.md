@@ -1,3 +1,11 @@
+## Результат Этапа 0 — «Добавить объект» (2026-12-02)
+
+Read-only аудит завершён. Подробности и измеренный Frankfurt callback baseline: [ADD_OBJECT_STAGE_0_AUDIT_2026-12-02.md](ADD_OBJECT_STAGE_0_AUDIT_2026-12-02.md). Следующий этап — узкий scope: исправление exception path, PostgreSQL outbox и атомарный claim, быстрый ACK до фото/VK, concurrency/restart tests. Код, БД и Render не менялись.
+
+## Следующий этап — быстрое и надёжное «Добавить объект» (2026-12-02)
+
+План зафиксирован в [ADD_OBJECT_FAST_RELIABLE_IMPLEMENTATION_PLAN_2026-12-02.md](ADD_OBJECT_FAST_RELIABLE_IMPLEMENTATION_PLAN_2026-12-02.md). Принцип: короткая атомарная транзакция PostgreSQL (каталог + outbox), быстрый Telegram ACK, отдельный PostgreSQL-backed VK Worker, постоянное хранение фото и измеряемые performance targets. Цели (не SLA): callback до 200 ms, duplicate lookup до 150 ms, DB transaction до 200 ms, подтверждение сохранения до 500 ms. Сначала read-only аудит и baseline; затем отдельные PR по этапам. Production не менять, Frankfurt staging only, Auto Deploy OFF, миграции и реальные VK writes только после отдельного согласования.
+
 # Самая свежая контрольная точка — 2026-12-02
 
 Сначала читать [EDITOR_COMPLETION_AND_FRANKFURT_CHECKPOINT_2026-12-02.md](EDITOR_COMPLETION_AND_FRANKFURT_CHECKPOINT_2026-12-02.md): Telegram-редактор завершён и принят пользователем; Frankfurt staging deploy LIVE на `715f0bf...`; Auto Deploy OFF; Oregon cleanup только после проверки зависимостей. Следующий этап — staging acceptance единой кнопки «Добавить объект» (PostgreSQL catalog + VK «Домики 3.0»).
