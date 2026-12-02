@@ -1635,3 +1635,12 @@ git push origin main
 - The actual ignored local `.env.staging` is not accessible through GitHub and was not read or modified. Before restarting the local Worker for Frankfurt E2E, its `RENDER_SERVICE_URL` must be aligned with Frankfurt. Do not infer the running Worker target from this code change.
 - No local Worker was started/stopped; no Render deploy, env update, webhook, database, Redis, VK or production action performed by this change.
 - Next acceptance: verify the staging Worker process reports the Frankfurt endpoint without exposing secrets, then send a harmless Avito test URL and confirm matching job enqueue/claim/complete logs all originate from Frankfurt. If the Worker cannot be switched safely, retain separate Oregon/Frankfurt test-bot ownership.
+
+
+
+## 57. TELEGRAM UPDATE DIAGNOSTIC CLASSIFICATION FIX (02.12.2026)
+
+- Runtime logs previously reported `type=unknown` for ordinary Telegram Updates because the classifier looked only for a non-standard top-level `type` field. Telegram Update objects identify variants by keys such as `message` and `callback_query`.
+- PR under review adds a safe classifier for documented Telegram Update variant keys, falling back to an explicitly supplied string type or `unknown`. It logs only the variant name and existing presence booleans; no message text, IDs, URLs or secrets are added.
+- Tests cover message, callback_query, custom type, unknown and invalid payloads.
+- No runtime deploy or webhook change until CI passes and the PR is reviewed. Production and Oregon untouched.
