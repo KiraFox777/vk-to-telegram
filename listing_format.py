@@ -82,6 +82,9 @@ def format_rooms(value):
     if re.search(r"\bстуди[яи]\b", normalized):
         return "Студия"
 
+    if normalized in {"дом", "комната"}:
+        return "Дом" if normalized == "дом" else "Комната"
+
     match = re.search(r"(?<!\d)(\d+)(?!\d)", normalized)
     if not match:
         return ""
