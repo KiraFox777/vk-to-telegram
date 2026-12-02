@@ -93,10 +93,14 @@ def test_validate_image_bytes_accepts_supported_raster_formats():
     assert executor.validate_image_bytes(_image_bytes("WEBP")) == ("image/webp", "webp")
 
 
-@pytest.mark.parametrize("data", [b"", b"not-an-image"])
-def test_validate_image_bytes_rejects_empty_or_invalid_payload(data):
-    with pytest.raises((ValueError, Exception)):
-        executor.validate_image_bytes(data)
+def test_validate_image_bytes_rejects_empty_payload():
+    with pytest.raises(ValueError, match="empty"):
+        executor.validate_image_bytes(b"")
+
+
+def test_validate_image_bytes_rejects_non_image_payload():
+    with pytest.raises(OSError):
+        executor.validate_image_bytes(b"not-an-image")
 
 
 def test_validate_image_bytes_rejects_oversized_payload():
@@ -210,6 +214,31 @@ def test_run_forever_waits_when_queue_is_idle(monkeypatch):
         worker_id="server-loop", limit=10, poll_interval=1.5, stop_event=stop,
     )
     assert calls == [1.5]
+
+
+def test_run_forever_reconciles_at_start_then_throttles_the_scan(monkeypatch):
+    reconcile_flags = []
+
+    class StopAfterTwoWaits:
+        def __init__(self):
+            self.waits = 0
+
+        def is_set(self):
+            return self.waits >= 2
+
+        def wait(self, _interval):
+            self.waits += 1
+
+    monkeypatch.setattr(
+        executor, "run_batch",
+        lambda **kwargs: reconcile_flags.append(kwargs["reconcile"]) or [],
+    )
+    executor.run_forever(
+        worker_id="server-loop",
+        stop_event=StopAfterTwoWaits(),
+        poll_interval=0.5,
+    )
+    assert reconcile_flags == [True, False]
 
 
 def test_run_forever_suppresses_exception_details(monkeypatch, capsys):
