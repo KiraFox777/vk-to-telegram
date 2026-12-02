@@ -221,3 +221,25 @@ def test_batch_enqueue_rejects_more_than_ten_photos():
             [{"file_id": f"file-{index}"} for index in range(11)],
             draft_id="draft-1", connection=Database(Cursor()),
         )
+
+
+def test_reconcile_telegram_draft_media_recovers_persisted_file_ids(monkeypatch):
+    draft_id = UUID("55555555-5555-4555-8555-555555555555")
+    cursor = Cursor()
+    cursor.fetchall = lambda: [(draft_id, ["file-a", "file-b"])]
+    calls = []
+    monkeypatch.setattr(
+        media, "enqueue_media_assets",
+        lambda assets, **kwargs: calls.append((assets, kwargs)) or [
+            {"queued": True}, {"queued": False},
+        ],
+    )
+    count = media.reconcile_telegram_draft_media(connection=Database(cursor))
+    assert count == 1
+    assert "telegram_photo_file_ids" in cursor.queries[0]
+    assert calls[0][0] == [
+        {"file_id": "file-a", "sort_order": 0},
+        {"file_id": "file-b", "sort_order": 1},
+    ]
+    assert calls[0][1]["draft_id"] == str(draft_id)
+    assert isinstance(calls[0][1]["connection"], Database)
