@@ -227,7 +227,13 @@ def render_vk_post(draft):
     )
     price = re.sub(r"(?<=\d)[\s\u00a0\u202f]+(?=\d)", "", price)
     if price:
-        lines.append(f"💎 {price} ₽")
+        price_line = f"💎 {price} ₽"
+        price_type = str(draft.get("price_type") or "").strip()
+        if price_type == "За всё":
+            price_line += " (за всё)"
+        elif price_type == "+КУ":
+            price_line += " + КУ"
+        lines.append(price_line)
 
     details = [
         ("area", "📐 Общая площадь"),
