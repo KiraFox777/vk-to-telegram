@@ -6,7 +6,8 @@ on:
       - "migrations/**"
       - "media_*.py"
       - "requirements-media-sync.txt"
-      - "tests/test_media_migration_postgres.py"
+      - "tests/test_media_*.py"
+      - "tests/test_postgres_schema_contract.py"
       - ".github/workflows/test-media-postgres.yml"
   push:
     branches: [main, feature/postgres-foundation]
@@ -14,7 +15,8 @@ on:
       - "migrations/**"
       - "media_*.py"
       - "requirements-media-sync.txt"
-      - "tests/test_media_migration_postgres.py"
+      - "tests/test_media_*.py"
+      - "tests/test_postgres_schema_contract.py"
       - ".github/workflows/test-media-postgres.yml"
 
 concurrency:
