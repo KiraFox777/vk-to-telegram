@@ -841,3 +841,44 @@ def test_edit_control_message_still_raises_for_other_telegram_400(monkeypatch):
         callbacks._edit_control_message(
             "secret-token", {"chat_id": "123", "message_id": "456"}, "text", [],
         )
+
+
+def test_disabled_redis_navigation_falls_back_to_postgres(monkeypatch, caplog):
+    payload = {
+        "title": "Дом",
+        "telegram_control": {"chat_id": "123", "message_id": "456"},
+    }
+    db_claims = []
+    edits = []
+    monkeypatch.setenv("LISTING_UI_REDIS_ENABLED", "false")
+    monkeypatch.setenv("REDIS_URL", "redis://must-not-be-used")
+    monkeypatch.setattr(
+        callbacks,
+        "claim_listing_callback_for_telegram",
+        lambda *a, **k: db_claims.append((a, k)) or {
+            "duplicate": False,
+            "payload": payload,
+            "status": "draft",
+            "actor": {
+                "id": 7, "role": "member",
+                "display_name": "Test", "is_active": True,
+            },
+        },
+    )
+    monkeypatch.setattr(callbacks, "_answer_callback", lambda *a, **k: None)
+    monkeypatch.setattr(callbacks, "_edit_control_message", lambda *a: edits.append(a))
+    caplog.set_level("INFO", logger="app")
+
+    result = callbacks.handle_listing_callback(
+        _callback(action="edit"),
+        {"id": 7, "telegram_user_id": 123},
+        "bot-token",
+    )
+
+    assert result is True
+    assert len(db_claims) == 1
+    assert db_claims[0][1]["telegram_user_id"] == 123
+    assert db_claims[0][1]["expected_chat_id"] == "123"
+    assert db_claims[0][1]["expected_message_id"] == "456"
+    assert edits and "Редактирование объявления" in edits[0][2]
+    assert "LISTING_CALLBACK_DB_CLAIM action=edit cache_status=unavailable" in caplog.text

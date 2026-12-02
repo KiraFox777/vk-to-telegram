@@ -1604,5 +1604,6 @@ git push origin main
 
 - Frankfurt-only `LISTING_UI_REDIS_ENABLED=false` remains in effect; PostgreSQL is the source of truth and fallback path.
 - Runtime dependency probe after the latest deploy confirms PostgreSQL `ok` and Redis `disabled`; webhook probe confirms Frankfurt host/path and no pending updates or last error.
+- Added unit test `test_disabled_redis_navigation_falls_back_to_postgres` verifies that with `LISTING_UI_REDIS_ENABLED=false`, navigation callbacks use the PostgreSQL authorization claim and continue to render the editor. This is code-level fallback coverage, not live Telegram E2E.
 - No fresh user-driven callback/editor/photo E2E has yet been run after disabling Redis. Do not claim latency preserved, Redis root cause fixed, or editor flow fully validated in fallback mode.
 - Next acceptance test: navigation/back, field lookup/save, photo operations, repeat callback/idempotency, and Youla link with photo delivery; compare callback and PostgreSQL timings. No VK publication.

@@ -240,6 +240,8 @@ Frankfurt использует staging PostgreSQL Aiven и общий Oregon Red
 - This is a temporary containment/diagnostic change, not root-cause resolution. Must test editor callbacks, field saves, navigation, photo editing and Youla end-to-end before deciding whether to keep or revert the bypass. Check callback timing and DB pool/query timings.
 - First old process shutdown logged psycopg pool deallocator `PythonFinalizationError: cannot join thread at interpreter shutdown`; investigate separately.
 - No production/Oregon change, no Redis keys read, no paid resources, no database migrations, no Worker/VK side effects.
+- Added unit coverage in PR #141: with Redis disabled, navigation callback falls back to PostgreSQL authorization and renders the editor. Live Telegram/editor E2E remains pending.
+
 
 ## DBPOOL-001 — Explicit psycopg pool shutdown cleanup (02.12.2026)
 
