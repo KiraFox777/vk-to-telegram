@@ -7,6 +7,7 @@
 - Cloud.ru PutObject payload integrity now uses its documented S3 `X-Amz-Checksum-Sha256` header; presigned PUT binds the checksum header in SigV4, so object metadata is no longer the only SHA-256 evidence.
 - Classified permanent media errors for immediate dead-letter and transient network/429/5xx/BadDigest for retry; retry backoff includes bounded jitter.
 - Credential/permission failures and missing Cloud.ru bucket now release the lease and defer jobs without consuming attempts, protecting the durable queue from bad runtime configuration.
+- Aligned the asset lifecycle contract with the atomic Telegram ingest operation: claim sets `uploading`, verified completion sets `ready`, and retry/defer returns to `retry_wait`.
 - Added PostgreSQL integration coverage for owned-connection reconciliation commit and cross-source lease isolation. Exact CI results are tracked in the Phase 0 report and PR #173.
 
 ---
