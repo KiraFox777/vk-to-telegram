@@ -14,6 +14,8 @@ Read-only аудит кода и Frankfurt runtime завершён. Подро�
 
 Этап 0 — read-only. Код, БД, Render и VK не изменялись.
 
+Дополнительно изучен существующий PostgreSQL worker pattern: team_jobs.py уже содержит SKIP LOCKED + lease + unknown recovery, но это отдельная inbound queue. VK delivery в team_worker_api.py сейчас production-only; staging guard не ослаблять. Подробности — в audit report.
+
 ---
 
 # План реализации быстрого и надёжного действия «Добавить объект»
