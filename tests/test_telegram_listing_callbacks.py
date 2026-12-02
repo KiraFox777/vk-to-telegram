@@ -1110,7 +1110,7 @@ def test_quick_choice_saves_value_and_returns_to_editor(monkeypatch):
     assert updates[0]["changes"] == {"utilities": "Включены"}
     assert payload["utilities"] == "Включены"
     assert "Коммунальные услуги: Включены" in edits[0][2]
-    assert edits[0][3][-1][0]["callback_data"].startswith("listing|back|") is False
+    assert edits[0][3][-1][0]["callback_data"].startswith("listing|back|")
 
 
 def test_manual_district_selection_saves_and_attempts_learning(monkeypatch):
