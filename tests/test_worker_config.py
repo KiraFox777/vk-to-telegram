@@ -3,6 +3,7 @@ import unittest
 
 from worker_config import (
     PRODUCTION_AVITO_PROFILE, PRODUCTION_RENDER_URL, STAGING_RENDER_URL,
+    STAGING_OREGON_RENDER_URL,
     STAGING_AVITO_PROFILE, STAGING_CIAN_PROFILE, STAGING_CIAN_CDP_URL,
     resolve_avito_chrome_profile, resolve_render_url,
     resolve_database_environment, validate_staging_database_url,
@@ -167,6 +168,13 @@ class WorkerConfigTests(unittest.TestCase):
 
     def test_staging_configuration_accepts_only_the_isolated_contour(self):
         self.assertEqual(validate_worker_environment(self.staging_environment()), "staging")
+
+    def test_staging_accepts_frankfurt_and_legacy_oregon_endpoints(self):
+        for endpoint in (STAGING_RENDER_URL, STAGING_OREGON_RENDER_URL):
+            env = self.staging_environment()
+            env["RENDER_SERVICE_URL"] = endpoint
+            with self.subTest(endpoint=endpoint):
+                self.assertEqual(validate_worker_environment(env), "staging")
 
     def test_staging_rejects_production_render_url(self):
         env = self.staging_environment()
