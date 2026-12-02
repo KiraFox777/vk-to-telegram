@@ -1,3 +1,13 @@
+## 2026-12-03 — Add Object Stage 3 Phase 0 media contracts
+
+- Добавлены чистые media lifecycle contracts: разрешённые переходы состояний, version-scoped idempotency key, retry classification/backoff и recovery policy для expired leases.
+- Добавлены injectable S3-compatible presigned PUT/GET и HEAD verification helpers; SDK не создаёт клиент и не читает credentials сам.
+- Добавлены тесты boto3/botocore: SigV4 URL signing выполняется локально SDK, HEAD API перехватывается Stubber. Добавлен boto3 dependency.
+- Зафиксировано, что durable local spool для Avito/Cian ещё не реализован: он остаётся обязательным слоем с atomic manifest, restart recovery, SHA-256 и cleanup только после подтверждённого Cloud.ru + PostgreSQL commit. Youla/Telegram остаются независимыми от Windows Worker.
+- Отчёт: [ADD_OBJECT_STAGE_3_PHASE_0_CONTRACTS_2026-12-03.md](ADD_OBJECT_STAGE_3_PHASE_0_CONTRACTS_2026-12-03.md). CI ожидается; live Cloud.ru, DB migrations, Render/deploy, Worker и production не затрагивались.
+
+---
+
 ## 2026-12-01 — staging E2E Avito → PostgreSQL queue → local Worker → Telegram пройден
 
 - На staging Render `vk-to-telegram-test` подключён второй Telegram-бот `@KiraF_StagingBot`, а локальный Worker запущен из отдельной clone `D:\БОТ\GITgabClone\KiraF-Staging\vk-to-telegram-staging` через `start_worker_staging.bat`.
