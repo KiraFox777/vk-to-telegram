@@ -260,8 +260,8 @@ def test_pending_listing_message_updates_owned_field_and_restores_card(monkeypat
 def test_editor_places_utilities_description_and_phone_in_requested_slots():
     keyboard = callbacks._editor_keyboard("12345678-1234-5678-1234-567812345678")
     assert keyboard[0][1]["callback_data"].endswith("|utilities")
-    assert keyboard[7][0]["callback_data"].endswith("|description")
-    assert keyboard[7][1]["callback_data"].endswith("|phone")
+    assert keyboard[8][0]["callback_data"].endswith("|description")
+    assert keyboard[8][1]["callback_data"].endswith("|phone")
 
 
 
