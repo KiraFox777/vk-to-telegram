@@ -6,6 +6,7 @@ import hmac
 import json
 import logging
 import os
+import re
 import time
 import threading
 import requests
@@ -33,7 +34,10 @@ from listing_drafts import (
 from listing_ui_state import warm_listing_ui_session
 from worker_config import resolve_database_environment
 from vk_action_policy import vk_actions_enabled
-from media_repository import enqueue_media_assets
+from media_repository import (
+    enqueue_media_assets, enqueue_media_asset, get_media_asset,
+    complete_direct_media_upload, MediaRepositoryError,
+)
 
 team_worker_api = Blueprint("team_worker_api", __name__)
 logger = logging.getLogger(__name__)
@@ -596,6 +600,302 @@ def _deliver(job: dict, result: dict):
         send_vk_message(peer_id, text, attachments=attachments)
         return
     raise ValueError("Unsupported destination platform")
+
+
+def media_local_upload_enabled() -> bool:
+    return os.getenv("MEDIA_LOCAL_UPLOAD_API_ENABLED", "false").strip().lower() in {
+        "1", "true", "yes", "on",
+    }
+
+
+_LOCAL_MEDIA_TYPES = {
+    "image/jpeg": "jpg",
+    "image/png": "png",
+    "image/webp": "webp",
+}
+_LOCAL_MEDIA_MAX_BYTES = 20 * 1024 * 1024
+_LOCAL_MEDIA_KEY_RE = re.compile(r"^[A-Za-z0-9_.:-]{1,200}$")
+
+
+def _media_api_enabled_and_authorized():
+    if not queue_enabled() or not media_local_upload_enabled():
+        return False, (jsonify({"status": "error", "message": "Media upload API is disabled"}), 404)
+    if not _authorized():
+        return False, (jsonify({"status": "error", "message": "Unauthorized"}), 401)
+    return True, None
+
+
+def _media_json_payload():
+    if request.content_length is not None and request.content_length > 16_384:
+        return None
+    payload = request.get_json(silent=True)
+    return payload if isinstance(payload, dict) else None
+
+
+def _media_object_key(asset: dict) -> str | None:
+    extension = _LOCAL_MEDIA_TYPES.get(asset.get("mime_type"))
+    asset_id = str(asset.get("id") or "")
+    version = asset.get("media_version")
+    if not extension or not re.fullmatch(
+        r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
+        asset_id,
+    ) or type(version) is not int or version < 1:
+        return None
+    return f"media/{asset_id}/v{version}/original.{extension}"
+
+
+def _media_storage_config():
+    from media_storage import create_cloudru_s3_client, cloudru_bucket_name
+    return create_cloudru_s3_client(), cloudru_bucket_name()
+
+
+@team_worker_api.post("/team-worker/media/register")
+def team_worker_media_register():
+    enabled, error = _media_api_enabled_and_authorized()
+    if not enabled:
+        return error
+    payload = _media_json_payload()
+    if payload is None:
+        return jsonify({"status": "error", "message": "Invalid JSON payload"}), 400
+
+    source = payload.get("source_platform")
+    source_ref_key = payload.get("source_ref_key")
+    worker_job_id = payload.get("worker_job_id")
+    photo_index = payload.get("photo_index")
+    media_version = payload.get("media_version", 1)
+    mime_type = payload.get("mime_type")
+    size_bytes = payload.get("size_bytes")
+    checksum = payload.get("checksum_sha256")
+    sort_order = payload.get("sort_order", photo_index)
+    draft_id = payload.get("draft_id")
+
+    if source not in {"avito", "cian"}:
+        return jsonify({"status": "error", "message": "Unsupported media source"}), 400
+    if not isinstance(source_ref_key, str) or not _LOCAL_MEDIA_KEY_RE.fullmatch(source_ref_key):
+        return jsonify({"status": "error", "message": "Invalid source reference"}), 400
+    if not isinstance(worker_job_id, str) or not _LOCAL_MEDIA_KEY_RE.fullmatch(worker_job_id):
+        return jsonify({"status": "error", "message": "Invalid worker job reference"}), 400
+    if type(photo_index) is not int or not 0 <= photo_index <= 9:
+        return jsonify({"status": "error", "message": "Invalid photo index"}), 400
+    if type(media_version) is not int or not 1 <= media_version <= 1_000_000:
+        return jsonify({"status": "error", "message": "Invalid media version"}), 400
+    if mime_type not in _LOCAL_MEDIA_TYPES:
+        return jsonify({"status": "error", "message": "Unsupported image type"}), 400
+    if type(size_bytes) is not int or not 1 <= size_bytes <= _LOCAL_MEDIA_MAX_BYTES:
+        return jsonify({"status": "error", "message": "Invalid image size"}), 400
+    if not isinstance(checksum, str) or not re.fullmatch(r"[0-9a-f]{64}", checksum):
+        return jsonify({"status": "error", "message": "Invalid image checksum"}), 400
+    if type(sort_order) is not int or not 0 <= sort_order <= 9:
+        return jsonify({"status": "error", "message": "Invalid photo order"}), 400
+    if draft_id is not None and (
+        not isinstance(draft_id, str) or not _LOCAL_MEDIA_KEY_RE.fullmatch(draft_id)
+    ):
+        return jsonify({"status": "error", "message": "Invalid draft reference"}), 400
+
+    try:
+        registered = enqueue_media_asset(
+            source_platform=source,
+            source_ref_key=source_ref_key,
+            source_reference={
+                "kind": "local_worker_upload",
+                "worker_job_id": worker_job_id,
+                "photo_index": photo_index,
+            },
+            operation="upload_object",
+            draft_id=draft_id,
+            media_version=media_version,
+            mime_type=mime_type,
+            size_bytes=size_bytes,
+            checksum_sha256=checksum,
+        )
+    except MediaRepositoryError:
+        return jsonify({"status": "error", "message": "Media intent conflicts with an existing asset"}), 409
+    except (ValueError, TypeError):
+        return jsonify({"status": "error", "message": "Invalid media intent"}), 400
+    except Exception as exc:
+        logger.warning("MEDIA_WORKER_API stage=register error_type=%s", type(exc).__name__)
+        return jsonify({"status": "error", "message": "Media registry unavailable"}), 503
+
+    return jsonify({
+        "status": "ok",
+        "asset_id": registered["asset_id"],
+        "asset_status": registered["status"],
+        "queued": registered["queued"],
+    })
+
+
+@team_worker_api.post("/team-worker/media/<asset_id>/presign")
+def team_worker_media_presign(asset_id):
+    enabled, error = _media_api_enabled_and_authorized()
+    if not enabled:
+        return error
+    try:
+        asset = get_media_asset(asset_id)
+    except ValueError:
+        return jsonify({"status": "error", "message": "Invalid asset ID"}), 400
+    except Exception as exc:
+        logger.warning("MEDIA_WORKER_API stage=presign_lookup error_type=%s", type(exc).__name__)
+        return jsonify({"status": "error", "message": "Media registry unavailable"}), 503
+    if not asset:
+        return jsonify({"status": "error", "message": "Media asset not found"}), 404
+    if asset.get("source_platform") not in {"avito", "cian"}:
+        return jsonify({"status": "error", "message": "Media asset is not eligible for local upload"}), 403
+    if asset.get("status") == "ready":
+        return jsonify({"status": "error", "message": "Media asset is already ready"}), 409
+    key = _media_object_key(asset)
+    if (
+        not key or asset.get("status") not in {"upload_pending", "uploading", "retry_wait"}
+        or type(asset.get("size_bytes")) is not int
+        or not isinstance(asset.get("checksum_sha256"), str)
+    ):
+        return jsonify({"status": "error", "message": "Media asset is not ready for upload"}), 409
+    try:
+        from media_storage import presign_put
+        client, bucket = _media_storage_config()
+        url = presign_put(
+            client, bucket=bucket, key=key,
+            content_type=asset["mime_type"],
+            sha256=asset["checksum_sha256"],
+            expires_in=300,
+        )
+        checksum_header = base64.b64encode(
+            bytes.fromhex(asset["checksum_sha256"])
+        ).decode("ascii")
+    except Exception as exc:
+        logger.warning("MEDIA_WORKER_API stage=presign_sign error_type=%s", type(exc).__name__)
+        return jsonify({"status": "error", "message": "Object storage is unavailable"}), 503
+    return jsonify({
+        "status": "ok",
+        "put_url": url,
+        "required_headers": {
+            "Content-Type": asset["mime_type"],
+            "x-amz-checksum-sha256": checksum_header,
+            "x-amz-meta-sha256": asset["checksum_sha256"],
+        },
+        "expires_in": 300,
+    })
+
+
+@team_worker_api.post("/team-worker/media/<asset_id>/complete")
+def team_worker_media_complete(asset_id):
+    enabled, error = _media_api_enabled_and_authorized()
+    if not enabled:
+        return error
+    try:
+        asset = get_media_asset(asset_id)
+    except ValueError:
+        return jsonify({"status": "error", "message": "Invalid asset ID"}), 400
+    except Exception as exc:
+        logger.warning("MEDIA_WORKER_API stage=complete_lookup error_type=%s", type(exc).__name__)
+        return jsonify({"status": "error", "message": "Media registry unavailable"}), 503
+    if not asset:
+        return jsonify({"status": "error", "message": "Media asset not found"}), 404
+    if asset.get("source_platform") not in {"avito", "cian"}:
+        return jsonify({"status": "error", "message": "Media asset is not eligible for local upload"}), 403
+    key = _media_object_key(asset)
+    if not key or not asset.get("size_bytes") or not asset.get("checksum_sha256"):
+        return jsonify({"status": "error", "message": "Media asset has no valid upload intent"}), 409
+    try:
+        from media_storage import verify_head_object
+        client, bucket = _media_storage_config()
+        verified = verify_head_object(
+            client, bucket=bucket, key=key,
+            expected_size=asset["size_bytes"],
+            expected_sha256=asset["checksum_sha256"],
+        )
+    except Exception as exc:
+        logger.warning("MEDIA_WORKER_API stage=complete_head error_type=%s", type(exc).__name__)
+        return jsonify({"status": "error", "message": "Object verification unavailable"}), 503
+    if not verified:
+        return jsonify({"status": "error", "message": "Uploaded object is not verified"}), 409
+    try:
+        completed = complete_direct_media_upload(
+            asset_id, storage_provider="cloudru", storage_key=key,
+            size_bytes=asset["size_bytes"],
+            checksum_sha256=asset["checksum_sha256"],
+            mime_type=asset["mime_type"],
+        )
+    except Exception as exc:
+        logger.warning("MEDIA_WORKER_API stage=complete_commit error_type=%s", type(exc).__name__)
+        return jsonify({"status": "error", "message": "Media completion could not be committed"}), 503
+    if not completed:
+        return jsonify({"status": "error", "message": "Media completion conflicts with the registered intent"}), 409
+    return jsonify({"status": "ok", "asset_id": asset_id, "asset_status": "ready"})
+
+
+@team_worker_api.get("/team-worker/media/<asset_id>")
+def team_worker_media_status(asset_id):
+    enabled, error = _media_api_enabled_and_authorized()
+    if not enabled:
+        return error
+    try:
+        asset = get_media_asset(asset_id)
+    except ValueError:
+        return jsonify({"status": "error", "message": "Invalid asset ID"}), 400
+    except Exception as exc:
+        logger.warning("MEDIA_WORKER_API stage=status error_type=%s", type(exc).__name__)
+        return jsonify({"status": "error", "message": "Media registry unavailable"}), 503
+    if not asset:
+        return jsonify({"status": "error", "message": "Media asset not found"}), 404
+    if asset.get("source_platform") not in {"avito", "cian"}:
+        return jsonify({"status": "error", "message": "Media asset is not eligible for local Worker access"}), 403
+    return jsonify({
+        "status": "ok",
+        "asset": {
+            "id": asset["id"],
+            "source_platform": asset["source_platform"],
+            "media_version": asset["media_version"],
+            "mime_type": asset["mime_type"],
+            "size_bytes": asset["size_bytes"],
+            "checksum_sha256": asset["checksum_sha256"],
+            "sort_order": asset["sort_order"],
+            "asset_status": asset["status"],
+            "created_at": asset["created_at"].isoformat() if asset.get("created_at") else None,
+            "updated_at": asset["updated_at"].isoformat() if asset.get("updated_at") else None,
+            "ready_at": asset["ready_at"].isoformat() if asset.get("ready_at") else None,
+        },
+    })
+
+
+@team_worker_api.post("/team-worker/media/<asset_id>/restore-url")
+def team_worker_media_restore_url(asset_id):
+    enabled, error = _media_api_enabled_and_authorized()
+    if not enabled:
+        return error
+    try:
+        asset = get_media_asset(asset_id)
+    except ValueError:
+        return jsonify({"status": "error", "message": "Invalid asset ID"}), 400
+    except Exception as exc:
+        logger.warning("MEDIA_WORKER_API stage=restore_lookup error_type=%s", type(exc).__name__)
+        return jsonify({"status": "error", "message": "Media registry unavailable"}), 503
+    if not asset:
+        return jsonify({"status": "error", "message": "Media asset not found"}), 404
+    if asset.get("source_platform") not in {"avito", "cian"}:
+        return jsonify({"status": "error", "message": "Media asset is not eligible for local Worker access"}), 403
+    key = _media_object_key(asset)
+    if asset.get("status") != "ready" or asset.get("storage_provider") != "cloudru" or asset.get("storage_key") != key:
+        return jsonify({"status": "error", "message": "Media asset is not ready for restore"}), 409
+    try:
+        from media_storage import presign_get, verify_head_object
+        client, bucket = _media_storage_config()
+        if not verify_head_object(
+            client, bucket=bucket, key=key,
+            expected_size=asset["size_bytes"],
+            expected_sha256=asset["checksum_sha256"],
+        ):
+            return jsonify({"status": "error", "message": "Stored object verification failed"}), 409
+        url = presign_get(client, bucket=bucket, key=key, expires_in=300)
+    except Exception as exc:
+        logger.warning("MEDIA_WORKER_API stage=restore_sign error_type=%s", type(exc).__name__)
+        return jsonify({"status": "error", "message": "Object storage is unavailable"}), 503
+    return jsonify({
+        "status": "ok",
+        "get_url": url,
+        "size_bytes": asset["size_bytes"],
+        "checksum_sha256": asset["checksum_sha256"],
+        "expires_in": 300,
+    })
 
 
 @team_worker_api.post("/team-worker/claim")
