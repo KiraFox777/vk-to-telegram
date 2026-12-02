@@ -65,7 +65,7 @@ If Cloud.ru HEAD succeeds but PostgreSQL commit fails, the object remains privat
 
 ## Implemented local Worker API v1 contract (disabled by default)
 
-The endpoints are implemented under the existing /team-worker blueprint and require the existing shared-secret authentication. They additionally require TEAM_BOT_QUEUE_ENABLED and MEDIA_LOCAL_UPLOAD_API_ENABLED=true. The latter is false by default and has not been set in Render. The server derives the opaque source key from source platform + worker job ID + photo index + version; the Worker cannot choose the database idempotency namespace.
+The endpoints are implemented under the existing /team-worker blueprint and require the existing shared-secret authentication. They additionally require TEAM_BOT_QUEUE_ENABLED and MEDIA_LOCAL_UPLOAD_API_ENABLED=true. The latter defaults to false in code. No Render environment values were read or changed in this work. The server derives the opaque source key from source platform + worker job ID + photo index + version; the Worker cannot choose the database idempotency namespace.
 
 ### 1. Register an upload intent
 
@@ -202,7 +202,7 @@ Benchmark Worker→Cloud.ru with VPN enabled on the actual local machine, using 
 ## Current gates — unchanged
 
 - Migration 009 is authored only and has not been applied.
-- MEDIA_LOCAL_UPLOAD_API_ENABLED is false by default and has not been enabled in Render.
+- MEDIA_LOCAL_UPLOAD_API_ENABLED defaults to false in code; no Render environment values were read or changed in this work.
 - Cloud.ru bucket and credentials have not been provisioned or tested live.
 - No Render service, cron, or worker has been created or deployed.
 - No Windows Worker or local file has been read or changed.
