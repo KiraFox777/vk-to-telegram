@@ -477,3 +477,25 @@ def test_update_catalog_vk_delivery_progress_releases_lease_for_next_photo():
     assert "lease_until > NOW()" in cursor.queries[0]
     assert json.loads(cursor.params[0][0]) == progress
 
+
+
+def test_enqueue_catalog_vk_delivery_retry_resets_photo_progress():
+    delivery_id = UUID("44444444-4444-4444-8444-444444444444")
+    cursor = Cursor([None, (delivery_id, "pending", 0)])
+    result = property_catalog.enqueue_catalog_vk_delivery(
+        source_listing_id="22222222-2222-4222-8222-222222222222",
+        property_id="11111111-1111-4111-8111-111111111111",
+        user_id=7, telegram_chat_id="123", draft_id="draft-1",
+        listing={"title": "Дом"},
+        telegram_photo_file_ids=["photo-a", "photo-b"],
+        connection=Database(cursor),
+    )
+
+    assert result["status"] == "pending"
+    assert result["created"] is False
+    assert "result = %s::jsonb" in cursor.queries[1]
+    reset_progress = json.loads(cursor.params[1][5])
+    assert reset_progress["photo_count"] == 2
+    assert reset_progress["next_photo_index"] == 0
+    assert reset_progress["vk_attachments"] == []
+
