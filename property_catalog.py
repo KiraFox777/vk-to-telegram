@@ -998,7 +998,7 @@ def recover_expired_catalog_vk_deliveries(connection=None) -> list[dict]:
                             'VK delivery outcome unknown after outbox sending lease expired'
                         ),
                         updated_at = NOW()
-                    WHERE id = ANY(%s) AND vk_status = 'sending'
+                    WHERE id = ANY(%s::uuid[]) AND vk_status = 'sending'
                     """,
                     (source_ids,),
                 )
@@ -1009,7 +1009,7 @@ def recover_expired_catalog_vk_deliveries(connection=None) -> list[dict]:
                         error = COALESCE(error, 'VK delivery outcome unknown after sending lease expired'),
                         lease_until = NULL, lease_owner = NULL,
                         completed_at = NOW(), updated_at = NOW()
-                    WHERE id = ANY(%s) AND status = 'sending'
+                    WHERE id = ANY(%s::uuid[]) AND status = 'sending'
                       AND lease_until <= NOW()
                     RETURNING id, draft_id, user_id, telegram_chat_id
                     """,
