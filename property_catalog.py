@@ -709,6 +709,76 @@ _CATALOG_VK_OUTBOX_STATUSES = {
 }
 
 
+def _insert_catalog_vk_outbox(
+    cursor, *, source_listing_id: str, property_id: str, request_data: dict,
+) -> dict:
+    delivery_id = uuid4()
+    cursor.execute(
+        """
+        INSERT INTO catalog_vk_outbox (
+            id, source_listing_id, property_id, user_id,
+            telegram_chat_id, draft_id, payload, status, result
+        )
+        VALUES (%s, %s, %s, %s, %s, %s, %s::jsonb, 'pending', %s::jsonb)
+        ON CONFLICT (source_listing_id) DO NOTHING
+        RETURNING id, status, attempts
+        """,
+        (
+            delivery_id, source_listing_id, property_id,
+            request_data["user_id"], request_data["telegram_chat_id"],
+            request_data["draft_id"], request_data["encoded_payload"],
+            request_data["encoded_progress"],
+        ),
+    )
+    inserted = cursor.fetchone()
+    if inserted is not None:
+        return {
+            "id": str(inserted[0]), "status": inserted[1],
+            "attempts": inserted[2], "created": True,
+        }
+
+    cursor.execute(
+        """
+        UPDATE catalog_vk_outbox
+        SET property_id = %s, user_id = %s, telegram_chat_id = %s,
+            draft_id = %s, payload = %s::jsonb, status = 'pending',
+            attempts = 0, lease_owner = NULL, lease_until = NULL,
+            result = %s::jsonb, error = NULL,
+            completed_at = NULL, updated_at = NOW()
+        WHERE source_listing_id = %s AND status = 'error'
+        RETURNING id, status, attempts
+        """,
+        (
+            property_id, request_data["user_id"], request_data["telegram_chat_id"],
+            request_data["draft_id"], request_data["encoded_payload"],
+            request_data["encoded_progress"], source_listing_id,
+        ),
+    )
+    retried = cursor.fetchone()
+    if retried is not None:
+        return {
+            "id": str(retried[0]), "status": retried[1],
+            "attempts": retried[2], "created": False,
+        }
+
+    cursor.execute(
+        """
+        SELECT id, status, attempts
+        FROM catalog_vk_outbox WHERE source_listing_id = %s
+        """,
+        (source_listing_id,),
+    )
+    existing = cursor.fetchone()
+    if existing is None:
+        raise PropertyCatalogError(
+            "Catalog VK delivery conflict was detected but its row is missing"
+        )
+    return {
+        "id": str(existing[0]), "status": existing[1],
+        "attempts": existing[2], "created": False,
+    }
+
+
 def enqueue_catalog_vk_delivery(
     *,
     source_listing_id: str,
@@ -722,116 +792,23 @@ def enqueue_catalog_vk_delivery(
 ) -> dict:
     """Persist a single idempotent VK delivery request without downloading photos."""
     from uuid import UUID
-
     try:
         normalized_listing_id = str(UUID(str(source_listing_id)))
         normalized_property_id = str(UUID(str(property_id)))
     except (ValueError, TypeError, AttributeError) as exc:
         raise ValueError("source_listing_id and property_id must be valid UUIDs") from exc
-    if isinstance(user_id, bool) or not isinstance(user_id, int) or user_id <= 0:
-        raise ValueError("user_id must be a positive internal user ID")
-    chat_id = str(telegram_chat_id or "").strip()
-    if not chat_id or len(chat_id) > 32 or not chat_id.lstrip("-").isdigit():
-        raise ValueError("telegram_chat_id must be a numeric Telegram chat ID")
-    normalized_draft_id = str(draft_id or "").strip()
-    if not normalized_draft_id or len(normalized_draft_id) > 128:
-        raise ValueError("draft_id must be a non-empty string up to 128 characters")
-    if not isinstance(listing, dict):
-        raise ValueError("listing must be an object")
-
-    photo_ids = [str(value).strip() for value in (telegram_photo_file_ids or [])]
-    if len(photo_ids) > 10 or any(not value or len(value) > 512 for value in photo_ids):
-        raise ValueError("telegram_photo_file_ids must contain up to 10 valid file IDs")
-    safe_listing = _clean_payload({
-        key: value for key, value in listing.items()
-        if key not in {
-            "property_id", "property_source_listing_id", "catalog_user_id",
-            "status", "photos_count",
-        }
-    })
-    payload = {
-        "listing": safe_listing,
-        "telegram_photo_file_ids": photo_ids,
-    }
-    encoded_payload = json.dumps(payload, ensure_ascii=False)
-    if len(encoded_payload.encode("utf-8")) > 128_000:
-        raise ValueError("catalog VK delivery payload is too large")
-    initial_progress = {
-        "photo_count": len(photo_ids),
-        "next_photo_index": 0,
-        "vk_attachments": [],
-        "photo_stats": {
-            "expected": len(photo_ids), "uploaded": 0, "failed": 0,
-        },
-    }
-    encoded_progress = json.dumps(initial_progress, ensure_ascii=False)
-    delivery_id = uuid4()
+    request_data = _prepare_catalog_vk_delivery_request(
+        user_id=user_id, telegram_chat_id=telegram_chat_id, draft_id=draft_id,
+        listing=listing, telegram_photo_file_ids=telegram_photo_file_ids,
+    )
 
     def operation(db):
         with db.transaction():
             with db.cursor() as cursor:
-                cursor.execute(
-                    """
-                    INSERT INTO catalog_vk_outbox (
-                        id, source_listing_id, property_id, user_id,
-                        telegram_chat_id, draft_id, payload, status, result
-                    )
-                    VALUES (%s, %s, %s, %s, %s, %s, %s::jsonb, 'pending', %s::jsonb)
-                    ON CONFLICT (source_listing_id) DO NOTHING
-                    RETURNING id, status, attempts
-                    """,
-                    (
-                        delivery_id, normalized_listing_id, normalized_property_id,
-                        user_id, chat_id, normalized_draft_id, encoded_payload,
-                        encoded_progress,
-                    ),
+                return _insert_catalog_vk_outbox(
+                    cursor, source_listing_id=normalized_listing_id,
+                    property_id=normalized_property_id, request_data=request_data,
                 )
-                inserted = cursor.fetchone()
-                if inserted is not None:
-                    return {
-                        "id": str(inserted[0]), "status": inserted[1],
-                        "attempts": inserted[2], "created": True,
-                    }
-
-                cursor.execute(
-                    """
-                    UPDATE catalog_vk_outbox
-                    SET property_id = %s, user_id = %s, telegram_chat_id = %s,
-                        draft_id = %s, payload = %s::jsonb, status = 'pending',
-                        attempts = 0, lease_owner = NULL, lease_until = NULL,
-                        result = %s::jsonb, error = NULL,
-                        completed_at = NULL, updated_at = NOW()
-                    WHERE source_listing_id = %s AND status = 'error'
-                    RETURNING id, status, attempts
-                    """,
-                    (
-                        normalized_property_id, user_id, chat_id,
-                        normalized_draft_id, encoded_payload, encoded_progress, normalized_listing_id,
-                    ),
-                )
-                retried = cursor.fetchone()
-                if retried is not None:
-                    return {
-                        "id": str(retried[0]), "status": retried[1],
-                        "attempts": retried[2], "created": False,
-                    }
-
-                cursor.execute(
-                    """
-                    SELECT id, status, attempts
-                    FROM catalog_vk_outbox WHERE source_listing_id = %s
-                    """,
-                    (normalized_listing_id,),
-                )
-                existing = cursor.fetchone()
-                if existing is None:
-                    raise PropertyCatalogError(
-                        "Catalog VK delivery conflict was detected but its row is missing"
-                    )
-                return {
-                    "id": str(existing[0]), "status": existing[1],
-                    "attempts": existing[2], "created": False,
-                }
 
     return _with_connection(connection, operation)
 
