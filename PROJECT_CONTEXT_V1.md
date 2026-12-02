@@ -1674,3 +1674,16 @@ git push origin main
 - Known Telegram limitation: deleting old messages can be rejected (for example, due to Telegram's deletion time window or chat permissions). The new album is still persisted; the editor reports incomplete old-album cleanup.
 - Remaining acceptance gate: user E2E in Telegram — remove one photo and confirm a fresh album appears with one fewer photo and the previous album is gone. Also test add-photo → «Готово» and clear-all. No VK publication is required.
 - No production/Oregon change, webhook mutation, environment-variable change, database migration or VK write. PR #124 into main remains untouched.
+
+
+## 59. TELEGRAM EDITOR CONTROLS AFTER ALBUM REFRESH (02.12.2026)
+
+- User E2E after PR #150 found a UX defect: refreshed photos arrived with the new caption, but inline navigation remained attached to the previous control message. Telegram media groups do not support inline keyboards, so buttons cannot be embedded in the album itself.
+- Root cause: `_refresh_telegram_media_album()` sent the replacement media group but left the editor keyboard on the old control message.
+- PR #151 (`fix/editor-album-control-message`) adds a new editor control message immediately after the refreshed album, using the existing `set_listing_draft_control_message()` persistence helper. Only after Telegram confirms the new message and PostgreSQL stores its ID does the code retire the old control message.
+- If the old control message cannot be deleted, the code attempts to disable its keyboard and leaves a warning in the new menu. If the replacement control cannot be confirmed/persisted, the old control is retained and the existing callback path reports the problem rather than silently orphaning the editor.
+- Applies to multi-photo `sendMediaGroup`, one-photo `sendPhoto`, and the zero-photo state; the same refresh helper is used by photo removal, clear-all and add-photo → «Готово».
+- CI on head SHA `dc15ff7e0f7701f6c6cf89c093c69e4eb52b734b`: Python tests run #1798 — success; Listing UI cache run #43 — success. The previous intermediate run #1787 exposed a mocked-control regression; the fallback condition was corrected and the final head passed both workflows.
+- PR #151 is open against `feature/postgres-foundation`; it is not merged or deployed yet. Frankfurt staging deploy and Telegram visual E2E are pending.
+- Expected Telegram layout: refreshed photo album with caption, followed immediately by one compact editor message containing the complete navigation keyboard. Telegram does not allow the keyboard to be attached directly to a media group.
+- No production/Oregon change, Render deploy, webhook/environment change, database migration, VK publication or Worker process action. PR #124 into `main` remains untouched.
