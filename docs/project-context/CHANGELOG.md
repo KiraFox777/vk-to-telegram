@@ -6,7 +6,8 @@
 - Added draft reconciliation to repair missed enqueue/link operations; no local Windows Worker dependency for Youla/Telegram.
 - Added server batch executor for Telegram getFile → bounded download → image validation → Cloud.ru upload/HEAD verification → PostgreSQL ready.
 - Local durable spool remains deliberately deferred to a separate integration phase; schema reserves relative local_spool_ref. No local files or Worker touched.
-- Report: [ADD_OBJECT_STAGE_3_PHASE_0_CONTRACTS_2026-12-03.md](ADD_OBJECT_STAGE_3_PHASE_0_CONTRACTS_2026-12-03.md). CI for expanded head pending at this entry; no migration/live cloud/Render/deployment/production operations.
+- Exact current PR head `2a355927181ca2e313e9af8138803a50aee6ff14` passed Python CI (**641 passed, 38 subtests**) and Listing UI/cache CI: [Python](https://github.com/KiraFox777/vk-to-telegram/actions/runs/46985773262), [UI](https://github.com/KiraFox777/vk-to-telegram/actions/runs/46985773195). Read-only source review cross-checked migration 009 references against base migrations 001/004. No migration/live cloud/Render/deployment/production operations.
+- Report: [ADD_OBJECT_STAGE_3_PHASE_0_CONTRACTS_2026-12-03.md](ADD_OBJECT_STAGE_3_PHASE_0_CONTRACTS_2026-12-03.md).
 
 ---
 
