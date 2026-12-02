@@ -863,34 +863,7 @@ def claim_next_catalog_vk_delivery(
     def operation(db):
         with db.transaction():
             with db.cursor() as cursor:
-                # A crash before VK sending is safe to retry; a crash after the
-                # external send begins is ambiguous and must never auto-resend.
-                cursor.execute(
-                    """
-                    UPDATE source_listings AS source
-                    SET vk_status = 'unknown',
-                        vk_error = COALESCE(
-                            source.vk_error,
-                            'VK delivery outcome unknown after outbox sending lease expired'
-                        ),
-                        updated_at = NOW()
-                    FROM catalog_vk_outbox AS delivery
-                    WHERE delivery.source_listing_id = source.id
-                      AND delivery.status = 'sending'
-                      AND delivery.lease_until <= NOW()
-                      AND source.vk_status = 'sending'
-                    """
-                )
-                cursor.execute(
-                    """
-                    UPDATE catalog_vk_outbox
-                    SET status = 'unknown',
-                        error = COALESCE(error, 'VK delivery outcome unknown after sending lease expired'),
-                        lease_until = NULL, lease_owner = NULL,
-                        completed_at = NOW(), updated_at = NOW()
-                    WHERE status = 'sending' AND lease_until <= NOW()
-                    """
-                )
+                # Expired sending leases are recovered separately so owners can be notified.
                 cursor.execute(
                     """
                     UPDATE catalog_vk_outbox
@@ -981,7 +954,9 @@ def recover_expired_catalog_vk_deliveries(connection=None) -> list[dict]:
                     SELECT id, source_listing_id, draft_id, user_id, telegram_chat_id
                     FROM catalog_vk_outbox
                     WHERE status = 'sending' AND lease_until <= NOW()
+                    ORDER BY lease_until, id
                     FOR UPDATE SKIP LOCKED
+                    LIMIT 50
                     """
                 )
                 rows = cursor.fetchall()
