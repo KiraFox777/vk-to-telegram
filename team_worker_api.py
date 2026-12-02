@@ -12,6 +12,7 @@ from flask import Blueprint, jsonify, request
 
 from property_catalog import (
     claim_next_catalog_vk_delivery, finish_catalog_vk_delivery,
+    recover_expired_catalog_vk_deliveries,
     mark_catalog_vk_delivery_sending, set_source_listing_vk_status,
     update_catalog_vk_delivery_progress,
 )
@@ -718,6 +719,41 @@ def catalog_vk_process_next():
         return jsonify({"status": "error", "message": "Unauthorized"}), 401
 
     worker = _worker_identity()
+    notification_token = os.getenv("TG_BOT_TOKEN", "").strip()
+    try:
+        recovered = recover_expired_catalog_vk_deliveries()
+    except Exception as exc:
+        logger.warning(
+            "CATALOG_VK_OUTBOX_RECOVERY_FAILED error_type=%s",
+            type(exc).__name__,
+        )
+        return jsonify({"status": "error", "message": "Catalog VK recovery unavailable"}), 503
+
+    for expired in recovered:
+        try:
+            update_listing_draft(
+                expired["draft_id"], user_id=expired["user_id"],
+                changes={"vk_status": "unknown"},
+            )
+        except Exception as exc:
+            logger.warning(
+                "CATALOG_VK_RECOVERY_DRAFT_UPDATE_FAILED id=%s error_type=%s",
+                expired["id"], type(exc).__name__,
+            )
+        if notification_token and expired.get("telegram_chat_id"):
+            try:
+                from vk_database import _telegram_send
+                _telegram_send(
+                    notification_token, expired["telegram_chat_id"],
+                    "VK: результат отправки неизвестен после сбоя обработчика. "
+                    "Автоматический повтор запрещён; проверьте чат «Домики 3.0».",
+                )
+            except Exception as exc:
+                logger.warning(
+                    "CATALOG_VK_RECOVERY_NOTICE_FAILED id=%s error_type=%s",
+                    expired["id"], type(exc).__name__,
+                )
+
     try:
         delivery = claim_next_catalog_vk_delivery(
             worker_id=worker, lease_seconds=300, max_attempts=3,
