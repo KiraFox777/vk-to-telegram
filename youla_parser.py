@@ -656,10 +656,19 @@ def get_district_by_address(address: str) -> str:
 
     # Learned exact-address corrections are more specific than street-level
     # defaults, but never override the special house rules or curated exact map.
-    learned_type, learned_key, _learned_street, _learned_house = (
+    learned_type, learned_key, learned_street, learned_house = (
         normalize_district_rule_key(original_address)
     )
     if learned_type == "address":
+        # Compound house numbers (for example "3 к2") may not be parsed by
+        # the legacy street/house extractor above. Re-check the protected
+        # special house rule using the canonical learning key before applying
+        # any learned correction.
+        base_house_match = re.match(r"\d+[а-я]?", learned_house, flags=re.IGNORECASE)
+        base_house = base_house_match.group(0) if base_house_match else learned_house
+        protected_house_district = get_street_house_rule(learned_street, base_house)
+        if protected_house_district:
+            return protected_house_district
         learned_district = _LEARNED_DISTRICT_RULES["address"].get(learned_key)
         if learned_district:
             return learned_district
