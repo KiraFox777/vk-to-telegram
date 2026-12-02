@@ -10,6 +10,9 @@ import io
 import json
 import os
 import re
+import signal
+import threading
+import time
 from typing import Any
 
 import requests
@@ -184,15 +187,43 @@ def run_batch(*, worker_id: str, limit: int = 10) -> list[dict]:
     return results
 
 
+def run_forever(
+    *, worker_id: str, limit: int = 10, poll_interval: float = 2.0,
+    stop_event: threading.Event | None = None,
+) -> None:
+    """Long-running server worker loop; safe to stop with SIGTERM/SIGINT."""
+    stop = stop_event or threading.Event()
+    interval = max(0.5, min(float(poll_interval), 30.0))
+    while not stop.is_set():
+        try:
+            processed = run_batch(worker_id=worker_id, limit=limit)
+            if processed and len(processed) >= max(1, min(int(limit), 100)):
+                continue
+        except Exception as exc:
+            # Never log exception strings: HTTP errors can contain credential URLs.
+            print(f"MEDIA_SYNC_LOOP_ERROR error_type={type(exc).__name__}")
+        stop.wait(interval)
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Process Telegram media sync jobs")
     parser.add_argument("--worker-id", default=os.getenv("MEDIA_SYNC_WORKER_ID", "render-media-sync"))
     parser.add_argument("--limit", type=int, default=10)
+    parser.add_argument("--loop", action="store_true", help="run continuously as a background worker")
+    parser.add_argument("--poll-interval", type=float, default=2.0)
     args = parser.parse_args(argv)
+    if args.loop:
+        stop = threading.Event()
+        signal.signal(signal.SIGTERM, lambda *_: stop.set())
+        signal.signal(signal.SIGINT, lambda *_: stop.set())
+        run_forever(
+            worker_id=args.worker_id, limit=args.limit,
+            poll_interval=args.poll_interval, stop_event=stop,
+        )
+        return 0
     results = run_batch(worker_id=args.worker_id, limit=args.limit)
     print(json.dumps({"processed": len(results), "results": results}, ensure_ascii=False))
     return 0
-
 
 if __name__ == "__main__":
     raise SystemExit(main())
