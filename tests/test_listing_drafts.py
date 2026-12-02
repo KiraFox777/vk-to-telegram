@@ -235,7 +235,7 @@ def test_atomic_telegram_field_selection_does_not_arm_pending_edit():
     assert claimed["duplicate"] is False
     # FakeCursor returns the fixture row unchanged; verify the SQL update removes stale state.
     assert "d.payload - 'pending_edit' - 'pending_edit_mode'" in cursor.query
-    assert "'field')" in cursor.query
+    assert "'field', 'pick', 'district_select')" in cursor.query
 
 
 def test_atomic_telegram_back_clears_pending_edit_mode():
