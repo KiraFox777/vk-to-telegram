@@ -583,3 +583,16 @@
 - Redis UI cache отключён на Frankfurt; PostgreSQL fallback и connection pooling остаются активными. Callback telemetry показывает быстрый ACK и значительно более короткий UI roundtrip, с отдельными медленными выбросами.
 - Обновлены контрольные точки архитектуры, очереди, плана и рисков. Полный итог: [EDITOR_COMPLETION_AND_FRANKFURT_CHECKPOINT_2026-12-02.md](EDITOR_COMPLETION_AND_FRANKFURT_CHECKPOINT_2026-12-02.md).
 - Oregon Render resources не удалялись: требуется отдельная проверка зависимостей.
+
+
+## 2026-12-03 — Stage 3 Phase 0 local Worker API contract
+
+- Draft PR #173 now includes a guarded server-side HTTP API for future local Avito/Cian Worker uploads: register intent, issue checksum-bound short-lived presigned PUT, verify object HEAD and atomically complete, expose safe status, and issue verified short-lived restore GET URL.
+- Added dedicated direct-upload PostgreSQL completion transaction; it does not invent a background queue lease. It marks the upload job succeeded and asset READY only after server-side object verification, and preserves photo sort order when linking to `property_media`.
+- Registration idempotency key is derived server-side from source platform, Worker job ID, photo index and media version. Conflicting metadata is rejected rather than silently reusing an asset.
+- API is protected by existing local Worker authentication and `MEDIA_LOCAL_UPLOAD_API_ENABLED`, default false. It is code-only and not deployed.
+- Added route tests and disposable PostgreSQL integration coverage for direct completion, READY state, property linkage/order and idempotent repeats.
+- Latest fully validated code HEAD recorded in PR #173: `3148eb4bfff191364068a03d9b22c5df2313651b`; Python 683 passed / 1 skipped / 38 subtests, PostgreSQL 16 integration 2 passed, UI/cache success. Documentation updates after this code HEAD do not imply that later code changes were tested.
+- Still deferred: Windows Worker manifest/spool, atomic restore-to-file, local retry/restart handling, VPN-on benchmark and live Cloud.ru test. Migration 009 not applied; no bucket/credentials provisioned; no Render config/deploy or Worker run; no production/Oregon/Frankfurt service changes.
+- Canonical handoff: [ADD_OBJECT_STAGE_3_PRE_LOCAL_AUDIT_2026-12-03.md](ADD_OBJECT_STAGE_3_PRE_LOCAL_AUDIT_2026-12-03.md).
+
