@@ -116,8 +116,6 @@ def _prepare_catalog_vk_delivery_request(
     listing: dict,
     telegram_photo_file_ids: list[str] | None = None,
 ) -> dict:
-    from uuid import UUID
-
     if isinstance(user_id, bool) or not isinstance(user_id, int) or user_id <= 0:
         raise ValueError("user_id must be a positive internal user ID")
     chat_id = str(telegram_chat_id or "").strip()
