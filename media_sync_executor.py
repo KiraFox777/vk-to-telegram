@@ -268,10 +268,11 @@ def process_one_telegram_media_job(
         stored = upload_verified_bytes(
             client, bucket=target_bucket, key=key,
             body=data, content_type=mime_type,
+            reuse_existing=int(job.get("attempts") or 1) > 1,
         )
         logger.info(
-            "MEDIA_SYNC_STAGE stage=cloud_put_head source=telegram duration_ms=%.1f bytes=%s",
-            (time.perf_counter() - cloud_started) * 1000, stored["size_bytes"],
+            "MEDIA_SYNC_STAGE stage=cloud_put_head source=telegram duration_ms=%.1f bytes=%s reused_existing=%s",
+            (time.perf_counter() - cloud_started) * 1000, stored["size_bytes"], stored.get("reused_existing", False),
         )
         # Stop the heartbeat before the final fenced commit. This avoids a
         # renewal racing with the transition to succeeded.
