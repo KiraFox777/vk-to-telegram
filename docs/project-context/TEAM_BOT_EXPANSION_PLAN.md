@@ -1,3 +1,11 @@
+## 2026-12-02 — план быстрого и надёжного «Добавить объект»
+
+Подробный поэтапный план и критерии приёмки: [ADD_OBJECT_FAST_RELIABLE_IMPLEMENTATION_PLAN_2026-12-02.md](ADD_OBJECT_FAST_RELIABLE_IMPLEMENTATION_PLAN_2026-12-02.md).
+
+Принятое направление: короткий PostgreSQL transaction для каталога и outbox, быстрый Telegram ACK, отдельный VK Worker, атомарный claim, идемпотентность, раздельные статусы каталога/VK, безопасный `unknown`, постоянное хранилище фотографий и нагрузочные измерения. Целевые показатели являются проектными ориентирами, не достигнутыми SLA. Сначала read-only аудит и baseline, затем небольшие отдельные PR. Production не менять; Frankfurt staging only; Auto Deploy OFF; DB migrations и реальные VK writes — только после отдельного согласования.
+
+---
+
 ## Актуальная контрольная точка 2026-12-02 — Telegram editor завершён
 
 Пользователь подтвердил завершение и визуальное принятие Telegram-редактора. Активный тестовый контур — Frankfurt Render `vk-to-telegram-test-fra`; deploy `dep-dc85bfuk1f9s73anh55g` LIVE на commit `715f0bf8357a3bff0c3633c1a0560cd047a25d6f`; Auto Deploy OFF. Production service не затрагивался.
