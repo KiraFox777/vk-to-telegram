@@ -196,8 +196,8 @@ def test_media_idempotency_key_is_operation_scoped():
 
 def test_batch_enqueue_telegram_media_is_draft_scoped_and_ordered():
     cursor = Cursor([
-        (UUID(ASSET_ID), "source_pending"),
-        (UUID(JOB_ID), "source_pending"),
+        (UUID(ASSET_ID), "ref-1", "source_pending"),
+        (UUID(JOB_ID), "ref-2", "source_pending"),
     ])
     result = media.enqueue_media_assets(
         [{"file_id": "same-file", "sort_order": 0},
@@ -206,13 +206,12 @@ def test_batch_enqueue_telegram_media_is_draft_scoped_and_ordered():
         connection=Database(cursor),
     )
     assert len(result) == 2
-    assert len(cursor.queries) == 4
-    first_asset_params = cursor.params[0]
-    second_asset_params = cursor.params[2]
-    assert first_asset_params[1] != second_asset_params[1]
-    assert first_asset_params[3] == second_asset_params[3] == "draft-123"
-    assert first_asset_params[6] == 0
-    assert second_asset_params[6] == 1
+    assert len(cursor.queries) == 2
+    asset_params = cursor.params[0]
+    assert asset_params[1] != asset_params[8]
+    assert asset_params[3] == asset_params[10] == "draft-123"
+    assert asset_params[6] == 0
+    assert asset_params[13] == 1
     assert "ingest_source" in cursor.queries[1]
 
 
