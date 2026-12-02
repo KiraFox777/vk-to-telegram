@@ -1180,6 +1180,87 @@ def test_foreigners_button_directly_sets_true_without_choice_menu(monkeypatch):
 
 
 
+def test_foreigners_second_tap_requires_explicit_remove_confirmation(monkeypatch):
+    payload = {
+        "foreigners_allowed": True,
+        "telegram_control": {"chat_id": "123", "message_id": "456"},
+    }
+    updates, edits = [], []
+    monkeypatch.setattr(callbacks, "claim_listing_callback_for_telegram", lambda *a, **k: {
+        "duplicate": False, "payload": payload, "status": "draft",
+        "actor": {"id": 7, "role": "member", "display_name": "Test", "is_active": True},
+    })
+    monkeypatch.setattr(callbacks, "_answer_callback", lambda *a, **k: None)
+    monkeypatch.setattr(callbacks, "update_listing_draft", lambda *a, **k: updates.append(k) or True)
+    monkeypatch.setattr(callbacks, "update_listing_ui_session", lambda *a, **k: None)
+    monkeypatch.setattr(callbacks, "_edit_control_message", lambda *a: edits.append(a))
+
+    callback = _callback(action="field")
+    callback["data"] += "|fa"
+    assert callbacks.handle_listing_callback(
+        callback, {"id": 7, "telegram_user_id": 123}, "bot-token"
+    ) is True
+
+    assert updates == []
+    buttons = [button for row in edits[0][3] for button in row]
+    assert [button["text"] for button in buttons] == [
+        "🗑 Удалить отметку", "Оставить как есть",
+    ]
+    assert buttons[0]["callback_data"].startswith("listing|fr|")
+    assert buttons[1]["callback_data"].startswith("listing|fk|")
+
+
+def test_foreigners_remove_confirmation_sets_null(monkeypatch):
+    payload = {
+        "foreigners_allowed": True,
+        "telegram_control": {"chat_id": "123", "message_id": "456"},
+    }
+    updates, edits = [], []
+    monkeypatch.setattr(callbacks, "claim_listing_callback_for_telegram", lambda *a, **k: {
+        "duplicate": False, "payload": payload, "status": "draft",
+        "actor": {"id": 7, "role": "member", "display_name": "Test", "is_active": True},
+    })
+    monkeypatch.setattr(callbacks, "_answer_callback", lambda *a, **k: None)
+    monkeypatch.setattr(callbacks, "update_listing_draft", lambda *a, **k: updates.append(k) or True)
+    monkeypatch.setattr(callbacks, "update_listing_ui_session", lambda *a, **k: None)
+    monkeypatch.setattr(callbacks, "_edit_control_message", lambda *a: edits.append(a))
+
+    callback = _callback(action="fr")
+    assert callbacks.handle_listing_callback(
+        callback, {"id": 7, "telegram_user_id": 123}, "bot-token"
+    ) is True
+
+    assert updates[0]["changes"] == {"foreigners_allowed": None}
+    assert payload["foreigners_allowed"] is None
+    assert "—" in edits[0][2]
+    assert "удалена" in edits[0][2]
+
+
+def test_foreigners_keep_confirmation_does_not_change_value(monkeypatch):
+    payload = {
+        "foreigners_allowed": True,
+        "telegram_control": {"chat_id": "123", "message_id": "456"},
+    }
+    updates, edits = [], []
+    monkeypatch.setattr(callbacks, "claim_listing_callback_for_telegram", lambda *a, **k: {
+        "duplicate": False, "payload": payload, "status": "draft",
+        "actor": {"id": 7, "role": "member", "display_name": "Test", "is_active": True},
+    })
+    monkeypatch.setattr(callbacks, "_answer_callback", lambda *a, **k: None)
+    monkeypatch.setattr(callbacks, "update_listing_draft", lambda *a, **k: updates.append(k) or True)
+    monkeypatch.setattr(callbacks, "update_listing_ui_session", lambda *a, **k: None)
+    monkeypatch.setattr(callbacks, "_edit_control_message", lambda *a: edits.append(a))
+
+    callback = _callback(action="fk")
+    assert callbacks.handle_listing_callback(
+        callback, {"id": 7, "telegram_user_id": 123}, "bot-token"
+    ) is True
+
+    assert updates == []
+    assert payload["foreigners_allowed"] is True
+    assert "Оставил отметку" in edits[0][2]
+
+
 def test_manual_district_selection_saves_and_attempts_learning(monkeypatch):
     payload = {
         "address": "Пенза, улица Лермонтова, 3 к2",
