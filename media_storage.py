@@ -18,7 +18,7 @@ def _validate_key(bucket: str, key: str) -> None:
     if (
         not bucket or not key or key.startswith("/")
         or any(part in {"", ".", ".."} for part in key.split("/"))
-        or "\\\\" in key or any(ord(char) < 32 for char in key)
+        or "\\" in key or any(ord(char) < 32 for char in key)
     ):
         raise ValueError("bucket and a safe relative object key are required")
 
