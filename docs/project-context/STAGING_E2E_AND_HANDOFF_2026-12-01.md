@@ -388,3 +388,7 @@ Next gate: CI green on the latest branch head, merge only into `feature/postgres
 ## 2026-12-02 — Frankfurt queue endpoint alignment
 
 The active test bot webhook is currently owned by Frankfurt staging (vk-to-telegram-test-fra.onrender.com). The local staging Worker must poll that same service to consume jobs created by the webhook. The old Oregon URL remains a separate legacy staging target and must only be used when the bot webhook/queue is intentionally owned by Oregon. The ignored local .env.staging was not read or modified; before restarting the Worker for Frankfurt E2E, verify/update only its RENDER_SERVICE_URL to the Frankfurt endpoint. Never print other environment values. This endpoint alignment change does not itself prove the local Worker is connected or that Avito E2E passed.
+
+## 2026-12-02 — Frankfurt queue endpoint alignment
+
+The active test bot webhook is currently owned by Frankfurt staging (vk-to-telegram-test-fra.onrender.com). The local staging Worker must poll that same service to consume jobs created by the webhook. The old Oregon URL remains a separate legacy staging target and must only be used when the bot webhook/queue is intentionally owned by Oregon. The ignored local .env.staging was not read or modified; before restarting the Worker for Frankfurt E2E, verify/update only its RENDER_SERVICE_URL to the Frankfurt endpoint. Never print other environment values. This endpoint alignment change does not itself prove the local Worker is connected or that Avito E2E passed.
