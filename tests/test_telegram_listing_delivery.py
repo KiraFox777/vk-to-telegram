@@ -20,13 +20,14 @@ def test_listing_card_shows_foreigners_flag_before_price():
     allowed = api._format_listing({
         "title": "Квартира", "foreigners_allowed": True, "price": "30000",
     })
-    denied = api._format_listing({
-        "title": "Квартира", "foreigners_allowed": False, "price": "30000",
+    unspecified = api._format_listing({
+        "title": "Квартира", "foreigners_allowed": None, "price": "30000",
     })
     assert allowed.splitlines()[:3] == [
         "Квартира", "🇦🇪 Можно иностранцев", "💰 Цена: 30000 ₽",
     ]
-    assert denied.splitlines()[1] == "🇦🇪 Иностранцам нельзя"
+    assert unspecified.splitlines()[1] == "💰 Цена: 30000 ₽"
+    assert "Иностранцам нельзя" not in unspecified
 
 
 def test_deliver_sends_album_then_one_control_message_and_persists_refs(monkeypatch):
