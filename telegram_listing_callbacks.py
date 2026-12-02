@@ -167,6 +167,9 @@ def listing_callback_feedback(callback_data: str) -> str:
         "edit_replace": "✏️ Режим замены…",
         "edit_append": "➕ Режим добавления…",
         "edit_prepend": "⬆️ Режим добавления в начало…",
+        "er": "✏️ Режим замены…",
+        "ea": "➕ Режим добавления…",
+        "ep": "⬆️ Режим добавления в начало…",
         "photos_add": "📷 Жду фотографию…",
         "photos_remove": "🗑 Подготовка удаления…",
         "photo_remove": "🗑 Удаляю фотографию…",
@@ -966,6 +969,9 @@ def handle_listing_callback(
     field = parts[3] if len(parts) == 4 else None
     if action == "photos_clear_confirm":
         action = "photos_clear_q"
+    # Telegram limits callback_data to 64 UTF-8 bytes. Short aliases are used
+    # by the mode-selection keyboard; keep the long forms accepted for old cards.
+    action = {"er": "edit_replace", "ea": "edit_append", "ep": "edit_prepend"}.get(action, action)
     if action in {"du", "dr"}:
         if not field or len(field) != 12 or not all(char in "0123456789abcdef" for char in field.lower()):
             return None
@@ -1091,9 +1097,11 @@ def handle_listing_callback(
             f"Сейчас:\n{shown_value}\n\nКак изменить значение?"
         )
         keyboard = [
-            [{"text": "✏️ Заменить целиком", "callback_data": f"listing|edit_replace|{draft_id}|{field}"}],
-            [{"text": "➕ Добавить в конец", "callback_data": f"listing|edit_append|{draft_id}|{field}"}],
-            [{"text": "⬆️ Добавить в начало", "callback_data": f"listing|edit_prepend|{draft_id}|{field}"}],
+            # Compact action codes keep callback_data below Telegram's 64-byte limit
+            # even for the longest field name ("description") and a UUID draft ID.
+            [{"text": "✏️ Заменить целиком", "callback_data": f"listing|er|{draft_id}|{field}"}],
+            [{"text": "➕ Добавить в конец", "callback_data": f"listing|ea|{draft_id}|{field}"}],
+            [{"text": "⬆️ Добавить в начало", "callback_data": f"listing|ep|{draft_id}|{field}"}],
             [{"text": "⬅️ Назад", "callback_data": f"listing|edit|{draft_id}"}],
         ]
         _edit_control_message(token, control, prompt, keyboard)
