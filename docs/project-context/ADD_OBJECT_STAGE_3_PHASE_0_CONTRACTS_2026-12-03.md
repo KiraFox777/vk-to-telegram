@@ -58,14 +58,13 @@ Youla and Telegram remain server-side and must continue to work when the Windows
 
 ## Validation
 
-- Exact current PR head `2a355927181ca2e313e9af8138803a50aee6ff14` passed both GitHub Actions workflows: Python tests + application/database compile ([run 46985773262](https://github.com/KiraFox777/vk-to-telegram/actions/runs/46985773262): **641 passed, 38 subtests passed**) and listing UI/cache tests ([run 46985773195](https://github.com/KiraFox777/vk-to-telegram/actions/runs/46985773195): success). The tested code head immediately before the documentation-only commit was `3929fa7f0e19572e304043c35ad4288e25b3e2ce`.
+- Exact current PR head `c0b08973abaed27ca4a5da36467516543bab731f` passed all three GitHub Actions workflows: Python tests + application/database compile ([run 46987342302](https://github.com/KiraFox777/vk-to-telegram/actions/runs/46987342302): **644 passed, 1 skipped, 38 subtests passed**), listing UI/cache ([run 46987342276](https://github.com/KiraFox777/vk-to-telegram/actions/runs/46987342276): success), and disposable PostgreSQL integration ([run 46987342936](https://github.com/KiraFox777/vk-to-telegram/actions/runs/46987342936): **2 passed**). The PostgreSQL workflow installs `requirements-media-sync.txt`, smoke-imports the worker runtime, and applies all migrations 001–009 to a clean PostgreSQL 16 instance.
 - boto3/botocore tests perform local SigV4 signing and stubbed S3 responses. They do not prove live Cloud.ru compatibility.
-- Read-only static review cross-checked migration 009 against base migrations 001 and 004: referenced `source_listings`/`properties` tables and `property_media(property_id, checksum_sha256)` conflict target exist in the base schema. This is source-level validation only, not a live PostgreSQL migration or integration test.
+- Read-only static review cross-checked migration 009 against base migrations 001 and 004: referenced `source_listings`/`properties` tables and `property_media(property_id, checksum_sha256)` conflict target exist in the base schema. The separate GitHub Actions integration test now applies the full chain to disposable PostgreSQL 16; this is not the user's Aiven staging database.
 - T1/T2 performance baselines are not claimed yet. They require a separate measured staging run; Windows→Cloud.ru tests must use the real operating condition with VPN enabled.
 
 ## Next steps
 
-1. Add focused PostgreSQL integration tests using an isolated disposable test database (no staging credentials); CI currently uses repository contract tests and does not apply migration 009 to a real PostgreSQL instance.
-2. Finalize the Frankfurt-only background-worker topology and operational limits without creating a Render service or enabling auto-deploy.
-3. After the user provisions a non-production Cloud.ru bucket and separately authorizes a live compatibility test, verify provider behavior and collect T1/T2 baselines.
-4. Only then implement the local spool adapter and Worker integration against the stable API contract.
+1. After the user provisions a non-production Cloud.ru bucket and separately authorizes a live compatibility test, verify provider behavior and collect T1/T2 baselines.
+2. After explicit staging-only approval, apply migration 009 to Aiven, create the Frankfurt worker, add its exact Render service ID to the staging allowlist, and perform the runbook acceptance sequence.
+3. Only after the server-side flow is stable, implement the local spool adapter and Windows Worker integration against the tested API contract.
