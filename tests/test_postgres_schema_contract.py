@@ -143,6 +143,7 @@ def test_readonly_staging_audit_covers_property_catalog_and_new_indexes():
     assert {"properties", "source_listings", "property_media", "property_events"} <= set(
         constants["EXPECTED_COLUMNS"]
     )
+    assert "district_learning_rules" in constants["EXPECTED_COLUMNS"]
     assert {
         "uq_listing_drafts_job",
         "idx_listing_drafts_status_updated",
@@ -152,6 +153,7 @@ def test_readonly_staging_audit_covers_property_catalog_and_new_indexes():
         "idx_source_listings_vk_status",
         "idx_property_media_order",
         "idx_property_events_property",
+        "idx_district_learning_rules_district",
     } <= constants["EXPECTED_INDEXES"]
     assert {
         "district_learning_rules_pkey",
