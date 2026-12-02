@@ -908,22 +908,31 @@ def _send_database_draft(tg_token, chat_id, draft_id, draft, *, notify=True):
             notes.get(current_status, "Отправка уже обработана или требует проверки. Повтор заблокирован."),
         )
 
-    attachments = []
-    failed_photos = 0
     photos = draft.get("photos") or []
-
-    for index, photo in enumerate(photos[:10], start=1):
-        try:
-            attachments.append(_upload_message_photo(token, photo, index))
-        except Exception as exc:
-            failed_photos += 1
-            print(
-                f"VK DATABASE PHOTO {index} FAILED: "
-                f"{type(exc).__name__}: {str(exc)[:250]}"
-            )
+    preuploaded = draft.get("_vk_preuploaded_attachments")
+    if isinstance(preuploaded, list):
+        attachments = [str(value) for value in preuploaded if str(value).strip()]
+        photo_stats = draft.get("_vk_photo_stats") or {}
+        failed_photos = int(photo_stats.get("failed") or 0)
+        expected_photos = int(
+            photo_stats.get("expected") or (len(attachments) + failed_photos)
+        )
+    else:
+        attachments = []
+        failed_photos = 0
+        expected_photos = len(photos[:10])
+        for index, photo in enumerate(photos[:10], start=1):
+            try:
+                attachments.append(_upload_message_photo(token, photo, index))
+            except Exception as exc:
+                failed_photos += 1
+                print(
+                    f"VK DATABASE PHOTO {index} FAILED: "
+                    f"{type(exc).__name__}: {str(exc)[:250]}"
+                )
 
     draft["_vk_photo_stats"] = {
-        "expected": len(photos[:10]),
+        "expected": expected_photos,
         "uploaded": len(attachments),
         "failed": failed_photos,
     }
@@ -977,7 +986,7 @@ def _send_database_draft(tg_token, chat_id, draft_id, draft, *, notify=True):
     message = (
         "Объявление сохранено в PostgreSQL и отправлено в базу VK — чат «Домики 3.0».\n"
         f"Текстовых сообщений: {sent_count}.\n"
-        f"Фотографий загружено: {len(attachments)} из {len(photos)}."
+        f"Фотографий загружено: {len(attachments)} из {expected_photos}."
     )
     if failed_photos:
         message += f"\nНе удалось загрузить фотографий: {failed_photos}."
