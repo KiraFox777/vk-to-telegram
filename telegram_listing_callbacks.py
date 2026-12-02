@@ -480,7 +480,7 @@ def _refresh_telegram_media_album(
             _telegram_api(token, "sendMessage"),
             json={
                 "chat_id": chat_id,
-                "text": _editor_text(updated),
+                "text": _editor_text(updated)[:4000],
                 "reply_markup": {"inline_keyboard": _editor_keyboard(draft_id)},
             },
             timeout=30,
@@ -527,6 +527,19 @@ def _refresh_telegram_media_album(
                     or old_control_body.get("ok") is not True
                 ):
                     warning = warning or "Новое меню создано, но старое сообщение управления не удалось убрать."
+                    try:
+                        _telegram_session().post(
+                            _telegram_api(token, "editMessageText"),
+                            json={
+                                "chat_id": chat_id,
+                                "message_id": new_control_message_id,
+                                "text": (_editor_text(updated) + "\\n\\n⚠️ " + warning)[:4000],
+                                "reply_markup": {"inline_keyboard": _editor_keyboard(draft_id)},
+                            },
+                            timeout=20,
+                        )
+                    except requests.RequestException:
+                        pass
             except (requests.RequestException, ValueError, AttributeError):
                 warning = warning or "Новое меню создано, но старое сообщение управления не удалось убрать."
     except Exception as exc:
