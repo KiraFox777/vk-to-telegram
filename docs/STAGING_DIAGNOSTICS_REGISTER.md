@@ -177,3 +177,23 @@ Frankfurt использует staging PostgreSQL Aiven и общий Oregon Red
 - `STAGING_DEPENDENCY_PROBE postgres=ok` (1514 ms) и `redis=ok` (1299 ms).
 - При остановке предыдущего процесса присутствовал `PythonFinalizationError: cannot join thread at interpreter shutdown` из psycopg pool destructor. Зафиксировать как shutdown warning; root cause старого deploy hang не установлен.
 - Осталось: провести пользовательский E2E тест входящего update и проверить `TELEGRAM_UPDATE_RECEIVED` / `LISTING_FIELD_LOOKUP/SAVE/MESSAGE` на Frankfurt.
+
+
+## LATENCY-001 — редактор Frankfurt: задержка устранена по пользовательской проверке (02.12.2026)
+
+- Пользовательский результат: пользователь сообщил «работает отлично сейчас» и подтвердил, что задержка больше не мешает работе. Статус: пользовательская проверка успешна на Frankfurt staging.
+- Не переутверждать причину: нет доказательства, что эффект вызван одной конкретной оптимизацией; не приписывать результат Redis/PostgreSQL без отдельного сравнения.
+- Серверные данные bulk run: 12 LISTING_FIELD_LOOKUP outcome=found; 12 LISTING_FIELD_SAVE outcome=saved; lookup 28–50 ms; save преимущественно 35–36 ms, один 44 ms; ERROR-level logs за запрошенный интервал отсутствовали.
+- UI: повторно открытая карточка/редактор показала ранее сохранённые значения; это визуальная проверка. Отдельный свежий DB-read marker на момент reopen не выделен. Переходы «Назад» из редактора к меню и затем к карточке визуально подтверждены.
+- Ограничения: логи не содержат имён полей, поэтому 12 save не доказывают покрытие всех 11 полей. «Добавить объект» не подключён. Не нажимать VK «Опубликовать» без отдельного подтверждения.
+- Остаток E2E: повторные действия/idempotency, полный photo/album E2E на Frankfurt, очередь/Worker, migration/schema parity, production dependency/env parity, backup/rollback. См. PROJECT_CONTEXT_V1.md, разделы 49–50.
+- Среда: только Frankfurt srv-dc7loojm8hqs738499bg; Oregon srv-dbv15mgm7kps739u5lh0 и production srv-d90ja4btqb8s73ft58a0 не затрагивались. Auto Deploy OFF; в рамках пользовательской проверки deploy/env/webhook/database/Redis не менялись.
+- Следующий шаг: продолжать staging E2E по уже подключённым функциям, затем закрыть production promotion gates. До следующих code PR read-only проверить PR #124 head/base/diff. Не merge/force-push/reset.
+
+### Очередность оставшихся проверок
+1. Повторные Telegram actions и idempotency.
+2. Полный путь фото/альбома на Frankfurt.
+3. Очередь и локальный Worker с изолированным staging Chrome profile.
+4. Migration/schema diff и раздельность production dependencies.
+5. Backup/restore и rollback plan.
+6. Точный список проверенных PR/commit SHA для отдельного production change set; production — только после отдельного явного подтверждения.
