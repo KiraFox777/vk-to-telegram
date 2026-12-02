@@ -333,7 +333,7 @@ def test_atomic_vk_delivery_claim_blocks_a_second_source_for_same_property():
         ),
     }
     assert "property_id = %s AND id <> %s" in cursor.queries[2]
-    assert "UPDATE source_listings" in cursor.queries[2]
+    assert "UPDATE source_listings" in cursor.queries[3]
 
 
 def test_atomic_vk_delivery_claim_returns_none_for_missing_source_listing():
