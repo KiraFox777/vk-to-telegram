@@ -1,7 +1,7 @@
 """PostgreSQL property catalog repository.
 
 A property is distinct from a source listing. The same source URL is idempotent;
-cross-platform object matching is deliberately left for an explicit later flow.
+cross-platform matching returns conservative user-confirmed candidates.
 """
 from __future__ import annotations
 
