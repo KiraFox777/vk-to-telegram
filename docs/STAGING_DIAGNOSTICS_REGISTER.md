@@ -333,3 +333,15 @@ Frankfurt использует staging PostgreSQL Aiven и общий Oregon Red
 - Основные callback-действия показывают краткие контекстные toast-подсказки. Это не полноценная анимация между сообщениями; искусственные задержки и дополнительные сообщения не добавляются.
 - Существующие PostgreSQL, owner authorization, callback dedupe и media/control replacement из PR #150/#151 не менялись.
 - Визуальный E2E PR #152 с пользователем ещё не выполнен. Цель только Frankfurt, Auto Deploy OFF; production/Oregon не затрагивались.
+
+
+## EDITOR-CHOICE-001 — quick-choice menus and precedence-safe district learning (02.12.2026)
+
+- PR #156 open against `feature/postgres-foundation`; not merged or deployed.
+- Utilities, price terms and room/object type open direct choice menus. Numeric price editing remains available as a separate action. Room labels are normalized for the final card; `Дом` and `Комната` are preserved as valid types.
+- District picker currently contains 53 raw labels derived from `address_districts_final.json`, `address_districts_streets.json` and `district_house_rules.py`; 10 options per page across 6 pages. Similar labels are not auto-merged.
+- Learning model: manual address corrections are stored in `district_learning_rules` using normalized keys. Special street+house rules and curated exact-address/street dictionaries remain authoritative. Learned exact-address rules sit below curated exact mappings but above generic street fallbacks; learned street-only rules are final fallback. Conflicting learned rules are never overwritten.
+- Frankfurt Youla refreshes the learned-rule snapshot before parsing. Authenticated `GET /worker/district-rules` supplies the same rules to the local Avito Worker before each job. If DB table/API is unavailable, static parser dictionaries remain active.
+- Migration `005_district_learning_rules.sql` is part of PR #156 but is NOT applied. Shared staging Aiven migration requires explicit user approval through the guarded staging migration workflow.
+- CI on code head `1f21654f4e0d396dd286eff64b99f3ad3e04b6f9`: 512 Python tests + 38 subtests passed; Listing UI/cache workflow and compile step passed.
+- No Render deploy, DB migration, webhook mutation, Worker restart, VK publication, production or Oregon action. Auto Deploy remains OFF.

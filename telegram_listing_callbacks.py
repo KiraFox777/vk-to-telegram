@@ -13,6 +13,8 @@ import requests
 from requests.adapters import HTTPAdapter
 
 from property_catalog import create_or_update_property_from_draft, find_duplicate_candidates
+from district_options import get_district_options
+from district_learning import learn_district_rule
 
 from listing_drafts import (
     EDITABLE_LISTING_FIELDS,
@@ -75,6 +77,22 @@ _FIELD_LABELS = {
     "deposit": "🔑 Залог",
     "utilities": "💡 Коммунальные услуги",
     "phone": "📞 Телефон",
+}
+
+_DISTRICT_OPTIONS = get_district_options()
+_DISTRICT_PAGE_SIZE = 10
+_DISTRICT_PAGE_COUNT = max(1, (len(_DISTRICT_OPTIONS) + _DISTRICT_PAGE_SIZE - 1) // _DISTRICT_PAGE_SIZE)
+
+_FIELD_CHOICE_VALUES = {
+    "u1": ("utilities", "Включены"),
+    "u0": ("utilities", "Не включены"),
+    "p1": ("price_type", "За всё"),
+    "p2": ("price_type", "+КУ"),
+    "rs": ("rooms", "Студия"),
+    "r2": ("rooms", "2х комнатная квартира"),
+    "r3": ("rooms", "3х комнатная квартира"),
+    "rh": ("rooms", "Дом"),
+    "rc": ("rooms", "Комната"),
 }
 
 
@@ -164,6 +182,9 @@ def listing_callback_feedback(callback_data: str) -> str:
         "edit": "✏️ Открываю редактор…",
         "back": "↩️ Возвращаюсь…",
         "field": "📝 Выбираю поле…",
+        "pk": "✅ Сохраняю выбор…",
+        "dp": "🗺 Открываю районы…",
+        "ds": "🗺 Сохраняю район…",
         "edit_replace": "✏️ Режим замены…",
         "edit_append": "➕ Режим добавления…",
         "edit_prepend": "⬆️ Режим добавления в начало…",
@@ -319,14 +340,83 @@ def _editor_keyboard(draft_id: str) -> list:
     return keyboard
 
 
-def _editor_text(payload: dict) -> str:
+def _editor_text(payload: dict, notice: str | None = None) -> str:
     lines = ["✏️ Редактирование объявления. Выберите поле:"]
+    if notice:
+        lines.extend([notice, ""])
     for key, label in _FIELD_LABELS.items():
         value = str(payload.get(key) or (payload.get("prepayment") if key == "deposit" else None) or payload.get("owner_phone" if key == "phone" else key) or "").strip()
+        if key == "price" and payload.get("price_type"):
+            value = f"{value} · {payload['price_type']}".strip(" ·")
         lines.append(f"{label}: {value or '—'}")
     photo_count = int(payload.get("photos_count") or len(payload.get("telegram_photo_file_ids") or []))
     lines.append(f"📷 Фотографии: {photo_count} из 10")
     return "\n".join(lines)
+
+
+def _district_picker_keyboard(draft_id: str, page: int) -> list:
+    start = page * _DISTRICT_PAGE_SIZE
+    end = min(start + _DISTRICT_PAGE_SIZE, len(_DISTRICT_OPTIONS))
+    keyboard = []
+    for index in range(start, end, 2):
+        row = []
+        for option_index in range(index, min(index + 2, end)):
+            row.append({
+                "text": _DISTRICT_OPTIONS[option_index],
+                "callback_data": f"listing|ds|{draft_id}|{option_index}",
+            })
+        keyboard.append(row)
+    navigation = []
+    if page > 0:
+        navigation.append({
+            "text": "⬅️ Предыдущие",
+            "callback_data": f"listing|dp|{draft_id}|{page - 1}",
+        })
+    if page + 1 < _DISTRICT_PAGE_COUNT:
+        navigation.append({
+            "text": "Следующие ➡️",
+            "callback_data": f"listing|dp|{draft_id}|{page + 1}",
+        })
+    if navigation:
+        keyboard.append(navigation)
+    keyboard.append([{"text": "↩️ Назад", "callback_data": f"listing|edit|{draft_id}"}])
+    return keyboard
+
+
+def _field_choice_keyboard(draft_id: str, field: str) -> list:
+    choices = {
+        "utilities": [
+            ("Включены", "u1"),
+            ("Не включены", "u0"),
+        ],
+        "price": [
+            ("За всё", "p1"),
+            ("+ КУ", "p2"),
+            ("✏️ Изменить сумму", "amount"),
+        ],
+        "rooms": [
+            ("Студия", "rs"),
+            ("2х ком кв", "r2"),
+            ("3х ком кв", "r3"),
+            ("Дом", "rh"),
+            ("Комната", "rc"),
+        ],
+    }
+    options = choices[field]
+    keyboard = []
+    for label, token in options:
+        if token == "amount":
+            keyboard.append([{
+                "text": label,
+                "callback_data": f"listing|er|{draft_id}|price",
+            }])
+        else:
+            keyboard.append([{
+                "text": label,
+                "callback_data": f"listing|pk|{draft_id}|{token}",
+            }])
+    keyboard.append([{"text": "↩️ Назад", "callback_data": f"listing|edit|{draft_id}"}])
+    return keyboard
 
 
 def _download_photos(token: str, file_ids: list[str]) -> list[str]:
@@ -969,9 +1059,12 @@ def handle_listing_callback(
     field = parts[3] if len(parts) == 4 else None
     if action == "photos_clear_confirm":
         action = "photos_clear_q"
-    # Telegram limits callback_data to 64 UTF-8 bytes. Short aliases are used
-    # by the mode-selection keyboard; keep the long forms accepted for old cards.
-    action = {"er": "edit_replace", "ea": "edit_append", "ep": "edit_prepend"}.get(action, action)
+    # Telegram limits callback_data to 64 UTF-8 bytes. Short aliases keep
+    # mode, choice and district-page callbacks compact.
+    action = {
+        "er": "edit_replace", "ea": "edit_append", "ep": "edit_prepend",
+        "pk": "pick", "dp": "district_page", "ds": "district_select",
+    }.get(action, action)
     if action in {"du", "dr"}:
         if not field or len(field) != 12 or not all(char in "0123456789abcdef" for char in field.lower()):
             return None
@@ -984,6 +1077,16 @@ def handle_listing_callback(
         return None
     if action in {"edit_replace", "edit_append", "edit_prepend"} and field not in EDITABLE_LISTING_FIELDS:
         return None
+    if action == "pick" and field not in _FIELD_CHOICE_VALUES:
+        return None
+    if action in {"district_page", "district_select"}:
+        if not field or not field.isdigit():
+            return None
+        district_index = int(field)
+        if action == "district_page" and not 0 <= district_index < _DISTRICT_PAGE_COUNT:
+            return None
+        if action == "district_select" and not 0 <= district_index < len(_DISTRICT_OPTIONS):
+            return None
     _callback_timing_local.state = callback_timing
     if callback_timing is not None:
         callback_timing["action"] = action
@@ -1092,19 +1195,113 @@ def handle_listing_callback(
         shown_value = current_value if current_value else "—"
         if len(shown_value) > 1800:
             shown_value = shown_value[:1800] + "…"
+
+        if field == "district":
+            prompt = (
+                f"🗺 Выберите район. Сейчас: {shown_value}\n"
+                f"Всего вариантов: {len(_DISTRICT_OPTIONS)}. "
+                f"Страница 1 из {_DISTRICT_PAGE_COUNT}."
+            )
+            _edit_control_message(
+                token, control, prompt, _district_picker_keyboard(draft_id, 0),
+            )
+            return True
+
+        if field in {"utilities", "price", "rooms"}:
+            prompts = {
+                "utilities": "💡 Коммунальные услуги. Выберите вариант:",
+                "price": "💰 Как указывать условия цены?",
+                "rooms": "🚪 Выберите тип объекта / комнат:",
+            }
+            _edit_control_message(
+                token, control,
+                f"{prompts[field]}\nСейчас: {shown_value}",
+                _field_choice_keyboard(draft_id, field),
+            )
+            return True
+
         prompt = (
             f"📝 Поле: {_FIELD_LABELS[field]}\n\n"
             f"Сейчас:\n{shown_value}\n\nКак изменить значение?"
         )
         keyboard = [
-            # Compact action codes keep callback_data below Telegram's 64-byte limit
-            # even for the longest field name ("description") and a UUID draft ID.
             [{"text": "✏️ Заменить целиком", "callback_data": f"listing|er|{draft_id}|{field}"}],
             [{"text": "➕ Добавить в конец", "callback_data": f"listing|ea|{draft_id}|{field}"}],
             [{"text": "⬆️ Добавить в начало", "callback_data": f"listing|ep|{draft_id}|{field}"}],
             [{"text": "⬅️ Назад", "callback_data": f"listing|edit|{draft_id}"}],
         ]
         _edit_control_message(token, control, prompt, keyboard)
+        return True
+
+    if action == "district_page":
+        page = int(field)
+        prompt = (
+            f"🗺 Выберите район (страница {page + 1} из {_DISTRICT_PAGE_COUNT}). "
+            f"Всего вариантов: {len(_DISTRICT_OPTIONS)}."
+        )
+        _edit_control_message(
+            token, control, prompt, _district_picker_keyboard(draft_id, page),
+        )
+        return True
+
+    if action == "district_select":
+        selected_district = _DISTRICT_OPTIONS[int(field)]
+        previous_district = str(payload.get("district") or "").strip()
+        if not update_listing_draft(
+            draft_id, user_id=actor["id"], changes={"district": selected_district},
+            connection=connection,
+        ):
+            return None
+        payload["district"] = selected_district
+
+        learning_notice = ""
+        if selected_district != previous_district:
+            try:
+                learned = learn_district_rule(
+                    str(payload.get("address") or ""), selected_district,
+                    user_id=actor["id"], connection=connection,
+                )
+                learning_notice = {
+                    "saved": "🧠 Для этого адреса добавлено новое правило района.",
+                    "already_exists": "🧠 Такое правило района уже есть.",
+                    "protected_house_rule": "ℹ️ Специальное правило «улица + дом» сохранено. Изменение применено только к этому объявлению.",
+                    "protected_exact_rule": "ℹ️ Точное правило адреса сохранено. Изменение применено только к этому объявлению.",
+                    "protected_street_rule": "ℹ️ Существующее правило улицы сохранено. Изменение применено только к этому объявлению.",
+                    "existing_rule_conflict": "⚠️ Для этого адреса уже есть другое ручное правило. Оно не перезаписано.",
+                    "invalid_address": "ℹ️ Не удалось выделить улицу и дом. Изменение применено только к этому объявлению.",
+                }.get(learned.get("status"), "⚠️ Район сохранён в объявлении, но правило обучения не добавлено.")
+            except Exception as exc:
+                _logger.warning("DISTRICT_RULE_LEARN_FAILED error_type=%s", type(exc).__name__)
+                learning_notice = "⚠️ Район сохранён в объявлении, но правило обучения не добавлено."
+        else:
+            learning_notice = "Район уже был выбран ранее."
+
+        update_listing_ui_session(draft_id, user_id=actor["id"], payload=payload)
+        _edit_control_message(
+            token, control, _editor_text(payload, notice=f"✅ Район: {selected_district}. {learning_notice}"),
+            _editor_keyboard(draft_id),
+        )
+        return True
+
+    if action == "pick":
+        target_field, selected_value = _FIELD_CHOICE_VALUES[field]
+        if not update_listing_draft(
+            draft_id, user_id=actor["id"], changes={target_field: selected_value},
+            connection=connection,
+        ):
+            return None
+        payload[target_field] = selected_value
+        update_listing_ui_session(draft_id, user_id=actor["id"], payload=payload)
+        label = {
+            "utilities": "Коммунальные услуги",
+            "price_type": "Условия цены",
+            "rooms": "Тип объекта",
+        }[target_field]
+        _edit_control_message(
+            token, control,
+            _editor_text(payload, notice=f"✅ {label}: {selected_value}."),
+            _editor_keyboard(draft_id),
+        )
         return True
 
     if action in {"edit_replace", "edit_append", "edit_prepend"}:

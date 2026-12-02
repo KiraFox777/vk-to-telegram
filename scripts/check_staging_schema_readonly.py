@@ -113,6 +113,12 @@ EXPECTED_COLUMNS = {
         "changes": ("jsonb", "NO"),
         "created_at": ("timestamp with time zone", "NO"),
     },
+    "district_learning_rules": {
+        "id": ("bigint", "NO"), "rule_type": ("text", "NO"),
+        "normalized_key": ("text", "NO"), "district": ("text", "NO"),
+        "created_by": ("bigint", "YES"),
+        "created_at": ("timestamp with time zone", "NO"),
+    },
 }
 
 EXPECTED_CONSTRAINTS = {
@@ -131,6 +137,9 @@ EXPECTED_CONSTRAINTS = {
     "listing_drafts_platform_check",
     "properties_pkey", "source_listings_pkey", "property_media_pkey",
     "property_events_pkey", "properties_created_by_fkey",
+    "district_learning_rules_pkey", "district_learning_rules_created_by_fkey",
+    "district_learning_rules_rule_type_check",
+    "district_learning_rules_rule_type_normalized_key_key",
     "source_listings_property_id_fkey", "property_media_property_id_fkey",
     "property_media_source_listing_id_fkey", "property_events_property_id_fkey",
     "property_events_actor_user_id_fkey",
@@ -152,6 +161,7 @@ EXPECTED_INDEXES = {
     "idx_properties_status_updated", "idx_properties_normalized_address",
     "idx_source_listings_property", "idx_source_listings_vk_status",
     "idx_property_media_order", "idx_property_events_property",
+    "idx_district_learning_rules_district",
 }
 
 # Required semantic fragments from the migration contract. PostgreSQL may add
@@ -179,6 +189,8 @@ EXPECTED_CONSTRAINT_FRAGMENTS = {
     "source_listings_vk_status_check": ("vk_status", "'pending'", "'sending'", "'sent'", "'error'", "'unknown'", "'blocked'"),
     "property_media_size_bytes_check": ("size_bytes", "0"),
     "property_media_status_check": ("status", "'pending'", "'ready'", "'error'"),
+    "district_learning_rules_created_by_fkey": ("created_by", "users", "id", "set null"),
+    "district_learning_rules_rule_type_check": ("rule_type", "'address'", "'street'"),
     "properties_created_by_fkey": ("created_by", "users", "id", "set null"),
     "source_listings_property_id_fkey": ("property_id", "properties", "id", "cascade"),
     "property_media_property_id_fkey": ("property_id", "properties", "id", "cascade"),
@@ -204,6 +216,7 @@ EXPECTED_INDEX_FRAGMENTS = {
     "idx_source_listings_vk_status": ("source_listings", "vk_status", "updated_at", "where", "pending", "error", "unknown", "blocked"),
     "idx_property_media_order": ("property_media", "property_id", "sort_order"),
     "idx_property_events_property": ("property_events", "property_id", "created_at"),
+    "idx_district_learning_rules_district": ("district_learning_rules", "district"),
 }
 
 def normalized_definition(value: str) -> str:

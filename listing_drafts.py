@@ -326,7 +326,8 @@ def claim_listing_callback(
     if not callback or len(callback) > 256:
         raise ValueError("callback_id must be a non-empty string up to 256 characters")
     if normalized_action not in {
-        "publish", "edit", "add", "field", "edit_replace", "edit_append", "edit_prepend", "back", "photos_add",
+        "publish", "edit", "add", "field", "pick", "district_page", "district_select",
+        "edit_replace", "edit_append", "edit_prepend", "back", "photos_add",
         "photos_done", "photos_remove", "photo_remove",
         "photos_clear_q", "photos_clear_confirm", "photos_clear", "photos_clear_cancel",
         "publish_confirm", "add_confirm", "duplicate_update",
@@ -398,7 +399,7 @@ def claim_listing_callback(
                     payload["processed_actions"] = processed_actions
                     if pending_field is not None:
                         payload["pending_edit"] = pending_field
-                    elif normalized_action in {"back", "photos_done"}:
+                    elif normalized_action in {"back", "photos_done", "field", "pick", "district_select"}:
                         payload.pop("pending_edit", None)
                         payload.pop("pending_edit_mode", None)
                     payload_ms = (time.perf_counter() - phase) * 1000
@@ -442,7 +443,8 @@ def claim_listing_callback_for_telegram(
     if not callback or len(callback) > 256:
         raise ValueError("callback_id must be a non-empty string up to 256 characters")
     if normalized_action not in {
-        "publish", "edit", "add", "field", "edit_replace", "edit_append", "edit_prepend", "back", "photos_add",
+        "publish", "edit", "add", "field", "pick", "district_page", "district_select",
+        "edit_replace", "edit_append", "edit_prepend", "back", "photos_add",
         "photos_done", "photos_remove", "photo_remove",
         "photos_clear_q", "photos_clear_confirm", "photos_clear", "photos_clear_cancel",
         "publish_confirm", "add_confirm", "duplicate_update",
@@ -483,7 +485,7 @@ def claim_listing_callback_for_telegram(
                                 CASE
                                     WHEN %s::text IS NOT NULL THEN
                                         jsonb_set(d.payload, '{pending_edit}', to_jsonb(%s::text), true)
-                                    WHEN %s::text IN ('back', 'photos_done', 'field') THEN
+                                    WHEN %s::text IN ('back', 'photos_done', 'field', 'pick', 'district_select') THEN
                                         d.payload - 'pending_edit' - 'pending_edit_mode'
                                     ELSE d.payload
                                 END,

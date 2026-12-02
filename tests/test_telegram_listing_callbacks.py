@@ -976,7 +976,7 @@ def test_listing_callback_feedback_is_consistent(action, expected):
 
 @pytest.mark.parametrize(
     "field",
-    ["title", "description", "price", "address", "district", "rooms", "area", "floor", "deposit", "utilities", "phone"],
+    ["title", "description", "address", "area", "floor", "deposit", "phone"],
 )
 def test_listing_field_mode_keyboard_callback_data_stays_within_telegram_limit(monkeypatch, field):
     payload = {
@@ -1000,3 +1000,147 @@ def test_listing_field_mode_keyboard_callback_data_stays_within_telegram_limit(m
     buttons = [button for row in edits[0][3] for button in row]
     assert all(len(button["callback_data"].encode("utf-8")) <= 64 for button in buttons)
     assert [button["callback_data"].split("|")[1] for button in buttons[:3]] == ["er", "ea", "ep"]
+
+
+@pytest.mark.parametrize(
+    ("field", "expected_labels"),
+    [
+        ("utilities", {"Включены", "Не включены"}),
+        ("price", {"За всё", "+ КУ", "✏️ Изменить сумму"}),
+        ("rooms", {"Студия", "2х ком кв", "3х ком кв", "Дом", "Комната"}),
+    ],
+)
+def test_special_listing_fields_open_quick_choice_menus(monkeypatch, field, expected_labels):
+    payload = {"telegram_control": {"chat_id": "123", "message_id": "456"}}
+    edits = []
+    monkeypatch.setattr(callbacks, "claim_listing_callback_for_telegram", lambda *a, **k: {
+        "duplicate": False, "payload": payload, "status": "draft",
+        "actor": {"id": 7, "role": "member", "display_name": "Test", "is_active": True},
+    })
+    monkeypatch.setattr(callbacks, "_answer_callback", lambda *a, **k: None)
+    monkeypatch.setattr(callbacks, "_edit_control_message", lambda *a: edits.append(a))
+
+    callback = _callback(action="field")
+    callback["data"] += f"|{field}"
+    assert callbacks.handle_listing_callback(
+        callback, {"id": 7, "telegram_user_id": 123}, "bot-token"
+    ) is True
+
+    labels = {
+        button["text"]
+        for row in edits[0][3]
+        for button in row
+    }
+    assert expected_labels <= labels
+    assert all(
+        len(button["callback_data"].encode("utf-8")) <= 64
+        for row in edits[0][3] for button in row
+    )
+
+
+def test_district_picker_is_paginated_and_contains_all_parser_labels(monkeypatch):
+    payload = {
+        "district": "ПГУ",
+        "telegram_control": {"chat_id": "123", "message_id": "456"},
+    }
+    edits = []
+    monkeypatch.setattr(callbacks, "claim_listing_callback_for_telegram", lambda *a, **k: {
+        "duplicate": False, "payload": payload, "status": "draft",
+        "actor": {"id": 7, "role": "member", "display_name": "Test", "is_active": True},
+    })
+    monkeypatch.setattr(callbacks, "_answer_callback", lambda *a, **k: None)
+    monkeypatch.setattr(callbacks, "_edit_control_message", lambda *a: edits.append(a))
+
+    callback = _callback(action="field")
+    callback["data"] += "|district"
+    assert callbacks.handle_listing_callback(
+        callback, {"id": 7, "telegram_user_id": 123}, "bot-token"
+    ) is True
+
+    assert len(callbacks._DISTRICT_OPTIONS) == 53
+    option_buttons = [
+        button for row in edits[0][3] for button in row
+        if button["callback_data"].startswith("listing|ds|")
+    ]
+    assert len(option_buttons) == 10
+    assert "Всего вариантов: 53" in edits[0][2]
+    assert all(len(button["callback_data"].encode("utf-8")) <= 64 for button in option_buttons)
+
+
+def test_district_page_callback_shows_last_three_options(monkeypatch):
+    payload = {"telegram_control": {"chat_id": "123", "message_id": "456"}}
+    edits = []
+    monkeypatch.setattr(callbacks, "claim_listing_callback_for_telegram", lambda *a, **k: {
+        "duplicate": False, "payload": payload, "status": "draft",
+        "actor": {"id": 7, "role": "member", "display_name": "Test", "is_active": True},
+    })
+    monkeypatch.setattr(callbacks, "_answer_callback", lambda *a, **k: None)
+    monkeypatch.setattr(callbacks, "_edit_control_message", lambda *a: edits.append(a))
+
+    callback = _callback(action="dp")
+    callback["data"] += "|5"
+    assert callbacks.handle_listing_callback(
+        callback, {"id": 7, "telegram_user_id": 123}, "bot-token"
+    ) is True
+
+    buttons = [button for row in edits[0][3] for button in row]
+    assert len([b for b in buttons if b["callback_data"].startswith("listing|ds|")]) == 3
+    assert "страница 6 из 6" in edits[0][2]
+
+
+def test_quick_choice_saves_value_and_returns_to_editor(monkeypatch):
+    payload = {"telegram_control": {"chat_id": "123", "message_id": "456"}}
+    updates = []
+    edits = []
+    monkeypatch.setattr(callbacks, "claim_listing_callback_for_telegram", lambda *a, **k: {
+        "duplicate": False, "payload": payload, "status": "draft",
+        "actor": {"id": 7, "role": "member", "display_name": "Test", "is_active": True},
+    })
+    monkeypatch.setattr(callbacks, "_answer_callback", lambda *a, **k: None)
+    monkeypatch.setattr(callbacks, "update_listing_draft", lambda *a, **k: updates.append(k) or True)
+    monkeypatch.setattr(callbacks, "update_listing_ui_session", lambda *a, **k: None)
+    monkeypatch.setattr(callbacks, "_edit_control_message", lambda *a: edits.append(a))
+
+    callback = _callback(action="pk")
+    callback["data"] += "|u1"
+    assert callbacks.handle_listing_callback(
+        callback, {"id": 7, "telegram_user_id": 123}, "bot-token"
+    ) is True
+
+    assert updates[0]["changes"] == {"utilities": "Включены"}
+    assert payload["utilities"] == "Включены"
+    assert "Коммунальные услуги: Включены" in edits[0][2]
+    assert edits[0][3][-1][0]["callback_data"].startswith("listing|back|")
+
+
+def test_manual_district_selection_saves_and_attempts_learning(monkeypatch):
+    payload = {
+        "address": "Пенза, улица Лермонтова, 3 к2",
+        "district": "",
+        "telegram_control": {"chat_id": "123", "message_id": "456"},
+    }
+    updates = []
+    learned = []
+    edits = []
+    monkeypatch.setattr(callbacks, "claim_listing_callback_for_telegram", lambda *a, **k: {
+        "duplicate": False, "payload": payload, "status": "draft",
+        "actor": {"id": 7, "role": "member", "display_name": "Test", "is_active": True},
+    })
+    monkeypatch.setattr(callbacks, "_answer_callback", lambda *a, **k: None)
+    monkeypatch.setattr(callbacks, "update_listing_draft", lambda *a, **k: updates.append(k) or True)
+    monkeypatch.setattr(callbacks, "learn_district_rule", lambda *a, **k: learned.append((a, k)) or {"status": "saved"})
+    monkeypatch.setattr(callbacks, "update_listing_ui_session", lambda *a, **k: None)
+    monkeypatch.setattr(callbacks, "_edit_control_message", lambda *a: edits.append(a))
+
+    callback = _callback(action="ds")
+    callback["data"] += "|0"
+    assert callbacks.handle_listing_callback(
+        callback, {"id": 7, "telegram_user_id": 123}, "bot-token"
+    ) is True
+
+    selected = callbacks._DISTRICT_OPTIONS[0]
+    assert updates[0]["changes"] == {"district": selected}
+    assert learned[0][0][0] == payload["address"]
+    assert learned[0][0][1] == selected
+    assert payload["district"] == selected
+    assert "добавлено новое правило района" in edits[0][2]

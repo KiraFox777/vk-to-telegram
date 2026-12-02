@@ -105,6 +105,7 @@ def test_migration_versions_are_unique_and_catalog_migrations_are_ordered():
         "002_incoming_event_claim_tokens.sql",
         "003_listing_draft_job_index.sql",
         "004_property_catalog.sql",
+        "005_district_learning_rules.sql",
     ]
 
 
@@ -142,6 +143,7 @@ def test_readonly_staging_audit_covers_property_catalog_and_new_indexes():
     assert {"properties", "source_listings", "property_media", "property_events"} <= set(
         constants["EXPECTED_COLUMNS"]
     )
+    assert "district_learning_rules" in constants["EXPECTED_COLUMNS"]
     assert {
         "uq_listing_drafts_job",
         "idx_listing_drafts_status_updated",
@@ -151,11 +153,26 @@ def test_readonly_staging_audit_covers_property_catalog_and_new_indexes():
         "idx_source_listings_vk_status",
         "idx_property_media_order",
         "idx_property_events_property",
+        "idx_district_learning_rules_district",
     } <= constants["EXPECTED_INDEXES"]
     assert {
-        "properties_pkey",
+        "district_learning_rules_pkey",
+        "district_learning_rules_created_by_fkey",
         "source_listings_pkey",
         "property_media_pkey",
         "property_events_pkey",
         "source_listings_platform_normalized_url_key",
     } <= constants["EXPECTED_CONSTRAINTS"]
+
+
+def test_district_learning_migration_keeps_curated_rules_separate():
+    migration = (
+        ROOT / "migrations" / "005_district_learning_rules.sql"
+    ).read_text(encoding="utf-8").lower()
+    assert "create table if not exists district_learning_rules" in migration
+    assert "rule_type text not null" in migration
+    assert "normalized_key text not null" in migration
+    assert "district text not null" in migration
+    assert "unique (rule_type, normalized_key)" in migration
+    assert "references users(id) on delete set null" in migration
+    assert "source_address" not in migration

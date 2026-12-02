@@ -12,7 +12,8 @@ import re
 import html
 from urllib.parse import urljoin, urlparse
 
-from youla_parser import parse_youla, format_youla_text
+from youla_parser import parse_youla, format_youla_text, set_learned_district_rules
+from district_learning import get_learned_district_rules
 from address_utils import normalize_street_name
 from vk_workflow import send_prepare_message, is_vk_callback, handle_vk_callback, handle_vk_message
 from vk_database import send_database_prepare_message, is_vkdb_callback, handle_vkdb_callback, handle_vkdb_message
@@ -680,6 +681,7 @@ def find_all_strings(obj):
 
 def _prepare_youla_listing(url):
     """Shared Render-side Youla parser and normalization for Telegram and VK."""
+    set_learned_district_rules(get_learned_district_rules())
     youla_data = parse_youla(url)
     youla_data = normalize_street_data(youla_data)
     owner_phone = find_phone_number(youla_data.get("state", {}))
@@ -2017,6 +2019,12 @@ def health():
 def worker_authorized():
     supplied = request.headers.get("X-Local-Secret", "")
     return bool(WORKER_SECRET) and supplied == WORKER_SECRET
+
+@app.get("/worker/district-rules")
+def worker_district_rules():
+    if not worker_authorized():
+        return jsonify({"status": "error", "message": "Unauthorized"}), 401
+    return jsonify({"status": "ok", "rules": get_learned_district_rules()})
 
 @app.post("/worker/claim")
 def worker_claim():
