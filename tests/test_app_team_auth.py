@@ -163,3 +163,95 @@ def test_youla_acceptance_ack_does_not_retry_uncertain_telegram_send(monkeypatch
 
     assert state is None
     assert len(calls) == 1
+
+
+def test_frankfurt_staging_webhook_setup_sets_and_verifies_only_staging_bot(monkeypatch, capsys):
+    from types import SimpleNamespace
+
+    monkeypatch.setenv("STAGING_TELEGRAM_WEBHOOK_SET_ON_START", "true")
+    monkeypatch.setenv("RENDER_SERVICE_ID", "srv-dc7loojm8hqs738499bg")
+    monkeypatch.setenv("TEAM_BOT_QUEUE_ENABLED", "true")
+    monkeypatch.setenv("TEAM_BOT_AUTH_ENABLED", "true")
+    monkeypatch.setenv("TELEGRAM_WEBHOOK_SECRET", "staging_secret_123")
+    monkeypatch.setattr(app_module, "TG_BOT_TOKEN", "staging-bot-token")
+
+    get_calls = []
+    post_calls = []
+
+    def fake_get(url, **kwargs):
+        get_calls.append(url)
+        if url.endswith("/getMe"):
+            return SimpleNamespace(
+                ok=True,
+                status_code=200,
+                json=lambda: {"ok": True, "result": {"username": "KiraF_StagingBot"}},
+            )
+        return SimpleNamespace(
+            ok=True,
+            status_code=200,
+            json=lambda: {
+                "ok": True,
+                "result": {"url": "https://vk-to-telegram-test-fra.onrender.com/telegram"},
+            },
+        )
+
+    def fake_post(url, **kwargs):
+        post_calls.append((url, kwargs))
+        return SimpleNamespace(ok=True, status_code=200, json=lambda: {"ok": True, "result": True})
+
+    monkeypatch.setattr(app_module.requests, "get", fake_get)
+    monkeypatch.setattr(app_module.requests, "post", fake_post)
+
+    assert app_module._configure_frankfurt_staging_telegram_webhook() is True
+    assert get_calls[0].endswith("/getMe")
+    assert get_calls[1].endswith("/getWebhookInfo")
+    assert len(post_calls) == 1
+    assert post_calls[0][0].endswith("/setWebhook")
+    assert post_calls[0][1]["data"] == {
+        "url": "https://vk-to-telegram-test-fra.onrender.com/telegram",
+        "secret_token": "staging_secret_123",
+        "drop_pending_updates": "false",
+    }
+    output = capsys.readouterr().out
+    assert "STAGING_TELEGRAM_WEBHOOK_SETUP success" in output
+    assert "staging_secret_123" not in output
+    assert "staging-bot-token" not in output
+
+
+def test_frankfurt_staging_webhook_setup_refuses_other_render_service(monkeypatch):
+    monkeypatch.setenv("STAGING_TELEGRAM_WEBHOOK_SET_ON_START", "true")
+    monkeypatch.setenv("RENDER_SERVICE_ID", "srv-dbv15mgm7kps739u5lh0")
+    monkeypatch.setattr(
+        app_module.requests, "get",
+        lambda *args, **kwargs: pytest.fail("must not call Telegram API outside Frankfurt"),
+    )
+    monkeypatch.setattr(
+        app_module.requests, "post",
+        lambda *args, **kwargs: pytest.fail("must not change webhook outside Frankfurt"),
+    )
+
+    assert app_module._configure_frankfurt_staging_telegram_webhook() is False
+
+
+def test_frankfurt_staging_webhook_setup_refuses_wrong_bot_identity(monkeypatch):
+    from types import SimpleNamespace
+
+    monkeypatch.setenv("STAGING_TELEGRAM_WEBHOOK_SET_ON_START", "true")
+    monkeypatch.setenv("RENDER_SERVICE_ID", "srv-dc7loojm8hqs738499bg")
+    monkeypatch.setenv("TEAM_BOT_QUEUE_ENABLED", "true")
+    monkeypatch.setenv("TEAM_BOT_AUTH_ENABLED", "true")
+    monkeypatch.setenv("TELEGRAM_WEBHOOK_SECRET", "staging_secret_123")
+    monkeypatch.setattr(app_module, "TG_BOT_TOKEN", "unexpected-bot-token")
+    monkeypatch.setattr(
+        app_module.requests, "get",
+        lambda *args, **kwargs: SimpleNamespace(
+            ok=True, status_code=200,
+            json=lambda: {"ok": True, "result": {"username": "ProductionBot"}},
+        ),
+    )
+    monkeypatch.setattr(
+        app_module.requests, "post",
+        lambda *args, **kwargs: pytest.fail("must not set webhook for an unexpected bot"),
+    )
+
+    assert app_module._configure_frankfurt_staging_telegram_webhook() is False
