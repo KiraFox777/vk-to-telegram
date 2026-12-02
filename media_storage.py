@@ -147,6 +147,19 @@ def cloudru_bucket_name(environ=None) -> str:
     return bucket
 
 
+def _head_is_missing_object(exc: Exception) -> bool:
+    """Return true only for a missing key, never for a missing bucket or bad auth."""
+    try:
+        from botocore.exceptions import ClientError
+    except ImportError:
+        return False
+    if not isinstance(exc, ClientError):
+        return False
+    response = exc.response or {}
+    code = str((response.get("Error") or {}).get("Code") or "")
+    return code in {"NoSuchKey", "NotFound", "404"}
+
+
 def upload_verified_bytes(
     s3_client: Any,
     *,
@@ -155,8 +168,9 @@ def upload_verified_bytes(
     body: bytes,
     content_type: str,
     expected_sha256: str | None = None,
+    reuse_existing: bool = False,
 ) -> dict:
-    """Upload bytes to a deterministic private key and verify with HEAD before success."""
+    """Upload and verify bytes; on retries, reuse a matching object from an earlier PUT."""
     import hashlib
 
     if not isinstance(body, (bytes, bytearray, memoryview)) or not body:
@@ -166,9 +180,30 @@ def upload_verified_bytes(
     if expected_sha256 is not None and expected_sha256 != digest:
         raise ValueError("body checksum does not match expected_sha256")
     _validate_object_args(bucket, key, content_type, digest)
-    # Cloud.ru documents the S3 X-Amz-Checksum-Sha256 header for PutObject.
-    # The gateway validates the payload bytes against this digest during PUT;
-    # user metadata alone would only echo our claim and would not prove integrity.
+
+    # A worker may crash after Cloud.ru accepted PUT but before PostgreSQL READY.
+    # On retry only, avoid spending another PUT if the deterministic object already
+    # has the expected size and digest metadata. A missing key falls through to PUT;
+    # auth, missing-bucket, and other errors are propagated, not mistaken for absence.
+    if reuse_existing:
+        try:
+            if verify_head_object(
+                s3_client, bucket=bucket, key=key,
+                expected_size=len(raw), expected_sha256=digest,
+            ):
+                return {
+                    "storage_provider": "cloudru",
+                    "storage_key": key,
+                    "size_bytes": len(raw),
+                    "checksum_sha256": digest,
+                    "verified": True,
+                    "reused_existing": True,
+                }
+        except Exception as exc:
+            if not _head_is_missing_object(exc):
+                raise
+
+    # Cloud.ru validates payload bytes against this checksum during PUT.
     s3_client.put_object(
         Bucket=bucket,
         Key=key,
@@ -188,6 +223,7 @@ def upload_verified_bytes(
         "size_bytes": len(raw),
         "checksum_sha256": digest,
         "verified": True,
+        "reused_existing": False,
     }
 
 
