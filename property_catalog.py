@@ -698,6 +698,15 @@ def enqueue_catalog_vk_delivery(
     encoded_payload = json.dumps(payload, ensure_ascii=False)
     if len(encoded_payload.encode("utf-8")) > 128_000:
         raise ValueError("catalog VK delivery payload is too large")
+    initial_progress = {
+        "photo_count": len(photo_ids),
+        "next_photo_index": 0,
+        "vk_attachments": [],
+        "photo_stats": {
+            "expected": len(photo_ids), "uploaded": 0, "failed": 0,
+        },
+    }
+    encoded_progress = json.dumps(initial_progress, ensure_ascii=False)
     delivery_id = uuid4()
 
     def operation(db):
@@ -716,14 +725,7 @@ def enqueue_catalog_vk_delivery(
                     (
                         delivery_id, normalized_listing_id, normalized_property_id,
                         user_id, chat_id, normalized_draft_id, encoded_payload,
-                        json.dumps({
-                            "photo_count": len(photo_ids),
-                            "next_photo_index": 0,
-                            "vk_attachments": [],
-                            "photo_stats": {
-                                "expected": len(photo_ids), "uploaded": 0, "failed": 0,
-                            },
-                        }),
+                        encoded_progress,
                     ),
                 )
                 inserted = cursor.fetchone()
@@ -739,14 +741,14 @@ def enqueue_catalog_vk_delivery(
                     SET property_id = %s, user_id = %s, telegram_chat_id = %s,
                         draft_id = %s, payload = %s::jsonb, status = 'pending',
                         attempts = 0, lease_owner = NULL, lease_until = NULL,
-                        result = '{}'::jsonb, error = NULL,
+                        result = %s::jsonb, error = NULL,
                         completed_at = NULL, updated_at = NOW()
                     WHERE source_listing_id = %s AND status = 'error'
                     RETURNING id, status, attempts
                     """,
                     (
                         normalized_property_id, user_id, chat_id,
-                        normalized_draft_id, encoded_payload, normalized_listing_id,
+                        normalized_draft_id, encoded_payload, encoded_progress, normalized_listing_id,
                     ),
                 )
                 retried = cursor.fetchone()
