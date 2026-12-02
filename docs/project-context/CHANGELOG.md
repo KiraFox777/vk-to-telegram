@@ -1,3 +1,13 @@
+## 2026-12-02 — завершён read-only аудит «Добавить объект»
+
+- Добавлен [ADD_OBJECT_STAGE_0_AUDIT_2026-12-02.md](ADD_OBJECT_STAGE_0_AUDIT_2026-12-02.md) с анализом кода, production reference, Frankfurt runtime и latency baseline.
+- Подтверждено: property/source/event уже сохраняются транзакционно; source URL защищён idempotency; VK delivery остаётся синхронной и без атомарного PostgreSQL claim/outbox.
+- Зафиксированы exception-handler defect, ограничения duplicate matching, отсутствие постоянного media ingestion в Add Object flow и необходимость partial status.
+- Baseline 460 editor callback samples: median 175 ms, p95 550 ms, p99 1,796 ms; это не add-only metric.
+- Этап 0 выполнен read-only: код, БД, Render и VK не менялись.
+
+---
+
 ## 2026-12-02 — зафиксирован план быстрого и надёжного «Добавить объект»
 
 - Добавлен [ADD_OBJECT_FAST_RELIABLE_IMPLEMENTATION_PLAN_2026-12-02.md](ADD_OBJECT_FAST_RELIABLE_IMPLEMENTATION_PLAN_2026-12-02.md): этапы read-only аудита, атомарного сохранения, поиска дублей, PostgreSQL VK Outbox, фонового Worker, Object Storage, измерений производительности и Telegram UX.
