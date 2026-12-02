@@ -708,6 +708,7 @@ def team_worker_media_register():
             mime_type=mime_type,
             size_bytes=size_bytes,
             checksum_sha256=checksum,
+            sort_order=sort_order,
         )
     except MediaRepositoryError:
         return jsonify({"status": "error", "message": "Media intent conflicts with an existing asset"}), 409
