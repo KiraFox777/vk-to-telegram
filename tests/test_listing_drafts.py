@@ -233,9 +233,9 @@ def test_atomic_telegram_field_selection_does_not_arm_pending_edit():
         connection=FakeDatabase(cursor),
     )
     assert claimed["duplicate"] is False
-    assert claimed["payload"]["pending_edit"] == "older_pending_value"
-    assert "pending_edit_mode" in claimed["payload"]
-    assert "field callbacks require a supported pending_field" not in cursor.query
+    assert "pending_edit" not in claimed["payload"]
+    assert "pending_edit_mode" not in claimed["payload"]
+    assert "'field')" in cursor.query
 
 
 def test_atomic_telegram_back_clears_pending_edit_mode():
