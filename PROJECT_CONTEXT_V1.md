@@ -1538,3 +1538,38 @@ git push origin main
 ### Документационная запись
 - Эта запись фиксирует пользовательское подтверждение устранения задержки и разграничивает подтверждённые, визуальные и ещё не пройденные проверки.
 - Этот docs-only PR не меняет код, Render, env vars, webhook, БД, Redis, Worker или VK.
+
+
+## 51. FRANKFURT REDIS — ПРЕДВАРИТЕЛЬНАЯ ДИАГНОСТИКА CROSS-REGION TIMEOUTS (02.12.2026)
+
+### Подтверждённая конфигурация
+- Frankfurt app: Render service `srv-dc7loojm8hqs738499bg`, region Frankfurt, plan Free, один instance; Auto Deploy OFF.
+- Redis cache: Render Key Value `kiraf-staging-session-cache`, ID `red-dc7lfmijnfac73d7pebg`, region Oregon, plan Free, status available, Redis 8.1.10.
+- Следовательно, Redis-запросы Frankfurt app идут к Oregon Key Value через межрегиональную сеть. Это подтверждённое архитектурное обстоятельство, но само по себе ещё не доказывает причину каждого timeout.
+- В `listing_ui_state.py` Redis client задаёт `socket_connect_timeout=0.35` и `socket_timeout=0.35` секунды; `max_connections=32`.
+- `refresh_listing_ui_session` выполняет последовательные Redis GET и SET; `warm_listing_ui_session` выполняет SET; navigation claim использует один Lua EVAL round trip. PostgreSQL остаётся source of truth, Redis — ускоряющий слой с fallback.
+
+### Runtime evidence — 02.12.2026
+- В Frankfurt logs 01:50:52–01:51:53 UTC были успешные `LISTING_CALLBACK_REDIS_CLAIM` с duration около 155–157 ms; один замер — 310 ms.
+- В 01:53:58 UTC: `LISTING_UI_SESSION_WARM_FAILED error_type=TimeoutError`.
+- В 01:54:04, 01:54:08, 01:54:21, 01:54:25, 01:54:30, 01:56:47 и 01:56:50 UTC: `LISTING_UI_REDIS_REFRESH_FAILED error_type=TimeoutError`.
+- Render Key Value metrics за 00:00–02:05 UTC показали низкое потребление CPU (примерно 0.0013–0.0023 CPU units), память порядка 3.6–9.5 MB и 1–2 активных подключения в sampled points. Данных о насыщении Redis по этим метрикам нет.
+- Redis resource logs за этот интервал не вернули событий. Это не доказывает отсутствие сетевых проблем.
+- После 02:00 UTC в указанном проверенном интервале Frankfurt app logs новых событий не было.
+
+### Вывод и ограничения
+- Подтверждены cross-region topology и короткие 350 ms socket/connect timeouts; успешный Redis claim обычно занимал около 156 ms, иногда до 310 ms. Такая комбинация делает сетевую задержку/вариативность правдоподобным фактором, но точная причина TimeoutError пока НЕ доказана.
+- По доступным метрикам не видно перегрузки CPU/памяти/подключений Redis.
+- Unit tests в `tests/test_listing_ui_state.py` используют FakeRedis; они проверяют штатную логику, но не моделируют реальные сетевые задержки, timeout и деградацию соединения.
+- Никаких Redis ключей, данных, environment values или secrets не читали и не меняли.
+
+### Следующий безопасный шаг
+1. Сохранить PostgreSQL source-of-truth и текущий fallback.
+2. Не увеличивать timeout и не отключать Redis вслепую: сначала определить желаемую архитектуру и измерить реальную latency/connect failures.
+3. Сравнить два варианта: Frankfurt-local Key Value для Frankfurt app (потребует отдельного ресурса и безопасной настройки подключения) либо отказаться от cross-region Redis fast path на Frankfurt и использовать DB fallback. Создание ресурса и изменение Render env/deploy — отдельное согласование.
+4. После выбора провести controlled staging test: одинаковые операции, latency p50/p95, timeout count, callback response time, PostgreSQL fallback; production и Oregon не трогать.
+
+### Runtime / side effects
+- Проверка была read-only: Render service metadata, Key Value metadata/metrics/logs и GitHub source/tests.
+- Не читали env var values, Redis keys, credentials или connection strings.
+- Не меняли Frankfurt/Oregon/production configuration, не запускали deploy, не меняли webhook, Worker, PostgreSQL, VK или Telegram.
