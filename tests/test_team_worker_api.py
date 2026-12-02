@@ -836,3 +836,39 @@ def test_catalog_vk_expired_sending_lease_updates_draft_and_notifies_owner(clien
     assert updates[0][1]["changes"]["vk_status"] == "unknown"
     assert "результат отправки неизвестен" in notices[0][0][2]
 
+
+
+def test_catalog_vk_scheduler_is_single_flight_and_does_not_run_inline(monkeypatch):
+    import threading
+
+    created = []
+    calls = []
+
+    class DeferredThread:
+        def __init__(self, *, target, args, name, daemon):
+            self.target = target
+            self.args = args
+            self.name = name
+            self.daemon = daemon
+            created.append(self)
+
+        def start(self):
+            return None
+
+    monkeypatch.setattr(api.threading, "Thread", DeferredThread)
+    monkeypatch.setattr(
+        api, "_process_catalog_vk_delivery_one_step",
+        lambda worker: calls.append(worker) or True,
+    )
+
+    assert api.schedule_catalog_vk_delivery("worker-test") is True
+    assert api.schedule_catalog_vk_delivery("worker-test") is False
+    assert calls == []
+    assert len(created) == 1
+    assert created[0].daemon is True
+
+    created[0].target(*created[0].args)
+
+    assert calls == ["worker-test"]
+    assert api._catalog_vk_executor_lock.locked() is False
+
