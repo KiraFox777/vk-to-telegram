@@ -201,6 +201,30 @@ def test_process_one_telegram_job_uploads_verifies_and_marks_ready(monkeypatch):
     assert completed[0][1]["size_bytes"] == len(_image_bytes())
 
 
+def test_process_one_dead_letters_invalid_image_without_repeated_retries(monkeypatch):
+    job = {
+        "id": "job-id",
+        "media_asset_id": "asset-id",
+        "source_reference": {"kind": "telegram_file_id", "file_id": "file-id"},
+    }
+    monkeypatch.setattr(executor, "claim_next_media_sync_job", lambda **kwargs: dict(job))
+    retry_calls = []
+    monkeypatch.setattr(
+        executor,
+        "retry_media_sync_job",
+        lambda *args, **kwargs: retry_calls.append(kwargs) or "dead_letter",
+    )
+    result = executor.process_one_telegram_media_job(
+        worker_id="server-1",
+        session=FakeSession(data=b"not-an-image"),
+        s3_client=object(),
+        bucket="private-bucket",
+        token="test-token",
+    )
+    assert result["status"] == "dead_letter"
+    assert retry_calls[0]["max_attempts"] == 1
+
+
 def test_process_one_suppresses_token_bearing_request_errors(monkeypatch):
     job = {
         "id": "job-id",
