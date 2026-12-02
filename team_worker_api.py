@@ -810,6 +810,15 @@ def catalog_vk_process_next():
         finish("blocked", error="VK writes are disabled by runtime policy")
         return jsonify({"status": "ok", "processed": True, "job_status": "blocked"})
 
+    try:
+        _require_production_vk_delivery()
+    except _DeliveryBlocked as exc:
+        set_source_listing_vk_status(
+            source_listing_id, status="blocked", error=str(exc),
+        )
+        finish("blocked", error=str(exc))
+        return jsonify({"status": "ok", "processed": True, "job_status": "blocked"})
+
     from vk_database import _token as get_vk_token
     vk_token = get_vk_token()
     if not vk_token:
