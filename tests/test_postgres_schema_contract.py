@@ -158,7 +158,8 @@ def test_readonly_staging_audit_covers_property_catalog_and_new_indexes():
         "idx_property_media_order",
         "idx_property_events_property",
         "idx_district_learning_rules_district",
-        "idx_catalog_vk_outbox_claim", "idx_catalog_vk_outbox_expired_lease",
+        "idx_catalog_vk_outbox_claim", "idx_catalog_vk_outbox_retry",
+        "idx_catalog_vk_outbox_expired_lease",
         "catalog_vk_outbox_source_listing_id_key",
     } <= constants["EXPECTED_INDEXES"]
     assert {
@@ -209,4 +210,5 @@ def test_catalog_vk_outbox_migration_has_durable_lease_and_recovery_states():
     assert "'unknown'" in migration
     assert "references source_listings(id) on delete cascade" in migration
     assert "idx_catalog_vk_outbox_claim" in migration
+    assert "idx_catalog_vk_outbox_retry" in migration
     assert "idx_catalog_vk_outbox_expired_lease" in migration
