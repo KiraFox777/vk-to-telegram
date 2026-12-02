@@ -7,6 +7,7 @@ from pathlib import Path
 import requests
 from bs4 import BeautifulSoup
 from district_house_rules import get_street_house_rule
+from district_learning import normalize_district_rule_key
 from address_utils import normalize_street_name
 from listing_format import filter_characteristics, format_rooms
 
@@ -152,6 +153,25 @@ with ADDRESS_DISTRICTS_PATH.open(
     encoding="utf-8",
 ) as f:
     ADDRESS_DISTRICTS = json.load(f)
+
+
+_LEARNED_DISTRICT_RULES = {"address": {}, "street": {}}
+
+
+def set_learned_district_rules(rules) -> None:
+    """Replace the in-memory learned rules snapshot supplied by Render."""
+    global _LEARNED_DISTRICT_RULES
+    normalized = {"address": {}, "street": {}}
+    for item in rules or []:
+        if not isinstance(item, dict):
+            continue
+        rule_type = str(item.get("rule_type") or "").strip().lower()
+        key = str(item.get("normalized_key") or "").strip()
+        district = str(item.get("district") or "").strip()
+        if rule_type in normalized and key and district:
+            normalized[rule_type][key] = district
+    _LEARNED_DISTRICT_RULES = normalized
+
 
 def get_district_by_address(address: str) -> str:
     """
@@ -634,6 +654,16 @@ def get_district_by_address(address: str) -> str:
 
                 return str(value)
 
+    # Learned exact-address corrections are more specific than street-level
+    # defaults, but never override the special house rules or curated exact map.
+    learned_type, learned_key, _learned_street, _learned_house = (
+        normalize_district_rule_key(original_address)
+    )
+    if learned_type == "address":
+        learned_district = _LEARNED_DISTRICT_RULES["address"].get(learned_key)
+        if learned_district:
+            return learned_district
+
     # 14. РАЙОН ПО УЛИЦЕ
     # -------------------------------------------------
 
@@ -690,6 +720,13 @@ def get_district_by_address(address: str) -> str:
                 if isinstance(value, list):
                     return ", ".join(str(item) for item in value)
                 return str(value)
+
+    # Learned street rules are the final fallback and cannot replace any
+    # curated street or address mapping above.
+    if learned_type == "street":
+        learned_district = _LEARNED_DISTRICT_RULES["street"].get(learned_key)
+        if learned_district:
+            return learned_district
 
     print(
         "⚠️ Район не определён:",
