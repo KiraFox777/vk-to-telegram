@@ -599,6 +599,7 @@ def test_catalog_vk_process_next_restores_photos_and_finishes_delivery(client, m
     monkeypatch.setattr(vk_database, "_token", lambda: "test-vk-token")
     monkeypatch.setattr(api, "claim_next_catalog_vk_delivery", lambda **kwargs: delivery)
     monkeypatch.setattr(api, "vk_actions_enabled", lambda: True)
+    monkeypatch.setattr(api, "_require_production_vk_delivery", lambda: None)
     monkeypatch.setattr(api, "mark_catalog_vk_delivery_sending", lambda *a, **k: True)
     monkeypatch.setattr(
         telegram_listing_callbacks, "_load_draft_photos",
@@ -647,6 +648,7 @@ def test_catalog_vk_photo_restore_failure_is_recorded_and_next_step_continues(cl
     monkeypatch.setattr(vk_database, "_token", lambda: "test-vk-token")
     monkeypatch.setattr(api, "claim_next_catalog_vk_delivery", lambda **kwargs: delivery)
     monkeypatch.setattr(api, "vk_actions_enabled", lambda: True)
+    monkeypatch.setattr(api, "_require_production_vk_delivery", lambda: None)
     monkeypatch.setattr(
         telegram_listing_callbacks, "_load_draft_photos",
         lambda payload, token: (None, "photo restore failed"),
@@ -688,6 +690,7 @@ def test_catalog_vk_photo_upload_step_persists_attachment_without_sending_post(c
     monkeypatch.setattr(vk_database, "_token", lambda: "test-vk-token")
     monkeypatch.setattr(api, "claim_next_catalog_vk_delivery", lambda **kwargs: delivery)
     monkeypatch.setattr(api, "vk_actions_enabled", lambda: True)
+    monkeypatch.setattr(api, "_require_production_vk_delivery", lambda: None)
     monkeypatch.setattr(
         telegram_listing_callbacks, "_load_draft_photos",
         lambda payload, token: (["base64-photo"], None),
@@ -726,6 +729,7 @@ def test_catalog_vk_unexpected_sender_failure_is_marked_unknown(client, monkeypa
     monkeypatch.setattr(vk_database, "_token", lambda: "test-vk-token")
     monkeypatch.setattr(api, "claim_next_catalog_vk_delivery", lambda **kwargs: delivery)
     monkeypatch.setattr(api, "vk_actions_enabled", lambda: True)
+    monkeypatch.setattr(api, "_require_production_vk_delivery", lambda: None)
     monkeypatch.setattr(api, "mark_catalog_vk_delivery_sending", lambda *a, **k: True)
     monkeypatch.setattr(
         telegram_listing_callbacks, "_load_draft_photos",
@@ -752,4 +756,38 @@ def test_catalog_vk_unexpected_sender_failure_is_marked_unknown(client, monkeypa
     assert response.get_json()["job_status"] == "unknown"
     assert statuses[0][1]["status"] == "unknown"
     assert finished[0][1]["status"] == "unknown"
+
+
+
+def test_catalog_vk_outbox_respects_production_only_delivery_guard(client, monkeypatch):
+    import vk_database
+
+    delivery = _catalog_delivery_fixture()
+    finished = []
+    statuses = []
+    monkeypatch.setenv("TG_BOT_TOKEN", "test-telegram-token")
+    monkeypatch.setattr(vk_database, "_token", lambda: pytest.fail("VK token must not be used"))
+    monkeypatch.setattr(api, "claim_next_catalog_vk_delivery", lambda **kwargs: delivery)
+    monkeypatch.setattr(api, "vk_actions_enabled", lambda: True)
+    monkeypatch.setattr(
+        api, "_require_production_vk_delivery",
+        lambda: (_ for _ in ()).throw(api._DeliveryBlocked("VK delivery is disabled outside production")),
+    )
+    monkeypatch.setattr(
+        api, "set_source_listing_vk_status",
+        lambda *a, **k: statuses.append((a, k)) or True,
+    )
+    monkeypatch.setattr(
+        api, "finish_catalog_vk_delivery",
+        lambda *a, **k: finished.append((a, k)) or True,
+    )
+    monkeypatch.setattr(api, "update_listing_draft", lambda *a, **k: True)
+    monkeypatch.setattr(vk_database, "_telegram_send", lambda *a, **k: "sent")
+
+    response = client.post("/catalog-vk/process-next")
+
+    assert response.status_code == 200
+    assert response.get_json()["job_status"] == "blocked"
+    assert statuses[0][1]["status"] == "blocked"
+    assert finished[0][1]["status"] == "blocked"
 
