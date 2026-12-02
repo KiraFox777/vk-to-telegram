@@ -19,11 +19,11 @@ Recommended start command:
 python media_sync_executor.py --loop --limit 10 --poll-interval 2
 ```
 
-The loop handles SIGTERM/SIGINT by stopping after the current job returns. Each job is claimed with a 300-second lease; if the process is interrupted after a Cloud.ru PUT but before PostgreSQL completion, retry is safe because the object key is deterministic and the next attempt overwrites/verifies the same key.
+The loop handles SIGTERM/SIGINT by stopping after the current job returns. Each job is claimed with a 300-second lease and renewed every 60 seconds during network work. Each process receives a unique worker-owner suffix so an overlapping old Render instance cannot complete a job after a replacement instance reclaims it. If a process is interrupted after a Cloud.ru PUT but before PostgreSQL completion, retry is safe because the object key is deterministic and the next attempt overwrites/verifies the same key.
 
 ## 2. Hard prerequisites — all must be satisfied
 
-CI preflight is green on tested code head `c0b08973abaed27ca4a5da36467516543bab731f`: Python suite 644 passed + 38 subtests (one skip because no staging DB URL is provided to ordinary CI), UI/cache workflow passed, and the disposable PostgreSQL 16 workflow passed 2 tests while applying migrations 001–009 and importing the lightweight worker runtime. This proves migration-chain compatibility on a clean ephemeral database, not on Aiven staging.
+Current CI evidence and the exact tested code SHA are maintained in the Phase 0 report and PR #173. The PostgreSQL workflow applies migrations 001–009 to a disposable PostgreSQL 16 instance and exercises repository operations; it does not connect to Aiven staging.
 
 1. PR #173 reviewed and merged into the staging branch `feature/postgres-foundation` by explicit user approval. Until then, the worker code remains isolated in a Draft PR.
 2. Migration `009_media_ingestion.sql` applied to the staging Aiven database only, in a separately authorized guarded window. Do not run `database.py migrate` casually: it applies every pending migration, not just 009.
@@ -56,7 +56,7 @@ Set these on the new worker only. Values must be entered by the user in Render; 
 | `CLOUDRU_S3_BUCKET` | User-provisioned private staging bucket |
 | `CLOUDRU_S3_ACCESS_KEY_ID` | Cloud.ru key ID |
 | `CLOUDRU_S3_SECRET_ACCESS_KEY` | Cloud.ru secret |
-| `MEDIA_SYNC_WORKER_ID` | Stable unique value such as `render-media-sync-frankfurt` |
+| `MEDIA_SYNC_WORKER_ID` | Logical prefix such as `render-media-sync-frankfurt`; the process appends a random instance suffix for lease fencing |
 
 Keep `DATABASE_POOL_ENABLED` unset/false initially. No `REDIS_URL` is needed. The worker must not be given any production database, bot, VK, or Cloud.ru credentials.
 
@@ -86,7 +86,9 @@ Do not use a production Telegram chat, publish to VK, or use real customer listi
 ## 6. Failure and shutdown behavior
 
 - Missing configuration is validated before claiming a job; it must not consume queue attempts.
-- Telegram downloads are capped at 20 MB and validated as JPEG/PNG/WebP.
+- Telegram downloads are capped at 20 MB and validated as JPEG/PNG/WebP; images above 40 megapixels are rejected before full decode.
+- Cloud.ru SDK calls use bounded connect/read timeouts and a finite standard retry policy.
+- Draft reconciliation runs at startup and then every 60 seconds, independently of the 2-second queue poll; its SQL lookup is indexed by source and draft.
 - Cloud object success requires HEAD content length and SHA-256 metadata verification; ETag is not treated as SHA-256.
 - Transient failures use bounded retries and dead-letter after the configured attempt limit.
 - Deterministic object keys make a retry safe if PUT succeeded but the process died before the PostgreSQL READY commit.
