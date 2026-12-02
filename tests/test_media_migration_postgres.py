@@ -126,6 +126,7 @@ def test_full_migration_chain_and_media_constraints_on_clean_postgres(monkeypatc
                 mime_type="image/jpeg",
                 size_bytes=321,
                 checksum_sha256=local_checksum,
+                sort_order=2,
                 connection=connection,
             )
             local_key = f"media/{local_intent['asset_id']}/v1/original.jpg"
@@ -145,10 +146,10 @@ def test_full_migration_chain_and_media_constraints_on_clean_postgres(monkeypatc
             )
             assert cursor.fetchone() == ("succeeded", 0)
             cursor.execute(
-                "SELECT count(*) FROM property_media WHERE property_id = %s AND checksum_sha256 = %s",
+                "SELECT count(*), min(sort_order) FROM property_media WHERE property_id = %s AND checksum_sha256 = %s",
                 (property_id, local_checksum),
             )
-            assert cursor.fetchone()[0] == 1
+            assert cursor.fetchone() == (1, 2)
             assert media.complete_direct_media_upload(
                 local_intent["asset_id"], storage_provider="cloudru",
                 storage_key=local_key, size_bytes=321,
