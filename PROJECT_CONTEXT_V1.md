@@ -1460,6 +1460,11 @@ git push origin main
 - **PR #145** — `docs: record Frankfurt Redis fallback E2E and PR ledger`; merged squash, merge SHA `4e74ab14890ed8eb0549c4b77856cd0c75eefc2e`. Documentation only. CI passed: Python tests run #1718; Listing UI cache tests run #24. Recorded partial Redis-disabled editor E2E.
 - **PR #146** — `fix: classify Telegram Update variants in webhook logs`; merged squash, merge SHA `17d998ac97b397118ed561f6e99581d57725f0a9`. CI passed: Python tests run #1728; Listing UI cache tests run #26. Deployed only to Frankfurt as `dep-dc7o6kuc6qcc73d3nkig`, Live at 02:33:56 UTC. Startup confirmed Telegram webhook remains Frankfurt `/telegram`, PostgreSQL OK, Redis disabled. No Oregon/production changes.
 
+
+### PR ledger follow-up — PR #147 (02.12.2026)
+
+- **PR #147** — `docs: record Telegram diagnostic deploy and PR ledger`; merged squash, merge SHA `d522b8181f1ef0347543bf30bd12518357e16402`. Documentation only. CI passed: Python tests run #1734; Listing UI cache tests run #27. No deployment or runtime side effects.
+
 ## 49. STAGING → PRODUCTION: ОБЯЗАТЕЛЬНЫЙ ПЛАН ПЕРЕНОСА И ЗАЩИТНЫЕ ВОРОТА (02.12.2026)
 
 **Назначение:** Frankfurt — испытательный контур. Production — отдельная рабочая среда. Успех на staging не даёт разрешения автоматически переносить изменения или переключать production. Этот раздел обязателен для каждой будущей миграции и должен сохраняться при обновлении проекта.
@@ -1637,7 +1642,7 @@ git push origin main
 
 - Active Telegram staging webhook and current end-to-end test service are Frankfurt: `vk-to-telegram-test-fra.onrender.com` / `srv-dc7loojm8hqs738499bg`.
 - The local staging Worker configuration previously hard-coded only the Oregon staging URL `vk-to-telegram-test.onrender.com`. This could leave the Worker polling the Oregon queue while the test bot webhook enqueues jobs in Frankfurt.
-- PR under review updates the canonical `STAGING_RENDER_URL` and `.env.staging.example` to Frankfurt, while retaining the Oregon URL as an explicitly named legacy staging endpoint in the allowlist. Production remains excluded by the existing fail-closed checks.
+- PR #143 merged (SHA `37890f61b44509ac5f771969b7fb4872a655fde7`) and CI passed (Python tests #1712; Listing UI cache tests #23). `STAGING_RENDER_URL` and `.env.staging.example` now use Frankfurt; Oregon remains an explicitly named legacy endpoint in the allowlist. Production remains excluded by the existing fail-closed checks.
 - The actual ignored local `.env.staging` is not accessible through GitHub and was not read or modified. Before restarting the local Worker for Frankfurt E2E, its `RENDER_SERVICE_URL` must be aligned with Frankfurt. Do not infer the running Worker target from this code change.
 - No local Worker was started/stopped; no Render deploy, env update, webhook, database, Redis, VK or production action performed by this change.
 - Next acceptance: verify the staging Worker process reports the Frankfurt endpoint without exposing secrets, then send a harmless Avito test URL and confirm matching job enqueue/claim/complete logs all originate from Frankfurt. If the Worker cannot be switched safely, retain separate Oregon/Frankfurt test-bot ownership.
