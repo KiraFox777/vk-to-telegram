@@ -754,12 +754,14 @@ def complete_pending_listing_edit(
                     return None
                 mode = str(payload.get("pending_edit_mode") or "replace")
                 current_value = str(payload.get(field) or "").strip()
-                if mode == "append" and current_value:
-                    separator = "\n" if field == "description" else " "
-                    normalized_value = current_value + separator + normalized_value
-                elif mode == "prepend" and current_value:
-                    separator = "\n" if field == "description" else " "
-                    normalized_value = normalized_value + separator + current_value
+                if mode == "append":
+                    if current_value:
+                        separator = "\n" if field == "description" else " "
+                        normalized_value = current_value + separator + normalized_value
+                elif mode == "prepend":
+                    if current_value:
+                        separator = "\n" if field == "description" else " "
+                        normalized_value = normalized_value + separator + current_value
                 elif mode != "replace":
                     raise ValueError("unsupported listing edit mode")
                 if len(normalized_value) > 4000:
