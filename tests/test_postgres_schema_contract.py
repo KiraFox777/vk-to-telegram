@@ -109,6 +109,7 @@ def test_migration_versions_are_unique_and_catalog_migrations_are_ordered():
         "006_property_foreigners_allowed.sql",
         "007_catalog_vk_outbox.sql",
         "008_property_duplicate_matching.sql",
+        "009_media_ingestion.sql",
     ]
 
 
@@ -213,3 +214,35 @@ def test_catalog_vk_outbox_migration_has_durable_lease_and_recovery_states():
     assert "idx_catalog_vk_outbox_claim" in migration
     assert "idx_catalog_vk_outbox_retry" in migration
     assert "idx_catalog_vk_outbox_expired_lease" in migration
+
+
+
+def test_media_ingestion_schema_has_durable_assets_jobs_and_no_binary_columns():
+    migration = (
+        ROOT / "migrations" / "009_media_ingestion.sql"
+    ).read_text(encoding="utf-8").lower()
+    for table in ("media_assets", "media_sync_jobs"):
+        assert f"create table if not exists {table}" in migration
+    for fragment in (
+        "source_ref_key text not null",
+        "source_reference jsonb not null",
+        "local_spool_ref text",
+        "sort_order integer not null",
+        "checksum_sha256 text",
+        "storage_provider text",
+        "storage_key text",
+        "lease_owner text",
+        "lease_until timestamptz",
+        "for update",
+    ):
+        assert fragment in migration
+    for state in (
+        "source_pending", "upload_pending", "uploading", "verify_pending",
+        "ready", "retry_wait", "failed_permanent", "source_unavailable",
+        "pending", "leased", "succeeded", "dead_letter",
+    ):
+        assert f"'{state}'" in migration
+    assert "bytea" not in migration
+    assert "large object" not in migration
+    assert "idx_media_sync_jobs_claim" in migration
+    assert "idx_media_sync_jobs_expired_lease" in migration
