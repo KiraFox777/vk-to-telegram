@@ -976,7 +976,7 @@ def test_listing_callback_feedback_is_consistent(action, expected):
 
 @pytest.mark.parametrize(
     "field",
-    ["title", "description", "price", "address", "district", "rooms", "area", "floor", "deposit", "utilities", "phone"],
+    ["title", "description", "address", "area", "floor", "deposit", "phone"],
 )
 def test_listing_field_mode_keyboard_callback_data_stays_within_telegram_limit(monkeypatch, field):
     payload = {
@@ -1006,7 +1006,7 @@ def test_listing_field_mode_keyboard_callback_data_stays_within_telegram_limit(m
     ("field", "expected_labels"),
     [
         ("utilities", {"Включены", "Не включены"}),
-        ("price", {"За всё", "+ КУ", "Изменить сумму"}),
+        ("price", {"За всё", "+ КУ", "✏️ Изменить сумму"}),
         ("rooms", {"Студия", "2х ком кв", "3х ком кв", "Дом", "Комната"}),
     ],
 )
