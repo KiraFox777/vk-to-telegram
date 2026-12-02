@@ -123,4 +123,4 @@ Presigned URL генерируется локально boto3 и сам по с�
 - Migration 009 authored only; not applied.
 - No bucket, key, Cloud.ru request, Render worker, deployment, local file access, Windows Worker, Telegram/VK write, or production operation performed.
 - Frankfurt Auto Deploy remains OFF; production and Oregon staging untouched.
-- The adaptive polling code change is isolated in PR #173 and must pass CI before being treated as complete.
+- The adaptive polling code change is isolated in PR #173. Code head ac03efc481db112e9dd41b245aaf2d573ff5be7f passed Python CI (663 passed, 1 skipped, 38 subtests) and UI/cache CI; the last completed PostgreSQL 16 integration remains 2 passed because no DB/migration code changed in the polling commits.
