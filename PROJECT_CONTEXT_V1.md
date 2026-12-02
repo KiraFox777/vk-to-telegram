@@ -1454,6 +1454,12 @@ git push origin main
 - **PR #142** — documentation ledger PR; superseded by this consolidated ledger update and closed without merge.
 - **PR #144** — initial Redis-disabled editor E2E documentation PR; superseded by this consolidated documentation PR and closed without merge.
 
+
+### PR ledger follow-up — PR #145–#146 (02.12.2026)
+
+- **PR #145** — `docs: record Frankfurt Redis fallback E2E and PR ledger`; merged squash, merge SHA `4e74ab14890ed8eb0549c4b77856cd0c75eefc2e`. Documentation only. CI passed: Python tests run #1718; Listing UI cache tests run #24. Recorded partial Redis-disabled editor E2E.
+- **PR #146** — `fix: classify Telegram Update variants in webhook logs`; merged squash, merge SHA `17d998ac97b397118ed561f6e99581d57725f0a9`. CI passed: Python tests run #1728; Listing UI cache tests run #26. Deployed only to Frankfurt as `dep-dc7o6kuc6qcc73d3nkig`, Live at 02:33:56 UTC. Startup confirmed Telegram webhook remains Frankfurt `/telegram`, PostgreSQL OK, Redis disabled. No Oregon/production changes.
+
 ## 49. STAGING → PRODUCTION: ОБЯЗАТЕЛЬНЫЙ ПЛАН ПЕРЕНОСА И ЗАЩИТНЫЕ ВОРОТА (02.12.2026)
 
 **Назначение:** Frankfurt — испытательный контур. Production — отдельная рабочая среда. Успех на staging не даёт разрешения автоматически переносить изменения или переключать production. Этот раздел обязателен для каждой будущей миграции и должен сохраняться при обновлении проекта.
@@ -1641,6 +1647,6 @@ git push origin main
 ## 57. TELEGRAM UPDATE DIAGNOSTIC CLASSIFICATION FIX (02.12.2026)
 
 - Runtime logs previously reported `type=unknown` for ordinary Telegram Updates because the classifier looked only for a non-standard top-level `type` field. Telegram Update objects identify variants by keys such as `message` and `callback_query`.
-- PR under review adds a safe classifier for documented Telegram Update variant keys, falling back to an explicitly supplied string type or `unknown`. It logs only the variant name and existing presence booleans; no message text, IDs, URLs or secrets are added.
+- PR #146 merged (merge SHA `17d998ac97b397118ed561f6e99581d57725f0a9`) and deployed to Frankfurt as `dep-dc7o6kuc6qcc73d3nkig` (Live at 02:33:56 UTC); it adds a safe classifier for documented Telegram Update variant keys, falling back to an explicitly supplied string type or `unknown`. It logs only the variant name and existing presence booleans; no message text, IDs, URLs or secrets are added.
 - Tests cover message, callback_query, custom type, unknown and invalid payloads.
-- No runtime deploy or webhook change until CI passes and the PR is reviewed. Production and Oregon untouched.
+- CI passed: Python tests run #1728 and Listing UI cache tests run #26. Frankfurt startup after deploy confirmed PostgreSQL `ok`, Redis `disabled`, and webhook host/path Frankfurt `/telegram`, pending=0, no last error. Production and Oregon untouched.

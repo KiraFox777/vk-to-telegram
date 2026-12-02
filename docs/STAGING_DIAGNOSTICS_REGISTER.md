@@ -276,6 +276,9 @@ Frankfurt использует staging PostgreSQL Aiven и общий Oregon Red
 ## DIAG-001 — Telegram Update type log classification (02.12.2026)
 
 - Frankfurt logs showed real message/callback updates tagged `type=unknown`, because `app.py` inspected a top-level `type` field not present in Telegram's standard Update shape.
-- Fix under review classifies the known Telegram Update variant keys (including `message` and `callback_query`) without logging payload contents.
-- Unit coverage added for message, callback, custom type, unknown and invalid input.
-- No deployment/webhook/configuration changes; production and Oregon untouched.
+- **Fix merged:** PR #146, squash merge `17d998ac97b397118ed561f6e99581d57725f0a9`. Classifies known Telegram Update variant keys (including `message` and `callback_query`) without logging payload contents.
+- **CI:** Python tests run #1728 — success; Listing UI cache tests run #26 — success.
+- **Deploy:** Frankfurt `dep-dc7o6kuc6qcc73d3nkig` Live at 02:33:56 UTC. Startup confirmed webhook still configured for Frankfurt `/telegram`, pending=0/no last error, PostgreSQL OK and Redis disabled.
+- **Runtime classification proof:** pending next Telegram message/callback after deploy; do not claim new log labels observed until then.
+- No production/Oregon change.
+
