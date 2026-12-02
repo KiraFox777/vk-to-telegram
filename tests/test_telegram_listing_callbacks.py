@@ -448,7 +448,6 @@ def test_duplicate_reject_immediately_continues_and_creates_new_when_no_candidat
     }
     updates = []
     catalog_calls = []
-    db_prompts = []
     monkeypatch.setattr(callbacks, "get_listing_draft", lambda *a, **k: {"payload": payload})
     monkeypatch.setattr(callbacks, "claim_listing_callback_for_telegram", lambda *a, **k: {
         "duplicate": False, "payload": payload, "status": "draft",
@@ -499,6 +498,7 @@ def test_duplicate_update_links_new_source_to_selected_existing_property(monkeyp
         "actor": {"id": 7, "role": "member", "display_name": "Test", "is_active": True},
     })
     monkeypatch.setattr(callbacks, "_answer_callback", lambda *a, **k: None)
+    monkeypatch.setattr(callbacks, "vk_actions_enabled", lambda: True)
     monkeypatch.setattr(
         callbacks, "create_or_update_property_from_draft",
         lambda **kwargs: calls.append(kwargs) or {
