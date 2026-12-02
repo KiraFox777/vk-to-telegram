@@ -1315,10 +1315,6 @@ def vk_callback():
 # Telegram Webhook
 # ============================================================
 
-@app.route(
-    "/telegram",
-    methods=["POST"]
-)
 def _telegram_update_type(data: dict) -> str:
     """Return the Telegram Update variant without logging message contents."""
     if not isinstance(data, dict):
@@ -1339,6 +1335,10 @@ def _telegram_update_type(data: dict) -> str:
     return supplied_type[:40] if isinstance(supplied_type, str) and supplied_type else "unknown"
 
 
+@app.route(
+    "/telegram",
+    methods=["POST"]
+)
 def telegram_webhook():
 
     data = request.get_json(
