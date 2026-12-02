@@ -1,3 +1,30 @@
+## 2026-12-03 — Stage 3 technical implementation specification
+
+- Added `ADD_OBJECT_STAGE_3_TECHNICAL_SPEC_2026-12-03.md` with source-specific flows, proposed PostgreSQL media/job models, Cloud.ru presigned access contract, idempotent claims/leases/retries, recovery matrix, performance targets/benchmark plan, and phased implementation gates.
+- Explicitly separates user-visible latency from durable media completion; Cloud sync must not block the current Telegram/VK result.
+- Preserves Youla→Telegram's direct source-URL-to-Telegram path and sequential VK photo publication.
+- Proposes initial bounded-concurrency experiments only; no production concurrency defaults are selected without measurements.
+- Updated project-context README to make the new specification the next implementation reference.
+- Documentation only. No code, migrations, Cloud.ru resources/credentials, Render configuration/deploys, Worker execution, or platform writes.
+
+## 2026-12-03 — Worker latency and throughput audit
+
+- Verified the Windows Worker queue polling interval is clamped to 1–3 seconds (default 2), and that it currently processes one listing job synchronously.
+- Recorded the shared main-loop interaction with catalog VK outbox processing.
+- Confirmed Cian downloads and Avito Base64 preparation are sequential; current Worker→Render completion sends photo data in a JSON payload.
+- Added bounded-concurrency benchmark candidates for Cian and Youla→VK photo downloads, while preserving sequential VK photo publication.
+- Added measurement requirements for queue wait, per-stage latency, p50/p95, memory, payload size, retries, and VPN-on network conditions.
+- Documentation only; no runtime behavior changed.
+
+## 2026-12-03 — Stage 3 media-path and performance audit
+
+- Audited current Youla, Telegram editor, Avito/Cian Worker, and VK outbox code paths against the Stage 3 design.
+- Corrected the Youla distinction: Telegram fetches source CDN URLs directly in the Youla→Telegram path; Render downloads Youla photos separately for Youla→VK.
+- Recorded the Telegram album-to-draft persistence crash window and the need for reconciliation without blind resend.
+- Added explicit speed acceptance criteria: user-visible delivery must not wait for Cloud.ru; bounded concurrency may be benchmarked for downloads/sync; VK photo publication remains sequential.
+- Added benchmark matrix including Windows Worker with VPN enabled, Frankfurt Render, Telegram file_id retrieval, and optional relay.
+- Documentation only. No code, migrations, Cloud.ru resources, Render configuration/deploys, Worker execution, or VK/Telegram writes.
+
 ## 2026-12-01 — staging E2E Avito → PostgreSQL queue → local Worker → Telegram пройден
 
 - На staging Render `vk-to-telegram-test` подключён второй Telegram-бот `@KiraF_StagingBot`, а локальный Worker запущен из отдельной clone `D:\БОТ\GITgabClone\KiraF-Staging\vk-to-telegram-staging` через `start_worker_staging.bat`.
@@ -561,3 +588,16 @@
 - Redis UI cache отключён на Frankfurt; PostgreSQL fallback и connection pooling остаются активными. Callback telemetry показывает быстрый ACK и значительно более короткий UI roundtrip, с отдельными медленными выбросами.
 - Обновлены контрольные точки архитектуры, очереди, плана и рисков. Полный итог: [EDITOR_COMPLETION_AND_FRANKFURT_CHECKPOINT_2026-12-02.md](EDITOR_COMPLETION_AND_FRANKFURT_CHECKPOINT_2026-12-02.md).
 - Oregon Render resources не удалялись: требуется отдельная проверка зависимостей.
+
+## 2026-12-03 — Add Object Stage 3 media architecture
+
+- Created [ADD_OBJECT_STAGE_3_MEDIA_INGESTION_2026-12-03.md](ADD_OBJECT_STAGE_3_MEDIA_INGESTION_2026-12-03.md) as the current source-of-truth design for durable media ingestion.
+- Corrected the Stage 2 audit: Cloud.ru Evolution Object Storage had already been selected in canonical project documents; only implementation/account/bucket configuration is outstanding.
+- Documented current photo paths: Avito/Cian local Worker → Base64/Render; Youla server-side Render → Telegram/VK; Telegram editor file IDs → PostgreSQL draft/outbox.
+- Proposed Avito/Cian durable local spool + manifest and Render-issued short-lived presigned Cloud.ru uploads; S3 credentials remain on Render.
+- Proposed durable PostgreSQL media-sync jobs for Youla/Telegram, retaining Telegram file IDs as recovery references until verified Cloud.ru objects exist.
+- Explicitly recorded that the server-originated route is an exception to the former universal local-copy requirement and needs user approval before implementation.
+- Kept VK photo upload sequential; no code or VK delivery behavior changed.
+- Added a network-performance decision gate: Russia-based Worker → Cloud.ru is the expected direct path for Avito/Cian; Render Frankfurt → Cloud.ru versus Worker relay for Youla/Telegram must be benchmarked with identical files before choosing. No speed superiority is assumed.
+- Clarified that all Worker-side benchmark runs must use the real operational VPN-enabled state (including observed egress, DNS, and tunnel/split-tunnel routing); VPN-off results are not representative.
+- No migration was executed, no Cloud.ru resource/account/bucket was created, no Render setting/deploy changed, no Worker was launched, and no Telegram/VK writes were performed. Production untouched; Frankfurt Auto Deploy OFF.

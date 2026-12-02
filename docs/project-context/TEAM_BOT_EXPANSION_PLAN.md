@@ -702,3 +702,19 @@ Staging: Render `vk-to-telegram-test` (`https://vk-to-telegram-test.onrender.com
 4. Затем последовательно добавлять persistent editor, native photo intake, duplicate matching, dual-save orchestration и batch scheduler согласно новому ТЗ.
 
 Production Render/bot/webhook/DB/Worker и production clone остаются вне области изменений. Staging Auto Deploy остаётся OFF; никакого deploy без отдельной проверки и согласования.
+
+---
+
+## Add Object — Stage 3 media ingestion checkpoint (2026-12-03)
+
+The current source paths must remain separate:
+- Avito/Cian are downloaded by the local Windows Worker; Stage 3 introduces a durable local spool/manifest before the existing transfer.
+- Youla parsing stays on Render; it is not moved into the local Worker.
+- Telegram editor photos arrive as Telegram attachments and are represented by Telegram file IDs/message IDs in draft state.
+- The current VK outbox restores Telegram photos and sends them sequentially. This behavior is intentionally unchanged.
+
+Cloud.ru Evolution Object Storage is already selected in the property database plan. The Stage 2 audit has been corrected: provider selection is complete, implementation/configuration is not. No Cloud.ru bucket, credentials, or SDK adapter has been configured.
+
+The proposed unified design uses Render-held Cloud.ru credentials, short-lived presigned upload URLs for local Worker uploads, and durable PostgreSQL media-sync jobs for Youla/Telegram-originated photos. The server-originated path uses Telegram file IDs as recovery references until Cloud object verification; this is an explicit exception to the earlier local-copy requirement and requires user approval before code implementation.
+
+See [ADD_OBJECT_STAGE_3_MEDIA_INGESTION_2026-12-03.md](ADD_OBJECT_STAGE_3_MEDIA_INGESTION_2026-12-03.md) for the architecture, data-model alternatives, API contract, lease/retry rules, test plan, migration gate, and phased implementation sequence. Migrations 007/008 remain unapplied; migration 009 is only a design candidate. No DB, Render, Cloud.ru, Worker, Telegram, VK, or production operations were performed for this checkpoint.
