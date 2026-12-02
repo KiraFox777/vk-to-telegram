@@ -34,6 +34,7 @@ TELEGRAM_MAX_FILE_BYTES = 20 * 1024 * 1024
 MAX_IMAGE_PIXELS = 40_000_000
 LEASE_RENEW_INTERVAL_SECONDS = 60
 MEDIA_JOB_LEASE_SECONDS = 300
+DRAFT_RECONCILE_INTERVAL_SECONDS = 60
 _IMAGE_TYPES = {
     "JPEG": ("image/jpeg", "jpg"),
     "PNG": ("image/png", "png"),
@@ -272,10 +273,12 @@ def process_one_telegram_media_job(
         }
 
 
-def run_batch(*, worker_id: str, limit: int = 10) -> list[dict]:
+def run_batch(*, worker_id: str, limit: int = 10, reconcile: bool = True) -> list[dict]:
     safe_limit = max(1, min(int(limit), 100))
-    # Recover a missed enqueue from listing_drafts before claiming work.
-    reconcile_telegram_draft_media(limit=500)
+    # Recover a missed enqueue from listing_drafts when requested. A long-running
+    # worker throttles this scan separately from the fast queue poll interval.
+    if reconcile:
+        reconcile_telegram_draft_media(limit=500)
     results = []
     for _ in range(safe_limit):
         result = process_one_telegram_media_job(worker_id=worker_id)
@@ -292,9 +295,18 @@ def run_forever(
     """Long-running server worker loop; safe to stop with SIGTERM/SIGINT."""
     stop = stop_event or threading.Event()
     interval = max(0.5, min(float(poll_interval), 30.0))
+    last_reconcile = 0.0
     while not stop.is_set():
         try:
-            processed = run_batch(worker_id=worker_id, limit=limit)
+            now = time.monotonic()
+            should_reconcile = (
+                now - last_reconcile >= DRAFT_RECONCILE_INTERVAL_SECONDS
+            )
+            processed = run_batch(
+                worker_id=worker_id, limit=limit, reconcile=should_reconcile,
+            )
+            if should_reconcile:
+                last_reconcile = time.monotonic()
             if processed and len(processed) >= max(1, min(int(limit), 100)):
                 continue
         except Exception as exc:
