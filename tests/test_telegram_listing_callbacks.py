@@ -775,6 +775,8 @@ def test_cached_duplicate_navigation_callback_is_ignored_without_database(monkey
 
 
 def test_edit_control_message_treats_unchanged_message_as_success(monkeypatch, caplog):
+    caplog.set_level("INFO", logger="app")
+
     class Response:
         ok = False
         status_code = 400
