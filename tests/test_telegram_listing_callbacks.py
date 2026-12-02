@@ -163,31 +163,55 @@ def test_listing_edit_opens_persistent_field_editor_in_same_control_message(monk
     assert calls[0][3][-1][0]["callback_data"].startswith("listing|back|")
 
 
-def test_listing_field_callback_shows_edit_modes_without_starting_input(monkeypatch):
+def test_listing_phone_field_offers_change_or_keep_when_number_exists(monkeypatch):
     payload = {
         "phone": "+7 900 000-00-00",
         "telegram_control": {"chat_id": "123", "message_id": "456"},
     }
-    claimed = []
     calls = []
-    monkeypatch.setattr(callbacks, "claim_listing_callback_for_telegram", lambda *a, **k: (
-        claimed.append((a, k)) or {
-            "duplicate": False, "payload": payload, "status": "draft",
-            "actor": {"id": 7, "role": "member", "display_name": "Test", "is_active": True},
-        }
-    ))
+    monkeypatch.setattr(callbacks, "claim_listing_callback_for_telegram", lambda *a, **k: {
+        "duplicate": False, "payload": payload, "status": "draft",
+        "actor": {"id": 7, "role": "member", "display_name": "Test", "is_active": True},
+    })
     monkeypatch.setattr(callbacks, "_answer_callback", lambda *a, **k: None)
     monkeypatch.setattr(callbacks, "_edit_control_message", lambda *a: calls.append(a))
 
     callback = _callback(action="field")
     callback["data"] += "|phone"
-    callbacks.handle_listing_callback(callback, {"id": 7, "telegram_user_id": 123}, "bot-token")
+    assert callbacks.handle_listing_callback(
+        callback, {"id": 7, "telegram_user_id": 123}, "bot-token"
+    ) is True
 
-    assert claimed[0][1]["pending_field"] is None
     assert "+7 900 000-00-00" in calls[0][2]
-    assert calls[0][3][0][0]["text"] == "✏️ Заменить целиком"
-    assert calls[0][3][1][0]["text"] == "➕ Добавить в конец"
-    assert calls[0][3][2][0]["text"] == "⬆️ Добавить в начало"
+    buttons = [button for row in calls[0][3] for button in row]
+    assert [button["text"] for button in buttons] == ["✏️ Изменить", "Оставить как есть"]
+    assert buttons[0]["callback_data"] == "listing|er|draft-id|phone"
+    assert buttons[1]["callback_data"] == "listing|edit|draft-id"
+
+
+def test_listing_phone_field_immediately_prompts_when_number_missing(monkeypatch):
+    payload = {"telegram_control": {"chat_id": "123", "message_id": "456"}}
+    edits, pending, sessions = [], [], []
+    monkeypatch.setattr(callbacks, "claim_listing_callback_for_telegram", lambda *a, **k: {
+        "duplicate": False, "payload": payload, "status": "draft",
+        "actor": {"id": 7, "role": "member", "display_name": "Test", "is_active": True},
+    })
+    monkeypatch.setattr(callbacks, "_answer_callback", lambda *a, **k: None)
+    monkeypatch.setattr(callbacks, "set_pending_listing_edit", lambda *a, **k: pending.append(k) or True)
+    monkeypatch.setattr(callbacks, "update_listing_ui_session", lambda *a, **k: sessions.append(k))
+    monkeypatch.setattr(callbacks, "_edit_control_message", lambda *a: edits.append(a))
+
+    callback = _callback(action="field")
+    callback["data"] += "|phone"
+    assert callbacks.handle_listing_callback(
+        callback, {"id": 7, "telegram_user_id": 123}, "bot-token"
+    ) is True
+
+    assert pending[0]["field"] == "phone"
+    assert pending[0]["mode"] == "replace"
+    assert payload["pending_edit"] == "phone"
+    assert "Телефон не указан" in edits[0][2]
+    assert "Введите номер" in edits[0][2]
 
 
 def test_listing_edit_append_mode_arms_pending_field(monkeypatch):
@@ -1007,7 +1031,6 @@ def test_listing_field_mode_keyboard_callback_data_stays_within_telegram_limit(m
     ("field", "expected_labels"),
     [
         ("utilities", {"Включены", "Не включены"}),
-        ("price", {"За всё", "+ КУ", "✏️ Изменить сумму"}),
         ("rooms", {"Студия", "2х Комнатная", "3х Комнатная", "Дом", "Комната"}),
     ],
 )
@@ -1140,6 +1163,33 @@ def test_deposit_field_immediately_prompts_for_amount_without_mode_menu(monkeypa
     assert pending[0]["mode"] == "replace"
     assert payload["pending_edit"] == "deposit"
     assert "Введите сумму залога" in edits[0][2]
+    buttons = [button for row in edits[0][3] for button in row]
+    assert len(buttons) == 1
+    assert buttons[0]["text"] == "⬅️ Назад"
+
+
+def test_price_field_immediately_prompts_for_amount_without_mode_menu(monkeypatch):
+    payload = {"price": "45000", "telegram_control": {"chat_id": "123", "message_id": "456"}}
+    edits, pending, sessions = [], [], []
+    monkeypatch.setattr(callbacks, "claim_listing_callback_for_telegram", lambda *a, **k: {
+        "duplicate": False, "payload": payload, "status": "draft",
+        "actor": {"id": 7, "role": "member", "display_name": "Test", "is_active": True},
+    })
+    monkeypatch.setattr(callbacks, "_answer_callback", lambda *a, **k: None)
+    monkeypatch.setattr(callbacks, "set_pending_listing_edit", lambda *a, **k: pending.append(k) or True)
+    monkeypatch.setattr(callbacks, "update_listing_ui_session", lambda *a, **k: sessions.append(k))
+    monkeypatch.setattr(callbacks, "_edit_control_message", lambda *a: edits.append(a))
+
+    callback = _callback(action="field")
+    callback["data"] += "|price"
+    assert callbacks.handle_listing_callback(
+        callback, {"id": 7, "telegram_user_id": 123}, "bot-token"
+    ) is True
+
+    assert pending[0]["field"] == "price"
+    assert pending[0]["mode"] == "replace"
+    assert payload["pending_edit"] == "price"
+    assert "Введите цену" in edits[0][2]
     buttons = [button for row in edits[0][3] for button in row]
     assert len(buttons) == 1
     assert buttons[0]["text"] == "⬅️ Назад"
