@@ -282,6 +282,10 @@ def test_photo_remove_callback_updates_editor_without_creating_legacy_draft(monk
     )
     monkeypatch.setattr(callbacks, "_answer_callback", lambda *a, **k: None)
     monkeypatch.setattr(callbacks, "_edit_control_message", lambda *a: calls.append(a))
+    monkeypatch.setattr(
+        callbacks, "_refresh_telegram_media_album",
+        lambda token, draft_id, user_id, payload: (payload, None),
+    )
 
     callback = _callback(action="photo_remove")
     callback["data"] += "|1"
