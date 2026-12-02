@@ -237,10 +237,11 @@ Frankfurt использует staging PostgreSQL Aiven и общий Oregon Red
 - Frankfurt-local free Key Value creation was rejected by Render because workspace has maximum one free Key Value instance (currently Oregon). No paid resource/upgrade was made.
 - Deploys `dep-dc7ns095efls73958410` and `dep-dc7ns17udhic73ddg5s0` both reached Live on code commit `a898d3fdaf035ab69500eb16f8188e2456c98e6`; Auto Deploy remains OFF. Second deploy was an unintended duplicate and completed.
 - Runtime evidence: PostgreSQL dependency probe OK (1634 ms); Redis explicitly disabled; Telegram webhook probe still points to Frankfurt `/telegram`, pending=0, no last error.
-- This is a temporary containment/diagnostic change, not root-cause resolution. Must test editor callbacks, field saves, navigation, photo editing and Youla end-to-end before deciding whether to keep or revert the bypass. Check callback timing and DB pool/query timings.
+- This remains a temporary containment/diagnostic change, not proof of the Redis root cause. Live Frankfurt E2E on 2026-12-02 verified edit/back/edit navigation, field lookup (129 ms), field save (136 ms), and Telegram control edits HTTP 200 with Redis disabled. Callback DB claims: 486.7 ms first edit, then 124.3/79.6/92.0 ms. Photo operations, repeat/idempotency, Youla-after-bypass, broader p95 and Worker/Avito E2E remain pending.
 - First old process shutdown logged psycopg pool deallocator `PythonFinalizationError: cannot join thread at interpreter shutdown`; investigate separately.
 - No production/Oregon change, no Redis keys read, no paid resources, no database migrations, no Worker/VK side effects.
 - Added unit coverage in PR #141: with Redis disabled, navigation callback falls back to PostgreSQL authorization and renders the editor. Live Telegram/editor E2E remains pending.
+
 
 
 ## DBPOOL-001 — Explicit psycopg pool shutdown cleanup (02.12.2026)
@@ -259,3 +260,13 @@ Frankfurt использует staging PostgreSQL Aiven и общий Oregon Red
 - PR under review makes Frankfurt the canonical staging URL and retains Oregon as a separately named legacy staging URL in the allowlist. `.env.staging.example` now points to Frankfurt. Production URL remains rejected in staging.
 - The real ignored `.env.staging` was not read or modified. Before local Worker restart, its RENDER_SERVICE_URL must be checked/updated to Frankfurt; do not claim live Avito E2E until Frankfurt enqueue/claim/complete are observed.
 - No Render config/deploy, Worker process, webhook, database, Redis, VK, Oregon or production action.
+
+
+## REDIS-003 — Redis-disabled editor live E2E (02.12.2026)
+
+- Frankfurt staging callbacks at 02:24:52–02:25:04 UTC verified edit → back → edit → field.
+- Telegram callback acknowledgements and control message edits returned HTTP 200.
+- PostgreSQL atomic callback claims succeeded; cache status was unavailable/requires_db as expected with Redis disabled.
+- Field lookup found in 129 ms; field save succeeded in 136 ms; final editor message handled.
+- One first claim took 486.7 ms; later claims took 79.6–124.3 ms. This is a small sample, not a p95 benchmark.
+- This is a partial live E2E pass. Photo workflows, duplicate/replay behavior, Youla after bypass, and Avito/Cian Worker E2E on Frankfurt remain open.
