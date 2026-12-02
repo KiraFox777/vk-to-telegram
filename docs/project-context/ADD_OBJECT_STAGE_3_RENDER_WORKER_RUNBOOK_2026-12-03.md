@@ -58,13 +58,13 @@ Set these on the new worker only. Values must be entered by the user in Render; 
 
 Keep `DATABASE_POOL_ENABLED` unset/false initially. No `REDIS_URL` is needed. The worker must not be given any production database, bot, VK, or Cloud.ru credentials.
 
-Build command can use the repository's existing dependency set:
+Use the dedicated lightweight worker dependency file to avoid installing the parser/browser stack into this background worker:
 
 ```bash
-pip install -r requirements.txt
+pip install -r requirements-media-sync.txt
 ```
 
-The current dependency file includes Pillow, requests, psycopg and boto3 required by the executor. A narrower media-only dependency file can be considered later if build time warrants it; do not introduce a second dependency lock without measurement.
+It contains only requests, Pillow, psycopg, psycopg-pool and boto3 required by the executor/database adapter. Keep its versions/ranges aligned with the corresponding entries in `requirements.txt`; CI should validate dependency parity before future changes.
 
 ## 5. First-run acceptance
 
