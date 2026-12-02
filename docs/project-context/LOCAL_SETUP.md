@@ -168,7 +168,7 @@ Worker создаёт:
 - Не использовать текущий start_worker.bat для staging: он загружает стандартный .env.
 - Создать локальный .env.staging копированием .env.staging.example, заполнить отдельный staging LOCAL_SERVER_SECRET, совпадающий с test Render, и не коммитить файл.
 - Запускать staging только через start_worker_staging.bat; launcher выставляет WORKER_ENVIRONMENT=staging и WORKER_ENV_FILE=.env.staging. При отсутствии файла Worker завершается, не читая .env.
-- Staging Render URL фиксирован на https://vk-to-telegram-test.onrender.com; team queue должна быть включена и на сервере, и в .env.staging.
+- Для текущего Frankfurt test bot/queue Staging Render URL: https://vk-to-telegram-test-fra.onrender.com. Старый Oregon URL https://vk-to-telegram-test.onrender.com разрешён только для отдельно обслуживаемого Oregon staging контура. Worker должен опрашивать тот же Render service, которому принадлежит webhook/queue.
 - Avito profile: D:\KiraF-Staging\AvitoChromeProfile; Cian profile: D:\KiraF-Staging\CianChromeProfile; staging Cian launcher: start_cian_chrome_staging.bat, CDP 127.0.0.1:9224.
 - Production profiles D:\БОТ\AvitoParserProfile / D:\БОТ\CianParserProfile и production BAT-файлы не использовать для staging и не менять.
 - TG_BOT_TOKEN локальному Worker не нужен. Не печатать значения .env / .env.staging.
@@ -186,7 +186,7 @@ Worker создаёт:
 - Worker запускать только через `start_worker_staging.bat`; он явно выбирает `.env.staging`.
 - Реальный `.env.staging` не читать и не публиковать.
 - Staging Avito/Cian Chrome profiles: `D:\KiraF-Staging\AvitoChromeProfile` и `D:\KiraF-Staging\CianChromeProfile`; Cian CDP — loopback `127.0.0.1:9224`.
-- Staging Render: `https://vk-to-telegram-test.onrender.com`; staging PostgreSQL — отдельная Aiven `proba-postgres-test/defaultdb`.
+- Текущий Frankfurt staging Render: `https://vk-to-telegram-test-fra.onrender.com`; legacy Oregon staging: `https://vk-to-telegram-test.onrender.com` только при отдельном владельце webhook/queue. Staging PostgreSQL — отдельная Aiven `proba-postgres-test/defaultdb`.
 - Перед локальной работой проверять `git status -sb`, ветку и HEAD. Не делать reset/clean и не терять незакоммиченные изменения.
 
 Production clone `D:\БОТ\GITgabClone\vk-to-telegram-main` имеет отдельную защитную контрольную точку и локальные незакоммиченные изменения в Cian-файлах и BAT-файлах; её не переключать, не очищать и не использовать для staging-разработки. Старая папка `D:\БОТ\GITgabClone\vk-to-telegram` остаётся резервной копией.

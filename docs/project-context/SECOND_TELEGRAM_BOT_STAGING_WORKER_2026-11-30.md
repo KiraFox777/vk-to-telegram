@@ -24,7 +24,7 @@
 |---|---|
 | WORKER_ENVIRONMENT | staging |
 | WORKER_ENV_FILE | задаётся launcher как .env.staging |
-| RENDER_SERVICE_URL | https://vk-to-telegram-test.onrender.com |
+| RENDER_SERVICE_URL | Frankfurt: https://vk-to-telegram-test-fra.onrender.com; Oregon legacy: https://vk-to-telegram-test.onrender.com only when Oregon owns the webhook/queue |
 | LOCAL_SERVER_SECRET | отдельный staging secret, совпадает с test Render |
 | TEAM_BOT_QUEUE_ENABLED | true |
 | TEAM_BOT_WORKER_ID | отдельный идентификатор |
