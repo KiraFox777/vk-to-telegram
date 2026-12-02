@@ -140,6 +140,7 @@ def test_full_migration_chain_and_media_constraints_on_clean_postgres(monkeypatc
             )
             assert claimed is not None
             assert claimed["media_asset_id"] == first["asset_id"]
+            assert media.get_media_asset(first["asset_id"], connection=connection)["status"] == "uploading"
             checksum_from_worker = "b" * 64
             assert media.complete_media_sync_job(
                 claimed["id"],
