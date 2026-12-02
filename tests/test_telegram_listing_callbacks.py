@@ -186,7 +186,7 @@ def test_listing_phone_field_offers_change_or_keep_when_number_exists(monkeypatc
     buttons = [button for row in calls[0][3] for button in row]
     assert [button["text"] for button in buttons] == ["✏️ Изменить", "Оставить как есть"]
     assert buttons[0]["callback_data"] == "listing|er|12345678-1234-5678-1234-567812345678|phone"
-    assert buttons[1]["callback_data"] == "listing|edit|draft-id"
+    assert buttons[1]["callback_data"] == "listing|edit|12345678-1234-5678-1234-567812345678"
 
 
 def test_listing_phone_field_immediately_prompts_when_number_missing(monkeypatch):
