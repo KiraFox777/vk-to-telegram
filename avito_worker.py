@@ -413,8 +413,7 @@ def main():
         try:
             # The same already-running local worker also drains the durable
             # catalog VK outbox; failures must not starve the parser queue.
-            if poll_catalog_vk_delivery():
-                continue
+            poll_catalog_vk_delivery()
 
             claim_path = "/team-worker/claim" if TEAM_QUEUE_MODE else "/worker/claim"
             data = post(claim_path)
