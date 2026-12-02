@@ -392,6 +392,7 @@ def _field_choice_keyboard(draft_id: str, field: str) -> list:
         "price": [
             ("За всё", "p1"),
             ("+ КУ", "p2"),
+            ("✏️ Изменить сумму", "amount"),
         ],
         "rooms": [
             ("Студия", "rs"),
@@ -402,10 +403,18 @@ def _field_choice_keyboard(draft_id: str, field: str) -> list:
         ],
     }
     options = choices[field]
-    keyboard = [
-        [{"text": label, "callback_data": f"listing|pk|{draft_id}|{token}"}]
-        for label, token in options
-    ]
+    keyboard = []
+    for label, token in options:
+        if token == "amount":
+            keyboard.append([{
+                "text": label,
+                "callback_data": f"listing|er|{draft_id}|price",
+            }])
+        else:
+            keyboard.append([{
+                "text": label,
+                "callback_data": f"listing|pk|{draft_id}|{token}",
+            }])
     keyboard.append([{"text": "↩️ Назад", "callback_data": f"listing|edit|{draft_id}"}])
     return keyboard
 
