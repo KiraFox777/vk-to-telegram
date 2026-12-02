@@ -164,6 +164,9 @@ def listing_callback_feedback(callback_data: str) -> str:
         "edit": "✏️ Открываю редактор…",
         "back": "↩️ Возвращаюсь…",
         "field": "📝 Выбираю поле…",
+        "edit_replace": "✏️ Режим замены…",
+        "edit_append": "➕ Режим добавления…",
+        "edit_prepend": "⬆️ Режим добавления в начало…",
         "photos_add": "📷 Жду фотографию…",
         "photos_remove": "🗑 Подготовка удаления…",
         "photo_remove": "🗑 Удаляю фотографию…",
@@ -973,6 +976,8 @@ def handle_listing_callback(
         action = "publish_confirm"
     if action == "field" and field not in EDITABLE_LISTING_FIELDS:
         return None
+    if action in {"edit_replace", "edit_append", "edit_prepend"} and field not in EDITABLE_LISTING_FIELDS:
+        return None
     _callback_timing_local.state = callback_timing
     if callback_timing is not None:
         callback_timing["action"] = action
@@ -1077,13 +1082,47 @@ def handle_listing_callback(
         return True
 
     if action == "field":
+        current_value = str(payload.get(field) or (payload.get("owner_phone") if field == "phone" else "") or "").strip()
+        shown_value = current_value if current_value else "—"
+        if len(shown_value) > 1800:
+            shown_value = shown_value[:1800] + "…"
         prompt = (
-            f"📝 Введите новое значение поля «{_FIELD_LABELS[field]}».\n"
-            "Отправьте одним сообщением. Для возврата нажмите кнопку ниже."
+            f"📝 Поле: {_FIELD_LABELS[field]}\n\n"
+            f"Сейчас:\n{shown_value}\n\nКак изменить значение?"
+        )
+        keyboard = [
+            [{"text": "✏️ Заменить целиком", "callback_data": f"listing|edit_replace|{draft_id}|{field}"}],
+            [{"text": "➕ Добавить в конец", "callback_data": f"listing|edit_append|{draft_id}|{field}"}],
+            [{"text": "⬆️ Добавить в начало", "callback_data": f"listing|edit_prepend|{draft_id}|{field}"}],
+            [{"text": "⬅️ Назад", "callback_data": f"listing|edit|{draft_id}"}],
+        ]
+        _edit_control_message(token, control, prompt, keyboard)
+        return True
+
+    if action in {"edit_replace", "edit_append", "edit_prepend"}:
+        mode = action.removeprefix("edit_")
+        if not set_pending_listing_edit(
+            draft_id, user_id=actor["id"], field=field, chat_id=chat_id, mode=mode,
+        ):
+            return None
+        payload["pending_edit"] = field
+        payload["pending_edit_mode"] = mode
+        update_listing_ui_session(draft_id, user_id=actor["id"], payload=payload)
+        mode_label = {"replace": "заменить", "append": "добавить в конец", "prepend": "добавить в начало"}[mode]
+        current_value = str(payload.get(field) or "").strip()
+        hint = ""
+        if mode == "append" and current_value:
+            hint = "\nСуществующий текст сохранится, новый фрагмент будет добавлен после него."
+        elif mode == "prepend" and current_value:
+            hint = "\nСуществующий текст сохранится, новый фрагмент будет добавлен перед ним."
+        prompt = (
+            f"📝 Поле «{_FIELD_LABELS[field]}»: режим — {mode_label}.\n"
+            "Отправьте новое значение одним сообщением."
+            f"{hint}\n\nДля отмены нажмите «Назад»."
         )
         _edit_control_message(
             token, control, prompt,
-            [[{"text": "⬅️ Назад", "callback_data": f"listing|back|{draft_id}"}]],
+            [[{"text": "⬅️ Назад", "callback_data": f"listing|edit|{draft_id}"}]],
         )
         return True
 
