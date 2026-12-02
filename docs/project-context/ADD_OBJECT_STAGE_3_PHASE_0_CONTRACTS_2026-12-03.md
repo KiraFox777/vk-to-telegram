@@ -12,7 +12,7 @@ Status: **implementation on an isolated feature branch / Draft PR #173. No migra
 
 ### 2. Cloud.ru S3-compatible adapter
 
-- `media_storage.py`: injectable presigned PUT/GET, server-validated S3 SHA-256 upload checksum + SHA-256 metadata/HEAD verification, private-object upload, restore bytes, and explicit Cloud.ru client creation. The checksum is sent as the S3 `x-amz-checksum-sha256` header; presigned PUT URLs require that checksum header to be signed.
+- `media_storage.py`: injectable presigned PUT/GET, server-validated S3 SHA-256 upload checksum + SHA-256 metadata/HEAD verification, private-object upload, bounded restore download, and explicit Cloud.ru client creation. The checksum is sent as the S3 `x-amz-checksum-sha256` header; presigned PUT URLs require that checksum header to be signed.
 - Client creation is lazy and only reads the `CLOUDRU_S3_*` environment variables when invoked. Endpoint is restricted to HTTPS `s3.cloud.ru`; SigV4 and path-style addressing are configured.
 - Upload success requires a matching HEAD content length and SHA-256 metadata. ETag is never treated as a checksum.
 - No public ACL is set. No bucket or credentials are provisioned by this work.
@@ -32,6 +32,14 @@ Migration `009_media_ingestion.sql` creates:
 - `media_sync_jobs`: durable idempotent jobs, attempts, retry time, leases, result and dead-letter state.
 
 Image bytes are not stored in PostgreSQL. `property_media` remains the catalog-facing metadata/link table.
+
+### Restore download guard
+
+- The shared S3 restore helper reads the response body in 64 KiB chunks instead of calling an unbounded `read()`.
+- Default maximum restored object size is 50 MiB; callers may set a stricter per-flow cap.
+- If the provider returns `ContentLength`, the helper checks it against the configured cap and verifies the actual number of bytes read, rejecting truncated responses.
+- Callers can pass the expected size and SHA-256 from `media_assets`; both are checked against the actual restored bytes. The response stream is closed on success and on every failure path.
+- This is a safe low-level primitive only: no restore endpoint or Windows Worker/local file write is implemented yet. When local restore is wired, it must still write to a temporary file and atomically promote only after the checksum passes.
 
 ## Local storage boundary — explicitly deferred
 
@@ -76,11 +84,18 @@ Youla and Telegram remain server-side and must continue to work when the Windows
 
 - Baseline server-media implementation head `9d8bb19052ee96f337a57f86c9bb2582c79a37d8` passed Python (662 passed, 1 skipped, 38 subtests), UI/cache, and disposable PostgreSQL integration (2 passed). After this baseline, the polling-only change was tested on code head `ac03efc481db112e9dd41b245aaf2d573ff5be7f`: Python tests + compile **663 passed, 1 skipped, 38 subtests** ([run 46992773101](https://github.com/KiraFox777/vk-to-telegram/actions/runs/46992773101)); listing UI/cache success ([run 46992773242](https://github.com/KiraFox777/vk-to-telegram/actions/runs/46992773242)). PostgreSQL integration workflow was cancelled by subsequent PR updates; no DB/repository/migration code changed in the polling-only commits, and the last completed PostgreSQL 16 integration remains **2 passed** ([run 46991642128](https://github.com/KiraFox777/vk-to-telegram/actions/runs/46991642128)).
 - PostgreSQL integration applies migrations 001–009 to clean PostgreSQL 16 and exercises repository enqueue/idempotency, filtered claim, asset `source_pending → uploading → ready`, verified completion/property-media link, dead-letter retry, expired-lease recovery scoped by source, credential deferral without attempt consumption, and Telegram draft reconciliation with an owned connection closed before verification from another connection.
-- Python tests cover worker process identity fencing, lease heartbeat loss, 40 MP image dimension rejection, SQL array filter binding, bounded image downloads, Cloud.ru SigV4 presigned SHA-256 header/PUT checksum, permanent/transient/auth error classification, and immediate dead-letter for malformed image input.
+- Python tests cover worker process identity fencing, lease heartbeat loss, 40 MP image dimension rejection, SQL array filter binding, bounded Telegram and Cloud restore downloads, restored-object size/SHA-256 checks and truncated-stream rejection, Cloud.ru SigV4 presigned SHA-256 header/PUT checksum, permanent/transient/auth error classification, and immediate dead-letter for malformed image input.
 - boto3/botocore tests perform local SigV4 signing and stubbed S3 responses. They do not prove live Cloud.ru compatibility.
 - PostgreSQL integration testing previously exposed and fixed a real adapter bug: Python tuples were being bound to `text[]` filters as PostgreSQL records. Queue filters are now normalized to lists; a unit regression test asserts array binding.
 - Read-only source review cross-checked migration 009 against base migrations 001 and 004. The CI PostgreSQL instance is disposable; no test was run against the user's Aiven database.
 - T1/T2 performance baselines are not claimed yet. They require a separate measured staging run; Windows→Cloud.ru tests must use the real operating condition with VPN enabled.
+### Latest validation after restore hardening
+
+- Code head `1bec1ed5be19b2569315aae7ba7fa47aa8dac6f1`: Python tests + compile **671 passed, 1 skipped, 38 subtests passed** ([run 46994180640](https://github.com/KiraFox777/vk-to-telegram/actions/runs/46994180640)).
+- Listing UI/cache: success ([run 46994180498](https://github.com/KiraFox777/vk-to-telegram/actions/runs/46994180498)).
+- PostgreSQL 16 migration/repository integration: **2 passed** on the same code head ([run 46994180500](https://github.com/KiraFox777/vk-to-telegram/actions/runs/46994180500)).
+- These tests use disposable CI PostgreSQL and stubbed/local S3 SDK contracts. They do not prove live Cloud.ru compatibility or exercise Aiven, Render, Telegram, or the Windows Worker.
+
 ## Next steps
 
 1. After the user provisions a non-production Cloud.ru bucket and separately authorizes a live compatibility test, verify provider behavior and collect T1/T2 baselines.
