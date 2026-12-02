@@ -1060,9 +1060,14 @@ def handle_pending_listing_message(message: dict, actor: dict, token: str) -> bo
     text_value = str(message.get("text") or "").strip()
     if not chat_id or not actor or not actor.get("id"):
         return False
+    lookup_started = time.perf_counter()
     try:
         pending = get_pending_listing_edit(user_id=actor["id"], chat_id=chat_id)
     except Exception as exc:
+        _logger.exception(
+            "LISTING_PENDING_EDIT_LOOKUP_FAILED duration_ms=%.1f error_type=%s",
+            (time.perf_counter() - lookup_started) * 1000, type(exc).__name__,
+        )
         logging.getLogger(__name__).exception(
             "Pending listing edit lookup failed (%s)", type(exc).__name__,
         )
@@ -1075,6 +1080,11 @@ def handle_pending_listing_message(message: dict, actor: dict, token: str) -> bo
         except requests.RequestException:
             pass
         return True
+    _logger.info(
+        "LISTING_PENDING_EDIT_LOOKUP outcome=%s duration_ms=%.1f",
+        "found" if pending is not None else "not_found",
+        (time.perf_counter() - lookup_started) * 1000,
+    )
     if pending is None:
         return False
     payload = pending.get("payload") or {}
@@ -1113,12 +1123,17 @@ def handle_pending_listing_message(message: dict, actor: dict, token: str) -> bo
         return True
     if not text_value:
         return False
+    save_started = time.perf_counter()
     try:
         updated = complete_pending_listing_edit(
             pending["id"], user_id=actor["id"], chat_id=chat_id,
             value=text_value,
         )
     except ValueError as exc:
+        _logger.warning(
+            "LISTING_PENDING_EDIT_SAVE outcome=validation_error duration_ms=%.1f",
+            (time.perf_counter() - save_started) * 1000,
+        )
         _telegram_session().post(
             _telegram_api(token, "sendMessage"),
             json={"chat_id": chat_id, "text": str(exc)},
@@ -1126,8 +1141,9 @@ def handle_pending_listing_message(message: dict, actor: dict, token: str) -> bo
         )
         return True
     except Exception as exc:
-        logging.getLogger(__name__).exception(
-            "Pending listing edit save failed (%s)", type(exc).__name__,
+        _logger.exception(
+            "LISTING_PENDING_EDIT_SAVE outcome=error duration_ms=%.1f error_type=%s",
+            (time.perf_counter() - save_started) * 1000, type(exc).__name__,
         )
         try:
             _telegram_session().post(
@@ -1138,6 +1154,11 @@ def handle_pending_listing_message(message: dict, actor: dict, token: str) -> bo
         except requests.RequestException:
             pass
         return True
+    _logger.info(
+        "LISTING_PENDING_EDIT_SAVE outcome=%s duration_ms=%.1f",
+        "saved" if updated is not None else "not_found",
+        (time.perf_counter() - save_started) * 1000,
+    )
     if updated is None:
         _telegram_session().post(
             _telegram_api(token, "sendMessage"),
