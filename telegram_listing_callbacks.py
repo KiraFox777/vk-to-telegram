@@ -713,6 +713,23 @@ def _show_duplicate_candidate(token: str, control: dict, draft_id: str, candidat
     _edit_control_message(token, control, text, keyboard)
 
 
+
+def _schedule_catalog_vk_delivery_if_queued(result: dict | None, actor: dict) -> None:
+    """Wake the durable outbox after the Telegram editor has shown its queued state."""
+    if not isinstance(result, dict) or result.get("status") not in {"pending", "processing"}:
+        return
+    if not result.get("delivery_id"):
+        return
+    try:
+        from team_worker_api import schedule_catalog_vk_delivery
+        schedule_catalog_vk_delivery(f"catalog-{actor['id']}")
+    except Exception as exc:
+        _logger.warning(
+            "CATALOG_VK_OUTBOX_SCHEDULE_FAILED error_type=%s",
+            type(exc).__name__,
+        )
+
+
 def _prepare_property_catalog_add(
     *, token: str, chat_id: str, draft_id: str, actor: dict,
     payload: dict, result: dict, target_property_id: str | None = None,
@@ -1664,11 +1681,13 @@ def handle_listing_callback(
             update_listing_ui_session(draft_id, user_id=actor["id"], payload=payload)
             _show_duplicate_candidate(token, control, draft_id, candidate)
             return True
-        return _prepare_property_catalog_add(
+        prepared = _prepare_property_catalog_add(
             token=token, chat_id=chat_id, draft_id=draft_id,
             actor=actor, payload=payload, result=result,
             send_to_vk=not database_only,
         )
+        _schedule_catalog_vk_delivery_if_queued(prepared, actor)
+        return prepared
 
     if action in {"duplicate_update", "duplicate_new"}:
         candidate = payload.get("duplicate_candidate") or {}
@@ -1677,12 +1696,14 @@ def handle_listing_callback(
             target_id = candidate.get("property_id")
             if not target_id or str(target_id).replace("-", "")[:12] != str(field).lower():
                 return None
-        return _prepare_property_catalog_add(
+        prepared = _prepare_property_catalog_add(
             token=token, chat_id=chat_id, draft_id=draft_id,
             actor=actor, payload=payload, result=result,
             target_property_id=target_id,
             send_to_vk=payload.get("catalog_add_mode") != "database_only",
         )
+        _schedule_catalog_vk_delivery_if_queued(prepared, actor)
+        return prepared
 
     if action == "duplicate_reject":
         candidate = payload.get("duplicate_candidate") or {}
@@ -1728,11 +1749,13 @@ def handle_listing_callback(
             update_listing_ui_session(draft_id, user_id=actor["id"], payload=payload)
             _show_duplicate_candidate(token, control, draft_id, next_candidate)
             return True
-        return _prepare_property_catalog_add(
+        prepared = _prepare_property_catalog_add(
             token=token, chat_id=chat_id, draft_id=draft_id,
             actor=actor, payload=payload, result=result,
             send_to_vk=payload.get("catalog_add_mode") != "database_only",
         )
+        _schedule_catalog_vk_delivery_if_queued(prepared, actor)
+        return prepared
     return None
 
 
