@@ -2,6 +2,7 @@ import io
 
 import pytest
 import requests
+from botocore.exceptions import ClientError
 from PIL import Image
 
 import media_sync_executor as executor
@@ -53,6 +54,19 @@ def test_http_media_errors_are_classified_for_retry(status_code, permanent):
     response.status_code = status_code
     error = requests.HTTPError("http error", response=response)
     assert executor._is_permanent_media_error(error) is permanent
+
+
+def test_cloudru_client_errors_distinguish_bad_digest_from_access_denied():
+    bad_digest = ClientError(
+        {"Error": {"Code": "BadDigest"}, "ResponseMetadata": {"HTTPStatusCode": 400}},
+        "PutObject",
+    )
+    access_denied = ClientError(
+        {"Error": {"Code": "AccessDenied"}, "ResponseMetadata": {"HTTPStatusCode": 403}},
+        "PutObject",
+    )
+    assert executor._is_permanent_media_error(bad_digest) is False
+    assert executor._is_permanent_media_error(access_denied) is True
 
 
 def test_invalid_image_and_input_errors_are_permanent():
