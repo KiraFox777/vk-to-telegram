@@ -52,6 +52,7 @@ def test_enqueue_media_asset_is_atomic_and_uses_opaque_source_reference_key():
         source_platform="youla",
         source_ref_key="a" * 64,
         source_reference={"kind": "https_image", "url": "https://cdn.youla.ru/photo.jpg"},
+        sort_order=7,
         connection=Database(cursor),
     )
     assert result == {
@@ -62,6 +63,8 @@ def test_enqueue_media_asset_is_atomic_and_uses_opaque_source_reference_key():
         "queued": True,
     }
     assert "ON CONFLICT (source_platform, source_ref_key, media_version)" in cursor.queries[0]
+    assert "sort_order = EXCLUDED.sort_order" in cursor.queries[0]
+    assert cursor.params[0][11] == 7
     assert "INSERT INTO media_sync_jobs" in cursor.queries[1]
 
 
@@ -105,6 +108,7 @@ def test_enqueue_rejects_reused_source_key_with_conflicting_immutable_metadata()
         ({"operation": "delete"}, "operation"),
         ({"media_version": 0}, "media_version"),
         ({"checksum_sha256": "bad"}, "checksum"),
+        ({"sort_order": -1}, "sort_order"),
     ],
 )
 def test_enqueue_rejects_invalid_media_contract(kwargs, message):
