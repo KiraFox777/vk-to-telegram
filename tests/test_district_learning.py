@@ -10,7 +10,6 @@ import youla_parser
 
 def test_district_options_cover_all_static_and_house_rule_labels():
     options = get_district_options()
-    assert "Центр ПГУ" in options
     assert "Центр Суворовский" in options
     assert "Центр Глобус" in options
     assert "Арбеково Застава" in options
@@ -21,6 +20,7 @@ def test_district_options_cover_all_static_and_house_rule_labels():
         "Междуречье", "Глобус центр", "Автодром", "Автоодром",
         "Бугровка", "Весёловка", "Буратино", "Пенза -2",
         "Терновка Междуречье", "Терновка Гидрострой",
+        "Кривозерье", "Монтажный", "Центр ПГУ",
     }
     assert hidden.isdisjoint(options)
     assert "Терновка" in options
