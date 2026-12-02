@@ -1588,12 +1588,21 @@ git push origin main
 - No live callback/editor E2E was possible without a fresh Telegram interaction. Do not claim latency preserved or Redis issue fixed until callback and editor flows are tested with Redis disabled and DB timings reviewed.
 - No production/Oregon changes, no Redis key/data access, no VK publication, no webhook change, no Worker action, no DB migration.
 
-## 53. STAGING POSTGRES POOL SHUTDOWN CLEANUP — PR MERGED, DEPLOY VERIFICATION PENDING (02.12.2026)
+## 53. STAGING POSTGRES POOL SHUTDOWN CLEANUP — RUNTIME VERIFIED (02.12.2026)
 
-- Repeated Frankfurt deploy shutdown logs showed `PythonFinalizationError: cannot join thread at interpreter shutdown` from `psycopg_pool.ConnectionPool.__del__`.
-- Source inspection found a process-global staging `ConnectionPool` opened in `database.py` with no explicit process-exit close hook. Missing explicit close is the likely trigger; not yet confirmed against a real post-fix deploy.
-- PR #138 merged into `feature/postgres-foundation`: https://github.com/KiraFox777/vk-to-telegram/pull/138. Merge commit: `819529d98f86baaf04433ecec65a392c9e88dfd6`.
-- The fix adds `close_connection_pool()`, detaches the global pool, closes it explicitly, logs safe success/failure markers, and registers cleanup with `atexit`. Added tests cover successful close and contained close failure.
-- CI passed: `Python tests` run #1670 and `Listing UI cache tests` run #15.
-- Scope is process cleanup only; no connection URL, pool sizing, schema, query semantics, production behavior, or external integration changes.
-- Code is merged but NOT deployed. Next: manual Frankfurt-only deploy after the current Redis fallback validation; inspect shutdown logs for absence of the destructor warning. Production untouched.
+- Repeated Frankfurt deploy shutdown logs had shown `PythonFinalizationError: cannot join thread at interpreter shutdown` from `psycopg_pool.ConnectionPool.__del__`.
+- Source inspection found a process-global staging `ConnectionPool` with no explicit process-exit close hook.
+- PR #138 merged into `feature/postgres-foundation`: merge commit `819529d98f86baaf04433ecec65a392c9e88dfd6`. It adds `close_connection_pool()`, detaches/resets the global pool, closes it explicitly, and registers cleanup with `atexit`; tests cover successful close and contained close failure.
+- CI passed: Python tests run #1670 and Listing UI cache tests run #15.
+- Frankfurt deploy `dep-dc7nvgek1f9s73aml240` ran commit `819529d98f86baaf04433ecec65a392c9e88dfd6` and reached Live at 02:18:30 UTC.
+- A subsequent Frankfurt deploy `dep-dc7o02t9fdbs73bpr7k0` ran commit `f9cd0718f51258bb9f4e2fdb48ce15a3d7bb3fc0` and reached Live at 02:19:40 UTC. During shutdown of the preceding process, runtime logged `STAGING_DB_POOL_CLOSED` at 02:19:40.905 UTC and no `PythonFinalizationError` in that shutdown interval.
+- Startup after the deploy confirmed PostgreSQL `ok` (1558 ms), Redis `disabled`, and Telegram webhook still configured for Frankfurt `/telegram`, pending=0, no last error.
+- **Conclusion:** explicit pool close is runtime-verified for this Frankfurt process shutdown. This does not resolve or validate Redis cross-region timeout behavior or editor E2E with Redis disabled.
+- Scope remains process cleanup only; no connection URL, pool sizing, schema, query semantics, production behavior, or external integration changes. Production and Oregon untouched.
+
+## 54. FRANKFURT REDIS FALLBACK — USER-FACING E2E STILL PENDING (02.12.2026)
+
+- Frankfurt-only `LISTING_UI_REDIS_ENABLED=false` remains in effect; PostgreSQL is the source of truth and fallback path.
+- Runtime dependency probe after the latest deploy confirms PostgreSQL `ok` and Redis `disabled`; webhook probe confirms Frankfurt host/path and no pending updates or last error.
+- No fresh user-driven callback/editor/photo E2E has yet been run after disabling Redis. Do not claim latency preserved, Redis root cause fixed, or editor flow fully validated in fallback mode.
+- Next acceptance test: navigation/back, field lookup/save, photo operations, repeat callback/idempotency, and Youla link with photo delivery; compare callback and PostgreSQL timings. No VK publication.

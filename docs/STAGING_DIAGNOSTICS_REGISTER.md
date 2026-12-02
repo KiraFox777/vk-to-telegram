@@ -243,9 +243,8 @@ Frankfurt использует staging PostgreSQL Aiven и общий Oregon Red
 
 ## DBPOOL-001 — Explicit psycopg pool shutdown cleanup (02.12.2026)
 
-- **Evidence:** Frankfurt deploys logged `PythonFinalizationError: cannot join thread at interpreter shutdown` from `psycopg_pool.ConnectionPool.__del__` during Gunicorn worker/master shutdown. Deploys completed Live despite the warning.
-- **Code finding:** `database.py` creates a process-global `ConnectionPool` when staging pool mode is enabled, but had no explicit process-exit close hook. Missing explicit close is the likely trigger; not yet confirmed against a real post-fix deploy.
-- **Fix:** PR #138 merged squash into `feature/postgres-foundation`, merge commit `819529d98f86baaf04433ecec65a392c9e88dfd6`. Adds idempotent explicit close/reset and `atexit.register`, with tests for successful close and contained close failure.
+- **Evidence:** Frankfurt deploys logged `PythonFinalizationError: cannot join thread at interpreter shutdown` from `psycopg_pool.ConnectionPool.__del__` during Gunicorn worker/master shutdown.
+- **Fix:** PR #138 merged squash, merge commit `819529d98f86baaf04433ecec65a392c9e88dfd6`. Adds idempotent explicit close/reset and `atexit.register`, with tests for successful close and contained close failure.
 - **CI:** Python tests run #1670 — success; Listing UI cache tests run #15 — success.
-- **Deploy:** not yet deployed. Frankfurt-only manual deploy and shutdown-log verification remain pending.
-- **Scope:** process lifecycle only; no connection URL/timeout/pool sizing/schema changes, no production or Oregon action.
+- **Runtime:** Frankfurt deploy `dep-dc7nvgek1f9s73aml240` Live on code commit `819529d...`; subsequent deploy `dep-dc7o02t9fdbs73bpr7k0` Live on `f9cd071...`. During shutdown of the preceding process, `STAGING_DB_POOL_CLOSED` was logged; no destructor warning appeared in that shutdown interval.
+- **Conclusion:** explicit pool cleanup is runtime-verified on Frankfurt staging. No production/Oregon action.
