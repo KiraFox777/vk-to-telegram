@@ -238,6 +238,20 @@ def test_atomic_telegram_field_selection_does_not_arm_pending_edit():
     assert "'field', 'pick', 'district_select', 'foreigners_remove', 'foreigners_keep')" in cursor.query
 
 
+
+@pytest.mark.parametrize("action", ["foreigners_remove", "foreigners_keep"])
+def test_atomic_telegram_foreigner_confirmation_actions_are_allowed(action):
+    cursor = FakeCursor(row=({}, "draft", 7, "admin", "Алексей", True))
+    claimed = listing_drafts.claim_listing_callback_for_telegram(
+        "12345678-1234-5678-1234-567812345678", telegram_user_id="987654",
+        callback_id=f"callback-{action}", action=action,
+        expected_chat_id="123", expected_message_id="456",
+        connection=FakeDatabase(cursor),
+    )
+    assert claimed["duplicate"] is False
+    assert len(cursor.queries) == 1
+
+
 def test_atomic_telegram_back_clears_pending_edit_mode():
     cursor = FakeCursor(row=({}, "draft", 7, "admin", "Алексей", True))
     listing_drafts.claim_listing_callback_for_telegram(

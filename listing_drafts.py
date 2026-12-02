@@ -451,7 +451,7 @@ def claim_listing_callback_for_telegram(
         "photos_done", "photos_remove", "photo_remove",
         "photos_clear_q", "photos_clear_confirm", "photos_clear", "photos_clear_cancel",
         "publish_confirm", "add_confirm", "duplicate_update",
-        "duplicate_reject", "duplicate_new",
+        "duplicate_reject", "duplicate_new", "foreigners_remove", "foreigners_keep",
     }:
         raise ValueError("unsupported listing callback action")
     # Field selection only opens the edit-mode chooser. A pending edit is
