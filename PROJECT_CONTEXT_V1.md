@@ -1660,3 +1660,14 @@ git push origin main
 - PR #146 merged (merge SHA `17d998ac97b397118ed561f6e99581d57725f0a9`) and deployed to Frankfurt as `dep-dc7o6kuc6qcc73d3nkig` (Live at 02:33:56 UTC); it adds a safe classifier for documented Telegram Update variant keys, falling back to an explicitly supplied string type or `unknown`. It logs only the variant name and existing presence booleans; no message text, IDs, URLs or secrets are added.
 - Tests cover message, callback_query, custom type, unknown and invalid payloads.
 - CI passed: Python tests run #1728 and Listing UI cache tests run #26. Frankfurt startup after deploy confirmed PostgreSQL `ok`, Redis `disabled`, and webhook host/path Frankfurt `/telegram`, pending=0, no last error. Production and Oregon untouched.
+
+
+## 58. TELEGRAM EDITOR ALBUM REFRESH (02.12.2026)
+
+- Root cause confirmed in telegram_listing_callbacks.py: photo_remove and photos_clear changed the PostgreSQL photo file_id list and editor text only. They never re-sent the Telegram media group. The existing album message_id references were stored separately and remained stale.
+- Initial album delivery is performed by Frankfurt's team_worker_api._deliver() or send_listing_control_card(). These paths store Telegram album message IDs and photo file IDs in the persistent draft.
+- PR #150 (draft, open) adds album refresh after photo removal/clear and after additions are confirmed with «Готово». Two-or-more photos use sendMediaGroup, one remaining photo uses sendPhoto, and zero photos clears album metadata. New media references are persisted before attempting to delete old album messages. Unconfirmed replacement sends leave the old album untouched.
+- The photo-add flow now refreshes the Redis UI session from PostgreSQL after each added photo; the «Готово» action re-reads the current draft so it cannot use an outdated cached photo list.
+- Mocked tests cover multi-photo, one-photo, empty-photo, unconfirmed-send and metadata replacement cases. Latest full Python suite result is pending after the final documentation/test update; do not claim a green final CI until the latest head SHA has completed checks.
+- Known Telegram limitation: deleting old messages can be rejected (for example, because of Telegram's message deletion window or chat permissions). The new album is still persisted; the editor reports incomplete old-album cleanup. This is not a production or deployment confirmation.
+- No Render service, webhook, environment variable, database, Redis, VK publication, Worker process, Oregon staging or production resource was changed. Do not merge this PR into main; target remains feature/postgres-foundation.
