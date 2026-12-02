@@ -215,3 +215,10 @@ PostgreSQL и VK API не могут быть объединены в одну �
 До выбора компрессии исследовать реальные изображения из нескольких Avito/Cian объявлений и HTML: проверить, доступны ли уже уменьшенные версии. Сравнить фактические размеры и визуальное качество оригиналов, доступных thumbnail/responsive изображений и локальной оптимизации. Оригиналы не удалять до подтверждённой надёжной копии и проверки качества.
 
 Подробные UX, media intake, batch и reliability требования: [TELEGRAM_UX_AND_PROCESSING_REDESIGN.md](TELEGRAM_UX_AND_PROCESSING_REDESIGN.md).
+
+
+---
+
+## Контрольная точка каталога и следующий этап — 2026-12-02
+
+Базовая модель каталога и часть кода `property_catalog.py` / миграции уже существуют в staging branch. Это не означает, что весь пользовательский сценарий Add Object прошёл полный staging E2E. Следующий этап — read-only аудит текущего HEAD и acceptance единой кнопки «Добавить объект»: PostgreSQL create/update/link плюс VK «Домики 3.0», независимые статусы, action ID/idempotency, частичный успех и безопасная обработка unknown. После этого — Cloud.ru Evolution Object Storage, локальная копия фото и фоновая синхронизация. Текущая редакторская контрольная точка: [EDITOR_COMPLETION_AND_FRANKFURT_CHECKPOINT_2026-12-02.md](EDITOR_COMPLETION_AND_FRANKFURT_CHECKPOINT_2026-12-02.md).
