@@ -125,7 +125,7 @@ def poll_catalog_vk_delivery():
         return False
     try:
         response = post("/catalog-vk/process-next", timeout=210)
-        return bool(response.get("processed"))
+        return bool(response.get("scheduled"))
     except Exception as exc:
         transfer_logger.warning(
             "CATALOG_VK_QUEUE_POLL_FAILED error_type=%s; continuing normal worker queue",
