@@ -114,7 +114,21 @@ def enqueue_media_asset(
                     )
                     VALUES (%s, %s, %s, %s::jsonb, %s, %s, %s, %s, %s, %s, %s, %s)
                     ON CONFLICT (source_platform, source_ref_key, media_version)
-                    DO UPDATE SET updated_at = media_assets.updated_at
+                    DO UPDATE SET
+                        mime_type = COALESCE(media_assets.mime_type, EXCLUDED.mime_type),
+                        size_bytes = COALESCE(media_assets.size_bytes, EXCLUDED.size_bytes),
+                        checksum_sha256 = COALESCE(media_assets.checksum_sha256, EXCLUDED.checksum_sha256),
+                        updated_at = media_assets.updated_at
+                    WHERE (
+                        media_assets.mime_type IS NULL OR EXCLUDED.mime_type IS NULL
+                        OR media_assets.mime_type = EXCLUDED.mime_type
+                    ) AND (
+                        media_assets.size_bytes IS NULL OR EXCLUDED.size_bytes IS NULL
+                        OR media_assets.size_bytes = EXCLUDED.size_bytes
+                    ) AND (
+                        media_assets.checksum_sha256 IS NULL OR EXCLUDED.checksum_sha256 IS NULL
+                        OR media_assets.checksum_sha256 = EXCLUDED.checksum_sha256
+                    )
                     RETURNING id, status, storage_provider, storage_key
                     """,
                     (
@@ -125,6 +139,10 @@ def enqueue_media_asset(
                     ),
                 )
                 asset_row = cursor.fetchone()
+                if asset_row is None:
+                    raise MediaRepositoryError(
+                        "media idempotency key conflicts with existing immutable metadata"
+                    )
                 actual_asset_id, asset_status, provider, storage_key = asset_row
                 actual_asset_id = str(actual_asset_id)
                 if asset_status != "ready":
