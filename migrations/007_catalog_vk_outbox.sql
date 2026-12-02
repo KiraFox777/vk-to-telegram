@@ -24,9 +24,13 @@ CREATE TABLE IF NOT EXISTS catalog_vk_outbox (
 );
 
 CREATE INDEX IF NOT EXISTS idx_catalog_vk_outbox_claim
-    ON catalog_vk_outbox(status, updated_at, created_at)
-    WHERE status IN ('pending', 'error', 'processing');
+    ON catalog_vk_outbox(created_at, id)
+    WHERE status = 'pending';
+
+CREATE INDEX IF NOT EXISTS idx_catalog_vk_outbox_retry
+    ON catalog_vk_outbox(updated_at, created_at, id)
+    WHERE status = 'error';
 
 CREATE INDEX IF NOT EXISTS idx_catalog_vk_outbox_expired_lease
-    ON catalog_vk_outbox(status, lease_until)
+    ON catalog_vk_outbox(lease_until)
     WHERE status IN ('processing', 'sending');
