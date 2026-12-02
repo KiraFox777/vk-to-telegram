@@ -1,0 +1,208 @@
+# Add Object Stage 3 — pre-local integration audit (2026-12-03)
+
+Status: **design/audit checkpoint only**. This document does not authorize applying migration 009, configuring Render, provisioning Cloud.ru, changing the Windows Worker, or replacing the current Base64 delivery path.
+
+## Executive result
+
+The Phase 0 server-side media foundation is ready for the next implementation slice, but local Worker upload is **not yet end-to-end implemented**.
+
+Implemented:
+- media_assets / media_sync_jobs schema migration 009 (authored, not applied);
+- PostgreSQL asset registration, queue, lease, retry, completion, and Telegram-draft reconciliation helpers;
+- Cloud.ru S3-compatible private storage helpers, including short-lived presigned PUT/GET generation, SHA-256-bound PUT, HEAD verification, and bounded checksum-verified restore reads;
+- a Frankfurt-compatible background executor for Telegram-originated media only;
+- tests for repository state transitions, queue behavior, Cloud.ru SDK signing contracts, upload verification, and bounded restore reads.
+
+Not implemented:
+- authenticated local Worker media registration/presign/complete/status endpoints;
+- a transaction that marks a direct local upload READY and closes its corresponding queue job without claiming it through the background executor;
+- local Worker manifest/spool integration or atomic local restore-to-file;
+- a live Cloud.ru bucket compatibility test;
+- Render media-worker configuration/deployment.
+
+The existing /team-worker/complete/<job_id> path still accepts Base64 photo payloads and delivers them to Telegram. It must remain available until a separately tested feature-flagged cutover exists. Do not remove it as part of the API foundation.
+
+## Code audit findings and constraints
+
+### Existing worker authentication
+
+team_worker_api.py already authenticates internal Worker requests through X-Local-Secret using constant-time comparison. X-Worker-ID is an attribution/lease identity, not a substitute for the shared secret. New media routes must use the same authorization guard and must not echo or log either header.
+
+New media routes must:
+- require POST for mutations;
+- accept JSON objects only, reject malformed/oversized requests;
+- return generic error messages without exception text, URLs, object keys containing private data, or credentials;
+- cap every list and string field;
+- never accept a bucket name, storage provider, object key, arbitrary URL, ACL, or public-access option from the Worker;
+- derive the storage key on the server from the UUID asset ID and media version;
+- verify source platform is exactly avito or cian for the local upload route;
+- avoid returning source_reference or private DB metadata to the Worker.
+
+### Registration must reject idempotency collisions
+
+enqueue_media_asset() is idempotent by (source_platform, source_ref_key, media_version), but its current conflict path intentionally leaves the existing row unchanged and returns it. Before the local API uses this helper, it must compare the existing immutable upload intent (mime_type, size_bytes, checksum_sha256, and source scope) with the new request. An identical retry is accepted; a same-key/different-payload retry must return conflict and must not mutate the existing asset or enqueue a second job.
+
+The Worker-supplied source_ref_key must be an opaque stable identifier, not a URL, absolute path, filename, or raw source identifier. Prefer a deterministic SHA-256 over a canonical tuple such as (worker_job_id, photo_index, media_version) with an explicit namespace/version prefix. Never use the file checksum alone as the unique source key: two distinct listing photos may have identical bytes but distinct order/ownership.
+
+### Direct-upload completion needs its own transaction
+
+The current complete_media_sync_job() is lease-fenced for background workers. A local Worker uploading directly to Cloud.ru does not own a Render queue lease, so the API must not call that function with a fabricated worker ID.
+
+Add a dedicated repository transaction for direct upload completion. It must:
+1. lock the media_assets row and its upload_object job;
+2. verify source platform, media version, expected size, SHA-256, current status, and deterministic storage key;
+3. accept an identical already-READY completion as an idempotent duplicate;
+4. reject a different checksum, size, version, or key without changing state;
+5. set asset storage metadata/status/ready timestamp and mark only its matching pending/retry upload job succeeded in the same transaction;
+6. attach to property_media only if a property is already linked, preserving sort order and existing uniqueness rules;
+7. return a minimal result, never a presigned URL.
+
+If Cloud.ru HEAD succeeds but PostgreSQL commit fails, the object remains private and deterministic. The Worker retries the completion call; the server repeats HEAD and commits. Do not delete the object on a transient database failure.
+
+## Proposed local Worker API v1
+
+All endpoints are under the existing /team-worker blueprint and require the existing shared-secret authentication.
+
+### 1. Register an upload intent
+
+POST /team-worker/media/register
+
+Request fields:
+- source_platform: avito or cian;
+- source_ref_key: opaque stable key generated by the Worker;
+- worker_job_id: opaque job reference, bounded and non-URL;
+- photo_index: integer 0–9;
+- media_version: positive integer, default 1;
+- mime_type: allowlist image/jpeg, image/png, image/webp;
+- size_bytes: positive integer within the configured per-photo limit;
+- checksum_sha256: 64 lowercase hexadecimal characters;
+- sort_order: integer 0–9;
+- optional draft_id: bounded opaque identifier.
+
+Do not send absolute local paths, Windows drive letters, file bytes, source URLs, Cloud.ru credentials, or object keys.
+
+Response: asset_id, status, duplicate, and an opaque upload-intent identifier if needed. No Cloud.ru URL is issued by registration.
+
+### 2. Issue or renew a direct PUT URL
+
+POST /team-worker/media/<asset_id>/presign
+
+The server loads the asset and validates it is a local Avito/Cian asset in an upload-eligible state. The object key is derived server-side:
+
+media/<asset_uuid>/v<media_version>/original.<validated_extension>
+
+The server signs exactly:
+- HTTP method PUT;
+- fixed private bucket and derived key;
+- allowlisted Content-Type;
+- x-amz-checksum-sha256 for the registered SHA-256;
+- x-amz-meta-sha256 for the same digest.
+
+Return the URL, exact required headers, and expiry. Recommended application expiry: **300 seconds**. The URL is a bearer capability: never log it, persist it, put it in Telegram, or include it in exceptions. A renewed URL must have the same immutable object key, content type, and checksum.
+
+### 3. Confirm an upload
+
+POST /team-worker/media/<asset_id>/complete
+
+The server performs HEAD against its configured private bucket and derived key. It checks content length and SHA-256 metadata against the immutable registered intent. Only then does it call the dedicated atomic repository completion described above.
+
+The endpoint must not trust a Worker claim that PUT succeeded. A missing object returns a retryable conflict/not-ready response; a mismatched object is not marked READY and is surfaced for controlled retry/investigation.
+
+### 4. Read status
+
+GET /team-worker/media/<asset_id>
+
+Return only: asset ID, source platform, version, status, size, checksum, sort order, timestamps, and a safe error category. Do not expose source references, internal job IDs, SQL errors, object key, or credentials.
+
+### 5. Restore access
+
+POST /team-worker/media/<asset_id>/restore-url
+
+Issue a short-lived GET URL only for a READY asset after checking the caller is authorized and the object key/provider are server-owned. Prefer 300 seconds or less. The Worker downloads to a temporary file in the spool directory, verifies exact size and SHA-256, fsyncs, and atomically renames to the final relative path. The file is not considered restored before verification succeeds.
+
+## Presigned URL threat model
+
+Cloud.ru documents support for x-amz-checksum-sha256 on PutObject. The existing adapter signs the checksum and content type and uses HTTPS/SigV4. AWS S3 presigned-URL documentation highlights two important properties that must be treated as applicable design risks unless Cloud.ru testing proves otherwise:
+- a presigned URL is a bearer credential and can be reused until expiry;
+- a PUT to an existing key replaces the object at that key.
+
+Mitigations:
+- URLs are short-lived and never logged or stored;
+- the signed SHA-256 and content type bind a URL to the exact registered payload;
+- keys are immutable per asset UUID and media version;
+- a changed image requires a new media version and therefore a new key;
+- no user-supplied object key or bucket is accepted;
+- the bucket remains private; no ACL/public-read headers are signed;
+- READY is granted only after server-side HEAD verification and PostgreSQL commit;
+- no object deletion is performed as part of retry or completion.
+
+Official references checked on 2026-12-03:
+- Cloud.ru request headers / PutObject checksum support: https://cloud.ru/docs/s3e/ug/topics/api__headers-request
+- Cloud.ru SigV4 and presigned URL format: https://cloud.ru/docs/s3e/ug/topics/api__aws-sig-v4
+- AWS presigned URL behavior and expiration: https://docs.aws.amazon.com/AmazonS3/latest/userguide/using-presigned-url.html
+- AWS presigned upload behavior and replacement semantics: https://docs.aws.amazon.com/AmazonS3/latest/userguide/PresignedUrlUploadObject.html
+
+The AWS references are used for protocol threat-model guidance, not as proof that Cloud.ru has identical edge behavior. Cloud.ru live validation remains mandatory before enabling this path.
+
+## Local spool contract — still deferred
+
+The future Worker implementation must:
+- write the source photo to a durable spool before acknowledging local acquisition;
+- write a manifest through manifest.tmp + fsync + atomic rename;
+- store only relative paths inside the manifest;
+- include opaque job/asset IDs, source, photo index/order, size, MIME, SHA-256, media version, and upload state;
+- resume incomplete entries after restart and regenerate expired presigned URLs;
+- keep the local copy until the server confirms READY and HEAD verification is complete;
+- never delete on a timeout, lost response, or merely successful PUT;
+- use VPN-aware bounded retries without persisting or logging egress IP;
+- use bounded concurrency (start at 1, benchmark 2 and 3) with a total in-flight byte budget, not only a task-count limit;
+- keep Youla server-side and independent of the local Worker;
+- preserve the existing Base64 path behind an explicit feature flag until acceptance is complete.
+
+Restore must reject absolute paths, .., drive-letter paths, symlink escapes, and destination paths outside the configured spool root. Restore writes must use a temporary file in the destination directory and atomic replacement only after size/hash verification.
+
+## Acceptance test matrix before cutover
+
+### API and authorization
+- missing/wrong secret → 401; no database or Cloud.ru access;
+- malformed JSON, unknown fields, oversized values, unsupported MIME → 400;
+- unknown asset, Telegram/Youla asset, or wrong version → no presign/restore URL;
+- duplicate identical register → same asset ID, no duplicate job;
+- same source key with different size/hash/MIME → 409, no mutation;
+- repeated completion after READY → idempotent success;
+- foreign asset ID and invalid worker identity do not leak asset metadata.
+
+### Cloud.ru contract
+- correct signed PUT succeeds with required headers;
+- omitted or altered checksum/content type fails;
+- URL expires and can be renewed without changing key/checksum;
+- repeated PUT with same signed payload is harmless;
+- HEAD missing object is not READY;
+- wrong size or checksum metadata is not READY;
+- auth/bucket errors are not mistaken for missing object;
+- GET restore rejects oversized, truncated, or checksum-mismatched streams.
+
+### Crash and recovery
+- crash after spool write but before manifest rename;
+- crash after manifest rename but before register;
+- crash after register but before PUT;
+- crash during PUT;
+- crash after PUT but before completion request;
+- PostgreSQL unavailable after successful HEAD;
+- expired presigned URL and VPN interruption;
+- Worker restart with multiple pending manifests;
+- concurrent duplicate completion requests.
+
+### Performance
+Benchmark Worker→Cloud.ru with VPN enabled on the actual local machine, using the same representative image set and at least five repetitions per configuration. Compare concurrency 1/2/3 with a total in-flight byte cap. Record p50/p95 upload and verified-completion latency, throughput, retries, CPU, and peak memory. Do not record egress IP. Do not optimize the Telegram user-visible path (T1) by delaying it for Cloud sync; Cloud sync is T2.
+
+## Current gates — unchanged
+
+- Migration 009 is authored only and has not been applied.
+- Cloud.ru bucket and credentials have not been provisioned or tested live.
+- No Render service, cron, or worker has been created or deployed.
+- No Windows Worker or local file has been read or changed.
+- No Telegram/VK API write has been performed by this phase.
+- Frankfurt staging Auto Deploy remains OFF.
+- Production and Oregon staging remain untouched.
+- PR #173 remains Draft and unmerged; PR #172 remains separate and unmerged.
