@@ -67,11 +67,11 @@ def _room_key(value, property_type=None):
         return "studio"
     if re.search(r"\bдом\b|\bкоттедж\b", text):
         return "house"
-    if re.search(r"\bкомнат\b|\bкомната\b", text):
-        return "room"
     number = _rooms(value)
     if number is not None:
         return f"rooms:{number}"
+    if re.search(r"\bкомнат\b|\bкомната\b", text):
+        return "room"
     return None
 
 
