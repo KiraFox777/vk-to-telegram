@@ -311,3 +311,15 @@ Frankfurt использует staging PostgreSQL Aiven и общий Oregon Red
 - Telegram may reject deletion of old messages due to permissions or its deletion time window. The user-facing editor reports incomplete cleanup instead of claiming the old album was removed.
 - User E2E acceptance remains pending: remove one photo and verify the replacement album and old-album cleanup; also verify add-photo → «Готово» and clear-all.
 - No production/Oregon change, webhook update, database migration, VK write, Worker process action or environment-variable change.
+
+
+## EDITOR-ALBUM-002 — Move editor navigation after refreshed Telegram media (02.12.2026)
+
+- User E2E for PR #150 found that replacement photos and caption appeared, but navigation buttons stayed on the previous control message.
+- Cause: Telegram `sendMediaGroup` cannot include inline keyboard markup; the existing editor control message was not being relocated.
+- PR #151 creates a new editor control message immediately after the refreshed media, persists its chat/message reference via `set_listing_draft_control_message()`, then deletes the old control message. If deletion is rejected, it attempts to clear the old keyboard and adds a warning to the new menu. If the new menu cannot be confirmed or persisted, the old control remains available for recovery.
+- Covers multiple photos, one remaining photo, no photos, photo removal, clear-all and add-photo → «Готово».
+- CI on final PR head `dc15ff7e0f7701f6c6cf89c093c69e4eb52b734b`: Python tests #1798 — success; Listing UI cache #43 — success. Intermediate Python run #1787 failed on a mocked callback lacking the control reference; the fallback was corrected and the final head passed.
+- PR #151 remains open, not merged/deployed. Frankfurt deployment and user visual acceptance are still pending.
+- Expected layout: media album + caption, then a separate editor message with all navigation buttons. This separation is a Telegram API limitation, not a design choice.
+- No production/Oregon, Render runtime, webhook, environment, DB migration or VK side effects.
