@@ -1354,3 +1354,85 @@ git push origin main
 - Новые тесты по существующей теме добавлять в уже имеющийся тематический файл; не плодить временные копии/файлы `test_temp_*.py`.
 - Ни один тестовый файл или Render/Redis ресурс не удалять по одному только внешнему виду или возрасту. Сначала проверить ссылки в коде, импорты, CI/workflows, docs и staging config; составить отдельный список кандидатов с причиной и риском; только затем согласовывать удаление.
 - Текущая уборка не выполнялась. Неизвестные/старые артефакты остаются нетронутыми до инвентаризации.
+
+
+## 48. ОБЯЗАТЕЛЬНЫЙ РЕЕСТР PR И ЕДИНЫЙ ТЕКУЩИЙ СТАТУС (02.12.2026)
+
+> Этот раздел — актуальная сводка поверх исторических разделов 46–47. Если старые записи расходятся с ним, приоритет у этого раздела и у свежей проверки GitHub/Render. Исторические записи не удалять: они объясняют, откуда возникла путаница.
+
+### Обязательное правило ведения проекта — документация обновляется вместе с каждым PR
+
+Для **каждого** PR, который создаётся или меняет состояние (открыт, проверен, слит, отменён, развёрнут, откатан), одновременно обновлять документацию в том же PR либо отдельным связанным docs PR. Это обязательная часть Definition of Done, а не необязательная заметка.
+
+Минимум фиксировать:
+1. номер и ссылку PR, название, ветку, базовую ветку, итоговый merge commit SHA;
+2. цель и точный перечень файлов/поведения, которые изменены;
+3. проверки: CI поимённо и результат; локальные/ручные тесты отдельно; что **не** проверялось;
+4. статус merge и статус deploy отдельно — PR merged не означает deployed;
+5. среду и точный Render service ID, deploy ID, commit SHA, итоговый статус;
+6. внешние переключения/побочные эффекты (Telegram webhook, poller/receiver, очереди) и их подтверждение;
+7. ограничения, rollback/recovery, незакрытые действия и ответственного за следующий шаг;
+8. cleanup: что является постоянным кодом/регрессионным тестом, что временное, критерий и разрешение на удаление.
+
+Перед следующим PR сначала прочитать этот раздел и `docs/STAGING_DIAGNOSTICS_REGISTER.md`. В описании каждого PR должен быть раздел **Documentation updated** со ссылками на изменённые документы. Если PR не требует изменения состояния проекта, всё равно записать причину «документация не менялась — состояние/поведение не менялось» в PR description или review checklist.
+
+**Запрещено** закрывать задачу формулировкой «PR слит» без отдельной фиксации CI, deploy и runtime verification. Не писать «работает», если это не подтверждено фактическими логами/проверкой.
+
+### Реестр PR #126–#132
+
+| PR | Назначение | Результат / важная деталь |
+|---|---|---|
+| [#126](https://github.com/KiraFox777/vk-to-telegram/pull/126) | Оптимизация авторизации callback: атомарный SQL claim проверяет identity/owner, активного пользователя, TTL draft, chat/message ID и дедупликацию; auth LRU TTL 5 сек. | Слит ранее; CI/подробный merge SHA в текущей сводке не подтверждены — не додумывать. |
+| [#127](https://github.com/KiraFox777/vk-to-telegram/pull/127) | Redis-кеш простых Telegram navigation actions с PostgreSQL fallback; PostgreSQL остаётся источником истины. | Слит ранее. Измеренный Oregon fast path около 212–348 мс; первый DB fallback/warm-up около 1845 мс. Поле редактирования намеренно не кешируется. |
+| [#128](https://github.com/KiraFox777/vk-to-telegram/pull/128) | Идемпотентная обработка Telegram API 400 `message is not modified` как no-op только для точного совпадения ошибки. | Слит ранее; CI прошёл, ранее отмечен deploy в Oregon. Не подавлять другие Telegram 400. |
+| [#129](https://github.com/KiraFox777/vk-to-telegram/pull/129) | Диагностика задержек редактирования поля объявления: `LISTING_FIELD_LOOKUP`, `LISTING_FIELD_SAVE`, `LISTING_FIELD_MESSAGE`. | Слит ранее; merge commit `1133dece7fe1812aaeac289dcbabb841ddac76de`; ранее вручную развернут на Frankfurt. Следующий E2E замер требует пользовательского теста через staging Telegram. |
+| [#130](https://github.com/KiraFox777/vk-to-telegram/pull/130) | Guarded setup webhook для отдельного `@KiraF_StagingBot`: точный Frankfurt service guard, getMe identity check, setWebhook на Frankfurt, getWebhookInfo verify; pending updates не сбрасываются. | Слит. Merge commit в исторической записи: `f2c12f7349c6e0d8b30860f5659be3ca1e5cfb18`. PR head commit, который Render фактически собирал 02.12: `38d27fb1cf86f7e5a18f80dfba2dbff126128388`. Первый deploy `dep-dc7mrtmi0phs73dk07qg` был отменён после зависания без app startup. Последующий runtime log подтвердил setup success и Frankfurt webhook. |
+| [#131](https://github.com/KiraFox777/vk-to-telegram/pull/131) | Документация rollout webhook и безопасной инвентаризации cleanup-кандидатов. | Слит; merge commit `3118ae376e430e79e7d2850d39fcfd0c2e976bde`. Документация сохранена последующим recovery PR. |
+| [#132](https://github.com/KiraFox777/vk-to-telegram/pull/132) | Recovery revert startup helper из `app.py` и его тестов к состоянию commit `1133dece...`, сохранив docs PR #131. | Слит; merge commit `15068928637d9bef7e267006a2c3910be5b49056`; CI: все 3 check runs success. Render deploy `dep-dc7n57m8bjmc7385eup0` на этот commit завершился Live, но позднее был deactivated последующим deploy. ВАЖНО: последующая фактическая Render сборка и содержимое `feature/postgres-foundation` снова содержат helper из PR #130 (см. состояние ниже). Поэтому PR #132 нельзя считать действующим revert в текущем runtime. |
+
+### Frankfurt webhook — фактическое состояние, не путать с историей PR
+
+**Цели и границы**
+- Текущий staging: Frankfurt `vk-to-telegram-test-fra`, service ID `srv-dc7loojm8hqs738499bg`, URL `https://vk-to-telegram-test-fra.onrender.com`.
+- Oregon staging: `vk-to-telegram-test`, service ID `srv-dbv15mgm7kps739u5lh0`; не менять в этой работе.
+- Production: `vk-to-telegram-1`, service ID `srv-d90ja4btqb8s73ft58a0`; никогда не трогать.
+- Frankfurt service branch `feature/postgres-foundation`; Auto Deploy OFF (`autoDeploy=no`, trigger off). Не включать.
+- Только отдельный staging bot `@KiraF_StagingBot`. Production bot/token/secret не использовать.
+
+**Подтверждённое переключение**
+- Логи Frankfurt 02.12.2026 около 01:26:15 UTC: `STAGING_TELEGRAM_WEBHOOK_SETUP success bot=@KiraF_StagingBot host=vk-to-telegram-test-fra.onrender.com path=/telegram`.
+- Следующий `STAGING_TELEGRAM_WEBHOOK_INFO` подтвердил host `vk-to-telegram-test-fra.onrender.com`, path `/telegram`, pending=0, last_error_message=[none].
+- Значит, тестовый webhook фактически переключён на Frankfurt. Это подтверждено Telegram getWebhookInfo, но ещё не заменяет E2E проверку входящего пользовательского update и обработки редактора.
+
+**Важное расхождение PR #132 / runtime**
+- Render service metadata подтверждает branch `feature/postgres-foundation`, Auto Deploy OFF.
+- Deploy `dep-dc7n7f8m7kps73fi1s40` и queued deploy `dep-dc7n7pt1lr6c73bmri2g` ссылаются на commit `38d27fb1cf86f7e5a18f80dfba2dbff126128388` (код setup helper PR #130), а не на recovery merge commit `15068928...`.
+- Read-only GitHub fetch `app.py` на `feature/postgres-foundation` также показал наличие `_configure_frankfurt_staging_telegram_webhook()`.
+- Следовательно, нельзя считать, что PR #132 revert остаётся в текущей ветке/runtime. Причину расхождения истории merge/branch/deploy выяснить отдельной read-only проверкой GitHub commit ancestry/branch head перед любыми новыми code changes. Не делать reset/force-push.
+- Render env update для Frankfurt был выполнен, чтобы выключить `STAGING_TELEGRAM_WEBHOOK_SET_ON_START` (значение не читать/не выводить). Render подтвердил принятие обновления и создал deploy request. На момент этой записи deploy `dep-dc7n7pt1lr6c73bmri2g` находится `update_in_progress`; **не считать выключение флага применённым до статуса Live и проверки startup logs**.
+- Не менять env vars повторно и не запускать новый deploy поверх текущего. Сначала дождаться завершения `dep-dc7n7pt1lr6c73bmri2g`, проверить startup logs: helper не должен выполнять setWebhook повторно; webhook должен остаться Frankfurt.
+- Существующий диагностический probe `getWebhookInfo` read-only и может продолжать логировать только безопасные поля.
+
+**Что ещё не доказано**
+- Нет подтверждённого E2E сообщения пользователя, обработанного Frankfurt после переключения.
+- Следующий тест: пользователь отправляет тестовому боту действие редактора/изменение поля; затем проверить логи Frankfurt на `TELEGRAM_UPDATE_RECEIVED` и `LISTING_FIELD_LOOKUP/SAVE/MESSAGE`. Не просить пользователя присылать секреты.
+- До E2E не утверждать, что весь Telegram workflow исправен.
+
+### Стандартный порядок для каждого следующего PR
+
+1. Read-only сверить актуальную базовую ветку и нужные файлы; проверить, нет ли незавершённого deploy.
+2. Создать ветку от актуального base SHA.
+3. Внести минимальные изменения и тесты.
+4. Обновить `PROJECT_CONTEXT_V1.md` и тематический реестр/документ в том же PR или связанном docs PR.
+5. В PR body указать docs links, CI, непроверенные вещи, deploy target и rollback.
+6. Дождаться CI; зафиксировать имена checks и результаты.
+7. После merge отдельно проверить, какой commit реально находится в базовой ветке.
+8. Deploy — только разрешённый staging service; production запрещён. После deploy записать deploy ID, commit, статус и runtime evidence.
+9. Отдельно проверить внешние интеграции и отсутствие двойных poller/receiver.
+10. Завершить документацию только после проверки фактического результата. Если статус изменился — исправить запись, не оставлять устаревшее «ожидает».
+11. Cleanup-кандидаты только инвентаризировать; ничего не удалять без отдельного согласования.
+
+### Документы истины
+- Основной контекст и PR ledger: `PROJECT_CONTEXT_V1.md`.
+- Реестр staging diagnostics / experiments / cleanup: `docs/STAGING_DIAGNOSTICS_REGISTER.md`.
+- Не создавать третий параллельный документ с теми же фактами. В каждом PR поддерживать оба документа согласованными, если меняются проектный контекст или staging-ресурсы.
