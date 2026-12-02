@@ -560,3 +560,46 @@ def get_property_vk_publications(
             return result
 
     return _with_connection(connection, operation)
+
+
+def claim_source_listing_vk_delivery(source_listing_id: str, *, connection=None) -> dict | None:
+    """Atomically claim a pending/failed VK delivery for exactly one worker.
+
+    The conditional UPDATE is the concurrency boundary; process-local locks are
+    intentionally not relied on for correctness.
+    """
+    from uuid import UUID
+    try:
+        normalized_id = str(UUID(str(source_listing_id)))
+    except (ValueError, TypeError, AttributeError) as exc:
+        raise ValueError("source_listing_id must be a valid UUID") from exc
+
+    def operation(db):
+        with db.transaction():
+            with db.cursor() as cursor:
+                cursor.execute(
+                    """
+                    UPDATE source_listings
+                    SET vk_status = 'sending', vk_error = NULL, updated_at = NOW()
+                    WHERE id = %s AND vk_status IN ('pending', 'error')
+                    RETURNING vk_status
+                    """,
+                    (normalized_id,),
+                )
+                claimed = cursor.fetchone()
+                if claimed is not None:
+                    return {"claimed": True, "status": claimed[0], "error": None}
+
+                cursor.execute(
+                    """
+                    SELECT vk_status, vk_error
+                    FROM source_listings WHERE id = %s
+                    """,
+                    (normalized_id,),
+                )
+                current = cursor.fetchone()
+                if current is None:
+                    return None
+                return {"claimed": False, "status": current[0], "error": current[1]}
+
+    return _with_connection(connection, operation)
