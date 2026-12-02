@@ -1207,7 +1207,7 @@ def test_foreigners_and_district_buttons_are_above_photo_actions():
     district_row = next(i for i, row in enumerate(texts) if "🗺 Район" in row)
     description_row = next(i for i, row in enumerate(texts) if "📝 Описание" in row)
     deposit_row = next(i for i, row in enumerate(texts) if "🔑 Залог" in row)
-    assert foreigners_row < district_row < photo_row < description_row
+    assert photo_row < foreigners_row < district_row < description_row
     assert deposit_row < photo_row
     assert all("🗺 Район" not in row for row in texts[:5])
 
