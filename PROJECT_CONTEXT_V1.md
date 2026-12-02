@@ -1446,6 +1446,16 @@ git push origin main
 - Следующий незакрытый шаг — пользовательский E2E update через `@KiraF_StagingBot` и проверка `TELEGRAM_UPDATE_RECEIVED` + `LISTING_FIELD_*` в Frankfurt.
 
 
+
+### PR ledger follow-up — #137–#141 (02.12.2026)
+
+- **PR #137** — `docs: record Frankfurt editor latency resolution and remaining E2E gates`; superseded and closed, not merged. Replaced by PR #139 after staging base advanced.
+- **PR #138** — `fix: close staging postgres pool on process exit`; merged squash, merge SHA `819529d98f86baaf04433ecec65a392c9e88dfd6`. Changed `database.py`, `tests/test_database.py`, and both source-of-truth docs. CI: Python tests run #1670 — success; Listing UI cache tests run #15 — success. Frankfurt manual deploy `dep-dc7nvgek1f9s73aml240` Live on merge SHA; subsequent deploy `dep-dc7o02t9fdbs73bpr7k0` Live on `f9cd0718f51258bb9f4e2fdb48ce15a3d7bb3fc0`. During shutdown of the process running the fix, `STAGING_DB_POOL_CLOSED` was observed and no pool destructor warning appeared.
+- **PR #139** — `docs: consolidate Frankfurt latency Redis and pool status`; merged squash, merge SHA `f9cd0718f51258bb9f4e2fdb48ce15a3d7bb3fc0`. Documentation only. CI: Python tests run #1676 — success; Listing UI cache tests run #16 — success. The commit was included in Frankfurt deploy `dep-dc7o02t9fdbs73bpr7k0` because that deploy followed the merge of the docs and was used for pool shutdown runtime verification.
+- **PR #140** — `docs: record Frankfurt postgres pool shutdown verification`; merged squash, merge SHA `96d9b7af4b3951ccb429e530b1789779ece508ab`. Documentation only. CI: Python tests run #1682 — success; Listing UI cache tests run #17 — success. No deploy triggered by this PR.
+- **PR #141** — `test: cover listing editor postgres fallback without Redis`; merged squash, merge SHA `0deea51a88bb81f45f3aa983e61574299c3df1c2`. Added `test_disabled_redis_navigation_falls_back_to_postgres` and updated both docs. CI: Python tests run #1689 — success; Listing UI cache tests run #18 — success. Test/docs only; no deploy.
+- **Current PR #124** remains open and unmerged. Do not merge the umbrella PR or promote its whole diff to production without completing the promotion gates and exact scope review.
+
 ## 49. STAGING → PRODUCTION: ОБЯЗАТЕЛЬНЫЙ ПЛАН ПЕРЕНОСА И ЗАЩИТНЫЕ ВОРОТА (02.12.2026)
 
 **Назначение:** Frankfurt — испытательный контур. Production — отдельная рабочая среда. Успех на staging не даёт разрешения автоматически переносить изменения или переключать production. Этот раздел обязателен для каждой будущей миграции и должен сохраняться при обновлении проекта.
