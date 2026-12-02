@@ -21,7 +21,7 @@ from PIL import Image
 
 from media_repository import (
     claim_next_media_sync_job, complete_media_sync_job,
-    reconcile_telegram_draft_media, retry_media_sync_job,
+    reconcile_telegram_draft_media, renew_media_sync_lease, retry_media_sync_job,
 )
 from media_storage import (
     cloudru_bucket_name, create_cloudru_s3_client, upload_verified_bytes,
@@ -31,6 +31,9 @@ from media_storage import (
 logger = logging.getLogger(__name__)
 
 TELEGRAM_MAX_FILE_BYTES = 20 * 1024 * 1024
+MAX_IMAGE_PIXELS = 40_000_000
+LEASE_RENEW_INTERVAL_SECONDS = 60
+MEDIA_JOB_LEASE_SECONDS = 300
 _IMAGE_TYPES = {
     "JPEG": ("image/jpeg", "jpg"),
     "PNG": ("image/png", "png"),
@@ -45,6 +48,9 @@ def validate_image_bytes(data: bytes) -> tuple[str, str]:
     if len(data) > TELEGRAM_MAX_FILE_BYTES:
         raise ValueError("Telegram media exceeds the supported 20 MB limit")
     with Image.open(io.BytesIO(data)) as image:
+        width, height = image.size
+        if width <= 0 or height <= 0 or width * height > MAX_IMAGE_PIXELS:
+            raise ValueError("Telegram image dimensions exceed the supported pixel limit")
         image.verify()
         image_format = str(image.format or "").upper()
     if image_format not in _IMAGE_TYPES:
@@ -114,6 +120,55 @@ def download_telegram_photo(
     return data, mime_type, extension
 
 
+class _LeaseHeartbeat:
+    """Renew a claimed job lease while synchronous network I/O is in progress."""
+
+    def __init__(
+        self, job_id: str, worker_id: str, *,
+        interval: float = LEASE_RENEW_INTERVAL_SECONDS,
+        enabled: bool = True,
+    ):
+        self._job_id = job_id
+        self._worker_id = worker_id
+        self._interval = max(1.0, float(interval))
+        self._stop = threading.Event()
+        self.lost = threading.Event()
+        self._thread = None
+        if enabled:
+            self._thread = threading.Thread(
+                target=self._run,
+                name="media-lease-heartbeat",
+                daemon=True,
+            )
+            self._thread.start()
+
+    def _run(self):
+        while not self._stop.wait(self._interval):
+            try:
+                renewed = renew_media_sync_lease(
+                    self._job_id,
+                    worker_id=self._worker_id,
+                    lease_seconds=MEDIA_JOB_LEASE_SECONDS,
+                )
+            except Exception as exc:
+                # A transient heartbeat DB error is not proof that the lease
+                # was lost. Retry on the next interval; completion remains fenced.
+                logger.warning(
+                    "MEDIA_SYNC_HEARTBEAT_ERROR error_type=%s",
+                    type(exc).__name__,
+                )
+                continue
+            if not renewed:
+                self.lost.set()
+                logger.warning("MEDIA_SYNC_HEARTBEAT_LOST")
+                return
+
+    def stop(self):
+        self._stop.set()
+        if self._thread is not None:
+            self._thread.join(timeout=5)
+
+
 def process_one_telegram_media_job(
     *, worker_id: str, session: Any = requests,
     s3_client: Any | None = None, bucket: str | None = None,
@@ -129,13 +184,16 @@ def process_one_telegram_media_job(
     target_bucket = bucket or cloudru_bucket_name()
 
     job = claim_next_media_sync_job(
-        worker_id=worker_id, lease_seconds=300,
+        worker_id=worker_id, lease_seconds=MEDIA_JOB_LEASE_SECONDS,
         source_platforms=("telegram",), operations=("ingest_source",),
         connection=connection,
     )
     if job is None:
         return None
 
+    heartbeat = _LeaseHeartbeat(
+        job["id"], worker_id, enabled=connection is None,
+    )
     job_started = time.perf_counter()
     try:
         reference = job.get("source_reference") or {}
@@ -163,6 +221,11 @@ def process_one_telegram_media_job(
             "MEDIA_SYNC_STAGE stage=cloud_put_head source=telegram duration_ms=%.1f bytes=%s",
             (time.perf_counter() - cloud_started) * 1000, stored["size_bytes"],
         )
+        # Stop the heartbeat before the final fenced commit. This avoids a
+        # renewal racing with the transition to succeeded.
+        heartbeat.stop()
+        if heartbeat.lost.is_set():
+            raise RuntimeError("Media job lease was lost during processing")
         commit_started = time.perf_counter()
         completed = complete_media_sync_job(
             job["id"], worker_id=worker_id,
@@ -192,6 +255,7 @@ def process_one_telegram_media_job(
             "checksum_sha256": stored["checksum_sha256"],
         }
     except Exception as exc:
+        heartbeat.stop()
         status = retry_media_sync_job(
             job["id"], f"{type(exc).__name__}: media sync operation failed",
             worker_id=worker_id, connection=connection,
