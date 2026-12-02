@@ -797,3 +797,35 @@ def test_catalog_vk_outbox_respects_production_only_delivery_guard(client, monke
     assert statuses[0][1]["status"] == "blocked"
     assert finished[0][1]["status"] == "blocked"
 
+
+
+def test_catalog_vk_expired_sending_lease_updates_draft_and_notifies_owner(client, monkeypatch):
+    import vk_database
+
+    recovered = [{
+        "id": "44444444-4444-4444-8444-444444444444",
+        "draft_id": "33333333-3333-4333-8333-333333333333",
+        "user_id": 7,
+        "telegram_chat_id": "123",
+    }]
+    updates = []
+    notices = []
+    monkeypatch.setenv("TG_BOT_TOKEN", "test-telegram-token")
+    monkeypatch.setattr(api, "recover_expired_catalog_vk_deliveries", lambda: recovered)
+    monkeypatch.setattr(api, "claim_next_catalog_vk_delivery", lambda **kwargs: None)
+    monkeypatch.setattr(
+        api, "update_listing_draft",
+        lambda *a, **k: updates.append((a, k)) or True,
+    )
+    monkeypatch.setattr(
+        vk_database, "_telegram_send",
+        lambda *a, **k: notices.append((a, k)) or "sent",
+    )
+
+    response = client.post("/catalog-vk/process-next")
+
+    assert response.status_code == 200
+    assert response.get_json()["processed"] is False
+    assert updates[0][1]["changes"]["vk_status"] == "unknown"
+    assert "результат отправки неизвестен" in notices[0][0][2]
+
