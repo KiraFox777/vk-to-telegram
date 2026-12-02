@@ -146,6 +146,7 @@ def test_readonly_staging_audit_covers_property_catalog_and_new_indexes():
         constants["EXPECTED_COLUMNS"]
     )
     assert "district_learning_rules" in constants["EXPECTED_COLUMNS"]
+    assert "catalog_vk_outbox" in constants["EXPECTED_COLUMNS"]
     assert {
         "uq_listing_drafts_job",
         "idx_listing_drafts_status_updated",
@@ -157,6 +158,8 @@ def test_readonly_staging_audit_covers_property_catalog_and_new_indexes():
         "idx_property_media_order",
         "idx_property_events_property",
         "idx_district_learning_rules_district",
+        "idx_catalog_vk_outbox_claim", "idx_catalog_vk_outbox_expired_lease",
+        "catalog_vk_outbox_source_listing_id_key",
     } <= constants["EXPECTED_INDEXES"]
     assert {
         "district_learning_rules_pkey",
@@ -165,6 +168,8 @@ def test_readonly_staging_audit_covers_property_catalog_and_new_indexes():
         "property_media_pkey",
         "property_events_pkey",
         "source_listings_platform_normalized_url_key",
+        "catalog_vk_outbox_pkey", "catalog_vk_outbox_source_listing_id_key",
+        "catalog_vk_outbox_status_check", "catalog_vk_outbox_attempts_check",
     } <= constants["EXPECTED_CONSTRAINTS"]
 
 
@@ -188,3 +193,20 @@ def test_foreigners_eligibility_migration_adds_searchable_boolean_column():
     assert "add column if not exists foreigners_allowed boolean" in migration
     assert "idx_properties_foreigners_allowed" in migration
     assert "where status = 'active' and foreigners_allowed is not null" in migration
+
+
+def test_catalog_vk_outbox_migration_has_durable_lease_and_recovery_states():
+    migration = (
+        ROOT / "migrations" / "007_catalog_vk_outbox.sql"
+    ).read_text(encoding="utf-8").lower()
+    assert "create table if not exists catalog_vk_outbox" in migration
+    assert "source_listing_id uuid not null unique" in migration
+    assert "lease_owner text" in migration
+    assert "lease_until timestamptz" in migration
+    assert "'processing'" in migration
+    assert "'sending'" in migration
+    assert "'partial'" in migration
+    assert "'unknown'" in migration
+    assert "references source_listings(id) on delete cascade" in migration
+    assert "idx_catalog_vk_outbox_claim" in migration
+    assert "idx_catalog_vk_outbox_expired_lease" in migration
