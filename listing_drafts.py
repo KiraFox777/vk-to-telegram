@@ -629,7 +629,7 @@ def set_listing_draft_telegram_file_ids(
 EDITABLE_LISTING_FIELDS = {
     "title", "price", "address", "district", "rooms", "area", "floor",
     "total_floors", "deposit", "prepayment", "utilities", "phone",
-    "description",
+    "description", "foreigners_allowed",
 }
 
 
