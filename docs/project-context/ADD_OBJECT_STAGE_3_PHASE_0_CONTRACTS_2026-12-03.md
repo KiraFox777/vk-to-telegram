@@ -58,7 +58,7 @@ Youla and Telegram remain server-side and must continue to work when the Windows
 
 ## Validation
 
-- Latest PR head `7fb15eb98f5e032fbffe83ad5dadc67d09c3dc0b` passed **641 tests + 38 subtests** and application/database compile (GitHub Actions run [46985362466](https://github.com/KiraFox777/vk-to-telegram/actions/runs/46985362466)). Listing UI/cache callback workflow also passed on the immediately preceding code head `0f058799453e182db6db8eaaa004dffe2bb5c09c` (run [46985234505](https://github.com/KiraFox777/vk-to-telegram/actions/runs/46985234505)).
+- Latest PR head `3929fa7f0e19572e304043c35ad4288e25b3e2ce` passed **641 tests + 38 subtests**, application/database compile, and listing UI/cache callback workflow (Python run [46985644034](https://github.com/KiraFox777/vk-to-telegram/actions/runs/46985644034), UI run [46985644121](https://github.com/KiraFox777/vk-to-telegram/actions/runs/46985644121)).
 - boto3/botocore tests perform local SigV4 signing and stubbed S3 responses. They do not prove live Cloud.ru compatibility.
 - T1/T2 performance baselines are not claimed yet. They require a separate measured staging run; Windows→Cloud.ru tests must use the real operating condition with VPN enabled.
 
