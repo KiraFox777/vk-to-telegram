@@ -63,6 +63,7 @@ def test_presigned_get_is_private_scoped_and_short_lived(s3):
     [
         ("", KEY, "image/jpeg", SHA256),
         (BUCKET, "../escape.jpg", "image/jpeg", SHA256),
+        (BUCKET, "media\\\\escape.jpg", "image/jpeg", SHA256),
         (BUCKET, KEY, "invalid", SHA256),
         (BUCKET, KEY, "image/jpeg", "not-a-digest"),
     ],
