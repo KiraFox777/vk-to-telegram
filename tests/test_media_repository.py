@@ -1,4 +1,5 @@
 from contextlib import nullcontext
+import hashlib
 from uuid import UUID
 
 import pytest
@@ -195,9 +196,11 @@ def test_media_idempotency_key_is_operation_scoped():
 
 
 def test_batch_enqueue_telegram_media_is_draft_scoped_and_ordered():
+    first_ref = hashlib.sha256(b"draft-123\\0same-file").hexdigest()
+    second_ref = hashlib.sha256(b"draft-123\\0second-file").hexdigest()
     cursor = Cursor([
-        (UUID(ASSET_ID), "ref-1", "source_pending"),
-        (UUID(JOB_ID), "ref-2", "source_pending"),
+        (UUID(ASSET_ID), first_ref, "source_pending"),
+        (UUID(JOB_ID), second_ref, "source_pending"),
     ])
     result = media.enqueue_media_assets(
         [{"file_id": "same-file", "sort_order": 0},
