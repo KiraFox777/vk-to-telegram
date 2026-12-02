@@ -1,0 +1,191 @@
+from contextlib import nullcontext
+from uuid import UUID
+
+import pytest
+
+import media_repository as media
+
+
+ASSET_ID = "11111111-1111-4111-8111-111111111111"
+JOB_ID = "22222222-2222-4222-8222-222222222222"
+PROPERTY_ID = "33333333-3333-4333-8333-333333333333"
+LISTING_ID = "44444444-4444-4444-8444-444444444444"
+
+
+class Cursor:
+    def __init__(self, rows=()):
+        self.rows = list(rows)
+        self.queries = []
+        self.params = []
+
+    def execute(self, query, params=None):
+        self.queries.append(query)
+        self.params.append(params)
+
+    def fetchone(self):
+        return self.rows.pop(0) if self.rows else None
+
+    def fetchall(self):
+        rows, self.rows = self.rows, []
+        return rows
+
+
+class Database:
+    def __init__(self, cursor):
+        self._cursor = cursor
+        self.closed = False
+
+    def transaction(self):
+        return nullcontext()
+
+    def cursor(self):
+        return nullcontext(self._cursor)
+
+    def close(self):
+        self.closed = True
+
+
+def test_enqueue_media_asset_is_atomic_and_uses_opaque_source_reference_key():
+    cursor = Cursor([(UUID(ASSET_ID), "source_pending", None, None)])
+    result = media.enqueue_media_asset(
+        source_platform="youla",
+        source_ref_key="a" * 64,
+        source_reference={"kind": "https_image", "url": "https://cdn.youla.ru/photo.jpg"},
+        connection=Database(cursor),
+    )
+    assert result == {
+        "asset_id": ASSET_ID,
+        "status": "source_pending",
+        "storage_provider": None,
+        "storage_key": None,
+        "queued": True,
+    }
+    assert "ON CONFLICT (source_platform, source_ref_key, media_version)" in cursor.queries[0]
+    assert "INSERT INTO media_sync_jobs" in cursor.queries[1]
+
+
+def test_enqueue_ready_asset_does_not_create_another_job():
+    cursor = Cursor([(UUID(ASSET_ID), "ready", "cloudru", "media/key.jpg")])
+    result = media.enqueue_media_asset(
+        source_platform="telegram", source_ref_key="b" * 64,
+        source_reference={"kind": "telegram_file_id", "file_id": "opaque"},
+        connection=Database(cursor),
+    )
+    assert result["queued"] is False
+    assert result["status"] == "ready"
+    assert len(cursor.queries) == 1
+
+
+@pytest.mark.parametrize(
+    ("kwargs", "message"),
+    [
+        ({"source_platform": "unknown"}, "source_platform"),
+        ({"source_ref_key": "https://bad.example/x"}, "source_ref_key"),
+        ({"source_reference": []}, "source_reference"),
+        ({"operation": "delete"}, "operation"),
+        ({"media_version": 0}, "media_version"),
+        ({"checksum_sha256": "bad"}, "checksum"),
+    ],
+)
+def test_enqueue_rejects_invalid_media_contract(kwargs, message):
+    args = {
+        "source_platform": "telegram",
+        "source_ref_key": "c" * 64,
+        "source_reference": {"kind": "telegram_file_id", "file_id": "test"},
+    }
+    args.update(kwargs)
+    with pytest.raises(ValueError, match=message):
+        media.enqueue_media_asset(**args, connection=Database(Cursor()))
+
+
+def test_claim_next_job_uses_skip_locked_and_returns_source_metadata():
+    cursor = Cursor([(
+        UUID(JOB_ID), UUID(ASSET_ID), "ingest_source", 1, 8, None,
+        "telegram", "d" * 64, {"kind": "telegram_file_id"}, None,
+        None, "draft-1", 1, "image/jpeg", None, None, None, None,
+    )])
+    result = media.claim_next_media_sync_job(
+        worker_id="server-media-1", connection=Database(cursor),
+    )
+    assert result["id"] == JOB_ID
+    assert result["media_asset_id"] == ASSET_ID
+    assert result["operation"] == "ingest_source"
+    assert "FOR UPDATE SKIP LOCKED" in cursor.queries[1]
+    assert "UPDATE media_assets" not in " ".join(cursor.queries)
+
+
+def test_claim_rejects_unsafe_worker_identity():
+    with pytest.raises(ValueError, match="worker_id"):
+        media.claim_next_media_sync_job(
+            worker_id="worker id with spaces", connection=Database(Cursor()),
+        )
+
+
+def test_renew_media_lease_is_bound_to_owner_and_unexpired_lease():
+    cursor = Cursor([(UUID(JOB_ID),)])
+    assert media.renew_media_sync_lease(
+        JOB_ID, worker_id="worker-1", connection=Database(cursor),
+    )
+    assert "lease_owner = %s AND lease_until > NOW()" in cursor.queries[0]
+
+
+def test_complete_media_job_requires_upload_or_verify_lease_and_persists_verified_asset():
+    cursor = Cursor([
+        (UUID(ASSET_ID), "upload_object"),
+        (UUID(JOB_ID),),
+    ])
+    result = media.complete_media_sync_job(
+        JOB_ID, worker_id="worker-1", storage_provider="cloudru",
+        storage_key="media/asset/original.jpg", size_bytes=123,
+        checksum_sha256="a" * 64, connection=Database(cursor),
+    )
+    assert result is True
+    assert "status = 'ready'" in cursor.queries[0]
+    assert "status = 'succeeded'" in cursor.queries[1]
+    assert "INSERT INTO property_media" in cursor.queries[2]
+
+
+def test_complete_media_job_rejects_expired_or_foreign_lease():
+    cursor = Cursor([None])
+    assert not media.complete_media_sync_job(
+        JOB_ID, worker_id="worker-1", storage_provider="cloudru",
+        storage_key="media/asset/original.jpg", size_bytes=123,
+        checksum_sha256="a" * 64, connection=Database(cursor),
+    )
+
+
+def test_retry_media_job_moves_to_retry_wait_or_dead_letter():
+    cursor = Cursor([(UUID(ASSET_ID), 2, 8, "upload_object")])
+    result = media.retry_media_sync_job(
+        JOB_ID, "temporary timeout", worker_id="worker-1",
+        connection=Database(cursor),
+    )
+    assert result == "retry_wait"
+    assert "next_attempt_at = NOW()" in cursor.queries[0]
+    assert "status = %s" in cursor.queries[1]
+    assert "retry_wait" in cursor.params[1]
+
+
+def test_link_draft_media_to_property_updates_assets_and_attaches_ready_media():
+    cursor = Cursor([(UUID(ASSET_ID),), (UUID(ASSET_ID),)])
+    linked = media.link_draft_media_to_property(
+        "draft-1", PROPERTY_ID, source_listing_id=LISTING_ID,
+        connection=Database(cursor),
+    )
+    assert linked == 1
+    assert "UPDATE media_assets" in cursor.queries[0]
+    assert "INSERT INTO property_media" in cursor.queries[1]
+
+
+def test_link_draft_media_rejects_invalid_property_id():
+    with pytest.raises(ValueError, match="property_id"):
+        media.link_draft_media_to_property(
+            "draft-1", "not-a-uuid", connection=Database(Cursor()),
+        )
+
+
+def test_media_idempotency_key_is_operation_scoped():
+    upload = media.media_idempotency_key(ASSET_ID, "upload_object")
+    verify = media.media_idempotency_key(ASSET_ID, "verify_object")
+    assert upload != verify
+    assert len(upload) == 64
