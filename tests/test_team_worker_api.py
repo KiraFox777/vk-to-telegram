@@ -910,7 +910,6 @@ def _enable_local_media_api(monkeypatch):
 def _local_media_payload(**overrides):
     payload = {
         "source_platform": "avito",
-        "source_ref_key": "f" * 64,
         "worker_job_id": "job-opaque-123",
         "photo_index": 0,
         "media_version": 1,
@@ -944,6 +943,11 @@ def test_local_media_register_uses_authenticated_idempotent_repository(client, m
     assert response.get_json()["asset_id"] == "11111111-1111-4111-8111-111111111111"
     assert calls[0]["operation"] == "upload_object"
     assert calls[0]["source_platform"] == "avito"
+    import hashlib
+    expected_key = hashlib.sha256(
+        b"kira-local-media-v1\\0avito\\0job-opaque-123\\00\\01"
+    ).hexdigest()
+    assert calls[0]["source_ref_key"] == expected_key
     assert calls[0]["source_reference"] == {
         "kind": "local_worker_upload",
         "worker_job_id": "job-opaque-123",
