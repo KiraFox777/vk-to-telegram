@@ -1081,9 +1081,13 @@ def test_district_picker_is_paginated_and_contains_all_parser_labels(monkeypatch
         callback, {"id": 7, "telegram_user_id": 123}, "bot-token"
     ) is True
 
-    assert len(callbacks._DISTRICT_OPTIONS) < 53
+    assert len(callbacks._DISTRICT_OPTIONS) < 50
     assert "Центр Глобус" in callbacks._DISTRICT_OPTIONS
     assert "Арбеково западное" not in callbacks._DISTRICT_OPTIONS
+    assert "Кривозерье" not in callbacks._DISTRICT_OPTIONS
+    assert "Монтажный" not in callbacks._DISTRICT_OPTIONS
+    assert "Терновка Гидрострой" not in callbacks._DISTRICT_OPTIONS
+    assert "Центр ПГУ" not in callbacks._DISTRICT_OPTIONS
     option_buttons = [
         button for row in edits[0][3] for button in row
         if button["callback_data"].startswith("listing|ds|")
