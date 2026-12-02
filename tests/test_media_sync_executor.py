@@ -187,3 +187,15 @@ def test_run_forever_suppresses_exception_details(monkeypatch, capsys):
     output = capsys.readouterr().out
     assert "MEDIA_SYNC_LOOP_ERROR" in output
     assert "secret-token-url" not in output
+
+
+def test_missing_telegram_configuration_does_not_consume_a_queue_attempt(monkeypatch):
+    monkeypatch.delenv("TG_BOT_TOKEN", raising=False)
+    monkeypatch.setattr(
+        executor, "claim_next_media_sync_job",
+        lambda **kwargs: pytest.fail("configuration must be validated before claim"),
+    )
+    with pytest.raises(RuntimeError, match="configuration"):
+        executor.process_one_telegram_media_job(
+            worker_id="server-1", s3_client=object(), bucket="private-bucket",
+        )
