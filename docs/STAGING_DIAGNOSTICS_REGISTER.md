@@ -199,12 +199,53 @@ Frankfurt использует staging PostgreSQL Aiven и общий Oregon Red
 - **Следующий шаг:** проверить PR #124 head/base и diff до следующих code changes. Пока Frankfurt стабилен, не запускать новый deploy ради этой проверки.
 - **Production/Oregon:** не затронуты и не должны затрагиваться в этом расследовании.
 
+## LATENCY-001 — редактор Frankfurt: задержка устранена по пользовательской проверке (02.12.2026)
 
+- Пользовательский результат: пользователь сообщил «работает отлично сейчас» и подтвердил, что задержка больше не мешает работе. Статус: пользовательская проверка успешна на Frankfurt staging.
+- Не переутверждать причину: нет доказательства, что эффект вызван одной конкретной оптимизацией; не приписывать результат Redis/PostgreSQL без отдельного сравнения.
+- Серверные данные bulk run: 12 LISTING_FIELD_LOOKUP outcome=found; 12 LISTING_FIELD_SAVE outcome=saved; lookup 28–50 ms; save преимущественно 35–36 ms, один 44 ms; ERROR-level logs за запрошенный интервал отсутствовали.
+- UI: повторно открытая карточка/редактор показала ранее сохранённые значения; это визуальная проверка. Отдельный свежий DB-read marker на момент reopen не выделен. Переходы «Назад» из редактора к меню и затем к карточке визуально подтверждены.
+- Ограничения: логи не содержат имён полей, поэтому 12 save не доказывают покрытие всех 11 полей. «Добавить объект» не подключён. Не нажимать VK «Опубликовать» без отдельного подтверждения.
+- Остаток E2E: повторные действия/idempotency, полный photo/album E2E на Frankfurt, очередь/Worker, migration/schema parity, production dependency/env parity, backup/rollback. См. PROJECT_CONTEXT_V1.md, разделы 49–50.
+- Среда: только Frankfurt srv-dc7loojm8hqs738499bg; Oregon srv-dbv15mgm7kps739u5lh0 и production srv-d90ja4btqb8s73ft58a0 не затрагивались. Auto Deploy OFF; в рамках пользовательской проверки deploy/env/webhook/database/Redis не менялись.
+- Следующий шаг: продолжать staging E2E по уже подключённым функциям, затем закрыть production promotion gates. До следующих code PR read-only проверить PR #124 head/base/diff. Не merge/force-push/reset.
+
+### Очередность оставшихся проверок
+1. Повторные Telegram actions и idempotency.
+2. Полный путь фото/альбома на Frankfurt.
+3. Очередь и локальный Worker с изолированным staging Chrome profile.
+4. Migration/schema diff и раздельность production dependencies.
+5. Backup/restore и rollback plan.
+6. Точный список проверенных PR/commit SHA для отдельного production change set; production — только после отдельного явного подтверждения.
+
+
+## REDIS-001 — Frankfurt → Oregon Redis: timeout diagnosis (02.12.2026)
+
+- **Frankfurt app:** `srv-dc7loojm8hqs738499bg`, region Frankfurt, Free, one instance, Auto Deploy OFF.
+- **Redis:** `kiraf-staging-session-cache`, `red-dc7lfmijnfac73d7pebg`, Oregon, Free, status available, Redis 8.1.10. Shared staging resource; do not delete or repurpose without consumer inventory.
+- **Code:** `listing_ui_state.py` uses connect/socket timeout 0.35 s and max_connections 32. `refresh_listing_ui_session` performs sequential GET + SET; warm performs SET; callback claim is one Lua EVAL. PostgreSQL remains source of truth and fallback.
+- **Logs:** successful callback Redis claims at 01:50:52–01:51:53 UTC mostly 155–157 ms, one 310 ms. Warm timeout at 01:53:58 UTC. Refresh timeouts at 01:54:04, 01:54:08, 01:54:21, 01:54:25, 01:54:30, 01:56:47, 01:56:50 UTC.
+- **Metrics:** sampled Redis CPU approx 0.0013–0.0023 units, memory approx 3.6–9.5 MB, 1–2 active connections. No evidence of resource saturation in sampled metrics. Redis resource logs returned no events for the queried interval.
+- **Assessment:** cross-region network + 350 ms timeout is a plausible contributor, not a proven root cause. Redis health/status is available; metrics do not indicate CPU/memory/connection pressure. Existing unit tests use FakeRedis and do not exercise real network timeout behavior.
+- **Safety:** read-only investigation only. No Redis keys or env values read; no configuration, deploy, webhook, DB, Worker, VK, Telegram, Oregon or production changes.
+- **Next:** preserve PostgreSQL fallback. Compare Frankfurt-local Redis vs disabling cross-region cache for Frankfurt (DB fallback). Resource creation, env update and deploy require separate approval. Validate with p50/p95 latency, timeout count and callback timing before calling it fixed.
+
+
+## REDIS-002 — Frankfurt-only Redis bypass / PostgreSQL fallback validation pending (02.12.2026)
+
+- Set `LISTING_UI_REDIS_ENABLED=false` on Frankfurt staging only (`srv-dc7loojm8hqs738499bg`). This bypasses optional Redis cache and uses existing PostgreSQL fallback/source-of-truth path.
+- Frankfurt-local free Key Value creation was rejected by Render because workspace has maximum one free Key Value instance (currently Oregon). No paid resource/upgrade was made.
+- Deploys `dep-dc7ns095efls73958410` and `dep-dc7ns17udhic73ddg5s0` both reached Live on code commit `a898d3fdaf035ab69500eb16f8188e2456c98e6`; Auto Deploy remains OFF. Second deploy was an unintended duplicate and completed.
+- Runtime evidence: PostgreSQL dependency probe OK (1634 ms); Redis explicitly disabled; Telegram webhook probe still points to Frankfurt `/telegram`, pending=0, no last error.
+- This is a temporary containment/diagnostic change, not root-cause resolution. Must test editor callbacks, field saves, navigation, photo editing and Youla end-to-end before deciding whether to keep or revert the bypass. Check callback timing and DB pool/query timings.
+- First old process shutdown logged psycopg pool deallocator `PythonFinalizationError: cannot join thread at interpreter shutdown`; investigate separately.
+- No production/Oregon change, no Redis keys read, no paid resources, no database migrations, no Worker/VK side effects.
 
 ## DBPOOL-001 — Explicit psycopg pool shutdown cleanup (02.12.2026)
 
 - **Evidence:** Frankfurt deploys logged `PythonFinalizationError: cannot join thread at interpreter shutdown` from `psycopg_pool.ConnectionPool.__del__` during Gunicorn worker/master shutdown. Deploys completed Live despite the warning.
 - **Code finding:** `database.py` creates a process-global `ConnectionPool` when staging pool mode is enabled, but had no explicit process-exit close hook. Missing explicit close is the likely trigger; not yet confirmed against a real post-fix deploy.
-- **Fix under review:** branch `fix/close-staging-db-pool-on-exit` adds idempotent explicit close/reset and `atexit.register`, with tests for successful close and contained close failure.
+- **Fix:** PR #138 merged squash into `feature/postgres-foundation`, merge commit `819529d98f86baaf04433ecec65a392c9e88dfd6`. Adds idempotent explicit close/reset and `atexit.register`, with tests for successful close and contained close failure.
+- **CI:** Python tests run #1670 — success; Listing UI cache tests run #15 — success.
+- **Deploy:** not yet deployed. Frankfurt-only manual deploy and shutdown-log verification remain pending.
 - **Scope:** process lifecycle only; no connection URL/timeout/pool sizing/schema changes, no production or Oregon action.
-- **Validation required:** CI, code review, then a Frankfurt-only manual deploy when approved by staging PR process; inspect shutdown logs for absence of the destructor warning. Do not claim fixed until runtime confirmation.
