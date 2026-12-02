@@ -563,11 +563,7 @@ def get_property_vk_publications(
 
 
 def claim_source_listing_vk_delivery(source_listing_id: str, *, connection=None) -> dict | None:
-    """Atomically claim a pending/failed VK delivery for exactly one worker.
-
-    The conditional UPDATE is the concurrency boundary; process-local locks are
-    intentionally not relied on for correctness.
-    """
+    """Atomically claim one VK delivery and serialize claims per catalog property."""
     from uuid import UUID
     try:
         normalized_id = str(UUID(str(source_listing_id)))
@@ -577,6 +573,51 @@ def claim_source_listing_vk_delivery(source_listing_id: str, *, connection=None)
     def operation(db):
         with db.transaction():
             with db.cursor() as cursor:
+                cursor.execute(
+                    "SELECT property_id FROM source_listings WHERE id = %s FOR UPDATE",
+                    (normalized_id,),
+                )
+                source = cursor.fetchone()
+                if source is None:
+                    return None
+                property_id = str(source[0])
+
+                # Different source URLs can refer to the same property. Serialize
+                # their VK claims so two callbacks cannot publish duplicate cards.
+                cursor.execute(
+                    "SELECT pg_advisory_xact_lock(hashtext('catalog_vk_delivery'), hashtext(%s))",
+                    (property_id,),
+                )
+                cursor.execute(
+                    """
+                    SELECT id, vk_status
+                    FROM source_listings
+                    WHERE property_id = %s AND id <> %s
+                      AND vk_status IN ('sent', 'sending', 'unknown')
+                    ORDER BY updated_at DESC
+                    LIMIT 1
+                    """,
+                    (property_id, normalized_id),
+                )
+                existing_publication = cursor.fetchone()
+                if existing_publication is not None:
+                    reason = (
+                        "Another source for this property already has a VK publication "
+                        f"or an unresolved delivery ({existing_publication[1]})"
+                    )
+                    cursor.execute(
+                        """
+                        UPDATE source_listings
+                        SET vk_status = 'blocked', vk_error = %s, updated_at = NOW()
+                        WHERE id = %s AND vk_status IN ('pending', 'error')
+                        RETURNING vk_status
+                        """,
+                        (reason, normalized_id),
+                    )
+                    blocked = cursor.fetchone()
+                    if blocked is not None:
+                        return {"claimed": False, "status": "blocked", "error": reason}
+
                 cursor.execute(
                     """
                     UPDATE source_listings
