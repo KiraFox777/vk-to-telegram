@@ -210,8 +210,8 @@ def test_batch_enqueue_telegram_media_is_draft_scoped_and_ordered():
     second_asset_params = cursor.params[2]
     assert first_asset_params[1] != second_asset_params[1]
     assert first_asset_params[3] == second_asset_params[3] == "draft-123"
-    assert first_asset_params[7] == 0
-    assert second_asset_params[7] == 1
+    assert first_asset_params[6] == 0
+    assert second_asset_params[6] == 1
     assert "ingest_source" in cursor.queries[1]
 
 
