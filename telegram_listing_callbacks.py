@@ -786,13 +786,24 @@ def _prepare_property_catalog_add(
                     listing=result,
                     telegram_photo_file_ids=photo_file_ids,
                 )
-                vk_result = {
-                    "status": delivery["status"],
-                    "delivery_id": delivery["id"],
-                    "text": (
+                delivery_status = delivery["status"]
+                delivery_text = {
+                    "pending": (
                         "Отправка добавлена в очередь. Telegram уже подтвердил сохранение; "
                         "фотографии и публикация в VK обрабатываются отдельно."
                     ),
+                    "processing": "Задача VK уже обрабатывается.",
+                    "sending": "Отправка этого объекта в VK уже выполняется.",
+                    "sent": "Для этого источника публикация в VK уже подтверждена.",
+                    "partial": "Публикация уже выполнена, но часть фотографий не загрузилась.",
+                    "error": "Предыдущая попытка завершилась ошибкой; задача будет повторена автоматически.",
+                    "unknown": "Результат предыдущей отправки неизвестен. Автоматический повтор запрещён.",
+                    "blocked": "Повторная публикация заблокирована защитой от дублей или настройкой безопасности.",
+                }.get(delivery_status, "Статус VK-задачи сохранён в очереди.")
+                vk_result = {
+                    "status": delivery_status,
+                    "delivery_id": delivery["id"],
+                    "text": delivery_text,
                 }
             except Exception:
                 _logger.exception("CATALOG_VK_OUTBOX_ENQUEUE_FAILED")
@@ -809,6 +820,7 @@ def _prepare_property_catalog_add(
     )
     status_text = {
         "sent": "VK: объявление отправлено в «Домики 3.0».",
+        "partial": "VK: текст опубликован, но часть фотографий не загрузилась.",
         "blocked": "VK: отправка заблокирована настройкой безопасности или защитой от дублей.",
         "error": "VK: API отклонил отправку. PostgreSQL объект сохранён.",
         "unknown": "VK: результат неизвестен. Повтор запрещён до ручной проверки.",
