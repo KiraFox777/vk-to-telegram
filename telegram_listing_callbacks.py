@@ -94,8 +94,6 @@ _FIELD_CHOICE_VALUES = {
     "r3": ("rooms", "3х комнатная квартира"),
     "rh": ("rooms", "Дом"),
     "rc": ("rooms", "Комната"),
-    "f1": ("foreigners_allowed", True),
-    "f0": ("foreigners_allowed", False),
 }
 
 
@@ -349,8 +347,8 @@ def _editor_text(payload: dict, notice: str | None = None) -> str:
     if notice:
         lines.extend([notice, ""])
     for key, label in _FIELD_LABELS.items():
-        if key == "foreigners_allowed" and payload.get(key) is not None:
-            value = "Можно" if payload[key] is True else "Нельзя"
+        if key == "foreigners_allowed":
+            value = "Можно" if payload.get(key) is True else "—"
         else:
             value = str(payload.get(key) or (payload.get("prepayment") if key == "deposit" else None) or payload.get("owner_phone" if key == "phone" else key) or "").strip()
         if key == "price" and payload.get("price_type"):
@@ -407,10 +405,6 @@ def _field_choice_keyboard(draft_id: str, field: str) -> list:
             ("3х Комнатная", "r3"),
             ("Дом", "rh"),
             ("Комната", "rc"),
-        ],
-        "foreigners_allowed": [
-            ("Можно", "f1"),
-            ("Нельзя", "f0"),
         ],
     }
     options = choices[field]
@@ -1203,8 +1197,8 @@ def handle_listing_callback(
         return True
 
     if action == "field":
-        if field == "foreigners_allowed" and payload.get(field) is not None:
-            current_value = "Можно" if payload[field] is True else "Нельзя"
+        if field == "foreigners_allowed":
+            current_value = "Можно" if payload.get(field) is True else "—"
         else:
             current_value = str(payload.get(field) or (payload.get("owner_phone") if field == "phone" else "") or "").strip()
         shown_value = current_value if current_value else "—"
@@ -1238,12 +1232,26 @@ def handle_listing_callback(
             )
             return True
 
-        if field in {"utilities", "price", "rooms", "foreigners_allowed"}:
+        if field == "foreigners_allowed":
+            if not update_listing_draft(
+                draft_id, user_id=actor["id"], changes={"foreigners_allowed": True},
+                connection=connection,
+            ):
+                return None
+            payload["foreigners_allowed"] = True
+            update_listing_ui_session(draft_id, user_id=actor["id"], payload=payload)
+            _edit_control_message(
+                token, control,
+                _editor_text(payload, notice="✅ 🇦🇪 Разрешение для иностранных жильцов отмечено."),
+                _editor_keyboard(draft_id),
+            )
+            return True
+
+        if field in {"utilities", "price", "rooms"}:
             prompts = {
                 "utilities": "💡 Коммунальные услуги. Выберите вариант:",
                 "price": "💰 Как указывать условия цены?",
                 "rooms": "🚪 Выберите тип объекта / комнат:",
-                "foreigners_allowed": "🇦🇪 Разрешено ли проживание иностранцам?",
             }
             _edit_control_message(
                 token, control,
@@ -1328,11 +1336,8 @@ def handle_listing_callback(
             "utilities": "Коммунальные услуги",
             "price_type": "Условия цены",
             "rooms": "Тип объекта",
-            "foreigners_allowed": "Проживание иностранцев",
         }[target_field]
-        shown_selected_value = (
-            "Можно" if selected_value is True else "Нельзя"
-        ) if target_field == "foreigners_allowed" else selected_value
+        shown_selected_value = selected_value
         _edit_control_message(
             token, control,
             _editor_text(payload, notice=f"✅ {label}: {shown_selected_value}."),
