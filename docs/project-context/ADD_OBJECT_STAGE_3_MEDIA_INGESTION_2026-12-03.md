@@ -208,3 +208,33 @@ Record DNS, TCP connect, TLS handshake, per-file and album total duration, throu
 - Whether to introduce a separate always-on Render worker/cron service or have the existing local Worker poll media jobs when online. The choice must account for Youla continuing to work while the PC is off.
 - Whether to store temporary source bytes outside Telegram before Cloud verification. Any such design must not rely on Render ephemeral disk.
 - No migration, Cloud.ru bucket, credentials, Render resource, or deployment is authorized by this audit.
+
+
+## Additional worker and latency audit (2026-12-03)
+
+### Current Worker scheduling behavior
+
+- In team queue mode, the Windows Worker polls `/team-worker/claim`; the idle poll interval is clamped to 1–3 seconds (default 2 seconds). Thus the queue's idle pickup delay is bounded by the poll interval plus network/DB latency; it is not the former 10-second default.
+- The Worker processes one listing job synchronously in its main loop. It starts a lease heartbeat thread while processing, but does not currently run multiple listing parsers concurrently. Do not add concurrent listing jobs until browser/profile safety, memory, and rate limits have been evaluated.
+- The Worker also polls the existing catalog VK outbox before claiming the next parser job. A slow VK outbox step or long listing parse can therefore delay the next local listing job. Preserve fairness and measure this interaction before splitting executors.
+- The Worker downloads at most 10 photos per listing. Cian photo downloads are sequential HTTP requests; Avito photo objects are read and Base64-encoded sequentially. The result is posted as one JSON payload to Render.
+- Base64 expands binary payload size by roughly one third before JSON/HTTP overhead. The current path also buffers photo bytes and encoded strings in memory. A durable spool plus presigned direct upload can remove the Worker→Render photo-byte transfer from the long-term storage path, but must not remove the bytes needed for immediate Telegram/VK delivery until the new delivery contract is tested.
+
+### Current user-visible latency implications
+
+- Avito/Cian latency includes queue pickup, browser/parser work, sequential image downloads, Base64 conversion, one Worker→Render request, and platform delivery.
+- Youla→Telegram avoids a Render image download/upload hop: Telegram fetches the source URLs while processing the Bot API media request. This is a valuable existing optimization; do not replace it with a slower extra relay without measurements.
+- Youla→VK separately downloads photos on Render sequentially, then uploads them to VK. Bounded parallel download is a candidate optimization, while VK publication order remains unchanged.
+- Cloud.ru durability must be asynchronous and must not add latency to the current user-visible send path. The exact point at which the system can safely acknowledge media durability is a separate status from successful listing delivery.
+
+### Performance experiments to prioritize
+
+1. Capture per-stage timings already available and add missing structured timings around source-photo download, byte size, Base64 conversion, Worker→Render transfer, Telegram/VK delivery, and queue wait. Avoid logging full URLs, tokens, photo contents, or VPN IP addresses.
+2. Benchmark Cian's sequential download against a bounded pool (initial test concurrency 3, then 4/6 if stable), preserving original photo order and per-host throttling. Apply the same controlled experiment to Avito only after confirming its parser/browser photo objects are safe for concurrent reads.
+3. Benchmark Youla→VK bounded parallel downloads separately from VK uploads. Do not change the sequential VK upload/publish sequence.
+4. Measure payload memory and transfer size for 1, 5, and 10 photos. Compare current Base64 JSON against direct-to-Cloud presigned transfer for the durability path; immediate platform delivery must remain independent.
+5. Measure queue wait and worker utilization while VK outbox jobs are present. If the single main loop creates head-of-line blocking, consider a separate bounded executor for the VK outbox, not multiple browser parsers by default.
+6. Keep polling at its current 1–3 second bound unless measurements show it is a bottleneck; reducing it further may increase DB/network chatter without meaningful user benefit.
+7. For every optimization, compare p50/p95 end-to-end time, not just individual request speed, and include CPU, memory, network failures, and retry rates.
+
+No concurrency, polling, delivery, or storage code was changed during this audit.
