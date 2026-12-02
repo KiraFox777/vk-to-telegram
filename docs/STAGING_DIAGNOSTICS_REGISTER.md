@@ -320,16 +320,16 @@ Frankfurt использует staging PostgreSQL Aiven и общий Oregon Red
 - PR #151 creates a new editor control message immediately after the refreshed media, persists its chat/message reference via `set_listing_draft_control_message()`, then deletes the old control message. If deletion is rejected, it attempts to clear the old keyboard and adds a warning to the new menu. If the new menu cannot be confirmed or persisted, the old control remains available for recovery.
 - Covers multiple photos, one remaining photo, no photos, photo removal, clear-all and add-photo → «Готово».
 - CI on final PR head `dc15ff7e0f7701f6c6cf89c093c69e4eb52b734b`: Python tests #1798 — success; Listing UI cache #43 — success. Intermediate Python run #1787 failed on a mocked callback lacking the control reference; the fallback was corrected and the final head passed.
-- PR #151 squash-merged into `feature/postgres-foundation`, merge SHA `2dc754af15837f901597420dc7abaf59e9105c95`. Frankfurt deploy `dep-dc81edmtlv9c73c5f56g` is Live. Startup: PostgreSQL OK (3116.9 ms), Redis disabled, Frankfurt webhook `/telegram`, pending=0. Existing historical `Read timeout expired` remains visible in webhook diagnostics; no webhook mutation. Auto Deploy remains OFF. User visual E2E remains pending.
+- PR #151 squash-merged into `feature/postgres-foundation`, merge SHA `2dc754af15837f901597420dc7abaf59e9105c95`. Frankfurt deploy `dep-dc81edmtlv9c73c5f56g` is Live. Startup: PostgreSQL OK (3116.9 ms), Redis disabled, Frankfurt webhook `/telegram`, pending=0. Existing historical `Read timeout expired` remains visible in webhook diagnostics; no webhook mutation. Auto Deploy remains OFF. Пользователь подтвердил, что расположение альбома и меню после PR #151 визуально корректное («Вот щас нормально да!»). Проверка дополнительных фото-сценариев остаётся отдельной.
 - Expected layout: media album + caption, then a separate editor message with all navigation buttons. This separation is a Telegram API limitation, not a design choice.
 - No production/Oregon, Render runtime, webhook, environment, DB migration or VK side effects.
 
 
 ## EDITOR-VISUAL-001 — единый визуальный стиль Telegram editor (02.12.2026)
 
-- Добавлены/планируются emoji-маркеры для всех основных полей: заголовок, описание, цена, адрес, район, комнаты, площадь, этаж, залог, коммунальные услуги, телефон; фото и действия также используют понятные пиктограммы.
-- Действие «Добавить объект» выносится на отдельную строку основного меню и получает синий маркер 🔷 для визуального акцента.
-- Важно: Telegram inline keyboard API не предоставляет настройку цвета фона кнопки. Реальный синий цвет кнопки выставить нельзя; используется только синий emoji-маркер и отдельная строка.
-- Для callback-действий предусмотрены короткие toast-статусы («Открываю редактор», «Сохраняю», «Удаляю фото» и т. п.). Это лёгкая обратная связь Telegram, не полноценная анимация; искусственные задержки и лишние сообщения не добавляются.
-- Сохранить неизменной проверенную логику PostgreSQL, авторизации, callback dedupe и обновления альбома/контрольного сообщения PR #150/#151.
-- До завершения CI и staging E2E статус не считать принятым. Отдельная feature-ветка; деплой не выполнялся. Frankfurt — единственный допустимый target; Auto Deploy OFF. Oregon и production не затрагивать.
+- PR #152 merged squash в feature/postgres-foundation, merge SHA 220906deaa8570de5acb47550116f8dec022b9d4. CI: Python tests, compile application/database modules и listing UI/cache callback tests — success.
+- Frankfurt deploy dep-dc81l46tlv9c73c64r20 — Live на merge SHA 220906deaa8570de5acb47550116f8dec022b9d4. Startup: PostgreSQL OK (1510 ms), Redis disabled, webhook host vk-to-telegram-test-fra.onrender.com /telegram, pending=0. Исторический Read timeout expired остаётся в webhook diagnostics; webhook не меняли. ERROR-level logs в проверенном startup interval отсутствовали.
+- Emoji-маркеры добавлены ко всем основным полям и фото-действиям. «Добавить объект» вынесено на отдельную строку с синим маркером 🔷. Telegram inline keyboard не позволяет менять фон кнопки.
+- Основные callback-действия показывают краткие контекстные toast-подсказки. Это не полноценная анимация между сообщениями; искусственные задержки и дополнительные сообщения не добавляются.
+- Существующие PostgreSQL, owner authorization, callback dedupe и media/control replacement из PR #150/#151 не менялись.
+- Визуальный E2E PR #152 с пользователем ещё не выполнен. Цель только Frankfurt, Auto Deploy OFF; production/Oregon не затрагивались.
