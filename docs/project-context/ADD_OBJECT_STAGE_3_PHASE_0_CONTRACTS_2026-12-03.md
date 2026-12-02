@@ -32,7 +32,7 @@ The tests include a local-spool lease-recovery contract, but do not yet create d
 
 ## Pending Phase 0 work
 
-- CI must run on the exact branch head; report exact test counts and failures after completion.
+- CI passed on exact branch HEAD `85df4ff9aab726e7be63dcdc13a6c7c3fa8463ab`: GitHub Actions run [46982217850](https://github.com/KiraFox777/vk-to-telegram/actions/runs/46982217850), **602 passed, 38 subtests passed**, compile step passed. An earlier intermediate run failed only because it preceded the boto3 requirements commit; the corrected full run above is green.
 - Capture real T1/T2 baseline measurements from representative staging/local runs. No latency figures are invented in this report.
 - Verify Cloud.ru-specific compatibility against a user-provisioned non-production bucket only after separate authorization. SDK-local signing tests do not prove the live provider's behavior.
 - Add a dedicated, separately reviewed local spool design and tests for atomic manifest persistence, restart recovery, checksum revalidation, disk-full handling, and safe cleanup gating.
