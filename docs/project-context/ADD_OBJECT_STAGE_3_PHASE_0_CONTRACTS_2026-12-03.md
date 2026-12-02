@@ -66,6 +66,7 @@ Youla and Telegram remain server-side and must continue to work when the Windows
 - **Source-scoped recovery:** Telegram worker больше не изменяет просроченные Avito/Cian jobs при своём claim. Expired-lease recovery ограничен теми же source/operation фильтрами, что и claim.
 - **Image resource guard:** помимо лимита 20 MB добавлен лимит 40 мегапикселей, чтобы ограничить decompression/memory abuse.
 - **Cloud.ru SDK:** заданы bounded connect/read timeouts и конечное число стандартных retries. Повторно сверил текущую документацию Cloud.ru: PutObject явно поддерживает `X-Amz-Checksum-Sha256`; теперь фактические PUT и presigned PUT подписывают SHA-256 payload checksum, а не только пользовательскую metadata.
+- **Retry classification:** malformed/unsupported image, invalid source reference и non-retryable 4xx больше не расходуют все восемь попыток — они сразу уходят в dead-letter. Сетевые ошибки, 408/425/429, 5xx и Cloud.ru BadDigest остаются retryable; exponential backoff получил bounded jitter, чтобы не синхронизировать повторные попытки после общего сбоя.
 - **Reconciliation efficiency:** recovery scan выполняется при старте и далее раз в 60 секунд, а не на каждом 2-секундном poll; добавлен partial index по `(source_platform, draft_id)`.
 - **Documentation integrity:** полная историческая версия `CHANGELOG.md` восстановлена из base branch; Phase 0 добавлена отдельной верхней записью без удаления истории.
 
