@@ -1005,7 +1005,8 @@ def finish_catalog_vk_delivery(
                     """,
                     (
                         normalized_status, encoded_result, safe_error,
-                        normalized_status, normalized_status, normalized_id, worker,
+                        normalized_status, normalized_status, normalized_status,
+                        normalized_id, worker,
                     ),
                 )
                 return cursor.fetchone() is not None
