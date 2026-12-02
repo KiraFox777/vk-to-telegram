@@ -580,13 +580,13 @@ def _catalog_delivery_fixture():
 
 def test_catalog_vk_process_next_returns_idle_when_outbox_is_empty(client, monkeypatch):
     monkeypatch.setattr(api, "recover_expired_catalog_vk_deliveries", lambda: [])
-    monkeypatch.setattr(api, "schedule_catalog_vk_delivery", lambda worker: api._process_catalog_vk_delivery_one_step(worker))
+    monkeypatch.setattr(api, "schedule_catalog_vk_delivery", lambda worker: (api._process_catalog_vk_delivery_one_step(worker), True)[1])
     monkeypatch.setattr(api, "claim_next_catalog_vk_delivery", lambda **kwargs: None)
 
     response = client.post("/catalog-vk/process-next")
 
     assert response.status_code == 200
-    assert response.get_json() == {"status": "ok", "processed": False}
+    assert response.get_json() == {"status": "ok", "scheduled": True, "busy": False}
 
 
 def test_catalog_vk_process_next_restores_photos_and_finishes_delivery(client, monkeypatch):
@@ -628,7 +628,7 @@ def test_catalog_vk_process_next_restores_photos_and_finishes_delivery(client, m
     response = client.post("/catalog-vk/process-next")
 
     assert response.status_code == 200
-    assert response.get_json()["processed"] is True
+    assert response.get_json()["scheduled"] is True
     assert len(sent) == 1
     assert sent[0]["property_source_listing_id"] == delivery["source_listing_id"]
     assert sent[0]["catalog_user_id"] == 7
@@ -675,7 +675,7 @@ def test_catalog_vk_photo_restore_failure_is_recorded_and_next_step_continues(cl
     response = client.post("/catalog-vk/process-next")
 
     assert response.status_code == 200
-    assert response.get_json()["processed"] is True
+    assert response.get_json()["scheduled"] is True
     saved = progress[0][1]["result"]
     assert saved["next_photo_index"] == 1
     assert saved["photo_stats"] == {"expected": 1, "uploaded": 0, "failed": 1}
@@ -719,7 +719,7 @@ def test_catalog_vk_photo_upload_step_persists_attachment_without_sending_post(c
     response = client.post("/catalog-vk/process-next")
 
     assert response.status_code == 200
-    assert response.get_json()["processed"] is True
+    assert response.get_json()["scheduled"] is True
     saved = progress[0][1]["result"]
     assert saved["vk_attachments"] == ["photo-attachment-1"]
     assert saved["photo_stats"] == {"expected": 1, "uploaded": 1, "failed": 0}
@@ -763,7 +763,7 @@ def test_catalog_vk_unexpected_sender_failure_is_marked_unknown(client, monkeypa
     response = client.post("/catalog-vk/process-next")
 
     assert response.status_code == 200
-    assert response.get_json()["processed"] is True
+    assert response.get_json()["scheduled"] is True
     assert statuses[0][1]["status"] == "unknown"
     assert finished[0][1]["status"] == "unknown"
 
@@ -799,7 +799,7 @@ def test_catalog_vk_outbox_respects_production_only_delivery_guard(client, monke
     response = client.post("/catalog-vk/process-next")
 
     assert response.status_code == 200
-    assert response.get_json()["processed"] is True
+    assert response.get_json()["scheduled"] is True
     assert statuses[0][1]["status"] == "blocked"
     assert finished[0][1]["status"] == "blocked"
 
@@ -832,7 +832,7 @@ def test_catalog_vk_expired_sending_lease_updates_draft_and_notifies_owner(clien
     response = client.post("/catalog-vk/process-next")
 
     assert response.status_code == 200
-    assert response.get_json()["processed"] is False
+    assert response.get_json()["scheduled"] is True
     assert updates[0][1]["changes"]["vk_status"] == "unknown"
     assert "результат отправки неизвестен" in notices[0][0][2]
 
