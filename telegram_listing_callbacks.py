@@ -13,8 +13,7 @@ import requests
 from requests.adapters import HTTPAdapter
 
 from property_catalog import (
-    create_or_update_property_from_draft, enqueue_catalog_vk_delivery,
-    find_duplicate_candidates,
+    create_or_update_property_from_draft, find_duplicate_candidates,
 )
 from district_options import get_district_options
 from district_learning import learn_district_rule
@@ -719,10 +718,28 @@ def _prepare_property_catalog_add(
     payload: dict, result: dict, target_property_id: str | None = None,
     send_to_vk: bool = True,
 ):
+    result["photos_count"] = int(
+        payload.get("photos_count") or len(result.get("photos") or [])
+    )
+    vk_enabled = bool(send_to_vk and vk_actions_enabled())
+    vk_queue_error = None
+    vk_delivery_request = None
+    if vk_enabled:
+        photo_file_ids = payload.get("telegram_photo_file_ids") or []
+        if result["photos_count"] and len(photo_file_ids) != result["photos_count"]:
+            vk_queue_error = "Не все фотографии доступны для восстановления."
+        else:
+            vk_delivery_request = {
+                "telegram_chat_id": chat_id,
+                "draft_id": draft_id,
+                "listing": result,
+                "telegram_photo_file_ids": photo_file_ids,
+            }
     try:
         catalog = create_or_update_property_from_draft(
             user_id=actor["id"], draft=result,
             target_property_id=target_property_id,
+            vk_delivery=vk_delivery_request,
         )
         update_listing_draft(
             draft_id,
@@ -762,55 +779,54 @@ def _prepare_property_catalog_add(
             "status": "not_requested",
             "text": "VK не запускался: выбрано сохранение только в PostgreSQL.",
         }
-    elif not vk_actions_enabled():
+    elif not vk_enabled:
         vk_result = {
             "status": "blocked",
             "text": "VK не настроен или отключён. Объект при этом сохранён в PostgreSQL.",
         }
+    elif vk_queue_error:
+        vk_result = {
+            "status": "error",
+            "text": (
+                "Объект сохранён в PostgreSQL, но очередь VK не создана: "
+                + vk_queue_error
+            ),
+        }
+    elif catalog.get("vk_delivery_error"):
+        vk_result = {
+            "status": "error",
+            "text": (
+                "Объект сохранён в PostgreSQL, но очередь VK не создана "
+                f"({catalog['vk_delivery_error']})."
+            ),
+        }
     else:
-        photo_file_ids = payload.get("telegram_photo_file_ids") or []
-        if result["photos_count"] and len(photo_file_ids) != result["photos_count"]:
+        delivery = catalog.get("vk_delivery")
+        if not delivery:
             vk_result = {
                 "status": "error",
-                "text": "Объект сохранён в PostgreSQL, но очередь VK не создана: "
-                        "не все фотографии доступны для восстановления.",
+                "text": "Объект сохранён в PostgreSQL, но запись VK-задачи не подтверждена.",
             }
         else:
-            try:
-                delivery = enqueue_catalog_vk_delivery(
-                    source_listing_id=catalog["source_listing_id"],
-                    property_id=catalog["property_id"],
-                    user_id=actor["id"],
-                    telegram_chat_id=chat_id,
-                    draft_id=draft_id,
-                    listing=result,
-                    telegram_photo_file_ids=photo_file_ids,
-                )
-                delivery_status = delivery["status"]
-                delivery_text = {
-                    "pending": (
-                        "Отправка добавлена в очередь. Telegram уже подтвердил сохранение; "
-                        "фотографии и публикация в VK обрабатываются отдельно."
-                    ),
-                    "processing": "Задача VK уже обрабатывается.",
-                    "sending": "Отправка этого объекта в VK уже выполняется.",
-                    "sent": "Для этого источника публикация в VK уже подтверждена.",
-                    "partial": "Публикация уже выполнена, но часть фотографий не загрузилась.",
-                    "error": "Предыдущая попытка завершилась ошибкой; задача будет повторена автоматически.",
-                    "unknown": "Результат предыдущей отправки неизвестен. Автоматический повтор запрещён.",
-                    "blocked": "Повторная публикация заблокирована защитой от дублей или настройкой безопасности.",
-                }.get(delivery_status, "Статус VK-задачи сохранён в очереди.")
-                vk_result = {
-                    "status": delivery_status,
-                    "delivery_id": delivery["id"],
-                    "text": delivery_text,
-                }
-            except Exception:
-                _logger.exception("CATALOG_VK_OUTBOX_ENQUEUE_FAILED")
-                vk_result = {
-                    "status": "error",
-                    "text": "Объект сохранён в PostgreSQL, но не удалось поставить VK-отправку в очередь.",
-                }
+            delivery_status = delivery["status"]
+            delivery_text = {
+                "pending": (
+                    "Отправка добавлена в очередь. Telegram уже подтвердил сохранение; "
+                    "фотографии и публикация в VK обрабатываются отдельно."
+                ),
+                "processing": "Задача VK уже обрабатывается.",
+                "sending": "Отправка этого объекта в VK уже выполняется.",
+                "sent": "Для этого источника публикация в VK уже подтверждена.",
+                "partial": "Публикация уже выполнена, но часть фотографий не загрузилась.",
+                "error": "Предыдущая попытка завершилась ошибкой; задача будет повторена автоматически.",
+                "unknown": "Результат предыдущей отправки неизвестен. Автоматический повтор запрещён.",
+                "blocked": "Повторная публикация заблокирована защитой от дублей или настройкой безопасности.",
+            }.get(delivery_status, "Статус VK-задачи сохранён в очереди.")
+            vk_result = {
+                "status": delivery_status,
+                "delivery_id": delivery["id"],
+                "text": delivery_text,
+            }
     update_listing_draft(
         draft_id, user_id=actor["id"],
         changes={
