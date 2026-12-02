@@ -51,6 +51,9 @@ def extract_rooms(value, *fallback_values):
         if re.search(r"\bстуди[яи]\b", normalized):
             return "Студия"
 
+        if normalized in {"дом", "комната"}:
+            return "Дом" if normalized == "дом" else "Комната"
+
         numeric_match = re.fullmatch(r"(\d+)(?:[.,]0+)?", normalized)
         if numeric_match:
             count = int(numeric_match.group(1))
