@@ -1,42 +1,72 @@
-# Add Object Stage 3 — Phase 0 contracts (2026-12-03)
+# Add Object Stage 3 — Phase 0: server media foundation (2026-12-03)
 
-Status: **implementation work in an isolated feature branch; no live storage, DB, or deployment operations.**
+Status: **implementation on an isolated feature branch / Draft PR #173. No migration, live bucket, Render service or deployment has been run.**
 
-## Scope completed
+## Implemented in code
 
-- Added `media_contracts.py`: pure lifecycle transition rules, opaque/version-scoped idempotency keys, retryable HTTP classification, bounded exponential retry ceiling, and explicit expired-lease recovery actions.
-- Added `media_storage.py`: injectable S3-compatible presigned PUT/GET helpers and HEAD verification against object size plus SHA-256 user metadata. The helper deliberately does not create clients, read credentials, or perform implicit network calls.
-- Added mocked/SDK-local tests using boto3 + botocore Stubber. Presigned URL signing is generated locally by the SDK; HEAD calls are intercepted by Stubber.
-- Added `boto3>=1.35,<2` dependency for the selected S3-compatible SDK path.
+### 1. Media lifecycle contracts
 
-## Important storage boundary retained
+- `media_contracts.py`: legal asset/job transitions, version-scoped opaque idempotency keys, transient HTTP classification, bounded exponential retry, and safe expired-lease recovery policy.
+- `media_repository.py`: PostgreSQL repository for asset registration, batch Telegram enqueue, scoped claims with `FOR UPDATE SKIP LOCKED`, lease renewal, verified completion, bounded retries/dead-letter, linking to properties, and draft reconciliation.
+- Expired media leases become retryable or dead-lettered; associated asset state is updated. Object writes use deterministic keys and are verified before being marked ready.
 
-This phase does **not** implement or replace the durable local media spool. The agreed target remains:
+### 2. Cloud.ru S3-compatible adapter
 
-1. Avito/Cian originals are written to a durable local spool on the Windows Worker machine before the acquisition is considered complete.
-2. The spool has an atomic manifest (temporary write + rename), ordered file references, byte size, MIME type and SHA-256; it survives Worker/process restart and VPN/Cloud.ru outages.
-3. Cloud.ru is a second durable copy. A local file is eligible for cleanup only after server-side object verification and PostgreSQL commit are confirmed.
-4. Youla and Telegram-originated media remain independent of the Windows PC. Their server-side ingest/sync path must not wait for the local Worker.
-5. PostgreSQL remains the metadata/job/source-of-truth database; image bytes do not go into PostgreSQL.
-6. No Render ephemeral filesystem is treated as durable storage.
+- `media_storage.py`: injectable presigned PUT/GET, SHA-256 metadata + HEAD verification, private-object upload, restore bytes, and explicit Cloud.ru client creation.
+- Client creation is lazy and only reads the `CLOUDRU_S3_*` environment variables when invoked. Endpoint is restricted to HTTPS `s3.cloud.ru`; SigV4 and path-style addressing are configured.
+- Upload success requires a matching HEAD content length and SHA-256 metadata. ETag is never treated as a checksum.
+- No public ACL is set. No bucket or credentials are provisioned by this work.
 
-The tests include a local-spool lease-recovery contract, but do not yet create directories, manifests, files, cleanup jobs, or recovery loops. Those belong to the dedicated Worker spool implementation phase.
+### 3. Server-side Telegram media path
 
-## Validation boundaries
+- After a Telegram album/control card is delivered and Telegram file IDs are durably written to the draft, the server queues media references for background ingestion.
+- When a user saves the draft to the property catalog, its media assets are linked to `property_id` and `source_listing_id`. If an asset finishes later, verified completion automatically inserts it into `property_media`.
+- A reconciliation pass scans persisted Telegram draft file IDs and repairs a missed enqueue/link. This closes the crash window between draft metadata persistence and queue insertion.
+- `media_sync_executor.py` processes only Telegram-originated `ingest_source` jobs: Telegram `getFile` → bounded download (20 MB cap) → JPEG/PNG/WebP validation → Cloud.ru upload → HEAD/SHA-256 verification → PostgreSQL READY. The Windows Worker is not involved.
+- Telegram token-bearing request URLs and raw request exception text are suppressed from logs and persisted error messages.
 
-- No live Cloud.ru bucket/account, credentials, PUT/GET/HEAD request, or storage resource was used.
-- No PostgreSQL migration was authored or applied in this phase.
-- No Render service/configuration/deploy was changed; Frankfurt Auto Deploy remains OFF.
-- No Worker was run; no Telegram/VK API write occurred.
-- Production and Oregon staging remain untouched.
+### 4. PostgreSQL schema
 
-## Pending Phase 0 work
+Migration `009_media_ingestion.sql` creates:
+- `media_assets`: source references, draft/property/source-listing links, optional relative `local_spool_ref`, MIME/size/checksum, Cloud provider/key, lifecycle status and ordering.
+- `media_sync_jobs`: durable idempotent jobs, attempts, retry time, leases, result and dead-letter state.
 
-- CI passed on exact branch HEAD `85df4ff9aab726e7be63dcdc13a6c7c3fa8463ab`: GitHub Actions run [46982217850](https://github.com/KiraFox777/vk-to-telegram/actions/runs/46982217850), **602 passed, 38 subtests passed**, compile step passed. An earlier intermediate run failed only because it preceded the boto3 requirements commit; the corrected full run above is green.
-- Capture real T1/T2 baseline measurements from representative staging/local runs. No latency figures are invented in this report.
-- Verify Cloud.ru-specific compatibility against a user-provisioned non-production bucket only after separate authorization. SDK-local signing tests do not prove the live provider's behavior.
-- Add a dedicated, separately reviewed local spool design and tests for atomic manifest persistence, restart recovery, checksum revalidation, disk-full handling, and safe cleanup gating.
+Image bytes are not stored in PostgreSQL. `property_media` remains the catalog-facing metadata/link table.
 
-## Next gate
+## Local storage boundary — explicitly deferred
 
-Review the contract tests and CI result. Only after that should Phase 0 baseline instrumentation be added. Schema, live bucket tests, Render changes, migrations and deployment remain separate approval gates.
+This work does **not** implement local filesystem/spool operations. That is intentionally deferred until the server contracts are stable.
+
+The required later Windows Worker integration remains:
+1. Persist Avito/Cian originals to a durable local spool before considering acquisition complete.
+2. Use atomic manifests (write temporary manifest, fsync where supported, then rename), stable relative spool references, original ordering, MIME, byte size and SHA-256.
+3. Resume upload after Worker/process restart and VPN/Cloud.ru outage.
+4. Ask the server for short-lived presigned upload/download URLs; never distribute Cloud.ru secret credentials to the local PC.
+5. Keep local originals until Cloud.ru HEAD verification and PostgreSQL metadata commit both succeed.
+6. Restore from Cloud.ru into a temporary local file, verify SHA-256, then atomically promote it.
+7. Handle disk-full, partial writes, checksum mismatch, duplicate events and cleanup safely.
+
+Youla and Telegram remain server-side and must continue to work when the Windows PC is off. The local spool must not become a dependency for them. Render ephemeral disk is not durable storage.
+
+## Execution and deployment boundaries
+
+- The server executor is a callable batch script, not yet deployed as a Render background worker/cron. Its deployment topology and schedule require a later staging-only change.
+- It needs a configured staging database, Telegram bot token, and user-provisioned Cloud.ru bucket credentials. None were read or tested here.
+- Migration 009 is authored only. It has not been applied to Aiven or any other database.
+- No Cloud.ru API calls, bucket creation, paid resources, Worker runs, Telegram/VK API writes, Render changes or deployments occurred.
+- Frankfurt staging Auto Deploy remains OFF. Production and both Oregon services remain untouched.
+
+## Validation
+
+- The first Phase 0 contract-only code head passed **602 tests + 38 subtests** and compile.
+- The expanded server media implementation is undergoing a new exact-head CI run; its final count/result will be recorded after completion.
+- boto3/botocore tests perform local SigV4 signing and stubbed S3 responses. They do not prove live Cloud.ru compatibility.
+- T1/T2 performance baselines are not claimed yet. They require a separate measured staging run; Windows→Cloud.ru tests must use the real operating condition with VPN enabled.
+
+## Next steps
+
+1. Finish exact-head CI and static review of migration/repository contracts.
+2. Add focused PostgreSQL integration tests using an isolated disposable test database (no staging credentials).
+3. Review server executor topology and add a Frankfurt-only background worker/cron plan without enabling auto-deploy.
+4. After the user provisions a non-production Cloud.ru bucket and separately authorizes a live compatibility test, verify provider behavior and collect T1/T2 baselines.
+5. Only then implement the local spool adapter and Worker integration against the stable API contract.
