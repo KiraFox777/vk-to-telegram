@@ -231,3 +231,14 @@ Frankfurt использует staging PostgreSQL Aiven и общий Oregon Red
 - **Assessment:** cross-region network + 350 ms timeout is a plausible contributor, not a proven root cause. Redis health/status is available; metrics do not indicate CPU/memory/connection pressure. Existing unit tests use FakeRedis and do not exercise real network timeout behavior.
 - **Safety:** read-only investigation only. No Redis keys or env values read; no configuration, deploy, webhook, DB, Worker, VK, Telegram, Oregon or production changes.
 - **Next:** preserve PostgreSQL fallback. Compare Frankfurt-local Redis vs disabling cross-region cache for Frankfurt (DB fallback). Resource creation, env update and deploy require separate approval. Validate with p50/p95 latency, timeout count and callback timing before calling it fixed.
+
+
+## REDIS-002 — Frankfurt-only Redis bypass / PostgreSQL fallback validation pending (02.12.2026)
+
+- Set `LISTING_UI_REDIS_ENABLED=false` on Frankfurt staging only (`srv-dc7loojm8hqs738499bg`). This bypasses optional Redis cache and uses existing PostgreSQL fallback/source-of-truth path.
+- Frankfurt-local free Key Value creation was rejected by Render because workspace has maximum one free Key Value instance (currently Oregon). No paid resource/upgrade was made.
+- Deploys `dep-dc7ns095efls73958410` and `dep-dc7ns17udhic73ddg5s0` both reached Live on code commit `a898d3fdaf035ab69500eb16f8188e2456c98e6`; Auto Deploy remains OFF. Second deploy was an unintended duplicate and completed.
+- Runtime evidence: PostgreSQL dependency probe OK (1634 ms); Redis explicitly disabled; Telegram webhook probe still points to Frankfurt `/telegram`, pending=0, no last error.
+- This is a temporary containment/diagnostic change, not root-cause resolution. Must test editor callbacks, field saves, navigation, photo editing and Youla end-to-end before deciding whether to keep or revert the bypass. Check callback timing and DB pool/query timings.
+- First old process shutdown logged psycopg pool deallocator `PythonFinalizationError: cannot join thread at interpreter shutdown`; investigate separately.
+- No production/Oregon change, no Redis keys read, no paid resources, no database migrations, no Worker/VK side effects.
