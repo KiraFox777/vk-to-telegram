@@ -130,3 +130,42 @@ Frankfurt использует staging PostgreSQL Aiven и общий Oregon Red
 - Текущий cleanup status: **ничего не удалено; кандидаты на удаление ещё не утверждены**.
 - Перед уборкой инвентаризировать все тестовые файлы, workflow references, imports, fixtures, env usage и связи с staging. Отдельно помечать: `keep/regression`, `keep/integration`, `temporary/needs-review`, `candidate/remove-after-proof`.
 - Запрещено удалять тесты/артефакты пакетно, по имени или только из-за того, что они выглядят временными. Сначала список кандидатов и риски, затем отдельное согласование удаления.
+
+
+## Актуализация 02.12.2026 — PR ledger #126–#132 и webhook Frankfurt
+
+> Эта запись исправляет устаревшие статусы в исторических разделах выше. Историю не удалять; при конфликте приоритет у этой актуализации и свежей проверки Render/GitHub.
+
+### Обязательная документационная дисциплина для каждого PR
+
+Каждый PR обязан обновлять `PROJECT_CONTEXT_V1.md` и этот реестр, когда меняются staging, диагностика, интеграции, поведение, тесты или cleanup. В самом PR добавить ссылки в секцию **Documentation updated**. Фиксировать отдельно: PR/merge SHA, CI checks, тесты и непроверенное, целевой сервис, Render deploy ID/commit/status, runtime evidence, rollback и следующий шаг. PR merged не означает deployed; deploy Live не означает E2E verified. Не закрывать работу без актуализации документации.
+
+### История PR #126–#132
+
+| PR | Содержание | Зафиксированный результат |
+|---|---|---|
+| [#126](https://github.com/KiraFox777/vk-to-telegram/pull/126) | Оптимизация callback auth: атомарный SQL claim с проверкой identity/owner, active user, draft TTL, chat/message ID, dedupe; auth LRU TTL 5 сек. | Слит ранее; точные SHA и CI детали в текущей записи не подтверждены. Не придумывать. |
+| [#127](https://github.com/KiraFox777/vk-to-telegram/pull/127) | Redis cache для простых navigation actions с PostgreSQL fallback; PostgreSQL остаётся source of truth. | Слит ранее. Oregon fast path измерен ~212–348 мс; первый DB fallback/warm-up ~1845 мс. Активный edit field намеренно не кешируется. |
+| [#128](https://github.com/KiraFox777/vk-to-telegram/pull/128) | Точный Telegram 400 `message is not modified` обрабатывается как идемпотентный no-op. | Слит ранее, CI прошёл, ранее развёрнут в Oregon. Другие 400 не подавлять. |
+| [#129](https://github.com/KiraFox777/vk-to-telegram/pull/129) | Диагностика latency редактора: `LISTING_FIELD_LOOKUP`, `LISTING_FIELD_SAVE`, `LISTING_FIELD_MESSAGE`. | Merge SHA `1133dece7fe1812aaeac289dcbabb841ddac76de`; ранее вручную deployed на Frankfurt. |
+| [#130](https://github.com/KiraFox777/vk-to-telegram/pull/130) | Guarded webhook setup только для Frankfurt и `@KiraF_StagingBot`; getMe, setWebhook, getWebhookInfo; не удаляет pending updates. | Merge SHA из истории `f2c12f7349c6e0d8b30860f5659be3ca1e5cfb18`. Первый deploy `dep-dc7mrtmi0phs73dk07qg` завис и был отменён. Последующий лог 01:26:15 UTC подтвердил setup success + getWebhookInfo host Frankfurt. |
+| [#131](https://github.com/KiraFox777/vk-to-telegram/pull/131) | Документация webhook rollout и cleanup inventory. | Merge SHA `3118ae376e430e79e7d2850d39fcfd0c2e976bde`. |
+| [#132](https://github.com/KiraFox777/vk-to-telegram/pull/132) | Recovery revert helper из `app.py` и тестов к состоянию PR #129; сохраняет docs. | Merge SHA `15068928637d9bef7e267006a2c3910be5b49056`; CI 3/3 success. Deploy `dep-dc7n57m8bjmc7385eup0` был Live, но позже deactivated. Текущая ветка `feature/postgres-foundation` и последующие Render deploys снова содержат PR #130 helper (commit `38d27fb1cf86f7e5a18f80dfba2dbff126128388`). Не считать revert активным без выяснения branch ancestry. |
+
+### DEP-005 — webhook Frankfurt: статус обновлён
+
+- Целевой bot: `@KiraF_StagingBot`; целевой URL: `https://vk-to-telegram-test-fra.onrender.com/telegram`.
+- Render Frankfurt service: `srv-dc7loojm8hqs738499bg`; Oregon `srv-dbv15mgm7kps739u5lh0` и production `srv-d90ja4btqb8s73ft58a0` не трогать.
+- Подтверждение фактического переключения: лог Frankfurt `STAGING_TELEGRAM_WEBHOOK_SETUP success` в 01:26:15 UTC; следующий `STAGING_TELEGRAM_WEBHOOK_INFO` показал host `vk-to-telegram-test-fra.onrender.com`, path `/telegram`, pending=0, last_error_message=[none].
+- Первый PR #130 deploy `dep-dc7mrtmi0phs73dk07qg` был отменён после зависания до app startup; это не был успешный rollout.
+- Recovery deploy PR #132 `dep-dc7n57m8bjmc7385eup0` на commit `15068928...` завершился Live, затем был deactivated более поздним deploy.
+- Render service branch: `feature/postgres-foundation`, Auto Deploy OFF. Ветка GitHub и фактический deploy сейчас содержат helper из PR #130, commit `38d27fb1cf86f7e5a18f80dfba2dbff126128388`; это расходится с ожидаемым результатом PR #132. Выяснить историю ветки read-only, не делать force-push/reset.
+- Изменение Frankfurt env var `STAGING_TELEGRAM_WEBHOOK_SET_ON_START` на false было отправлено через Render; Render принял изменение и инициировал deploy `dep-dc7n7pt1lr6c73bmri2g`. Последняя проверка: `update_in_progress`. До Live и проверки логов считать применение false **не подтверждённым**. Не инициировать новый deploy/env update поверх него.
+- Следующее действие: дождаться deploy `dep-dc7n7pt1lr6c73bmri2g`, проверить startup logs (setup helper не должен повторно вызывать setWebhook), проверить getWebhookInfo остаётся Frankfurt. После этого пользовательский E2E update через бота и проверка `TELEGRAM_UPDATE_RECEIVED` + latency markers в Frankfurt.
+- Значения токенов, секретов и env vars не читать и не выводить. В документах фиксировать только имена переменных и безопасные статусы.
+
+### Состояние cleanup
+
+- PR #130 tests в `tests/test_app_team_auth.py` — постоянные regression tests, не мусор; если helper будет удалён окончательно, пересмотреть тесты вместе с кодом и оставить эквивалентную проверку безопасного поведения.
+- Ничего не удалено. Ни тесты, ни ресурсы, ни env vars не удалять в рамках этой актуализации.
+- Старые EXP-001 / DEP-003 и DEP-005 выше содержат исторические формулировки «webhook пока не переключён» и «ожидает deploy». Считать их историей, а не текущим статусом.
