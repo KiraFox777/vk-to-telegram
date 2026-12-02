@@ -199,3 +199,12 @@ Frankfurt использует staging PostgreSQL Aiven и общий Oregon Red
 - **Следующий шаг:** проверить PR #124 head/base и diff до следующих code changes. Пока Frankfurt стабилен, не запускать новый deploy ради этой проверки.
 - **Production/Oregon:** не затронуты и не должны затрагиваться в этом расследовании.
 
+
+
+## DBPOOL-001 — Explicit psycopg pool shutdown cleanup (02.12.2026)
+
+- **Evidence:** Frankfurt deploys logged `PythonFinalizationError: cannot join thread at interpreter shutdown` from `psycopg_pool.ConnectionPool.__del__` during Gunicorn worker/master shutdown. Deploys completed Live despite the warning.
+- **Code finding:** `database.py` creates a process-global `ConnectionPool` when staging pool mode is enabled, but had no explicit process-exit close hook. Missing explicit close is the likely trigger; not yet confirmed against a real post-fix deploy.
+- **Fix under review:** branch `fix/close-staging-db-pool-on-exit` adds idempotent explicit close/reset and `atexit.register`, with tests for successful close and contained close failure.
+- **Scope:** process lifecycle only; no connection URL/timeout/pool sizing/schema changes, no production or Oregon action.
+- **Validation required:** CI, code review, then a Frankfurt-only manual deploy when approved by staging PR process; inspect shutdown logs for absence of the destructor warning. Do not claim fixed until runtime confirmation.
