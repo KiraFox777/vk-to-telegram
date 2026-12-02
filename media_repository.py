@@ -288,7 +288,7 @@ def renew_media_sync_lease(
 def complete_media_sync_job(
     job_id: str, *, worker_id: str, storage_provider: str,
     storage_key: str, size_bytes: int, checksum_sha256: str,
-    result: dict | None = None, connection=None,
+    mime_type: str | None = None, result: dict | None = None, connection=None,
 ) -> bool:
     normalized_id = _uuid(job_id, "job_id")
     worker = _worker(worker_id)
@@ -323,12 +323,13 @@ def complete_media_sync_job(
                     """
                     UPDATE media_assets
                     SET storage_provider = %s, storage_key = %s,
+                        mime_type = COALESCE(%s, mime_type),
                         size_bytes = %s, checksum_sha256 = %s,
                         status = 'ready', last_error = NULL,
                         ready_at = NOW(), updated_at = NOW()
                     WHERE id = %s
                     """,
-                    (storage_provider, storage_key, size_bytes, checksum_sha256, asset_id),
+                    (storage_provider, storage_key, mime_type, size_bytes, checksum_sha256, asset_id),
                 )
                 cursor.execute(
                     """
