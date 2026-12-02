@@ -59,8 +59,13 @@ def download_telegram_photo(
     response = session.get(
         f"{api}/getFile", params={"file_id": normalized_id}, timeout=timeout,
     )
-    response.raise_for_status()
-    body = response.json()
+    try:
+        response.raise_for_status()
+        body = response.json()
+    finally:
+        close = getattr(response, "close", None)
+        if callable(close):
+            close()
     result = body.get("result") if isinstance(body, dict) and body.get("ok") else None
     file_path = result.get("file_path") if isinstance(result, dict) else None
     if (
@@ -74,19 +79,19 @@ def download_telegram_photo(
         f"https://api.telegram.org/file/bot{normalized_token}/{file_path}",
         stream=True, timeout=timeout,
     )
-    download.raise_for_status()
-    declared_size = download.headers.get("Content-Length")
-    if declared_size:
-        try:
-            if int(declared_size) > TELEGRAM_MAX_FILE_BYTES:
-                raise ValueError("Telegram media exceeds the supported 20 MB limit")
-        except ValueError as exc:
-            if "exceeds" in str(exc):
-                raise
-            raise ValueError("Telegram returned an invalid content length") from exc
     chunks = []
     total = 0
     try:
+        download.raise_for_status()
+        declared_size = download.headers.get("Content-Length")
+        if declared_size:
+            try:
+                if int(declared_size) > TELEGRAM_MAX_FILE_BYTES:
+                    raise ValueError("Telegram media exceeds the supported 20 MB limit")
+            except ValueError as exc:
+                if "exceeds" in str(exc):
+                    raise
+                raise ValueError("Telegram returned an invalid content length") from exc
         for chunk in download.iter_content(chunk_size=64 * 1024):
             if not chunk:
                 continue
