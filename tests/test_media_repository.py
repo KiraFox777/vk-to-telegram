@@ -140,9 +140,10 @@ def test_complete_media_job_requires_upload_or_verify_lease_and_persists_verifie
         checksum_sha256="a" * 64, connection=Database(cursor),
     )
     assert result is True
-    assert "status = 'ready'" in cursor.queries[0]
-    assert "status = 'succeeded'" in cursor.queries[1]
-    assert "INSERT INTO property_media" in cursor.queries[2]
+    assert "SELECT media_asset_id, operation" in cursor.queries[0]
+    assert "status = 'ready'" in cursor.queries[1]
+    assert "status = 'succeeded'" in cursor.queries[2]
+    assert "INSERT INTO property_media" in cursor.queries[3]
 
 
 def test_complete_media_job_rejects_expired_or_foreign_lease():
@@ -161,7 +162,8 @@ def test_retry_media_job_moves_to_retry_wait_or_dead_letter():
         connection=Database(cursor),
     )
     assert result == "retry_wait"
-    assert "next_attempt_at = NOW()" in cursor.queries[0]
+    assert "SELECT media_asset_id, attempts" in cursor.queries[0]
+    assert "next_attempt_at = NOW()" in cursor.queries[1]
     assert "status = %s" in cursor.queries[1]
     assert "retry_wait" in cursor.params[1]
 
