@@ -36,6 +36,8 @@ _ADDRESS_TYPE_TOKENS = {
 def normalize_address(value: str | None) -> str:
     """Normalize address spelling while ignoring street-type abbreviations."""
     text = str(value or "").casefold().replace("ё", "е")
+    text = re.sub(r"(?<![а-я0-9])пр\\s*[-.]?\\s*т\\.?(?![а-я0-9])", " ", text)
+    text = re.sub(r"(?<![а-я0-9])б\\s*[-.]?\\s*р\\.?(?![а-я0-9])", " ", text)
     tokens = re.findall(r"[0-9a-zа-я]+", text)
     return "".join(token for token in tokens if token not in _ADDRESS_TYPE_TOKENS)
 
