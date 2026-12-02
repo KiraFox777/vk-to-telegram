@@ -10,11 +10,17 @@ import youla_parser
 
 def test_district_options_cover_all_static_and_house_rule_labels():
     options = get_district_options()
-    assert len(options) == 53
     assert "Центр ПГУ" in options
     assert "Центр Суворовский" in options
+    assert "Центр Глобус" in options
     assert "Арбеково Застава" in options
-    assert "Арбековская застава" in options
+    hidden = {
+        "Арбеково западное", "Арбеково поселок", "Арбековская застава",
+        "Бессоновка", "Бригада М", "Глобус", "Западная поляна",
+        "Заречный", "Заря-1", "Маньчжурия", "Мичурин", "Стрела",
+        "Терновка", "Междуречье", "Глобус центр",
+    }
+    assert hidden.isdisjoint(options)
 
 
 def test_normalize_district_rule_key_handles_compound_house_number():

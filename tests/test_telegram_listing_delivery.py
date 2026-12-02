@@ -16,6 +16,19 @@ class TelegramResponse:
         return self._body
 
 
+def test_listing_card_shows_foreigners_flag_before_price():
+    allowed = api._format_listing({
+        "title": "Квартира", "foreigners_allowed": True, "price": "30000",
+    })
+    denied = api._format_listing({
+        "title": "Квартира", "foreigners_allowed": False, "price": "30000",
+    })
+    assert allowed.splitlines()[:3] == [
+        "Квартира", "🇦🇪 Можно иностранцев", "💰 Цена: 30000 ₽",
+    ]
+    assert denied.splitlines()[1] == "🇦🇪 Иностранцам нельзя"
+
+
 def test_deliver_sends_album_then_one_control_message_and_persists_refs(monkeypatch):
     monkeypatch.setenv("TG_BOT_TOKEN", "test-token")
     draft_calls = []

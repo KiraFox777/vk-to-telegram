@@ -18,6 +18,7 @@ SUPPORTED_SOURCES = {"avito", "cian", "youla", "vk", "other"}
 _PROPERTY_FIELDS = (
     "property_type", "deal_type", "country", "region", "city", "district",
     "address", "rooms", "area", "floor", "total_floors",
+    "foreigners_allowed",
 )
 _LISTING_FIELDS = (
     "title", "description", "price", "currency", "contact_phone",
@@ -117,6 +118,9 @@ def _nonempty_fields(source: dict, fields: tuple[str, ...]) -> dict:
             value = value.strip()
             if not value:
                 continue
+        elif isinstance(value, bool):
+            # Keep eligibility as a native boolean so PostgreSQL can filter it.
+            pass
         else:
             value = str(value).strip()
             if not value:

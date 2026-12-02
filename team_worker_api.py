@@ -95,6 +95,11 @@ def _format_listing(result: dict) -> str:
     title = str(result.get("title") or "").strip()
     if title:
         parts.append(title)
+    foreigners_allowed = result.get("foreigners_allowed")
+    if foreigners_allowed is True:
+        parts.append("🇦🇪 Можно иностранцев")
+    elif foreigners_allowed is False:
+        parts.append("🇦🇪 Иностранцам нельзя")
     price = str(result.get("price") or "").strip()
     if price:
         parts.append(f"💰 Цена: {price} ₽")
