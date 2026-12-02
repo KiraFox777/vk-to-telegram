@@ -55,6 +55,25 @@ Proposed path:
 
 **Important architecture exception requiring approval before implementation:** the earlier requirement said to keep a local copy on the machine/contour where the image was obtained. That is implementable for Avito/Cian via the Windows spool. It is not durable for Youla/Telegram media that originate on Render/Telegram: Render's disk is ephemeral and there is no always-on user PC at that origin. The proposed safe substitute is a durable PostgreSQL job plus Telegram file reference as recovery source until Cloud.ru verification. If a physical local copy is required for every server-originated photo too, the product requirement must be clarified (for example, an explicit relay to the Windows Worker); do not silently pretend an ephemeral Render file satisfies it.
 
+## Network performance: hypothesis, not an assumption
+
+The Windows Worker is in Russia and Cloud.ru is in Russia; Frankfurt Render is outside that network path. Therefore it is **not established** that Render-side uploads will be faster. For Avito/Cian, the likely shortest path is already available: the Worker has the downloaded bytes and can upload directly to Cloud.ru using a Render-issued presigned URL. Sending those bytes through Render first would add an unnecessary hop and should not be implemented.
+
+For Youla/Telegram, the bytes currently originate on Render or Telegram. A Render-side uploader is operationally simple and avoids relaying the files through the Windows PC, but its route from Frankfurt to Cloud.ru may have higher latency, lower throughput, or less predictable availability than a Russian Worker. Conversely, relaying every such image to the Worker introduces another transfer and requires that PC/Worker to be online. Neither option can be called faster without measurement.
+
+**Decision rule:** keep source-local paths by default and benchmark alternatives before choosing a universal executor. Do not optimize only for raw upload speed: include total time-to-durable-copy, number of network hops, retry behavior, availability when the Windows PC is offline, and whether Telegram/VK delivery is blocked.
+
+### Required benchmark before choosing the Youla/Telegram executor
+
+Use the same representative image set (for example 10 photos across small/typical/large sizes), same Cloud.ru region/bucket, and at least 5 repeated runs from:
+1. the actual Windows Worker host in Russia → Cloud.ru;
+2. Frankfurt Render staging → Cloud.ru;
+3. only if technically feasible, Render → Windows Worker → Cloud.ru relay.
+
+Record per route: DNS/connect/TLS time, upload duration per file and total, throughput, p50/p95, failures/timeouts, retry count, and end-to-end time until HEAD + size + SHA-256 metadata verification. Run both cold and warm connections where relevant. Test at different times of day if routes are variable. Use synthetic/non-sensitive test images first.
+
+**No performance claim or routing decision until the benchmark exists.** The likely default is direct Worker → Cloud.ru for Avito/Cian. For Youla/Telegram, choose Render direct versus Worker relay based on measured results plus Worker-online availability; keep Telegram file IDs and durable retry jobs either way. Never make user-facing Telegram/VK delivery wait for the benchmark or Cloud.ru sync.
+
 ## Data model direction
 
 Migration 004 already defines `property_media` with `property_id`, optional `source_listing_id`, provider/key, MIME, size, SHA-256, order, and status. It is suitable for the final property-linked media registry, but it cannot represent a photo that is still attached only to a Telegram draft before the property is created.
@@ -99,10 +118,10 @@ Suggested lifecycle: `pending` → `leased/uploading` → `verified/ready`; retr
 
 | Step | Scope | Exit criteria |
 |---|---|---|
-| 0 | This architecture, source contract, and correction of stale documentation | User approves the server-originated media exception and the schema direction |
+| 0 | Architecture, source contract, and benchmark design | User approves the server-originated media policy; measured network benchmark determines the Youla/Telegram executor |
 | 1 | Windows Worker spool + manifest for Avito/Cian | Atomic writes, restart recovery, checksum/order tests; existing transfer still works |
 | 2 | Render S3 adapter + presigned upload-intent/completion API | Mock tests and Cloud.ru-compatible presign/HEAD contract tests; no secrets in Worker |
-| 3 | PostgreSQL media ingest jobs + server executor for Youla/Telegram | Durable leases/retries/restart tests; Telegram file IDs retained as fallback |
+| 3 | PostgreSQL media ingest jobs + selected executor for Youla/Telegram | Executor selected from measured route performance and Worker availability; durable leases/retries/restart tests; Telegram file IDs retained as fallback |
 | 4 | Migration 009 and linking verified assets to `property_media` | Read-only schema contract, migration tests, explicit guarded staging migration approval |
 | 5 | Restore, reconciliation, metrics, and staging E2E | Upload/download/checksum/restart/offline scenarios pass; no production effects |
 
