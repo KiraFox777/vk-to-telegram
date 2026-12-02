@@ -1319,13 +1319,33 @@ def vk_callback():
     "/telegram",
     methods=["POST"]
 )
+def _telegram_update_type(data: dict) -> str:
+    """Return the Telegram Update variant without logging message contents."""
+    if not isinstance(data, dict):
+        return "invalid"
+    update_types = (
+        "message", "edited_message", "channel_post", "edited_channel_post",
+        "business_connection", "business_message", "edited_business_message",
+        "deleted_business_messages", "message_reaction", "message_reaction_count",
+        "inline_query", "chosen_inline_result", "callback_query",
+        "shipping_query", "pre_checkout_query", "purchased_paid_media",
+        "poll", "poll_answer", "my_chat_member", "chat_member",
+        "chat_join_request", "chat_boost", "removed_chat_boost",
+    )
+    for update_type in update_types:
+        if isinstance(data.get(update_type), dict):
+            return update_type
+    supplied_type = data.get("type")
+    return supplied_type[:40] if isinstance(supplied_type, str) and supplied_type else "unknown"
+
+
 def telegram_webhook():
 
     data = request.get_json(
         silent=True
     )
 
-    update_type = str(data.get("type") or "unknown") if isinstance(data, dict) else "invalid"
+    update_type = _telegram_update_type(data)
     message_present = isinstance(data, dict) and isinstance(data.get("message"), dict)
     callback_present = isinstance(data, dict) and isinstance(data.get("callback_query"), dict)
     app.logger.info(
