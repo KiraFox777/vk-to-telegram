@@ -1,6 +1,7 @@
 import io
 
 import pytest
+import requests
 from PIL import Image
 
 import media_sync_executor as executor
@@ -41,6 +42,22 @@ class FakeSession:
         if url.endswith("/getFile"):
             return FakeResponse({"ok": True, "result": {"file_path": "photos/photo_1.jpg"}})
         return FakeResponse(data=self.data, headers={"Content-Length": str(len(self.data))})
+
+
+@pytest.mark.parametrize(
+    ("status_code", "permanent"),
+    [(400, True), (404, True), (429, False), (503, False)],
+)
+def test_http_media_errors_are_classified_for_retry(status_code, permanent):
+    response = requests.Response()
+    response.status_code = status_code
+    error = requests.HTTPError("http error", response=response)
+    assert executor._is_permanent_media_error(error) is permanent
+
+
+def test_invalid_image_and_input_errors_are_permanent():
+    assert executor._is_permanent_media_error(ValueError("invalid image"))
+    assert executor._is_permanent_media_error(OSError("malformed image"))
 
 
 def test_worker_instance_identity_fences_overlapping_processes():
