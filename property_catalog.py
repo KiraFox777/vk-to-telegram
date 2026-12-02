@@ -865,6 +865,7 @@ def claim_next_catalog_vk_delivery(
 def mark_catalog_vk_delivery_sending(
     delivery_id: str, *, worker_id: str, lease_seconds: int = 300, connection=None,
 ) -> bool:
+    from uuid import UUID
     worker = str(worker_id or "").strip()
     if not worker or len(worker) > 128:
         raise ValueError("worker_id must be a non-empty string up to 128 characters")
@@ -903,6 +904,7 @@ def finish_catalog_vk_delivery(
     error: str | None = None,
     connection=None,
 ) -> bool:
+    from uuid import UUID
     normalized_status = str(status or "").strip().lower()
     if normalized_status not in _CATALOG_VK_OUTBOX_STATUSES - {"pending", "processing", "sending"}:
         raise ValueError("invalid catalog VK delivery status")
