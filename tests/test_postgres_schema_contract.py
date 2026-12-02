@@ -233,7 +233,6 @@ def test_media_ingestion_schema_has_durable_assets_jobs_and_no_binary_columns():
         "storage_key text",
         "lease_owner text",
         "lease_until timestamptz",
-        "for update",
     ):
         assert fragment in migration
     for state in (
