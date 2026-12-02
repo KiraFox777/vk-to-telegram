@@ -1,6 +1,7 @@
 """Disposable PostgreSQL integration test for the full additive migration chain."""
 from __future__ import annotations
 
+import json
 import os
 from pathlib import Path
 from uuid import uuid4
@@ -13,7 +14,7 @@ ROOT = Path(__file__).resolve().parents[1]
 MIGRATIONS = ROOT / "migrations"
 
 
-def test_full_migration_chain_and_media_constraints_on_clean_postgres():
+def test_full_migration_chain_and_media_constraints_on_clean_postgres(monkeypatch):
     dsn = os.getenv("TEST_DATABASE_URL", "").strip()
     if not dsn:
         pytest.skip("TEST_DATABASE_URL is only configured by the disposable PostgreSQL workflow")
@@ -223,6 +224,43 @@ def test_full_migration_chain_and_media_constraints_on_clean_postgres():
                 result={"verified": True},
                 connection=connection,
             ) is True
+
+            # Reconciliation owns its DB connection in production. Verify its
+            # SELECT + nested enqueue/link operations commit before that
+            # connection is closed (otherwise psycopg rolls the implicit
+            # outer transaction back and the recovery pass silently does nothing).
+            cursor.execute("INSERT INTO users (role) VALUES ('admin') RETURNING id")
+            reconcile_user_id = cursor.fetchone()[0]
+            reconcile_draft_id = uuid4()
+            cursor.execute(
+                """
+                INSERT INTO listing_drafts (id, user_id, platform, payload)
+                VALUES (%s, %s, 'telegram', %s::jsonb)
+                """,
+                (
+                    reconcile_draft_id, reconcile_user_id,
+                    json.dumps({
+                        "telegram_photo_file_ids": ["reconcile-file-id"],
+                        "property_id": str(property_id),
+                        "source_listing_id": str(listing_id),
+                    }),
+                ),
+            )
+            connection.commit()
+            monkeypatch.setattr(media, "connect", lambda: psycopg.connect(dsn))
+            assert media.reconcile_telegram_draft_media(limit=10) == 1
+            cursor.execute(
+                """
+                SELECT asset.status, asset.property_id, count(job.id)
+                FROM media_assets AS asset
+                JOIN media_sync_jobs AS job ON job.media_asset_id = asset.id
+                WHERE asset.draft_id = %s
+                GROUP BY asset.id
+                """,
+                (str(reconcile_draft_id),),
+            )
+            reconciled = cursor.fetchone()
+            assert reconciled == ("source_pending", property_id, 1)
 
             with pytest.raises(psycopg.errors.CheckViolation):
                 with connection.transaction():
