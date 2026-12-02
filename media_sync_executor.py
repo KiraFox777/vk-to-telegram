@@ -353,9 +353,10 @@ def run_forever(
     *, worker_id: str, limit: int = 10, poll_interval: float = 2.0,
     stop_event: threading.Event | None = None,
 ) -> None:
-    """Long-running server worker loop; safe to stop with SIGTERM/SIGINT."""
+    """Poll quickly after activity and back off while the durable queue is idle."""
     stop = stop_event or threading.Event()
-    interval = max(0.5, min(float(poll_interval), 30.0))
+    base_interval = max(0.5, min(float(poll_interval), 30.0))
+    idle_interval = base_interval
     last_reconcile = None
     while not stop.is_set():
         try:
@@ -369,12 +370,17 @@ def run_forever(
             )
             if should_reconcile:
                 last_reconcile = time.monotonic()
-            if processed and len(processed) >= max(1, min(int(limit), 100)):
-                continue
+            if processed:
+                idle_interval = base_interval
+                if len(processed) >= max(1, min(int(limit), 100)):
+                    continue
+            else:
+                idle_interval = min(idle_interval * 2, 30.0)
         except Exception as exc:
             # Never log exception strings: HTTP errors can contain credential URLs.
             print(f"MEDIA_SYNC_LOOP_ERROR error_type={type(exc).__name__}")
-        stop.wait(interval)
+            idle_interval = min(idle_interval * 2, 30.0)
+        stop.wait(idle_interval)
 
 
 def _worker_instance_id(prefix: str, suffix: str | None = None) -> str:
