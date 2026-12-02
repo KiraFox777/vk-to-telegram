@@ -94,6 +94,9 @@ def test_listing_add_callback_routes_to_database_confirmation_workflow(monkeypat
     calls = []
     catalog_calls = []
     draft_updates = []
+    scheduled = []
+    import team_worker_api
+    monkeypatch.setattr(team_worker_api, "schedule_catalog_vk_delivery", lambda worker: scheduled.append(worker) or True)
     monkeypatch.setattr(callbacks, "get_listing_draft", lambda *a, **k: {"payload": payload})
     monkeypatch.setattr(callbacks, "claim_listing_callback_for_telegram", lambda *a, **k: {
         "duplicate": False, "payload": payload, "status": "draft",
@@ -137,6 +140,7 @@ def test_listing_add_callback_routes_to_database_confirmation_workflow(monkeypat
     assert catalog_calls[0]["vk_delivery"]["telegram_chat_id"] == "123"
     assert catalog_calls[0]["vk_delivery"]["draft_id"] == "12345678-1234-5678-1234-567812345678"
     assert catalog_calls[0]["vk_delivery"]["listing"]["title"] == "Дом"
+    assert scheduled == ["catalog-7"]
 
 
 def test_listing_callback_duplicate_does_not_repeat_external_action(monkeypatch):
@@ -448,6 +452,8 @@ def test_duplicate_reject_immediately_continues_and_creates_new_when_no_candidat
     }
     updates = []
     catalog_calls = []
+    import team_worker_api
+    monkeypatch.setattr(team_worker_api, "schedule_catalog_vk_delivery", lambda worker: True)
     monkeypatch.setattr(callbacks, "get_listing_draft", lambda *a, **k: {"payload": payload})
     monkeypatch.setattr(callbacks, "claim_listing_callback_for_telegram", lambda *a, **k: {
         "duplicate": False, "payload": payload, "status": "draft",
@@ -492,6 +498,8 @@ def test_duplicate_update_links_new_source_to_selected_existing_property(monkeyp
         "telegram_control": {"chat_id": "123", "message_id": "456"},
     }
     calls = []
+    import team_worker_api
+    monkeypatch.setattr(team_worker_api, "schedule_catalog_vk_delivery", lambda worker: True)
     monkeypatch.setattr(callbacks, "get_listing_draft", lambda *a, **k: {"payload": payload})
     monkeypatch.setattr(callbacks, "claim_listing_callback_for_telegram", lambda *a, **k: {
         "duplicate": False, "payload": payload, "status": "draft",
