@@ -43,6 +43,10 @@ CREATE INDEX IF NOT EXISTS idx_media_assets_property
     ON media_assets(property_id, created_at, id)
     WHERE property_id IS NOT NULL;
 
+CREATE INDEX IF NOT EXISTS idx_media_assets_source_draft
+    ON media_assets(source_platform, draft_id, id)
+    WHERE draft_id IS NOT NULL;
+
 CREATE INDEX IF NOT EXISTS idx_media_assets_listing
     ON media_assets(source_listing_id, created_at, id)
     WHERE source_listing_id IS NOT NULL;
