@@ -971,6 +971,62 @@ def claim_next_catalog_vk_delivery(
 
 
 
+def recover_expired_catalog_vk_deliveries(connection=None) -> list[dict]:
+    """Mark expired sending leases unknown and return rows for Telegram notification."""
+    def operation(db):
+        with db.transaction():
+            with db.cursor() as cursor:
+                cursor.execute(
+                    """
+                    SELECT id, source_listing_id, draft_id, user_id, telegram_chat_id
+                    FROM catalog_vk_outbox
+                    WHERE status = 'sending' AND lease_until <= NOW()
+                    FOR UPDATE SKIP LOCKED
+                    """
+                )
+                rows = cursor.fetchall()
+                if not rows:
+                    return []
+                delivery_ids = [row[0] for row in rows]
+                source_ids = [row[1] for row in rows]
+                cursor.execute(
+                    """
+                    UPDATE source_listings
+                    SET vk_status = 'unknown',
+                        vk_error = COALESCE(
+                            vk_error,
+                            'VK delivery outcome unknown after outbox sending lease expired'
+                        ),
+                        updated_at = NOW()
+                    WHERE id = ANY(%s) AND vk_status = 'sending'
+                    """,
+                    (source_ids,),
+                )
+                cursor.execute(
+                    """
+                    UPDATE catalog_vk_outbox
+                    SET status = 'unknown',
+                        error = COALESCE(error, 'VK delivery outcome unknown after sending lease expired'),
+                        lease_until = NULL, lease_owner = NULL,
+                        completed_at = NOW(), updated_at = NOW()
+                    WHERE id = ANY(%s) AND status = 'sending'
+                      AND lease_until <= NOW()
+                    RETURNING id, draft_id, user_id, telegram_chat_id
+                    """,
+                    (delivery_ids,),
+                )
+                recovered = cursor.fetchall()
+                return [
+                    {
+                        "id": str(row[0]), "draft_id": row[1],
+                        "user_id": row[2], "telegram_chat_id": row[3],
+                    }
+                    for row in recovered
+                ]
+
+    return _with_connection(connection, operation)
+
+
 def update_catalog_vk_delivery_progress(
     delivery_id: str,
     *,
