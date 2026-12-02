@@ -303,8 +303,11 @@ Frankfurt использует staging PostgreSQL Aiven и общий Oregon Red
 
 - Confirmed root cause: the editor's photo removal and clear callbacks only updated PostgreSQL telegram_photo_file_ids / photos_count and edited the control text. They did not re-send the already-delivered Telegram album. The old telegram_media_message_ids remained in the draft.
 - Initial media delivery and persistence live in team_worker_api._deliver() and send_listing_control_card(). The editor fix is isolated to the callback/draft path.
-- PR #150 is open as a draft against feature/postgres-foundation. It refreshes multi-photo albums with sendMediaGroup, single-photo output with sendPhoto, and clears old media references when no photos remain. New references are persisted before old messages are deleted; a failed/uncertain replacement does not delete the previous album.
+- PR #150 squash-merged into feature/postgres-foundation; merge SHA 2f04aa61f651508d903d076ef56fc29d67e97d8d. It refreshes multi-photo albums with sendMediaGroup, single-photo output with sendPhoto, and clears old media references when no photos remain. New references are persisted before old messages are deleted; a failed/uncertain replacement does not delete the previous album.
 - Added a PostgreSQL-backed editor-cache refresh after photo additions and a fresh DB read on «Готово».
-- Mocked tests added for album replacement and empty metadata. CI on code commit df550ea7b3991bb57c1958577dc4b5513b12d6ff passed: 468 Python tests and 38 subtests; Listing UI cache workflow also passed. The subsequent documentation-only ledger updates do not alter runtime code; their CI is checked separately.
+- CI passed: 468 Python tests and 38 subtests; Listing UI cache workflow passed (code commit df550ea7b3991bb57c1958577dc4b5513b12d6ff).
+- Frankfurt deploy dep-dc816ndg1s2s738dkd7g is Live on merge SHA 2f04aa61f651508d903d076ef56fc29d67e97d8d. Auto Deploy remains OFF.
+- Runtime startup confirmed PostgreSQL OK, Redis disabled, Frankfurt webhook /telegram and pending=0. The last_error_message field still contains a previously observed Read timeout expired; webhook was not modified.
 - Telegram may reject deletion of old messages due to permissions or its deletion time window. The user-facing editor reports incomplete cleanup instead of claiming the old album was removed.
-- No Frankfurt deploy, Render config change, webhook update, database mutation, VK write, Worker process action, Oregon change or production action. Keep PR unmerged pending final CI and code review.
+- User E2E acceptance remains pending: remove one photo and verify the replacement album and old-album cleanup; also verify add-photo → «Готово» and clear-all.
+- No production/Oregon change, webhook update, database migration, VK write, Worker process action or environment-variable change.
