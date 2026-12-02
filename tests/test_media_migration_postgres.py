@@ -114,3 +114,15 @@ def test_full_migration_chain_and_media_constraints_on_clean_postgres():
                         """,
                         (uuid4(),),
                     )
+
+
+
+def test_media_sync_worker_imports_with_the_dedicated_runtime_dependencies():
+    import boto3  # noqa: F401
+    import psycopg  # noqa: F401
+    import requests  # noqa: F401
+    from PIL import Image  # noqa: F401
+
+    import media_repository  # noqa: F401
+    import media_storage  # noqa: F401
+    import media_sync_executor  # noqa: F401
