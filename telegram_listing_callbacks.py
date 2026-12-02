@@ -62,19 +62,19 @@ def _telegram_session():
 
 
 _FIELD_LABELS = {
-    "title": "Заголовок",
-    "description": "Описание",
-    "price": "Цена",
-    "address": "Адрес",
-    "district": "Район",
-    "rooms": "Комнаты",
-    "area": "Площадь",
-    "floor": "Этаж",
+    "title": "🏠 Заголовок",
+    "description": "📝 Описание",
+    "price": "💰 Цена",
+    "address": "📍 Адрес",
+    "district": "🗺 Район",
+    "rooms": "🚪 Комнаты",
+    "area": "📐 Площадь",
+    "floor": "🏢 Этаж",
     # The editor exposes one canonical "Залог" field; legacy prepayment is
     # used as a fallback when older parser payloads have not populated deposit.
-    "deposit": "Залог",
-    "utilities": "Коммунальные услуги",
-    "phone": "Телефон",
+    "deposit": "🔑 Залог",
+    "utilities": "💡 Коммунальные услуги",
+    "phone": "📞 Телефон",
 }
 
 
@@ -156,7 +156,28 @@ def _answer_callback(
         )
 
 
-def schedule_listing_callback_ack(token: str, callback_id: str):
+def listing_callback_feedback(callback_data: str) -> str:
+    """Short Telegram toast for immediate, consistent feedback on editor actions."""
+    parts = str(callback_data or "").split("|")
+    action = parts[1] if len(parts) > 1 else ""
+    return {
+        "edit": "✏️ Открываю редактор…",
+        "back": "↩️ Возвращаюсь…",
+        "field": "📝 Выбираю поле…",
+        "photos_add": "📷 Жду фотографию…",
+        "photos_remove": "🗑 Подготовка удаления…",
+        "photos_clear_q": "🧹 Подготовка очистки…",
+        "photos_clear": "🧹 Удаляю фотографии…",
+        "photos_done": "💾 Сохраняю фотографии…",
+        "add": "🔷 Добавляю объект…",
+        "add_db": "💾 Сохраняю в базу…",
+        "publish": "📤 Подготавливаю публикацию…",
+        "dr": "🔄 Проверяю совпадения…",
+        "du": "🔗 Связываю объявление…",
+    }.get(action, "⏳ Выполняю действие…")
+
+
+def schedule_listing_callback_ack(token: str, callback_id: str, text: str = ""):
     """Acknowledge a listing button immediately on a bounded background pool."""
     if not token or not callback_id:
         return None
@@ -164,13 +185,13 @@ def schedule_listing_callback_ack(token: str, callback_id: str):
     timing = {"trace_id": secrets.token_hex(4), "queued_at": queued_at}
     try:
         future = _callback_ack_executor.submit(
-            _answer_callback, token, callback_id, "",
+            _answer_callback, token, callback_id, text,
             queued_at=queued_at, timing=timing,
         )
         future.callback_timing = timing
         return future
     except RuntimeError:
-        _answer_callback(token, callback_id, queued_at=queued_at, timing=timing)
+        _answer_callback(token, callback_id, text, queued_at=queued_at, timing=timing)
         return None
 
 
@@ -241,22 +262,12 @@ def _edit_control_message(token: str, control: dict, text: str, keyboard: list) 
 
 
 def _main_keyboard(draft_id: str) -> list:
+    # Telegram inline-keyboard buttons have no configurable background color.
+    # Give the database action a dedicated row and a blue visual marker instead.
     return [
         [{"text": "📤 Опубликовать", "callback_data": f"listing|publish|{draft_id}"}],
-        [
-            {"text": "✏️ Редактировать", "callback_data": f"listing|edit|{draft_id}"},
-            {"text": "➕ Добавить объект", "callback_data": f"listing|add|{draft_id}"},
-        ],
-    ]
-
-
-def _main_keyboard(draft_id: str) -> list:
-    return [
-        [{"text": "📤 Опубликовать", "callback_data": f"listing|publish|{draft_id}"}],
-        [
-            {"text": "✏️ Редактировать", "callback_data": f"listing|edit|{draft_id}"},
-            {"text": "➕ Добавить объект", "callback_data": f"listing|add|{draft_id}"},
-        ],
+        [{"text": "✏️ Редактировать", "callback_data": f"listing|edit|{draft_id}"}],
+        [{"text": "🔷 ➕ Добавить объект", "callback_data": f"listing|add|{draft_id}"}],
     ]
 
 
@@ -301,12 +312,12 @@ def _editor_keyboard(draft_id: str) -> list:
 
 
 def _editor_text(payload: dict) -> str:
-    lines = ["Редактирование объявления. Выберите поле:"]
+    lines = ["✏️ Редактирование объявления. Выберите поле:"]
     for key, label in _FIELD_LABELS.items():
         value = str(payload.get(key) or (payload.get("prepayment") if key == "deposit" else None) or payload.get("owner_phone" if key == "phone" else key) or "").strip()
         lines.append(f"{label}: {value or '—'}")
     photo_count = int(payload.get("photos_count") or len(payload.get("telegram_photo_file_ids") or []))
-    lines.append(f"Фотографии: {photo_count}")
+    lines.append(f"📷 Фотографии: {photo_count} из 10")
     return "\n".join(lines)
 
 
