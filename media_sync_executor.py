@@ -8,6 +8,7 @@ from __future__ import annotations
 import argparse
 import io
 import json
+import logging
 import os
 import re
 import signal
@@ -26,6 +27,8 @@ from media_storage import (
     cloudru_bucket_name, create_cloudru_s3_client, upload_verified_bytes,
 )
 
+
+logger = logging.getLogger(__name__)
 
 TELEGRAM_MAX_FILE_BYTES = 20 * 1024 * 1024
 _IMAGE_TYPES = {
@@ -133,6 +136,7 @@ def process_one_telegram_media_job(
     if job is None:
         return None
 
+    job_started = time.perf_counter()
     try:
         reference = job.get("source_reference") or {}
         if isinstance(reference, str):
@@ -140,15 +144,26 @@ def process_one_telegram_media_job(
         if not isinstance(reference, dict) or reference.get("kind") != "telegram_file_id":
             raise ValueError("Unsupported Telegram media source reference")
         file_id = reference.get("file_id")
+        download_started = time.perf_counter()
         data, mime_type, extension = download_telegram_photo(
             file_id, token=configured_token, session=session,
         )
+        logger.info(
+            "MEDIA_SYNC_STAGE stage=telegram_download source=telegram duration_ms=%.1f bytes=%s",
+            (time.perf_counter() - download_started) * 1000, len(data),
+        )
         version = int(job.get("media_version") or 1)
         key = f"media/{job['media_asset_id']}/v{version}/original.{extension}"
+        cloud_started = time.perf_counter()
         stored = upload_verified_bytes(
             client, bucket=target_bucket, key=key,
             body=data, content_type=mime_type,
         )
+        logger.info(
+            "MEDIA_SYNC_STAGE stage=cloud_put_head source=telegram duration_ms=%.1f bytes=%s",
+            (time.perf_counter() - cloud_started) * 1000, stored["size_bytes"],
+        )
+        commit_started = time.perf_counter()
         completed = complete_media_sync_job(
             job["id"], worker_id=worker_id,
             storage_provider=stored["storage_provider"],
@@ -161,6 +176,15 @@ def process_one_telegram_media_job(
         )
         if not completed:
             raise RuntimeError("Media job lease was lost before durable completion")
+        logger.info(
+            "MEDIA_SYNC_STAGE stage=postgres_ready_commit source=telegram duration_ms=%.1f",
+            (time.perf_counter() - commit_started) * 1000,
+        )
+        logger.info(
+            "MEDIA_SYNC_JOB outcome=succeeded source=telegram attempt=%s bytes=%s total_ms=%.1f",
+            job.get("attempts"), stored["size_bytes"],
+            (time.perf_counter() - job_started) * 1000,
+        )
         return {
             "status": "succeeded",
             "asset_id": job["media_asset_id"],
@@ -171,6 +195,11 @@ def process_one_telegram_media_job(
         status = retry_media_sync_job(
             job["id"], f"{type(exc).__name__}: media sync operation failed",
             worker_id=worker_id, connection=connection,
+        )
+        logger.warning(
+            "MEDIA_SYNC_JOB outcome=%s source=telegram attempt=%s error_type=%s total_ms=%.1f",
+            status or "lease_lost", job.get("attempts"), type(exc).__name__,
+            (time.perf_counter() - job_started) * 1000,
         )
         return {
             "status": status or "lease_lost",
