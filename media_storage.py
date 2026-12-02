@@ -279,6 +279,8 @@ def download_object_bytes(
             chunks.extend(chunk)
             digest.update(chunk)
 
+        if declared_size is not None and total != declared_size:
+            raise ValueError("Cloud.ru object download was incomplete")
         if expected_size is not None and total != expected_size:
             raise ValueError("Restored object size does not match the media asset")
         if expected_sha256 is not None and digest.hexdigest() != expected_sha256:
