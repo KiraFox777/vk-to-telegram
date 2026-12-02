@@ -14,6 +14,7 @@ import re
 import signal
 import threading
 import time
+from uuid import uuid4
 from typing import Any
 
 import requests
@@ -322,16 +323,19 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--loop", action="store_true", help="run continuously as a background worker")
     parser.add_argument("--poll-interval", type=float, default=2.0)
     args = parser.parse_args(argv)
+    # The environment value is a logical worker prefix. A per-process suffix
+    # fences stale instances during overlapping Render restarts/deploys.
+    process_worker_id = f"{args.worker_id[:100]}-{uuid4().hex[:12]}"
     if args.loop:
         stop = threading.Event()
         signal.signal(signal.SIGTERM, lambda *_: stop.set())
         signal.signal(signal.SIGINT, lambda *_: stop.set())
         run_forever(
-            worker_id=args.worker_id, limit=args.limit,
+            worker_id=process_worker_id, limit=args.limit,
             poll_interval=args.poll_interval, stop_event=stop,
         )
         return 0
-    results = run_batch(worker_id=args.worker_id, limit=args.limit)
+    results = run_batch(worker_id=process_worker_id, limit=args.limit)
     print(json.dumps({"processed": len(results), "results": results}, ensure_ascii=False))
     return 0
 
