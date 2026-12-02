@@ -867,6 +867,22 @@ def claim_next_catalog_vk_delivery(
                 # external send begins is ambiguous and must never auto-resend.
                 cursor.execute(
                     """
+                    UPDATE source_listings AS source
+                    SET vk_status = 'unknown',
+                        vk_error = COALESCE(
+                            source.vk_error,
+                            'VK delivery outcome unknown after outbox sending lease expired'
+                        ),
+                        updated_at = NOW()
+                    FROM catalog_vk_outbox AS delivery
+                    WHERE delivery.source_listing_id = source.id
+                      AND delivery.status = 'sending'
+                      AND delivery.lease_until <= NOW()
+                      AND source.vk_status = 'sending'
+                    """
+                )
+                cursor.execute(
+                    """
                     UPDATE catalog_vk_outbox
                     SET status = 'unknown',
                         error = COALESCE(error, 'VK delivery outcome unknown after sending lease expired'),
