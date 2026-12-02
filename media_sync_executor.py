@@ -1,0 +1,189 @@
+"""Server-side Telegram media ingestion and Cloud.ru persistence.
+
+This executor is intentionally independent of the Windows Worker/local spool.
+It claims only Telegram-originated ingest_source jobs. No work starts on import.
+"""
+from __future__ import annotations
+
+import argparse
+import io
+import json
+import os
+import re
+from typing import Any
+
+import requests
+from PIL import Image
+
+from media_repository import (
+    claim_next_media_sync_job, complete_media_sync_job, retry_media_sync_job,
+)
+from media_storage import (
+    cloudru_bucket_name, create_cloudru_s3_client, upload_verified_bytes,
+)
+
+
+TELEGRAM_MAX_FILE_BYTES = 20 * 1024 * 1024
+_IMAGE_TYPES = {
+    "JPEG": ("image/jpeg", "jpg"),
+    "PNG": ("image/png", "png"),
+    "WEBP": ("image/webp", "webp"),
+}
+
+
+def validate_image_bytes(data: bytes) -> tuple[str, str]:
+    """Reject empty, oversized, malformed, or non-raster media payloads."""
+    if not isinstance(data, bytes) or not data:
+        raise ValueError("Telegram returned an empty media file")
+    if len(data) > TELEGRAM_MAX_FILE_BYTES:
+        raise ValueError("Telegram media exceeds the supported 20 MB limit")
+    with Image.open(io.BytesIO(data)) as image:
+        image.verify()
+        image_format = str(image.format or "").upper()
+    if image_format not in _IMAGE_TYPES:
+        raise ValueError("Telegram media is not a supported JPEG, PNG, or WebP image")
+    return _IMAGE_TYPES[image_format]
+
+
+def download_telegram_photo(
+    file_id: str, *, token: str, session: Any = requests,
+    timeout: tuple[int, int] = (5, 30),
+) -> tuple[bytes, str, str]:
+    """Resolve a Telegram file_id and download it without exposing token URLs."""
+    normalized_id = str(file_id or "").strip()
+    normalized_token = str(token or "").strip()
+    if not normalized_id or len(normalized_id) > 1024 or not normalized_token:
+        raise ValueError("Telegram file reference or server token is missing")
+    api = f"https://api.telegram.org/bot{normalized_token}"
+    response = session.get(
+        f"{api}/getFile", params={"file_id": normalized_id}, timeout=timeout,
+    )
+    response.raise_for_status()
+    body = response.json()
+    result = body.get("result") if isinstance(body, dict) and body.get("ok") else None
+    file_path = result.get("file_path") if isinstance(result, dict) else None
+    if (
+        not isinstance(file_path, str) or not file_path
+        or file_path.startswith("/") or ".." in file_path.split("/")
+        or len(file_path) > 1024
+    ):
+        raise ValueError("Telegram did not return a safe file path")
+
+    download = session.get(
+        f"https://api.telegram.org/file/bot{normalized_token}/{file_path}",
+        stream=True, timeout=timeout,
+    )
+    download.raise_for_status()
+    declared_size = download.headers.get("Content-Length")
+    if declared_size:
+        try:
+            if int(declared_size) > TELEGRAM_MAX_FILE_BYTES:
+                raise ValueError("Telegram media exceeds the supported 20 MB limit")
+        except ValueError as exc:
+            if "exceeds" in str(exc):
+                raise
+            raise ValueError("Telegram returned an invalid content length") from exc
+    chunks = []
+    total = 0
+    try:
+        for chunk in download.iter_content(chunk_size=64 * 1024):
+            if not chunk:
+                continue
+            total += len(chunk)
+            if total > TELEGRAM_MAX_FILE_BYTES:
+                raise ValueError("Telegram media exceeds the supported 20 MB limit")
+            chunks.append(chunk)
+    finally:
+        close = getattr(download, "close", None)
+        if callable(close):
+            close()
+    data = b"".join(chunks)
+    mime_type, extension = validate_image_bytes(data)
+    return data, mime_type, extension
+
+
+def process_one_telegram_media_job(
+    *, worker_id: str, session: Any = requests,
+    s3_client: Any | None = None, bucket: str | None = None,
+    token: str | None = None, connection=None,
+) -> dict | None:
+    """Download Telegram media, persist to Cloud.ru, verify, then commit READY."""
+    job = claim_next_media_sync_job(
+        worker_id=worker_id, lease_seconds=300,
+        source_platforms=("telegram",), operations=("ingest_source",),
+        connection=connection,
+    )
+    if job is None:
+        return None
+
+    try:
+        reference = job.get("source_reference") or {}
+        if isinstance(reference, str):
+            reference = json.loads(reference)
+        if not isinstance(reference, dict) or reference.get("kind") != "telegram_file_id":
+            raise ValueError("Unsupported Telegram media source reference")
+        file_id = reference.get("file_id")
+        configured_token = token or os.getenv("TG_BOT_TOKEN", "").strip()
+        data, mime_type, extension = download_telegram_photo(
+            file_id, token=configured_token, session=session,
+        )
+        client = s3_client or create_cloudru_s3_client()
+        target_bucket = bucket or cloudru_bucket_name()
+        version = int(job.get("media_version") or 1)
+        key = f"media/{job['media_asset_id']}/v{version}/original.{extension}"
+        stored = upload_verified_bytes(
+            client, bucket=target_bucket, key=key,
+            body=data, content_type=mime_type,
+        )
+        completed = complete_media_sync_job(
+            job["id"], worker_id=worker_id,
+            storage_provider=stored["storage_provider"],
+            storage_key=stored["storage_key"],
+            size_bytes=stored["size_bytes"],
+            checksum_sha256=stored["checksum_sha256"],
+            result={"mime_type": mime_type, "verified": True},
+            connection=connection,
+        )
+        if not completed:
+            raise RuntimeError("Media job lease was lost before durable completion")
+        return {
+            "status": "succeeded",
+            "asset_id": job["media_asset_id"],
+            "size_bytes": stored["size_bytes"],
+            "checksum_sha256": stored["checksum_sha256"],
+        }
+    except Exception as exc:
+        status = retry_media_sync_job(
+            job["id"], f"{type(exc).__name__}: {exc}",
+            worker_id=worker_id, connection=connection,
+        )
+        return {
+            "status": status or "lease_lost",
+            "asset_id": job["media_asset_id"],
+            "error_type": type(exc).__name__,
+        }
+
+
+def run_batch(*, worker_id: str, limit: int = 10) -> list[dict]:
+    safe_limit = max(1, min(int(limit), 100))
+    results = []
+    for _ in range(safe_limit):
+        result = process_one_telegram_media_job(worker_id=worker_id)
+        if result is None:
+            break
+        results.append(result)
+    return results
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description="Process Telegram media sync jobs")
+    parser.add_argument("--worker-id", default=os.getenv("MEDIA_SYNC_WORKER_ID", "render-media-sync"))
+    parser.add_argument("--limit", type=int, default=10)
+    args = parser.parse_args(argv)
+    results = run_batch(worker_id=args.worker_id, limit=args.limit)
+    print(json.dumps({"processed": len(results), "results": results}, ensure_ascii=False))
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
