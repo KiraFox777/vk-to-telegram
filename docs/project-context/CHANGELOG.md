@@ -8,6 +8,7 @@
 - Local durable spool remains deliberately deferred to a separate integration phase; schema reserves relative local_spool_ref. No local files or Worker touched.
 - Exact current PR head `2a355927181ca2e313e9af8138803a50aee6ff14` passed Python CI (**641 passed, 38 subtests**) and Listing UI/cache CI: [Python](https://github.com/KiraFox777/vk-to-telegram/actions/runs/46985773262), [UI](https://github.com/KiraFox777/vk-to-telegram/actions/runs/46985773195). Read-only source review cross-checked migration 009 references against base migrations 001/004. No migration/live cloud/Render/deployment/production operations.
 - Added a guarded Frankfurt worker runbook: [ADD_OBJECT_STAGE_3_RENDER_WORKER_RUNBOOK_2026-12-03.md](ADD_OBJECT_STAGE_3_RENDER_WORKER_RUNBOOK_2026-12-03.md). It documents the PostgreSQL-polling Background Worker topology, manual-only deployment, secrets, acceptance checks, and the required explicit `RENDER_SERVICE_ID` allowlist update after the resource is created.
+- Added `requirements-media-sync.txt` to avoid installing the parser/browser stack on the dedicated worker, plus a test that keeps its runtime dependency specs aligned with `requirements.txt`.
 - Report: [ADD_OBJECT_STAGE_3_PHASE_0_CONTRACTS_2026-12-03.md](ADD_OBJECT_STAGE_3_PHASE_0_CONTRACTS_2026-12-03.md).
 
 ---
