@@ -141,6 +141,7 @@ def process_one_telegram_media_job(
             storage_key=stored["storage_key"],
             size_bytes=stored["size_bytes"],
             checksum_sha256=stored["checksum_sha256"],
+            mime_type=mime_type,
             result={"mime_type": mime_type, "verified": True},
             connection=connection,
         )
