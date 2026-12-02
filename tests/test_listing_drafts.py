@@ -117,8 +117,8 @@ def test_complete_pending_listing_edit_appends_description_with_newline():
         connection=FakeDatabase(cursor),
     )
     saved = json.loads(cursor.params[0])
-    assert result["payload"]["description"] == "Светлая квартира\\nРядом парк"
-    assert saved["description"] == "Светлая квартира\\nРядом парк"
+    assert result["payload"]["description"] == "Светлая квартира\nРядом парк"
+    assert saved["description"] == "Светлая квартира\nРядом парк"
     assert "pending_edit" not in saved
     assert "pending_edit_mode" not in saved
 
