@@ -56,6 +56,19 @@ Youla and Telegram remain server-side and must continue to work when the Windows
 - No Cloud.ru API calls, bucket creation, paid resources, Worker runs, Telegram/VK API writes, Render changes or deployments occurred. The future Render worker ID must be added explicitly to the staging service-ID allowlist in `worker_config.py` before first start; see the worker runbook.
 - Frankfurt staging Auto Deploy remains OFF. Production and both Oregon services remain untouched.
 
+## Дополнительный независимый review и улучшения
+
+Повторная проверка выявила несколько проблем, которые обычный зелёный unit CI не показывал; они исправлены до merge:
+
+- **Reconciliation transaction:** первоначальный SELECT открывал implicit psycopg transaction, а вложенные enqueue/link использовали только savepoints. При закрытии собственного соединения PostgreSQL мог откатить всю recovery-процедуру. Теперь сканирование и вложенные операции находятся внутри одной явной outer transaction; добавлен disposable PostgreSQL test, который закрывает owned connection и проверяет результат из отдельного соединения.
+- **Worker fencing:** логический `MEDIA_SYNC_WORKER_ID` теперь дополняется случайным process suffix. Перекрывающиеся процессы при Render restart/deploy не могут завершить job, повторно захваченную новым процессом, используя одинаковый lease owner.
+- **Lease heartbeat:** активное задание продлевает 300-секундную аренду каждые 60 секунд во время сетевых операций; завершение остаётся fenced по владельцу и сроку lease.
+- **Source-scoped recovery:** Telegram worker больше не изменяет просроченные Avito/Cian jobs при своём claim. Expired-lease recovery ограничен теми же source/operation фильтрами, что и claim.
+- **Image resource guard:** помимо лимита 20 MB добавлен лимит 40 мегапикселей, чтобы ограничить decompression/memory abuse.
+- **Cloud.ru SDK:** заданы bounded connect/read timeouts и конечное число стандартных retries.
+- **Reconciliation efficiency:** recovery scan выполняется при старте и далее раз в 60 секунд, а не на каждом 2-секундном poll; добавлен partial index по `(source_platform, draft_id)`.
+- **Documentation integrity:** полная историческая версия `CHANGELOG.md` восстановлена из base branch; Phase 0 добавлена отдельной верхней записью без удаления истории.
+
 ## Validation
 
 - Exact tested PR head `806d3b12eb2a14743c806d74eaf4fb3c658bbaec` passed all three GitHub Actions workflows: Python tests + application/database compile ([run 46988212950](https://github.com/KiraFox777/vk-to-telegram/actions/runs/46988212950): **645 passed, 1 skipped, 38 subtests passed**), listing UI/cache ([run 46988212867](https://github.com/KiraFox777/vk-to-telegram/actions/runs/46988212867): success), and disposable PostgreSQL integration ([run 46988201058](https://github.com/KiraFox777/vk-to-telegram/actions/runs/46988201058): **2 passed**). The PostgreSQL workflow installs `requirements-media-sync.txt`, smoke-imports the worker runtime, applies migrations 001–009 to clean PostgreSQL 16, and exercises actual repository enqueue/idempotency, filtered claim, verified completion/property-media link, dead-letter retry, and expired-lease recovery SQL.
