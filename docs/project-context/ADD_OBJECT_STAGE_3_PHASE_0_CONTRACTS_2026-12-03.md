@@ -101,3 +101,18 @@ Youla and Telegram remain server-side and must continue to work when the Windows
 1. After the user provisions a non-production Cloud.ru bucket and separately authorizes a live compatibility test, verify provider behavior and collect T1/T2 baselines.
 2. After explicit staging-only approval, apply migration 009 to Aiven, create the Frankfurt worker, add its exact Render service ID to the staging allowlist, and perform the runbook acceptance sequence.
 3. Only after the server-side flow is stable, implement the local spool adapter and Windows Worker integration against the tested API contract.
+
+
+## 8. Guarded local Worker HTTP API (implemented, disabled by default)
+
+The implementation is part of Draft PR #173. This is a server-side contract only; it does not mean the Windows Worker has been integrated or that the endpoints are deployed.
+
+- Blueprint routes: `POST /team-worker/media/register`, `POST /team-worker/media/{asset_id}/presign`, `POST /team-worker/media/{asset_id}/complete`, `GET /team-worker/media/{asset_id}`, and `POST /team-worker/media/{asset_id}/restore-url`.
+- Routes use the existing `X-Local-Secret` authentication and are guarded by `MEDIA_LOCAL_UPLOAD_API_ENABLED`, default false, as well as the existing team-worker enablement guard.
+- Registration accepts source platform, opaque Worker job ID, photo index/version, MIME, byte size and SHA-256. The server derives the source idempotency key; the Worker cannot choose a database namespace or storage key.
+- Presigned PUT is short-lived (300 seconds) and scoped to the deterministic asset/version key. The required content type and SHA-256 metadata headers are returned to the Worker. Cloud credentials remain server-side.
+- Completion performs server-side HEAD verification of size and SHA-256 metadata before a dedicated PostgreSQL transaction atomically marks the direct-upload job succeeded and the asset READY. It does not fabricate a background-worker lease. Property linkage preserves `sort_order`.
+- Status responses omit internal storage keys and source-reference payloads. Restore URL issuance requires READY state and successful HEAD verification, and returns a short-lived GET URL.
+- API tests cover disabled-by-default behavior, authentication, validation, idempotency inputs, signed PUT headers, HEAD-before-commit, safe status projection and restore URL issuance. Disposable PostgreSQL integration covers direct completion, READY, property_media linkage/order and idempotent repeat completion.
+
+Not yet implemented: Worker-side manifest/spool, atomic local file restore, resumable local retry/restart loop, VPN-aware benchmark, and live Cloud.ru compatibility. No Render environment values were read or changed; no live feature flag was enabled. See [pre-local audit](ADD_OBJECT_STAGE_3_PRE_LOCAL_AUDIT_2026-12-03.md) for the canonical endpoint request/response contract and acceptance checklist.
