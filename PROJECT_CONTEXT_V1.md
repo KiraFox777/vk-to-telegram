@@ -1444,3 +1444,62 @@ git push origin main
 - Startup dependency probe: `postgres=ok` (1514 ms), `redis=ok` (1299 ms). Это подтверждает доступность зависимостей на этом запуске.
 - Во время завершения предыдущего процесса снова был `PythonFinalizationError: cannot join thread at interpreter shutdown` из `psycopg_pool.ConnectionPool.__del__`. Это shutdown warning; причина первоначального зависания не доказана. Не объявлять его причиной без отдельного расследования.
 - Следующий незакрытый шаг — пользовательский E2E update через `@KiraF_StagingBot` и проверка `TELEGRAM_UPDATE_RECEIVED` + `LISTING_FIELD_*` в Frankfurt.
+
+
+## 49. STAGING → PRODUCTION: ОБЯЗАТЕЛЬНЫЙ ПЛАН ПЕРЕНОСА И ЗАЩИТНЫЕ ВОРОТА (02.12.2026)
+
+**Назначение:** Frankfurt — испытательный контур. Production — отдельная рабочая среда. Успех на staging не даёт разрешения автоматически переносить изменения или переключать production. Этот раздел обязателен для каждой будущей миграции и должен сохраняться при обновлении проекта.
+
+### Жёсткое разделение сред
+
+- **Текущий тестовый контур:** Frankfurt Render service `vk-to-telegram-test-fra`, ID `srv-dc7loojm8hqs738499bg`, URL `https://vk-to-telegram-test-fra.onrender.com`.
+- **Дополнительный staging:** Oregon Render service `vk-to-telegram-test`, ID `srv-dbv15mgm7kps739u5lh0`. Не использовать как текущую точку теста без отдельного решения.
+- **Production:** Render service `vk-to-telegram-1`, ID `srv-d90ja4btqb8s73ft58a0`. **Запрещено трогать до отдельного согласованного production rollout.**
+- На staging Auto Deploy OFF; не включать. Деплои staging — только вручную и только после проверки целевого service ID.
+- Тестовый Telegram bot `@KiraF_StagingBot` и его webhook не смешивать с production bot/token/secret. Не копировать тестовые значения в production.
+- Не допускать двух одновременных poller/receiver для одного Telegram bot token.
+
+### Правило продвижения изменений
+
+Продвигать в production не ветку целиком и не «всё, что уже есть на staging», а только проверенные PR/коммиты и необходимые миграции. Перед переносом составить список конкретных SHA/PR, файлов, зависимостей и побочных эффектов. Проверить, что production target branch содержит именно согласованный набор изменений и не включает экспериментальные staging-only операции.
+
+### Обязательные ворота до production
+
+1. **Staging E2E:** входящий Telegram update, обработка объявления, редактор полей, сохранение в PostgreSQL, повторные действия/idempotency, фото/альбом, ошибки Telegram, очередь и worker. Проверять реальные Frankfurt logs: `TELEGRAM_UPDATE_RECEIVED`, `LISTING_FIELD_LOOKUP`, `LISTING_FIELD_SAVE`, `LISTING_FIELD_MESSAGE`; фиксировать успешные и отрицательные сценарии.
+2. **Данные и схема:** сравнить применённые миграции, таблицы, колонки, constraints, indexes и права; определить, какие миграции нужны production. Сделать backup/restore plan. Не выполнять миграции на production до отдельного согласования.
+3. **PostgreSQL/Aiven:** подтвердить целевой production database по безопасным метаданным и проверкам приложения; не переносить staging connection string или базу. Не читать/публиковать секреты и полные connection strings.
+4. **Redis/Valkey:** определить отдельный production instance/namespace, ключевые префиксы, TTL и fallback. Не направлять production в общий staging Oregon Redis. PostgreSQL остаётся source of truth.
+5. **Render config:** составить allowlist обязательных имён env vars, flags, health/start/build commands, region, instance plan, disk/cache и service IDs. Сравнивать только имена/наличие/безопасные статусы; значения секретов не читать и не копировать через чат. Проверить guards, чтобы staging IDs/URLs не могли разрешить production side effects и наоборот.
+6. **Telegram:** отдельный production bot token, webhook secret, URL и проверенная identity через безопасный runtime механизм. До переключения иметь план единственного receiver, окна переключения, pending updates, проверку `getWebhookInfo` и rollback. Не менять webhook без согласованного плана.
+7. **VK и внешние эффекты:** тестовые публикации/черновики не должны попадать в реальные каналы. Для production публикаций требуется отдельное явное подтверждение; никакие live wall posts в рамках staging-проверок.
+8. **Локальный Worker/браузер:** зафиксировать требуемые VPN, Chrome profile path, browser trust/CAPTCHA условия и доступы. Не переносить staging Chrome profile в production; рабочий профиль Avito и staging profile изолировать. Пользователь запускает локальный Worker сам, терминал остаётся открытым.
+9. **Rollback:** записать предыдущий production commit/deploy, способ возврата приложения, совместимость схемы назад, восстановление данных, webhook/receiver plan и ответственного. Если миграция необратима — отдельный backup и восстановительный план до старта.
+10. **Окно и подтверждение:** перед любым production action показать точный scope (service ID, commit SHA, migration, env names, webhook target, внешние эффекты) и получить отдельное явное подтверждение пользователя. Никаких production deploy/env/schema/webhook изменений по умолчанию.
+
+### Runbook переноса
+
+- [ ] Зафиксировать завершённые staging PR и точные merge SHA.
+- [ ] Убедиться, что CI зелёный; ручные и E2E тесты перечислены отдельно.
+- [ ] Сверить текущий staging deploy commit с GitHub branch/PR; устранить любые расхождения.
+- [ ] Проверить, что все документационные разделы и реестр диагностики актуальны.
+- [ ] Подготовить отдельный production change set/PR с минимальным diff; не переносить staging-only startup helpers, debug flags, test bot identity, test URLs или staging service IDs.
+- [ ] Проверить миграции и совместимость приложения со старой схемой.
+- [ ] Подготовить backup и rollback.
+- [ ] Проверить production env var names/availability и сервисные зависимости без чтения секретных значений.
+- [ ] Проверить webhook/poller ownership и отсутствие двойного receiver.
+- [ ] Получить отдельное подтверждение пользователя на каждый production rollout scope.
+- [ ] Выполнить согласованные шаги по одному, после каждого проверить deploy status, runtime logs и внешние интеграции.
+- [ ] Обновить оба документа: что перенесено, что осталось staging-only, production deploy ID/commit, smoke/E2E evidence, rollback status.
+
+**Критерий готовности:** production rollout запрещён, пока каждый обязательный пункт не отмечен как выполненный либо явно согласованно исключён с обоснованием. «Staging Live», «CI зелёный» или «PR merged» сами по себе не являются разрешением на перенос.
+
+### GitHub branch / PR #132 recovery finding — 02.12.2026
+
+- Read-only GitHub branch lookup подтвердил: `feature/postgres-foundation` HEAD = `f3b24de0db8e32b12ad63fdf3571f91e078dc372`; его parent = `38d27fb1cf86f7e5a18f80dfba2dbff126128388`.
+- PR #132 действительно merged: merge commit `15068928637d9bef7e267006a2c3910be5b49056`; PR base SHA при merge был `212219842ec7b1021b25e8b1ba71977b94d31141`.
+- Commit `38d27fb1cf86f7e5a18f80dfba2dbff126128388` создан после #132 (01:25:17Z), является прямым потомком #132 merge commit и повторно добавляет helper `_configure_frankfurt_staging_telegram_webhook()` и три теста. Это отдельный commit с тем же PR #130 subject, не merge SHA PR #130 (`f2c12f...`). GitHub commit-to-PR association показывает его в контексте открытого umbrella PR #124; PR #124 head указывает на `feature/postgres-foundation`.
+- PR #134 base SHA был `38d27fb...`; docs merge `f3b24de...` поэтому закономерно сохранил этот код. Это объясняет, почему Render и ветка показывали helper после #132: он был добавлен заново отдельным commit после recovery revert, а не потому что Render проигнорировал commit #132.
+- Render Frankfurt metadata подтверждает branch `feature/postgres-foundation`, Auto Deploy OFF. Последние deploys: `dep-dc7n7pt1lr6c73bmri2g` Live на `38d27fb...`; recovery deploy `dep-dc7n57m8bjmc7385eup0` на `1506892...` стал deactivated после следующего deploy. Production и Oregon не затрагивались.
+- **Причина появления commit 38 как отдельного повторного изменения в ветке окончательно не установлена.** Не приписывать это Render и не делать reset/force-push. Перед следующими code PR проверить открытый PR #124, его head/base и точный diff; решить, должен ли этот helper оставаться в целевой staging ветке. Текущий helper имеет явный startup flag и hard guard на Frankfurt service ID; env flag ранее выключен, но не читать его значение.
+- PR #134 уже обновил документы на branch; следующий docs PR должен добавить собственную запись в PR ledger.
+
