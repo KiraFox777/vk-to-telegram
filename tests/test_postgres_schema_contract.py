@@ -105,6 +105,7 @@ def test_migration_versions_are_unique_and_catalog_migrations_are_ordered():
         "002_incoming_event_claim_tokens.sql",
         "003_listing_draft_job_index.sql",
         "004_property_catalog.sql",
+        "005_district_learning_rules.sql",
     ]
 
 
