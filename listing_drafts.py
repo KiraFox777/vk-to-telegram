@@ -326,7 +326,7 @@ def claim_listing_callback(
     if not callback or len(callback) > 256:
         raise ValueError("callback_id must be a non-empty string up to 256 characters")
     if normalized_action not in {
-        "publish", "edit", "add", "field", "back", "photos_add",
+        "publish", "edit", "add", "field", "edit_replace", "edit_append", "edit_prepend", "back", "photos_add",
         "photos_done", "photos_remove", "photo_remove",
         "photos_clear_q", "photos_clear_confirm", "photos_clear", "photos_clear_cancel",
         "publish_confirm", "add_confirm", "duplicate_update",
@@ -439,7 +439,7 @@ def claim_listing_callback_for_telegram(
     if not callback or len(callback) > 256:
         raise ValueError("callback_id must be a non-empty string up to 256 characters")
     if normalized_action not in {
-        "publish", "edit", "add", "field", "back", "photos_add",
+        "publish", "edit", "add", "field", "edit_replace", "edit_append", "edit_prepend", "back", "photos_add",
         "photos_done", "photos_remove", "photo_remove",
         "photos_clear_q", "photos_clear_confirm", "photos_clear", "photos_clear_cancel",
         "publish_confirm", "add_confirm", "duplicate_update",
