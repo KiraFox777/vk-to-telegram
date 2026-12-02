@@ -103,6 +103,48 @@ def test_update_draft_only_changes_owned_draft_in_draft_status():
     assert json.loads(cursor.params[0]) == {"price": "100"}
 
 
+def test_complete_pending_listing_edit_appends_description_with_newline():
+    draft_id = UUID("12345678-1234-5678-1234-123456789abc")
+    payload = {
+        "description": "Светлая квартира",
+        "pending_edit": "description",
+        "pending_edit_mode": "append",
+        "telegram_control": {"chat_id": "123", "message_id": "456"},
+    }
+    cursor = FakeCursor(row=(payload,))
+    result = listing_drafts.complete_pending_listing_edit(
+        str(draft_id), user_id=7, chat_id=123, value="Рядом парк",
+        connection=FakeDatabase(cursor),
+    )
+    saved = json.loads(cursor.params[0])
+    assert result["payload"]["description"] == "Светлая квартира\\nРядом парк"
+    assert saved["description"] == "Светлая квартира\\nРядом парк"
+    assert "pending_edit" not in saved
+    assert "pending_edit_mode" not in saved
+
+
+def test_complete_pending_listing_edit_prepends_and_replaces_text():
+    draft_id = UUID("12345678-1234-5678-1234-123456789abc")
+    base = {
+        "title": "Старая строка",
+        "pending_edit": "title",
+        "telegram_control": {"chat_id": "123", "message_id": "456"},
+    }
+    prepend_cursor = FakeCursor(row=({**base, "pending_edit_mode": "prepend"},))
+    prepended = listing_drafts.complete_pending_listing_edit(
+        str(draft_id), user_id=7, chat_id=123, value="Новая часть",
+        connection=FakeDatabase(prepend_cursor),
+    )
+    assert prepended["payload"]["title"] == "Новая часть Старая строка"
+
+    replace_cursor = FakeCursor(row=(base,))
+    replaced = listing_drafts.complete_pending_listing_edit(
+        str(draft_id), user_id=7, chat_id=123, value="Полностью новое",
+        connection=FakeDatabase(replace_cursor),
+    )
+    assert replaced["payload"]["title"] == "Полностью новое"
+
+
 def test_control_message_reference_is_stored_in_draft_payload():
     draft_id = UUID("12345678-1234-5678-1234-123456789abc")
     cursor = FakeCursor(row=(draft_id,))
