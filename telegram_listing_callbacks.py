@@ -734,7 +734,9 @@ def _prepare_property_catalog_add(
         )
         invalidate_listing_ui_session(draft_id, user_id=actor["id"])
     except Exception:
-        _logger.exception("LISTING_CALLBACK_DB_CLAIM_FAILED action=%s", action)
+        # Keep this handler independent of callback-local variables: the catalog
+        # save can also be reached from duplicate-resolution callbacks.
+        _logger.exception("LISTING_CALLBACK_CATALOG_SAVE_FAILED")
         _telegram_session().post(
             _telegram_api(token, "sendMessage"),
             json={
