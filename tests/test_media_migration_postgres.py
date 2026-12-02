@@ -109,6 +109,53 @@ def test_full_migration_chain_and_media_constraints_on_clean_postgres(monkeypatc
             # property_media linking, and terminal retry state.
             import media_repository as media
 
+            # Direct local Worker upload is completed without inventing a queue lease.
+            local_checksum = "d" * 64
+            local_intent = media.enqueue_media_asset(
+                source_platform="avito",
+                source_ref_key="repository-local-upload-test",
+                source_reference={
+                    "kind": "local_worker_upload",
+                    "worker_job_id": "integration-worker-job",
+                    "photo_index": 0,
+                },
+                operation="upload_object",
+                source_listing_id=str(listing_id),
+                property_id=str(property_id),
+                draft_id="repository-local-upload-draft",
+                mime_type="image/jpeg",
+                size_bytes=321,
+                checksum_sha256=local_checksum,
+                connection=connection,
+            )
+            local_key = f"media/{local_intent['asset_id']}/v1/original.jpg"
+            assert local_intent["status"] == "upload_pending"
+            assert media.complete_direct_media_upload(
+                local_intent["asset_id"], storage_provider="cloudru",
+                storage_key=local_key, size_bytes=321,
+                checksum_sha256=local_checksum, mime_type="image/jpeg",
+                connection=connection,
+            ) is True
+            assert media.get_media_asset(
+                local_intent["asset_id"], connection=connection,
+            )["status"] == "ready"
+            cursor.execute(
+                "SELECT status, attempts FROM media_sync_jobs WHERE media_asset_id = %s",
+                (local_intent["asset_id"],),
+            )
+            assert cursor.fetchone() == ("succeeded", 0)
+            cursor.execute(
+                "SELECT count(*) FROM property_media WHERE property_id = %s AND checksum_sha256 = %s",
+                (property_id, local_checksum),
+            )
+            assert cursor.fetchone()[0] == 1
+            assert media.complete_direct_media_upload(
+                local_intent["asset_id"], storage_provider="cloudru",
+                storage_key=local_key, size_bytes=321,
+                checksum_sha256=local_checksum, mime_type="image/jpeg",
+                connection=connection,
+            ) is True
+
             source_ref = "repository-test-opaque-ref"
             enqueue_args = {
                 "source_platform": "telegram",
