@@ -108,6 +108,7 @@ def test_migration_versions_are_unique_and_catalog_migrations_are_ordered():
         "005_district_learning_rules.sql",
         "006_property_foreigners_allowed.sql",
         "007_catalog_vk_outbox.sql",
+        "008_property_duplicate_matching.sql",
     ]
 
 
