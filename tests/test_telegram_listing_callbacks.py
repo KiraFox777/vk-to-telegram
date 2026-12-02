@@ -93,7 +93,6 @@ def test_listing_add_callback_routes_to_database_confirmation_workflow(monkeypat
     }
     calls = []
     catalog_calls = []
-    queue_calls = []
     draft_updates = []
     monkeypatch.setattr(callbacks, "get_listing_draft", lambda *a, **k: {"payload": payload})
     monkeypatch.setattr(callbacks, "claim_listing_callback_for_telegram", lambda *a, **k: {
@@ -105,6 +104,9 @@ def test_listing_add_callback_routes_to_database_confirmation_workflow(monkeypat
         callbacks, "create_or_update_property_from_draft",
         lambda **kwargs: catalog_calls.append(kwargs) or {
             "property_id": "property-1", "source_listing_id": "source-1",
+            "vk_delivery": {
+                "id": "delivery-1", "status": "pending", "attempts": 0, "created": True,
+            },
         },
     )
     monkeypatch.setattr(
@@ -112,12 +114,6 @@ def test_listing_add_callback_routes_to_database_confirmation_workflow(monkeypat
         lambda *a, **k: draft_updates.append((a, k)) or True,
     )
     monkeypatch.setattr(callbacks, "vk_actions_enabled", lambda: True)
-    monkeypatch.setattr(
-        callbacks, "enqueue_catalog_vk_delivery",
-        lambda **kwargs: queue_calls.append(kwargs) or {
-            "id": "delivery-1", "status": "pending", "attempts": 0, "created": True,
-        },
-    )
     monkeypatch.setattr(
         callbacks, "_load_draft_photos",
         lambda *a: pytest.fail("photos must be restored by the asynchronous worker"),
@@ -137,8 +133,9 @@ def test_listing_add_callback_routes_to_database_confirmation_workflow(monkeypat
     assert catalog_calls[0]["user_id"] == 7
     assert catalog_calls[0]["draft"]["title"] == "Дом"
     assert draft_updates[0][1]["changes"]["property_id"] == "property-1"
-    assert queue_calls[0]["source_listing_id"] == "source-1"
-    assert queue_calls[0]["listing"]["catalog_user_id"] == 7
+    assert catalog_calls[0]["vk_delivery"]["telegram_chat_id"] == "123"
+    assert catalog_calls[0]["vk_delivery"]["draft_id"] == "12345678-1234-5678-1234-567812345678"
+    assert catalog_calls[0]["vk_delivery"]["listing"]["title"] == "Дом"
 
 
 def test_listing_callback_duplicate_does_not_repeat_external_action(monkeypatch):
