@@ -333,7 +333,7 @@ def _editor_keyboard(draft_id: str) -> list:
             {"text": "📷 Добавить фото", "callback_data": f"listing|photos_add|{draft_id}"},
             {"text": "➖ Удалить фото", "callback_data": f"listing|photos_remove|{draft_id}"},
         ],
-        [{"text": _FIELD_LABELS["foreigners_allowed"], "callback_data": f"listing|field|{draft_id}|foreigners_allowed"}],
+        [{"text": _FIELD_LABELS["foreigners_allowed"], "callback_data": f"listing|field|{draft_id}|fa"}],
         [
             {"text": _FIELD_LABELS["description"], "callback_data": f"listing|field|{draft_id}|description"},
             {"text": "📞 Телефон", "callback_data": f"listing|field|{draft_id}|phone"},
@@ -1068,6 +1068,7 @@ def handle_listing_callback(
         return None
     _, action, draft_id = parts[:3]
     field = parts[3] if len(parts) == 4 else None
+    field = {"fa": "foreigners_allowed"}.get(field, field)
     if action == "photos_clear_confirm":
         action = "photos_clear_q"
     # Telegram limits callback_data to 64 UTF-8 bytes. Short aliases keep
