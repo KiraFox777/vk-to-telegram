@@ -1573,3 +1573,19 @@ git push origin main
 - Проверка была read-only: Render service metadata, Key Value metadata/metrics/logs и GitHub source/tests.
 - Не читали env var values, Redis keys, credentials или connection strings.
 - Не меняли Frankfurt/Oregon/production configuration, не запускали deploy, не меняли webhook, Worker, PostgreSQL, VK или Telegram.
+
+
+## 52. FRANKFURT REDIS FAST-PATH TEMPORARILY DISABLED (02.12.2026)
+
+- After REDIS-001 diagnosis, Frankfurt-only Render env flag `LISTING_UI_REDIS_ENABLED=false` was set. No other environment variable was changed.
+- Reason: Frankfurt-local free Key Value could not be created because the workspace already has its single free Key Value instance in Oregon. No paid resource was created and no plan upgrade was performed.
+- This is a temporary isolation/fallback measure, NOT a proven root-cause fix. `listing_ui_state.enabled()` returns false, so Redis UI cache calls are bypassed and the existing PostgreSQL authorization/read path is used. PostgreSQL remains source of truth.
+- Frankfurt service `srv-dc7loojm8hqs738499bg`; Auto Deploy remains OFF.
+- Manual deploys of the unchanged app commit `a898d3fdaf035ab69500eb16f8188e2456c98e6` completed Live:
+  - `dep-dc7ns095efls73958410` — Live at 02:11:01 UTC.
+  - `dep-dc7ns17udhic73ddg5s0` — Live at 02:12:04 UTC.
+  Both deploys used the same code commit and same env state; the second was an unintended duplicate manual deploy and completed successfully.
+- Runtime evidence after first deploy: `STAGING_DEPENDENCY_PROBE postgres=ok duration_ms=1634.0` and `STAGING_DEPENDENCY_PROBE redis=disabled`; webhook probe reported Frankfurt host/path and pending=0, no last error. Second deploy also reached Live.
+- A psycopg pool deallocator emitted `PythonFinalizationError: cannot join thread at interpreter shutdown` during the first old-process shutdown. It occurred during process teardown while the deploy completed Live; investigate separately, do not classify as harmless without follow-up.
+- No live callback/editor E2E was possible without a fresh Telegram interaction. Do not claim latency preserved or Redis issue fixed until callback and editor flows are tested with Redis disabled and DB timings reviewed.
+- No production/Oregon changes, no Redis key/data access, no VK publication, no webhook change, no Worker action, no DB migration.
