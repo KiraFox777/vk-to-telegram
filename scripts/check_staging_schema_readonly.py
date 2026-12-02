@@ -114,6 +114,18 @@ EXPECTED_COLUMNS = {
         "changes": ("jsonb", "NO"),
         "created_at": ("timestamp with time zone", "NO"),
     },
+    "catalog_vk_outbox": {
+        "id": ("uuid", "NO"), "source_listing_id": ("uuid", "NO"),
+        "property_id": ("uuid", "NO"), "user_id": ("bigint", "YES"),
+        "telegram_chat_id": ("text", "NO"), "draft_id": ("text", "NO"),
+        "payload": ("jsonb", "NO"), "status": ("text", "NO"),
+        "attempts": ("integer", "NO"), "lease_owner": ("text", "YES"),
+        "lease_until": ("timestamp with time zone", "YES"),
+        "result": ("jsonb", "NO"), "error": ("text", "YES"),
+        "created_at": ("timestamp with time zone", "NO"),
+        "updated_at": ("timestamp with time zone", "NO"),
+        "completed_at": ("timestamp with time zone", "YES"),
+    },
     "district_learning_rules": {
         "id": ("bigint", "NO"), "rule_type": ("text", "NO"),
         "normalized_key": ("text", "NO"), "district": ("text", "NO"),
@@ -139,6 +151,10 @@ EXPECTED_CONSTRAINTS = {
     "properties_pkey", "source_listings_pkey", "property_media_pkey",
     "property_events_pkey", "properties_created_by_fkey",
     "district_learning_rules_pkey", "district_learning_rules_created_by_fkey",
+    "catalog_vk_outbox_pkey", "catalog_vk_outbox_source_listing_id_key",
+    "catalog_vk_outbox_source_listing_id_fkey", "catalog_vk_outbox_property_id_fkey",
+    "catalog_vk_outbox_user_id_fkey", "catalog_vk_outbox_status_check",
+    "catalog_vk_outbox_attempts_check",
     "district_learning_rules_rule_type_check",
     "district_learning_rules_rule_type_normalized_key_key",
     "source_listings_property_id_fkey", "property_media_property_id_fkey",
@@ -164,6 +180,9 @@ EXPECTED_INDEXES = {
     "idx_source_listings_property", "idx_source_listings_vk_status",
     "idx_property_media_order", "idx_property_events_property",
     "idx_district_learning_rules_district",
+    "catalog_vk_outbox_source_listing_id_key",
+    "idx_catalog_vk_outbox_claim", "idx_catalog_vk_outbox_retry",
+    "idx_catalog_vk_outbox_expired_lease",
 }
 
 # Required semantic fragments from the migration contract. PostgreSQL may add
@@ -193,6 +212,11 @@ EXPECTED_CONSTRAINT_FRAGMENTS = {
     "property_media_status_check": ("status", "'pending'", "'ready'", "'error'"),
     "district_learning_rules_created_by_fkey": ("created_by", "users", "id", "set null"),
     "district_learning_rules_rule_type_check": ("rule_type", "'address'", "'street'"),
+    "catalog_vk_outbox_status_check": ("status", "'pending'", "'processing'", "'sending'", "'sent'", "'partial'", "'error'", "'unknown'", "'blocked'"),
+    "catalog_vk_outbox_attempts_check": ("attempts", "0"),
+    "catalog_vk_outbox_source_listing_id_fkey": ("source_listing_id", "source_listings", "id", "cascade"),
+    "catalog_vk_outbox_property_id_fkey": ("property_id", "properties", "id", "cascade"),
+    "catalog_vk_outbox_user_id_fkey": ("user_id", "users", "id", "set null"),
     "properties_created_by_fkey": ("created_by", "users", "id", "set null"),
     "source_listings_property_id_fkey": ("property_id", "properties", "id", "cascade"),
     "property_media_property_id_fkey": ("property_id", "properties", "id", "cascade"),
@@ -219,6 +243,9 @@ EXPECTED_INDEX_FRAGMENTS = {
     "idx_property_media_order": ("property_media", "property_id", "sort_order"),
     "idx_property_events_property": ("property_events", "property_id", "created_at"),
     "idx_district_learning_rules_district": ("district_learning_rules", "district"),
+    "idx_catalog_vk_outbox_claim": ("catalog_vk_outbox", "created_at", "id", "where", "pending"),
+    "idx_catalog_vk_outbox_retry": ("catalog_vk_outbox", "updated_at", "created_at", "id", "where", "error"),
+    "idx_catalog_vk_outbox_expired_lease": ("catalog_vk_outbox", "lease_until", "where", "processing", "sending"),
 }
 
 def normalized_definition(value: str) -> str:

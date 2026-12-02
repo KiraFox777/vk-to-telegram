@@ -557,3 +557,316 @@ def test_rejected_photo_album_fallback_keeps_controls_on_text_card(monkeypatch):
     }
     assert delivered["media_message_ids"] == []
     assert delivered["control_message_id"] == 401
+
+
+def _catalog_delivery_fixture():
+    return {
+        "id": "44444444-4444-4444-8444-444444444444",
+        "source_listing_id": "22222222-2222-4222-8222-222222222222",
+        "property_id": "11111111-1111-4111-8111-111111111111",
+        "user_id": 7,
+        "telegram_chat_id": "123",
+        "draft_id": "33333333-3333-4333-8333-333333333333",
+        "payload": {
+            "listing": {
+                "title": "Дом",
+                "source_url": "https://www.avito.ru/item/123",
+            },
+            "telegram_photo_file_ids": [],
+        },
+        "attempts": 1,
+    }
+
+
+def test_catalog_vk_process_next_returns_idle_when_outbox_is_empty(client, monkeypatch):
+    monkeypatch.setattr(api, "recover_expired_catalog_vk_deliveries", lambda: [])
+    monkeypatch.setattr(api, "schedule_catalog_vk_delivery", lambda worker: (api._process_catalog_vk_delivery_one_step(worker), True)[1])
+    monkeypatch.setattr(api, "claim_next_catalog_vk_delivery", lambda **kwargs: None)
+
+    response = client.post("/catalog-vk/process-next")
+
+    assert response.status_code == 200
+    assert response.get_json() == {"status": "ok", "scheduled": True, "busy": False}
+
+
+def test_catalog_vk_process_next_restores_photos_and_finishes_delivery(client, monkeypatch):
+    import telegram_listing_callbacks
+    import vk_database
+
+    delivery = _catalog_delivery_fixture()
+    finished = []
+    sent = []
+    updated = []
+    monkeypatch.setenv("TG_BOT_TOKEN", "test-telegram-token")
+    monkeypatch.setattr(vk_database, "_token", lambda: "test-vk-token")
+    monkeypatch.setattr(api, "recover_expired_catalog_vk_deliveries", lambda: [])
+    monkeypatch.setattr(api, "schedule_catalog_vk_delivery", lambda worker: (api._process_catalog_vk_delivery_one_step(worker), True)[1])
+    monkeypatch.setattr(api, "claim_next_catalog_vk_delivery", lambda **kwargs: delivery)
+    monkeypatch.setattr(api, "vk_actions_enabled", lambda: True)
+    monkeypatch.setattr(api, "_require_production_vk_delivery", lambda: None)
+    monkeypatch.setattr(api, "mark_catalog_vk_delivery_sending", lambda *a, **k: True)
+    monkeypatch.setattr(
+        telegram_listing_callbacks, "_load_draft_photos",
+        lambda payload, token: ([], None),
+    )
+    monkeypatch.setattr(
+        vk_database, "send_catalog_listing_to_vk",
+        lambda listing: sent.append(listing) or {
+            "status": "sent", "vk_message_ids": ["123"], "photo_stats": {"failed": 0},
+        },
+    )
+    monkeypatch.setattr(
+        api, "finish_catalog_vk_delivery",
+        lambda *a, **k: finished.append((a, k)) or True,
+    )
+    monkeypatch.setattr(
+        api, "update_listing_draft",
+        lambda *a, **k: updated.append((a, k)) or True,
+    )
+    monkeypatch.setattr(vk_database, "_telegram_send", lambda *a, **k: "sent")
+
+    response = client.post("/catalog-vk/process-next")
+
+    assert response.status_code == 200
+    assert response.get_json()["scheduled"] is True
+    assert len(sent) == 1
+    assert sent[0]["property_source_listing_id"] == delivery["source_listing_id"]
+    assert sent[0]["catalog_user_id"] == 7
+    assert finished[0][1]["status"] == "sent"
+    assert finished[0][1]["result"]["vk_message_ids"] == ["123"]
+    assert updated[0][1]["changes"]["vk_status"] == "sent"
+
+
+def test_catalog_vk_photo_restore_failure_is_recorded_and_next_step_continues(client, monkeypatch):
+    import telegram_listing_callbacks
+    import vk_database
+
+    delivery = _catalog_delivery_fixture()
+    delivery["payload"]["telegram_photo_file_ids"] = ["telegram-file"]
+    delivery["result"] = {
+        "photo_count": 1, "next_photo_index": 0, "vk_attachments": [],
+        "photo_stats": {"expected": 1, "uploaded": 0, "failed": 0},
+    }
+    progress = []
+    monkeypatch.setenv("TG_BOT_TOKEN", "test-telegram-token")
+    monkeypatch.setattr(vk_database, "_token", lambda: "test-vk-token")
+    monkeypatch.setattr(api, "recover_expired_catalog_vk_deliveries", lambda: [])
+    monkeypatch.setattr(api, "schedule_catalog_vk_delivery", lambda worker: (api._process_catalog_vk_delivery_one_step(worker), True)[1])
+    monkeypatch.setattr(api, "claim_next_catalog_vk_delivery", lambda **kwargs: delivery)
+    monkeypatch.setattr(api, "vk_actions_enabled", lambda: True)
+    monkeypatch.setattr(api, "_require_production_vk_delivery", lambda: None)
+    monkeypatch.setattr(
+        telegram_listing_callbacks, "_load_draft_photos",
+        lambda payload, token: (None, "photo restore failed"),
+    )
+    monkeypatch.setattr(
+        api, "update_catalog_vk_delivery_progress",
+        lambda *a, **k: progress.append((a, k)) or True,
+    )
+    monkeypatch.setattr(
+        api, "mark_catalog_vk_delivery_sending",
+        lambda *a, **k: pytest.fail("final VK send must wait until all photo steps finish"),
+    )
+    monkeypatch.setattr(
+        vk_database, "send_catalog_listing_to_vk",
+        lambda *a, **k: pytest.fail("final VK sender must not run during a photo step"),
+    )
+
+    response = client.post("/catalog-vk/process-next")
+
+    assert response.status_code == 200
+    assert response.get_json()["scheduled"] is True
+    saved = progress[0][1]["result"]
+    assert saved["next_photo_index"] == 1
+    assert saved["photo_stats"] == {"expected": 1, "uploaded": 0, "failed": 1}
+
+
+def test_catalog_vk_photo_upload_step_persists_attachment_without_sending_post(client, monkeypatch):
+    import telegram_listing_callbacks
+    import vk_database
+
+    delivery = _catalog_delivery_fixture()
+    delivery["payload"]["telegram_photo_file_ids"] = ["telegram-file"]
+    delivery["result"] = {
+        "photo_count": 1, "next_photo_index": 0, "vk_attachments": [],
+        "photo_stats": {"expected": 1, "uploaded": 0, "failed": 0},
+    }
+    progress = []
+    monkeypatch.setenv("TG_BOT_TOKEN", "test-telegram-token")
+    monkeypatch.setattr(vk_database, "_token", lambda: "test-vk-token")
+    monkeypatch.setattr(api, "recover_expired_catalog_vk_deliveries", lambda: [])
+    monkeypatch.setattr(api, "schedule_catalog_vk_delivery", lambda worker: (api._process_catalog_vk_delivery_one_step(worker), True)[1])
+    monkeypatch.setattr(api, "claim_next_catalog_vk_delivery", lambda **kwargs: delivery)
+    monkeypatch.setattr(api, "vk_actions_enabled", lambda: True)
+    monkeypatch.setattr(api, "_require_production_vk_delivery", lambda: None)
+    monkeypatch.setattr(
+        telegram_listing_callbacks, "_load_draft_photos",
+        lambda payload, token: (["base64-photo"], None),
+    )
+    monkeypatch.setattr(
+        vk_database, "_upload_message_photo",
+        lambda token, photo, index: f"photo-attachment-{index}",
+    )
+    monkeypatch.setattr(
+        api, "update_catalog_vk_delivery_progress",
+        lambda *a, **k: progress.append((a, k)) or True,
+    )
+    monkeypatch.setattr(
+        vk_database, "send_catalog_listing_to_vk",
+        lambda *a, **k: pytest.fail("VK post must wait until the next outbox step"),
+    )
+
+    response = client.post("/catalog-vk/process-next")
+
+    assert response.status_code == 200
+    assert response.get_json()["scheduled"] is True
+    saved = progress[0][1]["result"]
+    assert saved["vk_attachments"] == ["photo-attachment-1"]
+    assert saved["photo_stats"] == {"expected": 1, "uploaded": 1, "failed": 0}
+
+
+
+def test_catalog_vk_unexpected_sender_failure_is_marked_unknown(client, monkeypatch):
+    import telegram_listing_callbacks
+    import vk_database
+
+    delivery = _catalog_delivery_fixture()
+    finished = []
+    statuses = []
+    monkeypatch.setenv("TG_BOT_TOKEN", "test-telegram-token")
+    monkeypatch.setattr(vk_database, "_token", lambda: "test-vk-token")
+    monkeypatch.setattr(api, "recover_expired_catalog_vk_deliveries", lambda: [])
+    monkeypatch.setattr(api, "schedule_catalog_vk_delivery", lambda worker: (api._process_catalog_vk_delivery_one_step(worker), True)[1])
+    monkeypatch.setattr(api, "claim_next_catalog_vk_delivery", lambda **kwargs: delivery)
+    monkeypatch.setattr(api, "vk_actions_enabled", lambda: True)
+    monkeypatch.setattr(api, "_require_production_vk_delivery", lambda: None)
+    monkeypatch.setattr(api, "mark_catalog_vk_delivery_sending", lambda *a, **k: True)
+    monkeypatch.setattr(
+        telegram_listing_callbacks, "_load_draft_photos",
+        lambda payload, token: ([], None),
+    )
+    monkeypatch.setattr(
+        vk_database, "send_catalog_listing_to_vk",
+        lambda *a, **k: (_ for _ in ()).throw(TimeoutError("ambiguous send")),
+    )
+    monkeypatch.setattr(
+        api, "set_source_listing_vk_status",
+        lambda *a, **k: statuses.append((a, k)) or True,
+    )
+    monkeypatch.setattr(
+        api, "finish_catalog_vk_delivery",
+        lambda *a, **k: finished.append((a, k)) or True,
+    )
+    monkeypatch.setattr(api, "update_listing_draft", lambda *a, **k: True)
+    monkeypatch.setattr(vk_database, "_telegram_send", lambda *a, **k: "sent")
+
+    response = client.post("/catalog-vk/process-next")
+
+    assert response.status_code == 200
+    assert response.get_json()["scheduled"] is True
+    assert statuses[0][1]["status"] == "unknown"
+    assert finished[0][1]["status"] == "unknown"
+
+
+
+def test_catalog_vk_outbox_respects_production_only_delivery_guard(client, monkeypatch):
+    import vk_database
+
+    delivery = _catalog_delivery_fixture()
+    finished = []
+    statuses = []
+    monkeypatch.setenv("TG_BOT_TOKEN", "test-telegram-token")
+    monkeypatch.setattr(vk_database, "_token", lambda: pytest.fail("VK token must not be used"))
+    monkeypatch.setattr(api, "recover_expired_catalog_vk_deliveries", lambda: [])
+    monkeypatch.setattr(api, "schedule_catalog_vk_delivery", lambda worker: (api._process_catalog_vk_delivery_one_step(worker), True)[1])
+    monkeypatch.setattr(api, "claim_next_catalog_vk_delivery", lambda **kwargs: delivery)
+    monkeypatch.setattr(api, "vk_actions_enabled", lambda: True)
+    monkeypatch.setattr(
+        api, "_require_production_vk_delivery",
+        lambda: (_ for _ in ()).throw(api._DeliveryBlocked("VK delivery is disabled outside production")),
+    )
+    monkeypatch.setattr(
+        api, "set_source_listing_vk_status",
+        lambda *a, **k: statuses.append((a, k)) or True,
+    )
+    monkeypatch.setattr(
+        api, "finish_catalog_vk_delivery",
+        lambda *a, **k: finished.append((a, k)) or True,
+    )
+    monkeypatch.setattr(api, "update_listing_draft", lambda *a, **k: True)
+    monkeypatch.setattr(vk_database, "_telegram_send", lambda *a, **k: "sent")
+
+    response = client.post("/catalog-vk/process-next")
+
+    assert response.status_code == 200
+    assert response.get_json()["scheduled"] is True
+    assert statuses[0][1]["status"] == "blocked"
+    assert finished[0][1]["status"] == "blocked"
+
+
+
+def test_catalog_vk_expired_sending_lease_updates_draft_and_notifies_owner(client, monkeypatch):
+    import vk_database
+
+    recovered = [{
+        "id": "44444444-4444-4444-8444-444444444444",
+        "draft_id": "33333333-3333-4333-8333-333333333333",
+        "user_id": 7,
+        "telegram_chat_id": "123",
+    }]
+    updates = []
+    notices = []
+    monkeypatch.setenv("TG_BOT_TOKEN", "test-telegram-token")
+    monkeypatch.setattr(api, "recover_expired_catalog_vk_deliveries", lambda: recovered)
+    monkeypatch.setattr(api, "schedule_catalog_vk_delivery", lambda worker: (api._process_catalog_vk_delivery_one_step(worker), True)[1])
+    monkeypatch.setattr(api, "claim_next_catalog_vk_delivery", lambda **kwargs: None)
+    monkeypatch.setattr(
+        api, "update_listing_draft",
+        lambda *a, **k: updates.append((a, k)) or True,
+    )
+    monkeypatch.setattr(
+        vk_database, "_telegram_send",
+        lambda *a, **k: notices.append((a, k)) or "sent",
+    )
+
+    response = client.post("/catalog-vk/process-next")
+
+    assert response.status_code == 200
+    assert response.get_json()["scheduled"] is True
+    assert updates[0][1]["changes"]["vk_status"] == "unknown"
+    assert "результат отправки неизвестен" in notices[0][0][2]
+
+
+
+def test_catalog_vk_scheduler_is_single_flight_and_does_not_run_inline(monkeypatch):
+    created = []
+    calls = []
+
+    class DeferredThread:
+        def __init__(self, *, target, args, name, daemon):
+            self.target = target
+            self.args = args
+            self.name = name
+            self.daemon = daemon
+            created.append(self)
+
+        def start(self):
+            return None
+
+    monkeypatch.setattr(api.threading, "Thread", DeferredThread)
+    monkeypatch.setattr(
+        api, "_process_catalog_vk_delivery_one_step",
+        lambda worker: calls.append(worker) or False,
+    )
+
+    assert api.schedule_catalog_vk_delivery("worker-test") is True
+    assert api.schedule_catalog_vk_delivery("worker-test") is False
+    assert calls == []
+    assert len(created) == 1
+    assert created[0].daemon is True
+
+    created[0].target(*created[0].args)
+
+    assert calls == ["worker-test"]
+    assert api._catalog_vk_executor_lock.locked() is False
+

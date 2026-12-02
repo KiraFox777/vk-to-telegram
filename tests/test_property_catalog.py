@@ -281,3 +281,305 @@ def test_get_property_vk_publications_excludes_current_source_listing():
     assert result[0]["source_listing_id"] == str(previous_listing)
     assert "vk_status IN ('sent', 'sending', 'unknown')" in cursor.queries[0]
     assert cursor.params[0] == (str(property_id), str(current_listing), str(current_listing))
+
+
+def test_atomic_vk_delivery_claim_updates_only_pending_or_error_status():
+    listing_id = UUID("22222222-2222-4222-8222-222222222222")
+    property_id = UUID("11111111-1111-4111-8111-111111111111")
+    cursor = Cursor([(property_id,), None, ("sending",)])
+    claim = property_catalog.claim_source_listing_vk_delivery(
+        str(listing_id), connection=Database(cursor),
+    )
+
+    assert claim == {"claimed": True, "status": "sending", "error": None}
+    assert "FOR UPDATE" in cursor.queries[0]
+    assert "pg_advisory_xact_lock" in cursor.queries[1]
+    assert "vk_status IN ('sent', 'sending', 'unknown')" in cursor.queries[2]
+    assert "vk_status IN ('pending', 'error')" in cursor.queries[3]
+
+
+@pytest.mark.parametrize("status", ["sent", "sending", "unknown", "blocked"])
+def test_atomic_vk_delivery_claim_does_not_reclaim_unsafe_states(status):
+    listing_id = UUID("22222222-2222-4222-8222-222222222222")
+    property_id = UUID("11111111-1111-4111-8111-111111111111")
+    cursor = Cursor([(property_id,), None, None, (status, "previous result")])
+    claim = property_catalog.claim_source_listing_vk_delivery(
+        str(listing_id), connection=Database(cursor),
+    )
+
+    assert claim == {"claimed": False, "status": status, "error": "previous result"}
+    assert "SELECT vk_status, vk_error" in cursor.queries[-1]
+
+
+def test_atomic_vk_delivery_claim_blocks_a_second_source_for_same_property():
+    listing_id = UUID("22222222-2222-4222-8222-222222222222")
+    other_listing_id = UUID("33333333-3333-4333-8333-333333333333")
+    property_id = UUID("11111111-1111-4111-8111-111111111111")
+    cursor = Cursor([
+        (property_id,),
+        (other_listing_id, "sending"),
+        ("blocked",),
+    ])
+    claim = property_catalog.claim_source_listing_vk_delivery(
+        str(listing_id), connection=Database(cursor),
+    )
+
+    assert claim == {
+        "claimed": False,
+        "status": "blocked",
+        "error": (
+            "Another source for this property already has a VK publication "
+            "or an unresolved delivery (sending)"
+        ),
+    }
+    assert "property_id = %s AND id <> %s" in cursor.queries[2]
+    assert "UPDATE source_listings" in cursor.queries[3]
+
+
+def test_atomic_vk_delivery_claim_returns_none_for_missing_source_listing():
+    listing_id = UUID("22222222-2222-4222-8222-222222222222")
+    cursor = Cursor([None])
+    assert property_catalog.claim_source_listing_vk_delivery(
+        str(listing_id), connection=Database(cursor),
+    ) is None
+
+
+def test_atomic_vk_delivery_claim_rejects_invalid_uuid():
+    with pytest.raises(ValueError, match="UUID"):
+        property_catalog.claim_source_listing_vk_delivery(
+            "not-a-uuid", connection=Database(Cursor([])),
+        )
+
+
+def test_enqueue_catalog_vk_delivery_is_idempotent_and_stores_only_photo_file_ids():
+    delivery_id = UUID("44444444-4444-4444-8444-444444444444")
+    cursor = Cursor([(delivery_id, "pending", 0)])
+    result = property_catalog.enqueue_catalog_vk_delivery(
+        source_listing_id="22222222-2222-4222-8222-222222222222",
+        property_id="11111111-1111-4111-8111-111111111111",
+        user_id=7,
+        telegram_chat_id="-100123",
+        draft_id="draft-1",
+        listing={
+            "source_url": "https://www.avito.ru/item/1",
+            "title": "Квартира",
+            "photos": [b"must-not-be-persisted"],
+        },
+        telegram_photo_file_ids=["telegram-file-1"],
+        connection=Database(cursor),
+    )
+
+    assert result == {
+        "id": str(delivery_id), "status": "pending", "attempts": 0, "created": True,
+    }
+    assert "ON CONFLICT (source_listing_id) DO NOTHING" in cursor.queries[0]
+    stored = json.loads(cursor.params[0][6])
+    assert stored["telegram_photo_file_ids"] == ["telegram-file-1"]
+    assert "photos" not in stored["listing"]
+    initial_progress = json.loads(cursor.params[0][7])
+    assert initial_progress["photo_count"] == 1
+    assert initial_progress["next_photo_index"] == 0
+    assert initial_progress["vk_attachments"] == []
+
+
+def test_enqueue_catalog_vk_delivery_returns_existing_active_request():
+    delivery_id = UUID("44444444-4444-4444-8444-444444444444")
+    cursor = Cursor([None, None, (delivery_id, "sending", 1)])
+    result = property_catalog.enqueue_catalog_vk_delivery(
+        source_listing_id="22222222-2222-4222-8222-222222222222",
+        property_id="11111111-1111-4111-8111-111111111111",
+        user_id=7, telegram_chat_id="123", draft_id="draft-1",
+        listing={"title": "Квартира"}, connection=Database(cursor),
+    )
+    assert result == {
+        "id": str(delivery_id), "status": "sending", "attempts": 1, "created": False,
+    }
+    assert len(cursor.queries) == 3
+
+
+def test_claim_next_catalog_vk_delivery_uses_skip_locked_and_returns_payload():
+    delivery_id = UUID("44444444-4444-4444-8444-444444444444")
+    listing_id = UUID("22222222-2222-4222-8222-222222222222")
+    property_id = UUID("11111111-1111-4111-8111-111111111111")
+    cursor = Cursor([(
+        delivery_id, listing_id, property_id, 7, "123", "draft-1",
+        {"listing": {"title": "Квартира"}, "telegram_photo_file_ids": []}, 1,
+        {"photo_count": 0, "next_photo_index": 0, "vk_attachments": [],
+         "photo_stats": {"expected": 0, "uploaded": 0, "failed": 0}},
+    )])
+    result = property_catalog.claim_next_catalog_vk_delivery(
+        worker_id="worker-test", connection=Database(cursor),
+    )
+    assert result["id"] == str(delivery_id)
+    assert result["source_listing_id"] == str(listing_id)
+    assert result["property_id"] == str(property_id)
+    assert result["payload"]["listing"]["title"] == "Квартира"
+    assert result["result"]["photo_count"] == 0
+    assert any("FOR UPDATE SKIP LOCKED" in query for query in cursor.queries)
+    assert any("next_photo_index" in query and "attempts = CASE" in query for query in cursor.queries)
+    assert any("status = 'pending'" in query for query in cursor.queries)
+    assert any("status = 'processing'" in query for query in cursor.queries)
+
+
+def test_mark_catalog_vk_delivery_sending_requires_live_owned_lease():
+    delivery_id = UUID("44444444-4444-4444-8444-444444444444")
+    cursor = Cursor([(delivery_id,)])
+    changed = property_catalog.mark_catalog_vk_delivery_sending(
+        str(delivery_id), worker_id="worker-test", connection=Database(cursor),
+    )
+    assert changed is True
+    assert "status = 'processing'" in cursor.queries[0]
+    assert "lease_owner = %s AND lease_until > NOW()" in cursor.queries[0]
+
+
+@pytest.mark.parametrize("status", ["sent", "partial", "error", "unknown", "blocked"])
+def test_finish_catalog_vk_delivery_persists_terminal_or_retryable_state(status):
+    delivery_id = UUID("44444444-4444-4444-8444-444444444444")
+    cursor = Cursor([(delivery_id,)])
+    changed = property_catalog.finish_catalog_vk_delivery(
+        str(delivery_id), worker_id="worker-test", status=status,
+        result={"photos_uploaded": 2}, error="test error",
+        connection=Database(cursor),
+    )
+    assert changed is True
+    assert "status IN ('processing', 'sending')" in cursor.queries[0]
+    assert "lease_owner = %s" in cursor.queries[0]
+    assert cursor.params[0][0] == status
+    assert json.loads(cursor.params[0][1]) == {"photos_uploaded": 2}
+
+
+def test_finish_catalog_vk_delivery_rejects_non_outbox_status():
+    with pytest.raises(ValueError, match="status"):
+        property_catalog.finish_catalog_vk_delivery(
+            "44444444-4444-4444-8444-444444444444",
+            worker_id="worker-test", status="done",
+            connection=Database(Cursor([])),
+        )
+
+
+
+def test_update_catalog_vk_delivery_progress_releases_lease_for_next_photo():
+    delivery_id = UUID("44444444-4444-4444-8444-444444444444")
+    progress = {
+        "photo_count": 2,
+        "next_photo_index": 1,
+        "vk_attachments": ["photo-1"],
+        "photo_stats": {"expected": 2, "uploaded": 1, "failed": 0},
+    }
+    cursor = Cursor([(delivery_id,)])
+    changed = property_catalog.update_catalog_vk_delivery_progress(
+        str(delivery_id), worker_id="worker-test", result=progress,
+        connection=Database(cursor),
+    )
+    assert changed is True
+    assert "status = 'pending'" in cursor.queries[0]
+    assert "status = 'processing'" in cursor.queries[0]
+    assert "lease_until > NOW()" in cursor.queries[0]
+    assert json.loads(cursor.params[0][0]) == progress
+
+
+
+def test_enqueue_catalog_vk_delivery_retry_resets_photo_progress():
+    delivery_id = UUID("44444444-4444-4444-8444-444444444444")
+    cursor = Cursor([None, (delivery_id, "pending", 0)])
+    result = property_catalog.enqueue_catalog_vk_delivery(
+        source_listing_id="22222222-2222-4222-8222-222222222222",
+        property_id="11111111-1111-4111-8111-111111111111",
+        user_id=7, telegram_chat_id="123", draft_id="draft-1",
+        listing={"title": "Дом"},
+        telegram_photo_file_ids=["photo-a", "photo-b"],
+        connection=Database(cursor),
+    )
+
+    assert result["status"] == "pending"
+    assert result["created"] is False
+    assert "result = %s::jsonb" in cursor.queries[1]
+    reset_progress = json.loads(cursor.params[1][5])
+    assert reset_progress["photo_count"] == 2
+    assert reset_progress["next_photo_index"] == 0
+    assert reset_progress["vk_attachments"] == []
+
+
+
+def test_catalog_save_and_vk_outbox_insert_share_one_transaction():
+    delivery_id = UUID("44444444-4444-4444-8444-444444444444")
+    cursor = Cursor([
+        None,
+        ("pending_upload", "pending"),
+        (delivery_id, "pending", 0),
+    ])
+    result = property_catalog.create_or_update_property_from_draft(
+        user_id=7,
+        draft={
+            "source_url": "https://www.avito.ru/item/atomic-outbox",
+            "title": "Дом",
+            "address": "Пенза, улица Тестовая, 1",
+            "photos_count": 1,
+        },
+        vk_delivery={
+            "telegram_chat_id": "123",
+            "draft_id": "33333333-3333-4333-8333-333333333333",
+            "listing": {"title": "Дом", "source_url": "https://www.avito.ru/item/atomic-outbox"},
+            "telegram_photo_file_ids": ["telegram-photo-1"],
+        },
+        connection=Database(cursor),
+    )
+
+    queries = cursor.queries
+    event_index = next(i for i, query in enumerate(queries) if "INSERT INTO property_events" in query)
+    savepoint_index = next(i for i, query in enumerate(queries) if "SAVEPOINT catalog_vk_outbox_enqueue" in query)
+    outbox_index = next(i for i, query in enumerate(queries) if "INSERT INTO catalog_vk_outbox" in query)
+    assert event_index < savepoint_index < outbox_index
+    assert result["vk_delivery"] == {
+        "id": str(delivery_id), "status": "pending", "attempts": 0, "created": True,
+    }
+    assert result["source_listing_id"] in str(cursor.params[outbox_index])
+
+
+
+def test_recover_expired_catalog_vk_delivery_marks_source_and_outbox_unknown():
+    delivery_id = UUID("44444444-4444-4444-8444-444444444444")
+    listing_id = UUID("22222222-2222-4222-8222-222222222222")
+
+    class RecoveryCursor:
+        def __init__(self):
+            self.queries = []
+            self.params = []
+            self.fetchall_calls = 0
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_args):
+            return False
+
+        def execute(self, query, params=None):
+            self.queries.append(query)
+            self.params.append(params)
+
+        def fetchall(self):
+            self.fetchall_calls += 1
+            if self.fetchall_calls == 1:
+                return [(
+                    delivery_id, listing_id,
+                    "33333333-3333-4333-8333-333333333333", 7, "123",
+                )]
+            return [(delivery_id, "33333333-3333-4333-8333-333333333333", 7, "123")]
+
+    cursor = RecoveryCursor()
+    recovered = property_catalog.recover_expired_catalog_vk_deliveries(
+        connection=Database(cursor),
+    )
+
+    assert recovered == [{
+        "id": str(delivery_id),
+        "draft_id": "33333333-3333-4333-8333-333333333333",
+        "user_id": 7,
+        "telegram_chat_id": "123",
+    }]
+    assert "FOR UPDATE SKIP LOCKED" in cursor.queries[0]
+    assert "UPDATE source_listings" in cursor.queries[1]
+    assert "vk_status = 'unknown'" in cursor.queries[1]
+    assert "UPDATE catalog_vk_outbox" in cursor.queries[2]
+    assert "status = 'unknown'" in cursor.queries[2]
+

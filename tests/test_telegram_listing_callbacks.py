@@ -94,37 +94,53 @@ def test_listing_add_callback_routes_to_database_confirmation_workflow(monkeypat
     calls = []
     catalog_calls = []
     draft_updates = []
+    scheduled = []
+    import team_worker_api
+    monkeypatch.setattr(team_worker_api, "schedule_catalog_vk_delivery", lambda worker: scheduled.append(worker) or True)
     monkeypatch.setattr(callbacks, "get_listing_draft", lambda *a, **k: {"payload": payload})
     monkeypatch.setattr(callbacks, "claim_listing_callback_for_telegram", lambda *a, **k: {
         "duplicate": False, "payload": payload, "status": "draft",
         "actor": {"id": 7, "role": "member", "display_name": "Test", "is_active": True},
     })
     monkeypatch.setattr(callbacks, "_answer_callback", lambda *a, **k: None)
+    monkeypatch.setattr(callbacks, "_catalog_vk_outbox_enabled", lambda: True)
     monkeypatch.setattr(
         callbacks, "create_or_update_property_from_draft",
         lambda **kwargs: catalog_calls.append(kwargs) or {
             "property_id": "property-1", "source_listing_id": "source-1",
+            "vk_delivery": {
+                "id": "delivery-1", "status": "pending", "attempts": 0, "created": True,
+            },
         },
     )
     monkeypatch.setattr(
         callbacks, "update_listing_draft",
         lambda *a, **k: draft_updates.append((a, k)) or True,
     )
-    monkeypatch.setattr(callbacks, "vk_actions_enabled", lambda: True)
+    monkeypatch.setattr(callbacks, "_catalog_vk_outbox_enabled", lambda: True)
     monkeypatch.setattr(
-        callbacks, "send_catalog_listing_to_vk",
-        lambda result: calls.append(result) or {"status": "sent", "text": "VK ok"},
+        callbacks, "_load_draft_photos",
+        lambda *a: pytest.fail("photos must be restored by the asynchronous worker"),
     )
     monkeypatch.setattr(callbacks, "_edit_control_message", lambda *a: None)
 
     assert callbacks.handle_listing_callback(
         _callback(action="add"), {"id": 7, "telegram_user_id": 123}, "bot-token"
-    ) == {"status": "sent", "text": "VK ok"}
+    ) == {
+        "status": "pending",
+        "delivery_id": "delivery-1",
+        "text": (
+            "Отправка добавлена в очередь. Telegram уже подтвердил сохранение; "
+            "фотографии и публикация в VK обрабатываются отдельно."
+        ),
+    }
     assert catalog_calls[0]["user_id"] == 7
     assert catalog_calls[0]["draft"]["title"] == "Дом"
     assert draft_updates[0][1]["changes"]["property_id"] == "property-1"
-    assert calls[0]["property_source_listing_id"] == "source-1"
-    assert calls[0]["catalog_user_id"] == 7
+    assert catalog_calls[0]["vk_delivery"]["telegram_chat_id"] == "123"
+    assert catalog_calls[0]["vk_delivery"]["draft_id"] == "12345678-1234-5678-1234-567812345678"
+    assert catalog_calls[0]["vk_delivery"]["listing"]["title"] == "Дом"
+    assert scheduled == ["catalog-7"]
 
 
 def test_listing_callback_duplicate_does_not_repeat_external_action(monkeypatch):
@@ -436,13 +452,15 @@ def test_duplicate_reject_immediately_continues_and_creates_new_when_no_candidat
     }
     updates = []
     catalog_calls = []
-    db_prompts = []
+    import team_worker_api
+    monkeypatch.setattr(team_worker_api, "schedule_catalog_vk_delivery", lambda worker: True)
     monkeypatch.setattr(callbacks, "get_listing_draft", lambda *a, **k: {"payload": payload})
     monkeypatch.setattr(callbacks, "claim_listing_callback_for_telegram", lambda *a, **k: {
         "duplicate": False, "payload": payload, "status": "draft",
         "actor": {"id": 7, "role": "member", "display_name": "Test", "is_active": True},
     })
     monkeypatch.setattr(callbacks, "_answer_callback", lambda *a, **k: None)
+    monkeypatch.setattr(callbacks, "_catalog_vk_outbox_enabled", lambda: True)
     monkeypatch.setattr(callbacks, "find_duplicate_candidates", lambda **kwargs: [])
     monkeypatch.setattr(
         callbacks, "update_listing_draft",
@@ -453,11 +471,10 @@ def test_duplicate_reject_immediately_continues_and_creates_new_when_no_candidat
         lambda **kwargs: catalog_calls.append(kwargs) or {
             "property_id": "22222222-2222-4222-8222-222222222222",
             "source_listing_id": "33333333-3333-4333-8333-333333333333",
+            "vk_delivery": {
+                "id": "delivery-2", "status": "pending", "attempts": 0, "created": True,
+            },
         },
-    )
-    monkeypatch.setattr(
-        callbacks, "send_catalog_listing_to_vk",
-        lambda result: db_prompts.append(result) or {"status": "sent", "text": "sent"},
     )
     monkeypatch.setattr(callbacks, "_edit_control_message", lambda *a: None)
 
@@ -465,10 +482,10 @@ def test_duplicate_reject_immediately_continues_and_creates_new_when_no_candidat
     callback["data"] += f"|{candidate_id.replace('-', '')[:12]}"
     result = callbacks.handle_listing_callback(callback, {"id": 7, "telegram_user_id": 123}, "bot-token")
 
-    assert result == {"status": "sent", "text": "sent"}
+    assert result["status"] == "pending"
     assert updates[0][1]["changes"]["rejected_duplicate_property_ids"] == [candidate_id]
     assert catalog_calls[0]["target_property_id"] is None
-    assert db_prompts
+    assert catalog_calls[0]["vk_delivery"]["telegram_chat_id"] == "123"
 
 
 def test_duplicate_update_links_new_source_to_selected_existing_property(monkeypatch):
@@ -481,26 +498,29 @@ def test_duplicate_update_links_new_source_to_selected_existing_property(monkeyp
         "telegram_control": {"chat_id": "123", "message_id": "456"},
     }
     calls = []
+    import team_worker_api
+    monkeypatch.setattr(team_worker_api, "schedule_catalog_vk_delivery", lambda worker: True)
     monkeypatch.setattr(callbacks, "get_listing_draft", lambda *a, **k: {"payload": payload})
     monkeypatch.setattr(callbacks, "claim_listing_callback_for_telegram", lambda *a, **k: {
         "duplicate": False, "payload": payload, "status": "draft",
         "actor": {"id": 7, "role": "member", "display_name": "Test", "is_active": True},
     })
     monkeypatch.setattr(callbacks, "_answer_callback", lambda *a, **k: None)
+    monkeypatch.setattr(callbacks, "_catalog_vk_outbox_enabled", lambda: True)
     monkeypatch.setattr(
         callbacks, "create_or_update_property_from_draft",
         lambda **kwargs: calls.append(kwargs) or {
             "property_id": candidate_id,
             "source_listing_id": "33333333-3333-4333-8333-333333333333",
+            "vk_delivery": {"id": "delivery-3", "status": "pending", "attempts": 0, "created": True},
         },
     )
     monkeypatch.setattr(callbacks, "update_listing_draft", lambda *a, **k: True)
-    monkeypatch.setattr(callbacks, "send_catalog_listing_to_vk", lambda result: {"status": "sent", "text": "sent"})
     monkeypatch.setattr(callbacks, "_edit_control_message", lambda *a: None)
 
     callback = _callback(action="du")
     callback["data"] += f"|{candidate_id.replace('-', '')[:12]}"
-    assert callbacks.handle_listing_callback(callback, {"id": 7, "telegram_user_id": 123}, "bot-token") == {"status": "sent", "text": "sent"}
+    assert callbacks.handle_listing_callback(callback, {"id": 7, "telegram_user_id": 123}, "bot-token")["status"] == "pending"
     assert calls[0]["target_property_id"] == candidate_id
 
 
@@ -538,7 +558,7 @@ def test_persistent_publish_confirmation_saves_success_and_edits_same_card(monke
         "actor": {"id": 7, "role": "member", "display_name": "Test", "is_active": True},
     })
     monkeypatch.setattr(callbacks, "claim_listing_draft_action", lambda *a, **k: payload)
-    monkeypatch.setattr(callbacks, "vk_actions_enabled", lambda: True)
+    monkeypatch.setattr(callbacks, "_catalog_vk_outbox_enabled", lambda: True)
     monkeypatch.setattr(callbacks, "_load_draft_photos", lambda *a: ([], None))
     monkeypatch.setattr(
         callbacks, "_publish_to_vk",
@@ -609,7 +629,7 @@ def test_persistent_publish_unknown_result_is_not_retryable(monkeypatch):
         "actor": {"id": 7, "role": "member", "display_name": "Test", "is_active": True},
     })
     monkeypatch.setattr(callbacks, "claim_listing_draft_action", lambda *a, **k: payload)
-    monkeypatch.setattr(callbacks, "vk_actions_enabled", lambda: True)
+    monkeypatch.setattr(callbacks, "_catalog_vk_outbox_enabled", lambda: True)
     monkeypatch.setattr(callbacks, "_load_draft_photos", lambda *a: ([], None))
     monkeypatch.setattr(
         callbacks, "_publish_to_vk",
@@ -1350,3 +1370,55 @@ def test_manual_district_selection_saves_and_attempts_learning(monkeypatch):
     assert learned[0][0][1] == selected
     assert payload["district"] == selected
     assert "добавлено новое правило района" in edits[0][2]
+
+
+def test_catalog_add_exception_handler_preserves_original_failure(monkeypatch, caplog):
+    import logging
+
+    class FakeSession:
+        def __init__(self):
+            self.calls = []
+
+        def post(self, *args, **kwargs):
+            self.calls.append((args, kwargs))
+
+    session = FakeSession()
+    vk_calls = []
+    draft_updates = []
+
+    def fail_catalog_save(**kwargs):
+        raise RuntimeError("database unavailable")
+    monkeypatch.setattr(
+        callbacks, "create_or_update_property_from_draft", fail_catalog_save,
+    )
+    monkeypatch.setattr(callbacks, "_telegram_session", lambda: session)
+    monkeypatch.setattr(
+        callbacks, "update_listing_draft",
+        lambda *a, **k: draft_updates.append((a, k)),
+    )
+    monkeypatch.setattr(
+        callbacks, "send_catalog_listing_to_vk",
+        lambda result: vk_calls.append(result),
+    )
+    monkeypatch.setattr(
+        callbacks, "invalidate_listing_ui_session", lambda *a, **k: None,
+    )
+
+    caplog.set_level(logging.ERROR)
+    result = callbacks._prepare_property_catalog_add(
+        token="test-token",
+        chat_id="123",
+        draft_id="draft-1",
+        actor={"id": 7},
+        payload={},
+        result={"title": "Дом"},
+        send_to_vk=True,
+    )
+
+    assert result is None
+    assert "LISTING_CALLBACK_CATALOG_SAVE_FAILED" in caplog.text
+    assert "NameError" not in caplog.text
+    assert len(session.calls) == 1
+    assert "Не удалось сохранить объект" in session.calls[0][1]["json"]["text"]
+    assert draft_updates == []
+    assert vk_calls == []

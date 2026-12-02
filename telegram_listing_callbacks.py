@@ -1,6 +1,7 @@
 """Owner-bound Telegram callbacks and persistent editor for listing control cards."""
 from __future__ import annotations
 
+import os
 import base64
 from concurrent.futures import ThreadPoolExecutor
 import logging
@@ -12,7 +13,9 @@ from datetime import datetime, timezone
 import requests
 from requests.adapters import HTTPAdapter
 
-from property_catalog import create_or_update_property_from_draft, find_duplicate_candidates
+from property_catalog import (
+    create_or_update_property_from_draft, find_duplicate_candidates,
+)
 from district_options import get_district_options
 from district_learning import learn_district_rule
 
@@ -711,15 +714,58 @@ def _show_duplicate_candidate(token: str, control: dict, draft_id: str, candidat
     _edit_control_message(token, control, text, keyboard)
 
 
+
+
+def _catalog_vk_outbox_enabled() -> bool:
+    queue_mode = os.getenv("TEAM_BOT_QUEUE_ENABLED", "false").strip().lower()
+    return queue_mode in {"1", "true", "yes", "on"} and vk_actions_enabled()
+
+
+def _schedule_catalog_vk_delivery_if_queued(result: dict | None, actor: dict) -> None:
+    """Wake the durable outbox after the Telegram editor has shown its queued state."""
+    if not isinstance(result, dict) or result.get("status") not in {"pending", "processing"}:
+        return
+    if not result.get("delivery_id"):
+        return
+    try:
+        from team_worker_api import schedule_catalog_vk_delivery
+        schedule_catalog_vk_delivery(f"catalog-{actor['id']}")
+    except Exception as exc:
+        _logger.warning(
+            "CATALOG_VK_OUTBOX_SCHEDULE_FAILED error_type=%s",
+            type(exc).__name__,
+        )
+
+
 def _prepare_property_catalog_add(
     *, token: str, chat_id: str, draft_id: str, actor: dict,
     payload: dict, result: dict, target_property_id: str | None = None,
     send_to_vk: bool = True,
 ):
+    result["photos_count"] = int(
+        payload.get("photos_count") or len(result.get("photos") or [])
+    )
+    vk_enabled = bool(send_to_vk and _catalog_vk_outbox_enabled())
+    vk_queue_error = None
+    vk_delivery_request = None
+    if vk_enabled:
+        photo_file_ids = payload.get("telegram_photo_file_ids") or []
+        if result["photos_count"] and len(photo_file_ids) != result["photos_count"]:
+            vk_queue_error = "Не все фотографии доступны для восстановления."
+        else:
+            if not result["photos_count"]:
+                photo_file_ids = []
+            vk_delivery_request = {
+                "telegram_chat_id": chat_id,
+                "draft_id": draft_id,
+                "listing": result,
+                "telegram_photo_file_ids": photo_file_ids,
+            }
     try:
         catalog = create_or_update_property_from_draft(
             user_id=actor["id"], draft=result,
             target_property_id=target_property_id,
+            vk_delivery=vk_delivery_request,
         )
         update_listing_draft(
             draft_id,
@@ -734,7 +780,9 @@ def _prepare_property_catalog_add(
         )
         invalidate_listing_ui_session(draft_id, user_id=actor["id"])
     except Exception:
-        _logger.exception("LISTING_CALLBACK_DB_CLAIM_FAILED action=%s", action)
+        # Keep this handler independent of callback-local variables: the catalog
+        # save can also be reached from duplicate-resolution callbacks.
+        _logger.exception("LISTING_CALLBACK_CATALOG_SAVE_FAILED")
         _telegram_session().post(
             _telegram_api(token, "sendMessage"),
             json={
@@ -757,41 +805,70 @@ def _prepare_property_catalog_add(
             "status": "not_requested",
             "text": "VK не запускался: выбрано сохранение только в PostgreSQL.",
         }
-    elif not vk_actions_enabled():
+    elif not vk_enabled:
         vk_result = {
             "status": "blocked",
-            "text": "VK не настроен или отключён. Объект при этом сохранён в PostgreSQL.",
+            "text": "VK-очередь не включена или публикация запрещена настройкой. Объект сохранён в PostgreSQL.",
+        }
+    elif vk_queue_error:
+        vk_result = {
+            "status": "error",
+            "text": (
+                "Объект сохранён в PostgreSQL, но очередь VK не создана: "
+                + vk_queue_error
+            ),
+        }
+    elif catalog.get("vk_delivery_error"):
+        vk_result = {
+            "status": "error",
+            "text": (
+                "Объект сохранён в PostgreSQL, но очередь VK не создана "
+                f"({catalog['vk_delivery_error']})."
+            ),
         }
     else:
-        photos, photo_error = _load_draft_photos(payload, token)
-        if photo_error:
+        delivery = catalog.get("vk_delivery")
+        if not delivery:
             vk_result = {
                 "status": "error",
-                "text": "Объект сохранён в PostgreSQL, но VK не запускался: "
-                        + photo_error,
+                "text": "Объект сохранён в PostgreSQL, но запись VK-задачи не подтверждена.",
             }
         else:
-            result["photos"] = photos
-            try:
-                vk_result = send_catalog_listing_to_vk(result)
-            except Exception as exc:
-                vk_result = {
-                    "status": "unknown",
-                    "text": "Не удалось достоверно определить результат VK. "
-                            "Повторную отправку не запускай.",
-                    "vk_error": type(exc).__name__,
-                }
+            delivery_status = delivery["status"]
+            delivery_text = {
+                "pending": (
+                    "Отправка добавлена в очередь. Telegram уже подтвердил сохранение; "
+                    "фотографии и публикация в VK обрабатываются отдельно."
+                ),
+                "processing": "Задача VK уже обрабатывается.",
+                "sending": "Отправка этого объекта в VK уже выполняется.",
+                "sent": "Для этого источника публикация в VK уже подтверждена.",
+                "partial": "Публикация уже выполнена, но часть фотографий не загрузилась.",
+                "error": "Предыдущая попытка завершилась ошибкой; задача будет повторена автоматически.",
+                "unknown": "Результат предыдущей отправки неизвестен. Автоматический повтор запрещён.",
+                "blocked": "Повторная публикация заблокирована защитой от дублей или настройкой безопасности.",
+            }.get(delivery_status, "Статус VK-задачи сохранён в очереди.")
+            vk_result = {
+                "status": delivery_status,
+                "delivery_id": delivery["id"],
+                "text": delivery_text,
+            }
     update_listing_draft(
         draft_id, user_id=actor["id"],
-        changes={"vk_status": vk_result.get("status", "unknown")},
+        changes={
+            "vk_status": vk_result.get("status", "unknown"),
+            **({"vk_delivery_id": vk_result["delivery_id"]} if vk_result.get("delivery_id") else {}),
+        },
     )
     status_text = {
         "sent": "VK: объявление отправлено в «Домики 3.0».",
+        "partial": "VK: текст опубликован, но часть фотографий не загрузилась.",
         "blocked": "VK: отправка заблокирована настройкой безопасности или защитой от дублей.",
-        "error": "VK: API отклонил отправку. PostgreSQL объект сохранён.",
+        "error": "VK: не удалось завершить отправку. Задача будет повторена автоматически.",
         "unknown": "VK: результат неизвестен. Повтор запрещён до ручной проверки.",
         "sending": "VK: отправка отмечена как выполняющаяся.",
-        "pending": "VK: отправка пока не подтверждена.",
+        "pending": "VK: отправка поставлена в очередь.",
+        "processing": "VK: задача передана обработчику.",
         "editing": "VK: отправка не выполнена.",
         "not_requested": "VK не запрашивалась (сохранение только в БД).",
     }.get(vk_result.get("status"), "VK: статус не определён.")
@@ -1613,11 +1690,13 @@ def handle_listing_callback(
             update_listing_ui_session(draft_id, user_id=actor["id"], payload=payload)
             _show_duplicate_candidate(token, control, draft_id, candidate)
             return True
-        return _prepare_property_catalog_add(
+        prepared = _prepare_property_catalog_add(
             token=token, chat_id=chat_id, draft_id=draft_id,
             actor=actor, payload=payload, result=result,
             send_to_vk=not database_only,
         )
+        _schedule_catalog_vk_delivery_if_queued(prepared, actor)
+        return prepared
 
     if action in {"duplicate_update", "duplicate_new"}:
         candidate = payload.get("duplicate_candidate") or {}
@@ -1626,12 +1705,14 @@ def handle_listing_callback(
             target_id = candidate.get("property_id")
             if not target_id or str(target_id).replace("-", "")[:12] != str(field).lower():
                 return None
-        return _prepare_property_catalog_add(
+        prepared = _prepare_property_catalog_add(
             token=token, chat_id=chat_id, draft_id=draft_id,
             actor=actor, payload=payload, result=result,
             target_property_id=target_id,
             send_to_vk=payload.get("catalog_add_mode") != "database_only",
         )
+        _schedule_catalog_vk_delivery_if_queued(prepared, actor)
+        return prepared
 
     if action == "duplicate_reject":
         candidate = payload.get("duplicate_candidate") or {}
@@ -1677,11 +1758,13 @@ def handle_listing_callback(
             update_listing_ui_session(draft_id, user_id=actor["id"], payload=payload)
             _show_duplicate_candidate(token, control, draft_id, next_candidate)
             return True
-        return _prepare_property_catalog_add(
+        prepared = _prepare_property_catalog_add(
             token=token, chat_id=chat_id, draft_id=draft_id,
             actor=actor, payload=payload, result=result,
             send_to_vk=payload.get("catalog_add_mode") != "database_only",
         )
+        _schedule_catalog_vk_delivery_if_queued(prepared, actor)
+        return prepared
     return None
 
 

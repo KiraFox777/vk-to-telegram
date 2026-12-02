@@ -224,3 +224,36 @@ def test_cian_missing_content_timeout_is_diagnostic_not_a_challenge():
     assert result["diagnostic_only"] is True
     assert result["access"] == "unavailable"
     assert result["reason"] == str(error)
+
+
+def test_catalog_vk_outbox_poll_uses_existing_worker_queue(monkeypatch):
+    calls = []
+    monkeypatch.setattr(worker, "TEAM_QUEUE_MODE", True)
+    monkeypatch.setattr(
+        worker, "post",
+        lambda path, timeout=None: calls.append((path, timeout)) or {"scheduled": True},
+    )
+
+    assert worker.poll_catalog_vk_delivery() is True
+    assert calls == [("/catalog-vk/process-next", 210)]
+
+
+def test_catalog_vk_outbox_poll_failure_does_not_stop_parser_worker(monkeypatch):
+    monkeypatch.setattr(worker, "TEAM_QUEUE_MODE", True)
+    monkeypatch.setattr(
+        worker, "post",
+        lambda *a, **k: (_ for _ in ()).throw(RuntimeError("outbox unavailable")),
+    )
+
+    assert worker.poll_catalog_vk_delivery() is False
+
+
+def test_catalog_vk_outbox_poll_is_disabled_outside_team_queue_mode(monkeypatch):
+    monkeypatch.setattr(worker, "TEAM_QUEUE_MODE", False)
+    monkeypatch.setattr(
+        worker, "post",
+        lambda *a, **k: pytest.fail("legacy worker must not poll PostgreSQL catalog outbox"),
+    )
+
+    assert worker.poll_catalog_vk_delivery() is False
+

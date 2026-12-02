@@ -7,9 +7,16 @@ import json
 import logging
 import os
 import time
+import threading
 import requests
 from flask import Blueprint, jsonify, request
 
+from property_catalog import (
+    claim_next_catalog_vk_delivery, finish_catalog_vk_delivery,
+    recover_expired_catalog_vk_deliveries,
+    mark_catalog_vk_delivery_sending, set_source_listing_vk_status,
+    update_catalog_vk_delivery_progress,
+)
 from team_jobs import (
     claim_next_job, complete_job, fail_job, get_job, mark_job_sending,
     mark_job_unknown, renew_job_lease, retry_job,
@@ -21,13 +28,15 @@ from team_vk_adapter import (
 from listing_history import record_successful_processing
 from listing_drafts import (
     create_or_update_listing_draft, set_listing_draft_control_message,
-    set_listing_draft_media_metadata,
+    set_listing_draft_media_metadata, update_listing_draft,
 )
 from listing_ui_state import warm_listing_ui_session
 from worker_config import resolve_database_environment
+from vk_action_policy import vk_actions_enabled
 
 team_worker_api = Blueprint("team_worker_api", __name__)
 logger = logging.getLogger(__name__)
+_catalog_vk_executor_lock = threading.Lock()
 
 
 def _log_telegram_delivery_stage(stage: str, started_at: float) -> None:
@@ -700,3 +709,317 @@ def enqueue_for_user(
         destination_peer_id=peer_id, source_url=source_url,
         external_event_key=event_key, original_message_id=message_id,
     )
+
+
+
+def _process_catalog_vk_delivery_one_step(worker: str) -> bool:
+    """Process one bounded durable outbox step outside the HTTP request thread."""
+
+    notification_token = os.getenv("TG_BOT_TOKEN", "").strip()
+    try:
+        recovered = recover_expired_catalog_vk_deliveries()
+    except Exception as exc:
+        logger.warning(
+            "CATALOG_VK_OUTBOX_RECOVERY_FAILED error_type=%s",
+            type(exc).__name__,
+        )
+        return False
+
+    for expired in recovered:
+        try:
+            update_listing_draft(
+                expired["draft_id"], user_id=expired["user_id"],
+                changes={"vk_status": "unknown"},
+            )
+        except Exception as exc:
+            logger.warning(
+                "CATALOG_VK_RECOVERY_DRAFT_UPDATE_FAILED id=%s error_type=%s",
+                expired["id"], type(exc).__name__,
+            )
+        if notification_token and expired.get("telegram_chat_id"):
+            try:
+                from vk_database import _telegram_send
+                _telegram_send(
+                    notification_token, expired["telegram_chat_id"],
+                    "VK: результат отправки неизвестен после сбоя обработчика. "
+                    "Автоматический повтор запрещён; проверьте чат «Домики 3.0».",
+                )
+            except Exception as exc:
+                logger.warning(
+                    "CATALOG_VK_RECOVERY_NOTICE_FAILED id=%s error_type=%s",
+                    expired["id"], type(exc).__name__,
+                )
+
+    try:
+        delivery = claim_next_catalog_vk_delivery(
+            worker_id=worker, lease_seconds=300, max_attempts=3,
+        )
+    except Exception as exc:
+        logger.warning("CATALOG_VK_OUTBOX_CLAIM_FAILED error_type=%s", type(exc).__name__)
+        return False
+
+    if delivery is None:
+        return False
+
+    delivery_id = delivery["id"]
+    source_listing_id = delivery["source_listing_id"]
+    payload = delivery.get("payload") or {}
+    listing = payload.get("listing") if isinstance(payload, dict) else None
+    photo_file_ids = payload.get("telegram_photo_file_ids") if isinstance(payload, dict) else None
+    photo_file_ids = photo_file_ids if isinstance(photo_file_ids, list) else []
+    progress = delivery.get("result") or {}
+    photo_count = int(progress.get("photo_count", len(photo_file_ids)))
+    next_photo_index = int(progress.get("next_photo_index") or 0)
+    attachments = list(progress.get("vk_attachments") or [])
+    photo_stats = dict(progress.get("photo_stats") or {
+        "expected": photo_count, "uploaded": 0, "failed": 0,
+    })
+    token = os.getenv("TG_BOT_TOKEN", "").strip()
+
+    def finish(status, *, error=None, result=None):
+        saved = finish_catalog_vk_delivery(
+            delivery_id, worker_id=worker, status=status,
+            error=error, result=result or {},
+        )
+        if not saved:
+            logger.warning(
+                "CATALOG_VK_OUTBOX_FINISH_CONFLICT id=%s status=%s",
+                delivery_id, status,
+            )
+        try:
+            update_listing_draft(
+                delivery["draft_id"], user_id=delivery["user_id"],
+                changes={"vk_status": status},
+            )
+        except Exception as exc:
+            logger.warning(
+                "CATALOG_VK_DRAFT_STATUS_UPDATE_FAILED id=%s error_type=%s",
+                delivery_id, type(exc).__name__,
+            )
+        status_text = {
+            "sent": "VK: объявление опубликовано в «Домики 3.0».",
+            "partial": "VK: текст опубликован, но часть фотографий загрузить не удалось.",
+            "error": "VK: отправка отклонена или не завершилась. Объект сохранён в PostgreSQL.",
+            "unknown": "VK: результат отправки неизвестен. Автоматический повтор запрещён; нужна ручная проверка.",
+            "blocked": "VK: отправка заблокирована настройкой безопасности или защитой от дублей.",
+        }.get(status, "VK: статус отправки обновлён.")
+        if saved and token and delivery.get("telegram_chat_id"):
+            try:
+                from vk_database import _telegram_send
+                _telegram_send(token, delivery["telegram_chat_id"], status_text)
+            except Exception as exc:
+                logger.warning(
+                    "CATALOG_VK_TELEGRAM_NOTICE_FAILED id=%s error_type=%s",
+                    delivery_id, type(exc).__name__,
+                )
+        return saved
+
+    if not isinstance(listing, dict):
+        finish("error", error="Outbox payload does not contain a listing object")
+        return True
+
+    if photo_count != len(photo_file_ids) or next_photo_index > photo_count:
+        set_source_listing_vk_status(
+            source_listing_id, status="error",
+            error="Catalog VK outbox photo progress does not match the stored Telegram file references",
+        )
+        finish("error", error="Invalid persisted photo progress", result=progress)
+        return True
+
+    if not token:
+        set_source_listing_vk_status(
+            source_listing_id, status="error",
+            error="Telegram bot token is not configured for photo restore",
+        )
+        finish("error", error="Telegram bot token is not configured", result=progress)
+        return True
+
+    if not vk_actions_enabled():
+        set_source_listing_vk_status(
+            source_listing_id, status="blocked",
+            error="VK writes are disabled by runtime policy",
+        )
+        finish("blocked", error="VK writes are disabled by runtime policy")
+        return True
+
+    try:
+        _require_production_vk_delivery()
+    except _DeliveryBlocked as exc:
+        set_source_listing_vk_status(
+            source_listing_id, status="blocked", error=str(exc),
+        )
+        finish("blocked", error=str(exc))
+        return True
+
+    from vk_database import _token as get_vk_token
+    vk_token = get_vk_token()
+    if not vk_token:
+        set_source_listing_vk_status(
+            source_listing_id, status="error", error="VK token is not configured",
+        )
+        finish("error", error="VK token is not configured", result=progress)
+        return True
+
+    if next_photo_index < photo_count:
+        try:
+            from telegram_listing_callbacks import _load_draft_photos
+            photos, photo_error = _load_draft_photos(
+                {
+                    "telegram_photo_file_ids": [photo_file_ids[next_photo_index]],
+                    "photos_count": 1,
+                },
+                token,
+            )
+        except Exception as exc:
+            photos, photo_error = None, f"Photo restore failed: {type(exc).__name__}"
+
+        photo_number = next_photo_index + 1
+        if photo_error or not photos:
+            photo_stats["failed"] = int(photo_stats.get("failed") or 0) + 1
+            logger.warning(
+                "CATALOG_VK_PHOTO_RESTORE_FAILED id=%s photo=%s",
+                delivery_id, photo_number,
+            )
+        else:
+            try:
+                from vk_database import _upload_message_photo
+                attachment = _upload_message_photo(vk_token, photos[0], photo_number)
+                attachments.append(attachment)
+                photo_stats["uploaded"] = int(photo_stats.get("uploaded") or 0) + 1
+            except Exception as exc:
+                # A failed photo upload cannot publish a duplicate listing.
+                # Continue with remaining photos and report a partial result.
+                photo_stats["failed"] = int(photo_stats.get("failed") or 0) + 1
+                logger.warning(
+                    "CATALOG_VK_PHOTO_UPLOAD_FAILED id=%s photo=%s error_type=%s",
+                    delivery_id, photo_number, type(exc).__name__,
+                )
+
+        progress.update({
+            "photo_count": photo_count,
+            "next_photo_index": photo_number,
+            "vk_attachments": attachments,
+            "photo_stats": photo_stats,
+        })
+        if not update_catalog_vk_delivery_progress(
+            delivery_id, worker_id=worker, result=progress,
+        ):
+            return False
+        return True
+
+    if not mark_catalog_vk_delivery_sending(
+        delivery_id, worker_id=worker, lease_seconds=300,
+    ):
+        return False
+
+    listing.update({
+        "property_id": delivery["property_id"],
+        "property_source_listing_id": source_listing_id,
+        "catalog_user_id": delivery["user_id"],
+        "url": listing.get("url") or listing.get("source_url"),
+        "photos": [],
+        "photos_count": photo_count,
+        "_vk_preuploaded_attachments": attachments,
+        "_vk_photo_stats": photo_stats,
+        "status": "editing",
+    })
+    try:
+        from vk_database import send_catalog_listing_to_vk
+        outcome = send_catalog_listing_to_vk(listing)
+        source_status = str(outcome.get("status") or "unknown").lower()
+        if source_status not in {"sent", "error", "unknown", "blocked"}:
+            source_status = "unknown"
+        final_photo_stats = outcome.get("photo_stats") or photo_stats
+        failed_photos = int(final_photo_stats.get("failed") or 0)
+        final_status = "partial" if source_status == "sent" and failed_photos else source_status
+        finish(
+            final_status,
+            error=outcome.get("vk_error"),
+            result={
+                "vk_status": source_status,
+                "vk_message_ids": outcome.get("vk_message_ids") or [],
+                "photo_count": photo_count,
+                "next_photo_index": photo_count,
+                "vk_attachments": attachments,
+                "photo_stats": final_photo_stats,
+            },
+        )
+        return True
+    except Exception as exc:
+        # Once the sender is entered, an unexpected failure may follow a remote
+        # acceptance. Persist unknown and never automatically repeat it.
+        safe_error = type(exc).__name__
+        try:
+            set_source_listing_vk_status(
+                source_listing_id, status="unknown",
+                error=f"Unexpected sender failure: {safe_error}",
+            )
+        except Exception:
+            pass
+        finish(
+            "unknown", error=f"Unexpected sender failure: {safe_error}",
+            result={
+                "photo_count": photo_count,
+                "next_photo_index": photo_count,
+                "vk_attachments": attachments,
+                "photo_stats": photo_stats,
+            },
+        )
+        logger.warning(
+            "CATALOG_VK_OUTBOX_SEND_UNKNOWN id=%s error_type=%s",
+            delivery_id, safe_error,
+        )
+        return True
+
+
+def _run_catalog_vk_delivery_worker(worker: str) -> None:
+    try:
+        # One run can finish a ten-photo album plus its final text post.
+        for _step in range(12):
+            if not _process_catalog_vk_delivery_one_step(worker):
+                break
+    except Exception as exc:
+        logger.warning(
+            "CATALOG_VK_BACKGROUND_STEP_FAILED error_type=%s",
+            type(exc).__name__,
+        )
+    finally:
+        _catalog_vk_executor_lock.release()
+
+
+def schedule_catalog_vk_delivery(worker: str) -> bool:
+    """Start at most one bounded outbox step; PostgreSQL remains the durable queue."""
+    if not _catalog_vk_executor_lock.acquire(blocking=False):
+        return False
+    try:
+        thread = threading.Thread(
+            target=_run_catalog_vk_delivery_worker,
+            args=(worker,),
+            name="catalog-vk-outbox",
+            daemon=True,
+        )
+        thread.start()
+        return True
+    except Exception as exc:
+        _catalog_vk_executor_lock.release()
+        logger.warning(
+            "CATALOG_VK_BACKGROUND_START_FAILED error_type=%s",
+            type(exc).__name__,
+        )
+        return False
+
+
+@team_worker_api.post("/catalog-vk/process-next")
+def catalog_vk_process_next():
+    """Schedule one durable outbox step without blocking Telegram webhook requests."""
+    if not queue_enabled():
+        return jsonify({"status": "error", "message": "Team queue is disabled"}), 404
+    if not _authorized():
+        return jsonify({"status": "error", "message": "Unauthorized"}), 401
+
+    scheduled = schedule_catalog_vk_delivery(_worker_identity())
+    return jsonify({
+        "status": "ok",
+        "scheduled": scheduled,
+        "busy": not scheduled,
+    })

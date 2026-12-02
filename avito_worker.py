@@ -91,7 +91,7 @@ def get(path):
     return data
 
 
-def post(path, payload=None, log_response=False):
+def post(path, payload=None, log_response=False, timeout=180):
     response = requests.post(
         f"{RENDER_URL}{path}",
         headers={
@@ -99,7 +99,7 @@ def post(path, payload=None, log_response=False):
             **({"X-Worker-ID": WORKER_INSTANCE_ID} if TEAM_QUEUE_MODE else {}),
         },
         json=payload or {},
-        timeout=180,
+        timeout=timeout,
     )
     response.raise_for_status()
     if log_response:
@@ -116,6 +116,22 @@ def post(path, payload=None, log_response=False):
     if data.get("status") != "ok":
         raise RuntimeError(data.get("message") or f"Render вернул ошибку для {path}")
     return data
+
+
+
+def poll_catalog_vk_delivery():
+    """Drain one catalog VK outbox item without starving the parser queue on failure."""
+    if not TEAM_QUEUE_MODE:
+        return False
+    try:
+        response = post("/catalog-vk/process-next", timeout=210)
+        return bool(response.get("scheduled"))
+    except Exception as exc:
+        transfer_logger.warning(
+            "CATALOG_VK_QUEUE_POLL_FAILED error_type=%s; continuing normal worker queue",
+            type(exc).__name__,
+        )
+        return False
 
 
 class _LeaseHeartbeat:
@@ -395,6 +411,10 @@ def main():
 
     while True:
         try:
+            # The same already-running local worker also drains the durable
+            # catalog VK outbox; failures must not starve the parser queue.
+            poll_catalog_vk_delivery()
+
             claim_path = "/team-worker/claim" if TEAM_QUEUE_MODE else "/worker/claim"
             data = post(claim_path)
             job = data.get("job")

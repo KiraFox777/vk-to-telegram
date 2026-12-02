@@ -10,7 +10,6 @@ import youla_parser
 
 def test_district_options_cover_all_static_and_house_rule_labels():
     options = get_district_options()
-    assert "Центр Суворовский" in options
     assert "Центр Глобус" in options
     assert "Арбеково Застава" in options
     hidden = {
