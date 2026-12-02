@@ -4,6 +4,7 @@ from urllib.parse import parse_qs, urlparse
 
 import boto3
 import pytest
+from botocore.exceptions import ClientError
 from botocore.stub import Stubber
 
 from media_storage import presign_get, presign_put, signed_headers_from_url, verify_head_object
@@ -176,6 +177,75 @@ def test_upload_verified_bytes_puts_sha_metadata_then_verifies_head(s3):
         "checksum_sha256": SHA256,
         "verified": True,
     }
+
+
+def test_upload_verified_bytes_reuses_matching_object_on_retry_without_put(s3):
+    from media_storage import upload_verified_bytes
+
+    stubber = Stubber(s3)
+    stubber.add_response(
+        "head_object",
+        {"ContentLength": len(BODY), "Metadata": {"sha256": SHA256}},
+        {"Bucket": BUCKET, "Key": KEY},
+    )
+    with stubber:
+        result = upload_verified_bytes(
+            s3, bucket=BUCKET, key=KEY, body=BODY,
+            content_type="image/jpeg", expected_sha256=SHA256,
+            reuse_existing=True,
+        )
+    assert result["verified"] is True
+    assert result["reused_existing"] is True
+
+
+def test_upload_verified_bytes_missing_key_on_retry_falls_through_to_put(s3):
+    from media_storage import upload_verified_bytes
+
+    stubber = Stubber(s3)
+    stubber.add_client_error(
+        "head_object", service_error_code="NoSuchKey",
+        service_message="The specified key does not exist",
+        http_status_code=404, expected_params={"Bucket": BUCKET, "Key": KEY},
+    )
+    stubber.add_response(
+        "put_object", {"ETag": '"etag"'},
+        {
+            "Bucket": BUCKET, "Key": KEY, "Body": BODY,
+            "ContentType": "image/jpeg",
+            "ChecksumSHA256": base64.b64encode(bytes.fromhex(SHA256)).decode("ascii"),
+            "Metadata": {"sha256": SHA256},
+        },
+    )
+    stubber.add_response(
+        "head_object",
+        {"ContentLength": len(BODY), "Metadata": {"sha256": SHA256}},
+        {"Bucket": BUCKET, "Key": KEY},
+    )
+    with stubber:
+        result = upload_verified_bytes(
+            s3, bucket=BUCKET, key=KEY, body=BODY,
+            content_type="image/jpeg", expected_sha256=SHA256,
+            reuse_existing=True,
+        )
+    assert result["verified"] is True
+    assert result["reused_existing"] is False
+
+
+def test_upload_verified_bytes_does_not_hide_missing_bucket_or_auth_errors(s3):
+    from media_storage import upload_verified_bytes
+
+    stubber = Stubber(s3)
+    stubber.add_client_error(
+        "head_object", service_error_code="NoSuchBucket",
+        service_message="The bucket does not exist",
+        http_status_code=404, expected_params={"Bucket": BUCKET, "Key": KEY},
+    )
+    with stubber, pytest.raises(ClientError):
+        upload_verified_bytes(
+            s3, bucket=BUCKET, key=KEY, body=BODY,
+            content_type="image/jpeg", expected_sha256=SHA256,
+            reuse_existing=True,
+        )
 
 
 def test_upload_verified_bytes_rejects_checksum_mismatch_before_network(s3):
