@@ -644,6 +644,22 @@ def reconcile_telegram_draft_media(*, limit: int = 100, connection=None) -> int:
                 WHERE platform = 'telegram'
                   AND jsonb_typeof(payload->'telegram_photo_file_ids') = 'array'
                   AND jsonb_array_length(payload->'telegram_photo_file_ids') > 0
+                  AND (
+                      NOT EXISTS (
+                          SELECT 1 FROM media_assets AS existing_asset
+                          WHERE existing_asset.source_platform = 'telegram'
+                            AND existing_asset.draft_id = listing_drafts.id::text
+                      )
+                      OR (
+                          payload->>'property_id' IS NOT NULL
+                          AND EXISTS (
+                              SELECT 1 FROM media_assets AS unlinked_asset
+                              WHERE unlinked_asset.source_platform = 'telegram'
+                                AND unlinked_asset.draft_id = listing_drafts.id::text
+                                AND unlinked_asset.property_id IS NULL
+                          )
+                      )
+                  )
                 ORDER BY updated_at DESC, id
                 LIMIT %s
                 """,
