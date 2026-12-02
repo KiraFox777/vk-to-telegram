@@ -10,6 +10,8 @@ CREATE TABLE IF NOT EXISTS media_assets (
     source_listing_id UUID REFERENCES source_listings(id) ON DELETE SET NULL,
     property_id UUID REFERENCES properties(id) ON DELETE SET NULL,
     draft_id TEXT,
+    local_spool_ref TEXT,
+    sort_order INTEGER NOT NULL DEFAULT 0 CHECK (sort_order >= 0),
     media_version INTEGER NOT NULL DEFAULT 1 CHECK (media_version > 0),
     original_filename TEXT,
     mime_type TEXT,
