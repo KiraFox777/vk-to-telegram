@@ -14,9 +14,17 @@ from urllib.parse import parse_qs, urlparse
 _SHA256_RE = re.compile(r"^[0-9a-f]{64}$")
 
 
-def _validate_object_args(bucket: str, key: str, content_type: str, sha256: str) -> None:
-    if not bucket or not key or key.startswith("/") or ".." in key.split("/"):
+def _validate_key(bucket: str, key: str) -> None:
+    if (
+        not bucket or not key or key.startswith("/")
+        or any(part in {"", ".", ".."} for part in key.split("/"))
+        or "\\\\" in key or any(ord(char) < 32 for char in key)
+    ):
         raise ValueError("bucket and a safe relative object key are required")
+
+
+def _validate_object_args(bucket: str, key: str, content_type: str, sha256: str) -> None:
+    _validate_key(bucket, key)
     if not content_type or "/" not in content_type:
         raise ValueError("a valid content type is required")
     if not _SHA256_RE.fullmatch(sha256 or ""):
@@ -50,8 +58,7 @@ def presign_put(
 
 
 def presign_get(s3_client: Any, *, bucket: str, key: str, expires_in: int = 600) -> str:
-    if not bucket or not key or key.startswith("/") or ".." in key.split("/"):
-        raise ValueError("bucket and a safe relative object key are required")
+    _validate_key(bucket, key)
     if not 1 <= expires_in <= 3600:
         raise ValueError("presigned URL expiry must be between 1 and 3600 seconds")
     return s3_client.generate_presigned_url(
@@ -100,7 +107,10 @@ def create_cloudru_s3_client(environ=None):
     if not endpoint.startswith("https://") or not region or not access_key or not secret_key:
         raise RuntimeError("Cloud.ru S3 configuration is incomplete or insecure")
     parsed = urlparse(endpoint)
-    if parsed.hostname != "s3.cloud.ru" or parsed.path not in ("", "/") or parsed.query or parsed.fragment:
+    if (
+        parsed.hostname != "s3.cloud.ru" or parsed.port not in (None, 443)
+        or parsed.path not in ("", "/") or parsed.query or parsed.fragment
+    ):
         raise RuntimeError("Cloud.ru S3 endpoint is not an approved endpoint")
     import boto3
     return boto3.client(
@@ -117,8 +127,8 @@ def cloudru_bucket_name(environ=None) -> str:
     import os
     values = os.environ if environ is None else environ
     bucket = str(values.get("CLOUDRU_S3_BUCKET", "")).strip()
-    if not bucket or "/" in bucket or len(bucket) > 63:
-        raise RuntimeError("CLOUDRU_S3_BUCKET is not configured")
+    if not re.fullmatch(r"[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]", bucket):
+        raise RuntimeError("CLOUDRU_S3_BUCKET is not configured or invalid")
     return bucket
 
 
@@ -164,8 +174,7 @@ def upload_verified_bytes(
 
 def download_object_bytes(s3_client: Any, *, bucket: str, key: str) -> bytes:
     """Restore a private object; caller is responsible for writing to durable storage."""
-    if not bucket or not key or key.startswith("/") or ".." in key.split("/"):
-        raise ValueError("bucket and a safe relative object key are required")
+    _validate_key(bucket, key)
     response = s3_client.get_object(Bucket=bucket, Key=key)
     body = response.get("Body")
     if body is None:
