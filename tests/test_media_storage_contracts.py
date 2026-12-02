@@ -43,7 +43,7 @@ def test_presigned_put_is_local_signed_and_binds_content_type_and_checksum_metad
     assert parsed.path.endswith(f"/{BUCKET}/{KEY}")
     assert query["X-Amz-Expires"] == ["300"]
     assert "X-Amz-Signature" in query
-    assert {"content-type", "host", "x-amz-meta-sha256"} <= signed_headers_from_url(url)
+    assert {"content-type", "host", "x-amz-meta-sha256", "x-amz-checksum-sha256"} <= signed_headers_from_url(url)
 
 
 def test_presigned_get_is_private_scoped_and_short_lived(s3):
@@ -153,7 +153,9 @@ def test_upload_verified_bytes_puts_sha_metadata_then_verifies_head(s3):
         {"ETag": '"etag-is-not-a-checksum"'},
         {
             "Bucket": BUCKET, "Key": KEY, "Body": BODY,
-            "ContentType": "image/jpeg", "Metadata": {"sha256": SHA256},
+            "ContentType": "image/jpeg",
+            "ChecksumSHA256": __import__("base64").b64encode(bytes.fromhex(SHA256)).decode("ascii"),
+            "Metadata": {"sha256": SHA256},
         },
     )
     stubber.add_response(
