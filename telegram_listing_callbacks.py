@@ -802,7 +802,10 @@ def _prepare_property_catalog_add(
                 }
     update_listing_draft(
         draft_id, user_id=actor["id"],
-        changes={\n            "vk_status": vk_result.get("status", "unknown"),\n            **({"vk_delivery_id": vk_result["delivery_id"]} if vk_result.get("delivery_id") else {}),\n        },
+        changes={
+            "vk_status": vk_result.get("status", "unknown"),
+            **({"vk_delivery_id": vk_result["delivery_id"]} if vk_result.get("delivery_id") else {}),
+        },
     )
     status_text = {
         "sent": "VK: объявление отправлено в «Домики 3.0».",
@@ -810,7 +813,8 @@ def _prepare_property_catalog_add(
         "error": "VK: API отклонил отправку. PostgreSQL объект сохранён.",
         "unknown": "VK: результат неизвестен. Повтор запрещён до ручной проверки.",
         "sending": "VK: отправка отмечена как выполняющаяся.",
-        "pending": "VK: отправка поставлена в очередь.",\n        "processing": "VK: задача передана обработчику.",
+        "pending": "VK: отправка поставлена в очередь.",
+        "processing": "VK: задача передана обработчику.",
         "editing": "VK: отправка не выполнена.",
         "not_requested": "VK не запрашивалась (сохранение только в БД).",
     }.get(vk_result.get("status"), "VK: статус не определён.")
