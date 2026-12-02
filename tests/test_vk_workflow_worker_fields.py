@@ -35,6 +35,7 @@ def test_vk_post_renders_selected_price_terms_and_special_room_types():
         "price": "30 000",
         "price_type": "За всё",
     })
+    _DRAFTS[draft_id]["rooms"] = "Дом"
     post = render_vk_post(_DRAFTS[draft_id])
     assert "🏠 Дом" in post
     assert "💎 30000 ₽ (за всё)" in post
