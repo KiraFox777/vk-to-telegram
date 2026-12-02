@@ -7,7 +7,9 @@ from pathlib import Path
 from urllib.parse import parse_qsl, urlparse
 
 PRODUCTION_RENDER_URL = "https://vk-to-telegram-1.onrender.com"
-STAGING_RENDER_URL = "https://vk-to-telegram-test.onrender.com"
+STAGING_RENDER_URL = "https://vk-to-telegram-test-fra.onrender.com"
+STAGING_OREGON_RENDER_URL = "https://vk-to-telegram-test.onrender.com"
+STAGING_RENDER_URLS = frozenset({STAGING_RENDER_URL, STAGING_OREGON_RENDER_URL})
 PRODUCTION_RENDER_SERVICE_ID = "srv-d90ja4btqb8s73ft58a0"
 STAGING_RENDER_SERVICE_IDS = {"srv-dbv15mgm7kps739u5lh0", "srv-dc7loojm8hqs738499bg"}
 PRODUCTION_AVITO_PROFILE = r"D:\БОТ\AvitoParserProfile"
@@ -138,8 +140,8 @@ def resolve_render_url(environ=None) -> str:
     environment = resolve_database_environment(env)
     allow_production = _enabled(env, "ALLOW_PRODUCTION_WORKER")
     if environment == "staging":
-        if raw_url != STAGING_RENDER_URL:
-            raise ValueError("Staging worker may connect only to vk-to-telegram-test")
+        if raw_url not in STAGING_RENDER_URLS:
+            raise ValueError("Staging worker may connect only to an approved staging Render service")
         if allow_production:
             raise ValueError("ALLOW_PRODUCTION_WORKER must be disabled in staging")
     production_host = urlparse(PRODUCTION_RENDER_URL).hostname
