@@ -176,6 +176,7 @@ def test_upload_verified_bytes_puts_sha_metadata_then_verifies_head(s3):
         "size_bytes": len(BODY),
         "checksum_sha256": SHA256,
         "verified": True,
+        "reused_existing": False,
     }
 
 
