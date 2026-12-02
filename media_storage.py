@@ -6,12 +6,19 @@ without a bucket or live Cloud.ru access.
 """
 from __future__ import annotations
 
+import base64
 import re
 from typing import Any
 from urllib.parse import parse_qs, urlparse
 
 
 _SHA256_RE = re.compile(r"^[0-9a-f]{64}$")
+
+
+def _sha256_header_value(sha256: str) -> str:
+    if not _SHA256_RE.fullmatch(sha256 or ""):
+        raise ValueError("sha256 must be a lowercase hexadecimal SHA-256 digest")
+    return base64.b64encode(bytes.fromhex(sha256)).decode("ascii")
 
 
 def _validate_key(bucket: str, key: str) -> None:
@@ -51,6 +58,7 @@ def presign_put(
             "Bucket": bucket,
             "Key": key,
             "ContentType": content_type,
+            "ChecksumSHA256": _sha256_header_value(sha256),
             "Metadata": {"sha256": sha256},
         },
         ExpiresIn=expires_in,
@@ -158,11 +166,15 @@ def upload_verified_bytes(
     if expected_sha256 is not None and expected_sha256 != digest:
         raise ValueError("body checksum does not match expected_sha256")
     _validate_object_args(bucket, key, content_type, digest)
+    # Cloud.ru documents the S3 X-Amz-Checksum-Sha256 header for PutObject.
+    # The gateway validates the payload bytes against this digest during PUT;
+    # user metadata alone would only echo our claim and would not prove integrity.
     s3_client.put_object(
         Bucket=bucket,
         Key=key,
         Body=raw,
         ContentType=content_type,
+        ChecksumSHA256=_sha256_header_value(digest),
         Metadata={"sha256": digest},
     )
     if not verify_head_object(
