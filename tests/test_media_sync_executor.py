@@ -1,0 +1,148 @@
+import io
+
+import pytest
+from PIL import Image
+
+import media_sync_executor as executor
+
+
+def _image_bytes(image_format="JPEG"):
+    buffer = io.BytesIO()
+    Image.new("RGB", (4, 4), (20, 40, 60)).save(buffer, format=image_format)
+    return buffer.getvalue()
+
+
+class FakeResponse:
+    def __init__(self, body=None, data=None, headers=None):
+        self._body = body or {}
+        self._data = data or b""
+        self.headers = headers or {}
+
+    def raise_for_status(self):
+        return None
+
+    def json(self):
+        return self._body
+
+    def iter_content(self, chunk_size):
+        yield self._data
+
+    def close(self):
+        self.closed = True
+
+
+class FakeSession:
+    def __init__(self, data=None):
+        self.data = data or _image_bytes()
+        self.calls = []
+
+    def get(self, url, **kwargs):
+        self.calls.append((url, kwargs))
+        if url.endswith("/getFile"):
+            return FakeResponse({"ok": True, "result": {"file_path": "photos/photo_1.jpg"}})
+        return FakeResponse(data=self.data, headers={"Content-Length": str(len(self.data))})
+
+
+def test_validate_image_bytes_accepts_supported_raster_formats():
+    assert executor.validate_image_bytes(_image_bytes("JPEG")) == ("image/jpeg", "jpg")
+    assert executor.validate_image_bytes(_image_bytes("PNG")) == ("image/png", "png")
+    assert executor.validate_image_bytes(_image_bytes("WEBP")) == ("image/webp", "webp")
+
+
+@pytest.mark.parametrize("data", [b"", b"not-an-image"])
+def test_validate_image_bytes_rejects_empty_or_invalid_payload(data):
+    with pytest.raises((ValueError, Exception)):
+        executor.validate_image_bytes(data)
+
+
+def test_validate_image_bytes_rejects_oversized_payload():
+    with pytest.raises(ValueError, match="20 MB"):
+        executor.validate_image_bytes(b"x" * (executor.TELEGRAM_MAX_FILE_BYTES + 1))
+
+
+def test_download_telegram_photo_resolves_file_id_and_downloads_bytes():
+    session = FakeSession()
+    data, mime, extension = executor.download_telegram_photo(
+        "file-id-secretish", token="bot-token-test", session=session,
+    )
+    assert data == session.data
+    assert (mime, extension) == ("image/jpeg", "jpg")
+    assert session.calls[0][1]["params"] == {"file_id": "file-id-secretish"}
+    assert "bot-token-test" in session.calls[1][0]
+
+
+def test_download_rejects_unsafe_telegram_file_path():
+    class UnsafeSession(FakeSession):
+        def get(self, url, **kwargs):
+            if url.endswith("/getFile"):
+                return FakeResponse({"ok": True, "result": {"file_path": "../secrets"}})
+            pytest.fail("unsafe file path must stop before download")
+    with pytest.raises(ValueError, match="safe file path"):
+        executor.download_telegram_photo("file-id", token="token", session=UnsafeSession())
+
+
+def test_process_one_telegram_job_uploads_verifies_and_marks_ready(monkeypatch):
+    job = {
+        "id": "job-id",
+        "media_asset_id": "asset-id",
+        "operation": "ingest_source",
+        "source_platform": "telegram",
+        "source_reference": {"kind": "telegram_file_id", "file_id": "file-id"},
+        "media_version": 1,
+    }
+    monkeypatch.setattr(executor, "claim_next_media_sync_job", lambda **kwargs: dict(job))
+    uploaded = []
+    monkeypatch.setattr(
+        executor, "upload_verified_bytes",
+        lambda *args, **kwargs: uploaded.append(kwargs) or {
+            "storage_provider": "cloudru",
+            "storage_key": kwargs["key"],
+            "size_bytes": len(kwargs["body"]),
+            "checksum_sha256": "a" * 64,
+            "verified": True,
+        },
+    )
+    completed = []
+    monkeypatch.setattr(
+        executor, "complete_media_sync_job",
+        lambda *args, **kwargs: completed.append((args, kwargs)) or True,
+    )
+    monkeypatch.setattr(
+        executor, "retry_media_sync_job",
+        lambda *args, **kwargs: pytest.fail("successful media sync must not retry"),
+    )
+    result = executor.process_one_telegram_media_job(
+        worker_id="server-1", session=FakeSession(), s3_client=object(),
+        bucket="private-bucket", token="test-token",
+    )
+    assert result["status"] == "succeeded"
+    assert uploaded[0]["bucket"] == "private-bucket"
+    assert uploaded[0]["key"] == "media/asset-id/v1/original.jpg"
+    assert completed[0][1]["storage_provider"] == "cloudru"
+    assert completed[0][1]["size_bytes"] == len(_image_bytes())
+
+
+def test_process_one_suppresses_token_bearing_request_errors(monkeypatch):
+    job = {
+        "id": "job-id",
+        "media_asset_id": "asset-id",
+        "source_reference": {"kind": "telegram_file_id", "file_id": "file-id"},
+    }
+    monkeypatch.setattr(executor, "claim_next_media_sync_job", lambda **kwargs: dict(job))
+    seen = []
+
+    class BrokenSession:
+        def get(self, url, **kwargs):
+            raise RuntimeError("request failed at https://api.telegram.org/botTOPSECRET/getFile")
+
+    monkeypatch.setattr(
+        executor, "retry_media_sync_job",
+        lambda job_id, error, **kwargs: seen.append(error) or "retry_wait",
+    )
+    result = executor.process_one_telegram_media_job(
+        worker_id="server-1", session=BrokenSession(),
+        s3_client=object(), bucket="private", token="TOPSECRET",
+    )
+    assert result["status"] == "retry_wait"
+    assert "TOPSECRET" not in seen[0]
+    assert "api.telegram.org" not in seen[0]
