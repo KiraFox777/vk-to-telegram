@@ -146,3 +146,44 @@ def test_process_one_suppresses_token_bearing_request_errors(monkeypatch):
     assert result["status"] == "retry_wait"
     assert "TOPSECRET" not in seen[0]
     assert "api.telegram.org" not in seen[0]
+
+
+def test_run_forever_waits_when_queue_is_idle(monkeypatch):
+    calls = []
+
+    class StopAfterWait:
+        def __init__(self):
+            self.stopped = False
+        def is_set(self):
+            return self.stopped
+        def wait(self, interval):
+            calls.append(interval)
+            self.stopped = True
+
+    monkeypatch.setattr(executor, "run_batch", lambda **kwargs: [])
+    stop = StopAfterWait()
+    executor.run_forever(
+        worker_id="server-loop", limit=10, poll_interval=1.5, stop_event=stop,
+    )
+    assert calls == [1.5]
+
+
+def test_run_forever_suppresses_exception_details(monkeypatch, capsys):
+    calls = {"count": 0}
+
+    class StopAfterWait:
+        def is_set(self):
+            return calls["count"] > 0
+        def wait(self, interval):
+            calls["count"] += 1
+
+    monkeypatch.setattr(
+        executor, "run_batch",
+        lambda **kwargs: (_ for _ in ()).throw(RuntimeError("secret-token-url")),
+    )
+    executor.run_forever(
+        worker_id="server-loop", stop_event=StopAfterWait(), poll_interval=0.5,
+    )
+    output = capsys.readouterr().out
+    assert "MEDIA_SYNC_LOOP_ERROR" in output
+    assert "secret-token-url" not in output
