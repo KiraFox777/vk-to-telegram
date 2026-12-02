@@ -1,0 +1,139 @@
+# Add Object — Stage 3: unified media ingestion and durable storage
+
+Date: 2026-12-03  
+Branch: `feature/add-object-stage3-media-ingestion-20261203`  
+Base: `feature/postgres-foundation` at `b517c7ab6125019396d9981fff62f799af0d1ead` (PR #171 merge)  
+Status: architecture and implementation contract; no runtime code, migration execution, bucket creation, or deployment in this stage.
+
+## Why this stage exists
+
+The catalog schema already contains `property_media`, but the application does not yet populate it with durable objects. Current photos travel through three different paths:
+
+1. **Avito/Cian:** the Windows Worker downloads photos, reads them into memory, Base64-encodes them, and transfers them to Render. No durable local spool/manifest was found.
+2. **Youla:** parsing and photo download remain synchronous on Render. Photos are downloaded into memory and sent to Telegram/VK; Youla must not be moved into the Avito/Cian local queue.
+3. **Telegram editor / Add Object:** PostgreSQL draft payload stores Telegram `file_id` and media message IDs. The VK outbox restores photos from Telegram when processing the delivery. These IDs are recovery references, not the permanent media store.
+
+The previous Stage 2 audit incorrectly said that the storage provider had not been selected. That statement is corrected: the project documents already select **Cloud.ru Evolution Object Storage** as the first provider. What is still absent is a configured account/bucket, credentials, SDK, storage adapter, ingestion queue, and verified end-to-end media lifecycle. No bucket or paid resource is to be created automatically.
+
+## Non-negotiable invariants
+
+- Keep Avito/Cian on the local Windows Worker and Youla parsing on Render.
+- Do not make Telegram or VK delivery wait for Cloud.ru synchronization.
+- PostgreSQL stores metadata, hashes, relationships, and job state only; no photo Base64/BLOB.
+- Cloud.ru bucket stays private. No public object ACLs.
+- Cloud credentials stay on Render. Do not copy S3 secret keys to Windows Worker or commit them.
+- Use an S3-compatible adapter so business logic is not tied to Cloud.ru.
+- Preserve photo order and at most the currently supported 10-photo limit unless separately changed.
+- Use SHA-256 and deterministic object keys for deduplication/idempotency.
+- Never delete the only local/source copy until Cloud object existence and stored checksum metadata have been verified.
+- Keep the existing VK photo upload sequence unchanged. No parallel VK uploads in this stage.
+- A failed photo sync must not undo a successfully parsed listing, Telegram delivery, PostgreSQL catalog save, or VK delivery.
+- A restart must not lose pending media work; retries must be durable and bounded.
+
+## Proposed source-specific ingestion contract
+
+### A. Avito and Cian — local durable spool, Cloud.ru upload via short-lived presigned URL
+
+1. After each photo is downloaded, the Worker writes it to a durable local spool before constructing the existing Render transfer payload.
+2. Write to a temporary file, flush/close, compute SHA-256 and size, then atomically rename to a ready filename. A manifest records media ID, job/source ID, sequence, relative path, MIME, size, SHA-256, and sync state. Do not store absolute user paths or credentials in the manifest.
+3. Existing Telegram/VK delivery continues from the available local bytes and is not blocked by Cloud.ru.
+4. The Worker authenticates to Render using the existing worker authentication. Render creates the object key and returns a short-lived presigned PUT URL plus the exact signed headers. The Worker uploads bytes directly to Cloud.ru; the S3 secret never leaves Render.
+5. The Worker calls a completion endpoint. Render verifies the object with HEAD and checks expected size and checksum metadata before marking the asset ready.
+6. If Cloud.ru or network access fails, keep the spool file and retry later with bounded backoff. Do not re-download the source listing solely to recover photos.
+7. Only after confirmed remote verification may local retention policy mark the spool item eligible for later cleanup. Initial implementation should retain files; automatic deletion is a separately reviewed policy.
+
+### B. Youla and Telegram editor — server-originated durable media job
+
+These images do not originate on the Windows Worker. Moving Youla parsing to the Worker would break the established architecture; writing them to Render's ephemeral filesystem would falsely imply durability.
+
+Proposed path:
+1. Keep the existing Youla parser/download/send path on Render. Keep Telegram editor intake native to Telegram.
+2. After Telegram has accepted the photo(s), persist ordered Telegram `file_id` references and enqueue a durable media-sync job in PostgreSQL. For Youla, use the returned Telegram media references from the existing result/draft flow; for editor-added photos, use the saved draft file IDs.
+3. A Render-side sync executor claims the job with a PostgreSQL lease, retrieves bytes through Telegram `getFile`, and uploads to private Cloud.ru using Render-held credentials.
+4. If Cloud.ru is unavailable, the job remains retryable and Telegram file IDs remain the recovery source. The Render filesystem is only a bounded temporary buffer, never the source of truth.
+5. Mark the media ready only after Cloud HEAD/metadata verification. Retain Telegram references as fallback until the object is verified and the retention policy is explicitly defined.
+
+**Important architecture exception requiring approval before implementation:** the earlier requirement said to keep a local copy on the machine/contour where the image was obtained. That is implementable for Avito/Cian via the Windows spool. It is not durable for Youla/Telegram media that originate on Render/Telegram: Render's disk is ephemeral and there is no always-on user PC at that origin. The proposed safe substitute is a durable PostgreSQL job plus Telegram file reference as recovery source until Cloud.ru verification. If a physical local copy is required for every server-originated photo too, the product requirement must be clarified (for example, an explicit relay to the Windows Worker); do not silently pretend an ephemeral Render file satisfies it.
+
+## Data model direction
+
+Migration 004 already defines `property_media` with `property_id`, optional `source_listing_id`, provider/key, MIME, size, SHA-256, order, and status. It is suitable for the final property-linked media registry, but it cannot represent a photo that is still attached only to a Telegram draft before the property is created.
+
+Before writing migration 009, compare two alternatives:
+- a separate `media_ingest_items` table keyed by stable media ID and draft/source job, later linked to `property_id` and materialized into `property_media`; or
+- a backward-compatible extension of `property_media` to allow a pre-catalog draft association.
+
+The design must support:
+- stable media ID and idempotency key;
+- source kind (local spool / Telegram file reference), source platform, draft/source listing association;
+- optional property association until catalog save;
+- original order and source message/file reference;
+- MIME, byte size, SHA-256, private storage provider/key;
+- status, attempts, next retry time, lease owner/expiry, last safe error class, created/updated/verified timestamps;
+- uniqueness for the same object/checksum and protection from duplicate queue claims;
+- explicit reconciliation when a user adds, removes, or replaces photos.
+
+Do not create a second permanent copy of the same media metadata without a clear lifecycle. `property_media` remains the canonical property-linked record.
+
+## API and storage adapter contract
+
+- Add a provider-neutral interface for put/head/get/delete; Cloud.ru is the first S3-compatible implementation.
+- Use the documented Cloud.ru S3 endpoint and region from the project storage notes. Keep endpoint, region, bucket, and credentials in Render environment metadata/configuration; never print secret values.
+- Worker-facing upload-intent and completion endpoints must require worker authentication, validate job/media ownership, generate object keys server-side, enforce allowed MIME/size/count, and return short-lived presigned URLs only.
+- Presigned URLs must be HTTPS, short-lived, scoped to one generated key and one operation. Sign required content headers; do not accept arbitrary client-supplied object keys.
+- Completion must verify object existence, content length, and stored SHA-256 metadata. Do not rely on ETag being a SHA-256 checksum.
+- Cloud download/restore must use authenticated server-side access or a short-lived presigned GET URL. Never make the bucket public.
+- Avoid multipart upload until measured photo sizes show it is needed; current per-photo limits are small enough to start with single PUT, subject to provider verification.
+
+## Job lifecycle and readiness
+
+Suggested lifecycle: `pending` → `leased/uploading` → `verified/ready`; retryable failures return to `pending` with `next_retry_at`; exhausted/permanent failures become `error` and remain visible for operator recovery.
+
+- Claim jobs atomically in PostgreSQL; every completion/failure update must be fenced by the current lease owner/token.
+- Use bounded exponential backoff with jitter and a maximum attempt policy.
+- Expired pre-upload leases are safe to reclaim. If an upload outcome is ambiguous, HEAD the deterministic object key before retrying PUT.
+- `source_listings.media_status` becomes `ready` only when all expected photos for that source listing have been verified. No photos means `none`; partial/exhausted failures must not be represented as ready.
+- Preserve current VK outbox recovery and sequential photo processing. Cloud media readiness must not block existing Telegram/VK user-facing delivery during rollout.
+
+## Implementation sequence
+
+| Step | Scope | Exit criteria |
+|---|---|---|
+| 0 | This architecture, source contract, and correction of stale documentation | User approves the server-originated media exception and the schema direction |
+| 1 | Windows Worker spool + manifest for Avito/Cian | Atomic writes, restart recovery, checksum/order tests; existing transfer still works |
+| 2 | Render S3 adapter + presigned upload-intent/completion API | Mock tests and Cloud.ru-compatible presign/HEAD contract tests; no secrets in Worker |
+| 3 | PostgreSQL media ingest jobs + server executor for Youla/Telegram | Durable leases/retries/restart tests; Telegram file IDs retained as fallback |
+| 4 | Migration 009 and linking verified assets to `property_media` | Read-only schema contract, migration tests, explicit guarded staging migration approval |
+| 5 | Restore, reconciliation, metrics, and staging E2E | Upload/download/checksum/restart/offline scenarios pass; no production effects |
+
+Do not combine all steps into a blind large rewrite. Each implementation step should have tests and a clear rollback boundary.
+
+## Validation plan
+
+Unit tests:
+- atomic spool write and manifest recovery after simulated crash;
+- duplicate photo checksum and stable ordering;
+- invalid MIME, empty/oversize file, >10 photos, path traversal and symlink rejection;
+- presigned intent authorization, expiry, key scoping and signed headers;
+- HEAD verification and ambiguous PUT recovery;
+- job lease fencing, retries, max attempts and process restart;
+- source-specific Youla/Telegram path without invoking the local Worker;
+- no change to sequential VK upload behavior.
+
+Staging-only checks, after separate approvals:
+- apply migration 009 to staging Aiven only through the guarded workflow;
+- configure a user-created Cloud.ru bucket/credentials only after the user confirms account/bucket setup;
+- deploy only to Frankfurt staging manually, with Auto Deploy still OFF;
+- run synthetic media first, then a specifically approved real test;
+- verify restore and checksums before any local spool retention/cleanup test.
+
+## Current factual checkpoint
+
+- PR #168 Stage 1 is merged into `feature/postgres-foundation`; it provides asynchronous durable VK outbox processing.
+- PR #171 Stage 2 is merged; it improves duplicate matching and adds migration 008, but migration 008 has not been applied.
+- Migration 004 defines `property_media`; current application code does not populate it with actual image objects.
+- Current VK outbox still restores photos from Telegram file IDs and uploads them sequentially.
+- No boto3/S3 adapter or object-storage configuration was found in the repository at this checkpoint.
+- Cloud.ru Evolution Object Storage is already the selected provider in canonical project documents; no account/bucket was configured or created during this work.
+- No database migration was executed, no Cloud.ru resource was created, no Render setting/deploy was changed, no Worker was launched, and no Telegram/VK write was performed.
+- Production remains untouched; Frankfurt staging Auto Deploy remains OFF.
