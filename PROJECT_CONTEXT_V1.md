@@ -1687,3 +1687,13 @@ git push origin main
 - PR #151 squash-merged into `feature/postgres-foundation`; merge SHA `2dc754af15837f901597420dc7abaf59e9105c95`. Frankfurt deploy `dep-dc81edmtlv9c73c5f56g` is Live on that SHA. Startup confirmed PostgreSQL OK (3116.9 ms), Redis disabled, Frankfurt webhook `/telegram`, pending=0. Existing historical `Read timeout expired` remains in Telegram webhook diagnostics; webhook was not changed. Auto Deploy remains OFF. User visual E2E in Telegram is still pending.
 - Expected Telegram layout: refreshed photo album with caption, followed immediately by one compact editor message containing the complete navigation keyboard. Telegram does not allow the keyboard to be attached directly to a media group.
 - No production/Oregon change, Render deploy, webhook/environment change, database migration, VK publication or Worker process action. PR #124 into `main` remains untouched.
+
+
+## 60. TELEGRAM EDITOR VISUAL FEEDBACK (02.12.2026)
+
+- Отдельная staging-only задача: единый визуальный стиль Telegram listing editor — интуитивные emoji у всех редактируемых полей и фото-действий, более заметное расположение действия «Добавить объект», краткие callback toast-подсказки для основных переходов и операций.
+- Telegram Bot API не позволяет задавать цвет фона inline-кнопки. Поэтому «Добавить объект» вынесено на отдельную строку и помечено синим геометрическим emoji 🔷; это визуальный маркер, а не изменение реального цвета кнопки.
+- Callback toast используется как лёгкая обратная связь при нажатии; полноценная плавная анимация переходов между сообщениями Telegram не поддерживает. Не добавлять искусственные задержки и лишние сообщения.
+- PR/CI/deploy/E2E: фиксировать только после фактического завершения. До этого изменения находятся в отдельной feature-ветке и не развёрнуты.
+- Сохранить существующую архитектуру control-message/media album из PR #150/#151; не менять порядок отправки/персистирования новых album/control references.
+- Цель — только Frankfurt staging srv-dc7loojm8hqs738499bg, Auto Deploy OFF. Oregon и production не трогать. Перенос в production — только отдельным отобранным change set и после подтверждения пользователя.
