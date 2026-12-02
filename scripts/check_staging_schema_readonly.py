@@ -242,8 +242,9 @@ EXPECTED_INDEX_FRAGMENTS = {
     "idx_property_media_order": ("property_media", "property_id", "sort_order"),
     "idx_property_events_property": ("property_events", "property_id", "created_at"),
     "idx_district_learning_rules_district": ("district_learning_rules", "district"),
-    "idx_catalog_vk_outbox_claim": ("catalog_vk_outbox", "status", "updated_at", "created_at", "where", "pending", "error", "processing"),
-    "idx_catalog_vk_outbox_expired_lease": ("catalog_vk_outbox", "status", "lease_until", "where", "processing", "sending"),
+    "idx_catalog_vk_outbox_claim": ("catalog_vk_outbox", "created_at", "id", "where", "pending"),
+    "idx_catalog_vk_outbox_retry": ("catalog_vk_outbox", "updated_at", "created_at", "id", "where", "error"),
+    "idx_catalog_vk_outbox_expired_lease": ("catalog_vk_outbox", "lease_until", "where", "processing", "sending"),
 }
 
 def normalized_definition(value: str) -> str:
