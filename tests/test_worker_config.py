@@ -179,7 +179,7 @@ class WorkerConfigTests(unittest.TestCase):
     def test_staging_rejects_production_render_url(self):
         env = self.staging_environment()
         env["RENDER_SERVICE_URL"] = PRODUCTION_RENDER_URL
-        with self.assertRaisesRegex(ValueError, "vk-to-telegram-test"):
+        with self.assertRaisesRegex(ValueError, "approved staging Render service"):
             validate_worker_environment(env)
 
     def test_staging_requires_postgres_team_queue(self):
