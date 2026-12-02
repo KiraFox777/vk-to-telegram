@@ -13,6 +13,7 @@ from media_contracts import (
     ("current", "target"),
     [
         ("source_pending", "upload_pending"),
+        ("source_pending", "retry_wait"),
         ("upload_pending", "uploading"),
         ("uploading", "verify_pending"),
         ("verify_pending", "ready"),
