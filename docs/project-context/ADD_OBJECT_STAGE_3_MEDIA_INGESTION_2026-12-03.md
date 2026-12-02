@@ -47,8 +47,8 @@ The previous Stage 2 audit incorrectly said that the storage provider had not be
 These images do not originate on the Windows Worker. Moving Youla parsing to the Worker would break the established architecture; writing them to Render's ephemeral filesystem would falsely imply durability.
 
 Proposed path:
-1. Keep the existing Youla parser/download/send path on Render. Keep Telegram editor intake native to Telegram.
-2. After Telegram has accepted the photo(s), persist ordered Telegram `file_id` references and enqueue a durable media-sync job in PostgreSQL. For Youla, use the returned Telegram media references from the existing result/draft flow; for editor-added photos, use the saved draft file IDs.
+1. Keep Youla parsing on Render and Telegram editor intake native to Telegram. For the current Youla→Telegram flow, Telegram itself fetches the source CDN URLs supplied in `sendPhoto`/`sendMediaGroup`; Render does not first download those images on that path. The Youla→VK path has a separate Render-side photo download.
+2. After Telegram has accepted the photo(s), `send_listing_control_card` extracts ordered `file_id` values from the Bot API response and persists them with the draft media metadata. Enqueue a durable media-sync job in the same PostgreSQL transaction as the reference update where possible. For editor-added photos, use the already-persisted draft file IDs. Note the current crash window: Telegram album delivery can succeed before draft creation / file-ID persistence; the incoming event is then marked `unknown` and is not blindly resent, but the file references may not have reached PostgreSQL.
 3. A Render-side sync executor claims the job with a PostgreSQL lease, retrieves bytes through Telegram `getFile`, and uploads to private Cloud.ru using Render-held credentials.
 4. If Cloud.ru is unavailable, the job remains retryable and Telegram file IDs remain the recovery source. The Render filesystem is only a bounded temporary buffer, never the source of truth.
 5. Mark the media ready only after Cloud HEAD/metadata verification. Retain Telegram references as fallback until the object is verified and the retention policy is explicitly defined.
@@ -158,3 +158,53 @@ Staging-only checks, after separate approvals:
 - Cloud.ru Evolution Object Storage is already the selected provider in canonical project documents; no account/bucket was configured or created during this work.
 - No database migration was executed, no Cloud.ru resource was created, no Render setting/deploy was changed, no Worker was launched, and no Telegram/VK write was performed.
 - Production remains untouched; Frankfurt staging Auto Deploy remains OFF.
+
+
+## Code-path audit and performance requirements (2026-12-03)
+
+This section corrects the high-level source-path description above based on the current code on `feature/postgres-foundation`.
+
+### Verified current paths
+
+- **Youla → Telegram:** `app.py` parses the listing on Render. The Telegram path passes the original Youla photo URLs to Bot API `sendPhoto` or `sendMediaGroup`; Telegram fetches the CDN URLs. After a successful API response, `send_listing_control_card` in `team_worker_api.py` extracts each returned Telegram `file_id` and persists the ordered file IDs and message IDs in the listing draft. This avoids an unnecessary Render download/upload hop on the user-facing path.
+- **Youla → VK:** `app.py::_send_youla_to_vk` calls `_download_youla_photos`, which downloads up to 10 images sequentially into Render memory, then uploads them to VK. This is a separate path from Youla → Telegram.
+- **Avito/Cian:** `avito_worker.py` downloads images locally, Base64-encodes them, and transfers them to Render. The Cian path loops over source image URLs sequentially. The Avito path also processes its photo collection in a loop. A durable local spool/direct-to-Cloud.ru path does not yet exist.
+- **Telegram editor:** photo edits persist Telegram `file_id` references in the PostgreSQL draft. VK delivery later restores one photo at a time from Telegram and uploads it sequentially. Keep that VK delivery sequence unchanged as previously agreed.
+- **VK outbox:** PostgreSQL is the durable queue for VK delivery, but its bounded in-process executor is not automatically a durable always-on media-sync executor. Reuse its proven claim/lease patterns where appropriate; do not couple media sync to VK delivery or assume a daemon thread survives deploy/restart.
+
+### Reliability gap to close
+
+For Youla → Telegram, Telegram may accept the album before `send_listing_control_card` creates/updates the draft and persists the returned `file_id` values. If the process crashes in that interval, the source event may be quarantined as `unknown`; the system correctly avoids blindly resending an album with an ambiguous outcome, but PostgreSQL may not contain the new media references. The implementation must narrow this gap and provide an explicit reconciliation/recovery path. Do not claim exactly-once delivery across Telegram and PostgreSQL: Bot API calls and database transactions cannot share an atomic transaction.
+
+### Speed is a first-class acceptance criterion
+
+The design must minimize **time to user-visible result** and **time to verified durable media**, measured separately.
+
+1. Never wait for Cloud.ru synchronization before returning the existing Telegram/VK user-facing result. Cloud sync is asynchronous.
+2. Preserve the current Youla → Telegram optimization: pass source URLs to Telegram rather than downloading and re-uploading through Render unless a benchmark proves a better route.
+3. For Avito/Cian, avoid the current unnecessary Base64 expansion + Worker→Render→Cloud round trip when a secure presigned direct Worker→Cloud.ru upload can be used. Keep the local spool as the retry source.
+4. Evaluate bounded parallelism for independent source-photo downloads and Cloud uploads. Do not parallelize VK photo publication (explicitly deferred by the user). Start with a conservative per-listing concurrency limit and tune from measurements; do not create an unbounded thread/task per image.
+5. Reuse HTTP connections, cap total in-flight bytes, apply per-host and per-listing limits, and stream large files rather than buffering multiple full albums in memory.
+6. Keep listing parsing, database persistence, and Telegram acknowledgement off the photo-sync critical path. A media-sync backlog must not block accepting another listing.
+7. For the Youla→VK path, benchmark bounded parallel photo download separately from sequential VK upload; the download phase may be parallelized without changing the user-approved VK upload order.
+8. Do not add a heavyweight broker or a second queue technology just for media if PostgreSQL can safely handle the expected throughput. Measure queue lag and database contention first.
+
+### Benchmark plan — include the real VPN state
+
+Use the same non-sensitive representative photo set (10 files across small/typical/large sizes), same Cloud.ru bucket/region once the user provisions it, at least five repeated runs per route, and test cold and warm connections.
+
+Compare:
+- Windows Worker in Russia with VPN enabled exactly as used during real work → Cloud.ru direct;
+- Frankfurt Render staging → Cloud.ru direct;
+- Telegram-originated media: Telegram `file_id` → Frankfurt Render download → Cloud.ru;
+- only if operationally justified, Render → Windows Worker (VPN on) → Cloud.ru relay.
+
+Record DNS, TCP connect, TLS handshake, per-file and album total duration, throughput, p50/p95, timeouts, retry count, CPU/memory, and end-to-end time to Cloud.ru HEAD/size/checksum verification. Record VPN full-tunnel/split-tunnel behavior, observed egress country/IP (do not persist the IP in project docs), DNS resolver, and whether Cloud.ru traffic traverses the VPN. Never disable VPN to obtain a misleading benchmark.
+
+### Decisions deliberately not made yet
+
+- Exact executor for Telegram-originated media beyond the current Render retrieval path.
+- Exact concurrency limit and whether parallel downloads materially improve the user-visible flow.
+- Whether to introduce a separate always-on Render worker/cron service or have the existing local Worker poll media jobs when online. The choice must account for Youla continuing to work while the PC is off.
+- Whether to store temporary source bytes outside Telegram before Cloud verification. Any such design must not rely on Render ephemeral disk.
+- No migration, Cloud.ru bucket, credentials, Render resource, or deployment is authorized by this audit.
