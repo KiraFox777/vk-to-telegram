@@ -138,7 +138,7 @@ def _is_deferred_media_error(exc: Exception) -> bool:
         code = str((response.get("Error") or {}).get("Code") or "")
         return metadata.get("HTTPStatusCode") in {401, 403} or code in {
             "AccessDenied", "InvalidAccessKeyId", "SignatureDoesNotMatch",
-            "ExpiredToken", "InvalidToken",
+            "ExpiredToken", "InvalidToken", "NoSuchBucket", "PermanentRedirect",
         }
     return False
 
