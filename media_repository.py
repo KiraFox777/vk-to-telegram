@@ -447,6 +447,61 @@ def retry_media_sync_job(
     return _with_connection(connection, run)
 
 
+def defer_media_sync_job(
+    job_id: str, reason: str, *, worker_id: str,
+    delay_seconds: int = 300, connection=None,
+) -> str | None:
+    """Release a job without consuming an attempt when runtime credentials are rejected."""
+    normalized_id = _uuid(job_id, "job_id")
+    worker = _worker(worker_id)
+    delay = max(60, min(int(delay_seconds), 3600))
+    safe_reason = str(reason or "Media runtime configuration rejected")[:1000]
+
+    def run(db):
+        with db.transaction():
+            with db.cursor() as cursor:
+                cursor.execute(
+                    """
+                    SELECT media_asset_id
+                    FROM media_sync_jobs
+                    WHERE id = %s AND status = 'leased'
+                      AND lease_owner = %s AND lease_until > NOW()
+                    FOR UPDATE
+                    """,
+                    (normalized_id, worker),
+                )
+                row = cursor.fetchone()
+                if row is None:
+                    return None
+                asset_id = row[0]
+                cursor.execute(
+                    """
+                    UPDATE media_sync_jobs
+                    SET status = 'retry_wait',
+                        attempts = GREATEST(attempts - 1, 0),
+                        next_attempt_at = NOW() + (%s * INTERVAL '1 second'),
+                        lease_owner = NULL, lease_until = NULL,
+                        last_error = %s, updated_at = NOW(), completed_at = NULL
+                    WHERE id = %s AND status = 'leased' AND lease_owner = %s
+                    RETURNING id
+                    """,
+                    (delay, safe_reason, normalized_id, worker),
+                )
+                if cursor.fetchone() is None:
+                    return None
+                cursor.execute(
+                    """
+                    UPDATE media_assets
+                    SET status = 'retry_wait', last_error = %s, updated_at = NOW()
+                    WHERE id = %s AND status <> 'ready'
+                    """,
+                    (safe_reason, asset_id),
+                )
+                return "retry_wait"
+
+    return _with_connection(connection, run)
+
+
 def get_media_asset(asset_id: str, *, connection=None) -> dict | None:
     normalized_id = _uuid(asset_id, "asset_id")
 
