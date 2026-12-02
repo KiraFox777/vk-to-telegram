@@ -4,6 +4,7 @@
 - Fixed Telegram draft media reconciliation transaction ownership: the initial SELECT and nested idempotent enqueue/property-link savepoints now commit together before the owned PostgreSQL connection closes. Added disposable PostgreSQL integration coverage for the full reconciliation path.
 - Scoped expired-lease recovery to the claiming worker's source/operation filters; the Telegram worker no longer mutates expired Avito/Cian jobs.
 - Added per-process worker-owner fencing, 300-second lease heartbeat (60-second renewal), 40 MP image dimension guard, bounded Cloud.ru SDK timeouts/retries, 60-second draft reconciliation cadence and a supporting partial index.
+- Cloud.ru PutObject payload integrity now uses its documented S3 `X-Amz-Checksum-Sha256` header; presigned PUT binds the checksum header in SigV4, so object metadata is no longer the only SHA-256 evidence.
 - Added PostgreSQL integration coverage for owned-connection reconciliation commit and cross-source lease isolation. Exact CI results are tracked in the Phase 0 report and PR #173.
 
 ---
