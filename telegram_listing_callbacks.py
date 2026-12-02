@@ -1174,7 +1174,8 @@ def handle_listing_callback(
         update_listing_ui_session(
             draft_id, user_id=actor["id"], payload=current_payload,
         )
-        if str((current_payload.get("telegram_control") or {}).get("message_id") or "") != str(control.get("message_id") or ""):
+        new_control_id = str((current_payload.get("telegram_control") or {}).get("message_id") or "")
+        if new_control_id and new_control_id != str(control.get("message_id") or ""):
             return True
         editor_text = _editor_text(current_payload)
         if warning:
