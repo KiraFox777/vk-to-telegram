@@ -58,7 +58,7 @@ Youla and Telegram remain server-side and must continue to work when the Windows
 
 ## Validation
 
-- Exact code head `01cfa0411296fc87773d70ab0dfcabdfd48433d9` passed **640 tests + 38 subtests**, application/database compile, and listing UI/cache callback workflow. The expanded worker-configuration guard added after that head is undergoing a new exact-head CI run; final count/result will be recorded after completion.
+- Exact code head `0f058799453e182db6db8eaaa004dffe2bb5c09c` passed **641 tests + 38 subtests**, application/database compile, and listing UI/cache callback workflow (both GitHub Actions workflows successful). Later documentation-only commits are running their own CI.
 - boto3/botocore tests perform local SigV4 signing and stubbed S3 responses. They do not prove live Cloud.ru compatibility.
 - T1/T2 performance baselines are not claimed yet. They require a separate measured staging run; Windows→Cloud.ru tests must use the real operating condition with VPN enabled.
 
