@@ -1,3 +1,4 @@
+import base64
 import hashlib
 from urllib.parse import parse_qs, urlparse
 
@@ -154,7 +155,7 @@ def test_upload_verified_bytes_puts_sha_metadata_then_verifies_head(s3):
         {
             "Bucket": BUCKET, "Key": KEY, "Body": BODY,
             "ContentType": "image/jpeg",
-            "ChecksumSHA256": __import__("base64").b64encode(bytes.fromhex(SHA256)).decode("ascii"),
+            "ChecksumSHA256": base64.b64encode(bytes.fromhex(SHA256)).decode("ascii"),
             "Metadata": {"sha256": SHA256},
         },
     )
