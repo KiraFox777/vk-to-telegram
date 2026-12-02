@@ -58,6 +58,9 @@ def get_district_options() -> list[str]:
         "пенза-2",
         "терновка междуречье",
         "терновка гидрострой",
+        "кривозерье",
+        "монтажный",
+        "центр пгу",
     }
     values = {
         value for value in values
