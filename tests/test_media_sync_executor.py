@@ -43,6 +43,14 @@ class FakeSession:
         return FakeResponse(data=self.data, headers={"Content-Length": str(len(self.data))})
 
 
+def test_worker_instance_identity_fences_overlapping_processes():
+    first = executor._worker_instance_id("render-media-sync", "a" * 12)
+    second = executor._worker_instance_id("render-media-sync", "b" * 12)
+    assert first == "render-media-sync-" + "a" * 12
+    assert second == "render-media-sync-" + "b" * 12
+    assert first != second
+
+
 def test_validate_image_bytes_rejects_excessive_pixel_dimensions(monkeypatch):
     class OversizedImage:
         size = (10_000, 10_000)
