@@ -1446,6 +1446,14 @@ git push origin main
 - Следующий незакрытый шаг — пользовательский E2E update через `@KiraF_StagingBot` и проверка `TELEGRAM_UPDATE_RECEIVED` + `LISTING_FIELD_*` в Frankfurt.
 
 
+
+
+### PR ledger follow-up — PR #143 and documentation supersessions (02.12.2026)
+
+- **PR #143** — `fix: align staging worker with Frankfurt queue`; merged squash, merge SHA `37890f61b44509ac5f771969b7fb4872a655fde7`. Changes `worker_config.py`, `tests/test_worker_config.py`, `.env.staging.example`, and staging documentation. CI passed: Python tests run #1712; Listing UI cache tests run #23. No Render deploy or local Worker restart; actual ignored `.env.staging` remains uninspected and must be aligned before Frankfurt Avito E2E.
+- **PR #142** — documentation ledger PR; superseded by this consolidated ledger update and closed without merge.
+- **PR #144** — initial Redis-disabled editor E2E documentation PR; superseded by this consolidated documentation PR and closed without merge.
+
 ## 49. STAGING → PRODUCTION: ОБЯЗАТЕЛЬНЫЙ ПЛАН ПЕРЕНОСА И ЗАЩИТНЫЕ ВОРОТА (02.12.2026)
 
 **Назначение:** Frankfurt — испытательный контур. Production — отдельная рабочая среда. Успех на staging не даёт разрешения автоматически переносить изменения или переключать production. Этот раздел обязателен для каждой будущей миграции и должен сохраняться при обновлении проекта.
@@ -1605,9 +1613,19 @@ git push origin main
 - Frankfurt-only `LISTING_UI_REDIS_ENABLED=false` remains in effect; PostgreSQL is the source of truth and fallback path.
 - Runtime dependency probe after the latest deploy confirms PostgreSQL `ok` and Redis `disabled`; webhook probe confirms Frankfurt host/path and no pending updates or last error.
 - Added unit test `test_disabled_redis_navigation_falls_back_to_postgres` verifies that with `LISTING_UI_REDIS_ENABLED=false`, navigation callbacks use the PostgreSQL authorization claim and continue to render the editor. This is code-level fallback coverage, not live Telegram E2E.
-- No fresh user-driven callback/editor/photo E2E has yet been run after disabling Redis. Do not claim latency preserved, Redis root cause fixed, or editor flow fully validated in fallback mode.
+- Live Frankfurt Telegram callback/editor E2E was observed on 2026-12-02 02:24:52–02:25:04 UTC with Redis disabled: edit navigation, back navigation, re-enter edit, field selection, field lookup and save all completed; Telegram editMessageText responses were HTTP 200. Detailed timings are in Section 56. This does not yet cover photo operations, repeat/idempotency or Youla after the bypass.
 - Next acceptance test: navigation/back, field lookup/save, photo operations, repeat callback/idempotency, and Youla link with photo delivery; compare callback and PostgreSQL timings. No VK publication.
 
+## 56. FRANKFURT REDIS-DISABLED EDITOR E2E — PARTIAL PASS (02.12.2026)
+
+- **Environment:** Frankfurt staging `srv-dc7loojm8hqs738499bg`; Redis explicitly disabled by the existing Frankfurt-only flag; PostgreSQL pool checkout succeeded.
+- **Observed Telegram callbacks:** 02:24:52.414 UTC action=edit; 02:24:54.283 action=back; 02:24:55.657 action=edit; 02:24:58.176 action=field. All callback acknowledgements returned Telegram HTTP 200.
+- **PostgreSQL fallback:** callback claims logged `cache_status=unavailable` for edit/back/edit and `cache_status=requires_db` for field; DB atomic claims all returned `outcome=claimed`.
+- **Timings:** first edit claim 486.7 ms (one cold/outlier operation); back claim 124.3 ms; second edit claim 79.6 ms; field claim 92.0 ms. Telegram control-message edits returned HTTP 200 in 48, 49, 36 and 21 ms respectively.
+- **Field operation:** lookup `outcome=found` in 129 ms; save `outcome=saved` in 136 ms; final editor message handled in 298 ms. This confirms live editor navigation and one field read/write through PostgreSQL while Redis is disabled.
+- **Assessment:** Redis-disabled fallback is now partially E2E verified. Do not generalize one field operation to all editable fields. One initial DB claim was slower (486.7 ms); subsequent operations were 79.6–124.3 ms. No HTTP 4xx/5xx in the observed callback/edit markers.
+- **Still pending:** photo add/remove/clear and album operations, repeat callback/idempotency under Redis-disabled mode, full Youla link/photo E2E after bypass, broader latency sample/p95, Worker endpoint alignment and Avito/Cian E2E on Frankfurt.
+- **No side effects:** no VK publication, production/Oregon change, migration, webhook change or Worker process action.
 
 ## 55. FRANKFURT STAGING WORKER ENDPOINT ALIGNMENT (02.12.2026)
 
