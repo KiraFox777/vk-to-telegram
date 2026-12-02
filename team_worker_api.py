@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import base64
+import hashlib
 import hmac
 import json
 import logging
@@ -659,7 +660,6 @@ def team_worker_media_register():
         return jsonify({"status": "error", "message": "Invalid JSON payload"}), 400
 
     source = payload.get("source_platform")
-    source_ref_key = payload.get("source_ref_key")
     worker_job_id = payload.get("worker_job_id")
     photo_index = payload.get("photo_index")
     media_version = payload.get("media_version", 1)
@@ -671,8 +671,6 @@ def team_worker_media_register():
 
     if source not in {"avito", "cian"}:
         return jsonify({"status": "error", "message": "Unsupported media source"}), 400
-    if not isinstance(source_ref_key, str) or not _LOCAL_MEDIA_KEY_RE.fullmatch(source_ref_key):
-        return jsonify({"status": "error", "message": "Invalid source reference"}), 400
     if not isinstance(worker_job_id, str) or not _LOCAL_MEDIA_KEY_RE.fullmatch(worker_job_id):
         return jsonify({"status": "error", "message": "Invalid worker job reference"}), 400
     if type(photo_index) is not int or not 0 <= photo_index <= 9:
@@ -692,6 +690,9 @@ def team_worker_media_register():
     ):
         return jsonify({"status": "error", "message": "Invalid draft reference"}), 400
 
+    source_ref_key = hashlib.sha256(
+        f"kira-local-media-v1\\0{source}\\0{worker_job_id}\\0{photo_index}\\0{media_version}".encode("utf-8")
+    ).hexdigest()
     try:
         registered = enqueue_media_asset(
             source_platform=source,
