@@ -16,7 +16,8 @@ import requests
 from PIL import Image
 
 from media_repository import (
-    claim_next_media_sync_job, complete_media_sync_job, retry_media_sync_job,
+    claim_next_media_sync_job, complete_media_sync_job,
+    reconcile_telegram_draft_media, retry_media_sync_job,
 )
 from media_storage import (
     cloudru_bucket_name, create_cloudru_s3_client, upload_verified_bytes,
@@ -167,6 +168,8 @@ def process_one_telegram_media_job(
 
 def run_batch(*, worker_id: str, limit: int = 10) -> list[dict]:
     safe_limit = max(1, min(int(limit), 100))
+    # Recover a missed enqueue from listing_drafts before claiming work.
+    reconcile_telegram_draft_media(limit=500)
     results = []
     for _ in range(safe_limit):
         result = process_one_telegram_media_job(worker_id=worker_id)
