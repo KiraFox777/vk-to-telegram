@@ -64,6 +64,7 @@ def test_refresh_album_uses_send_photo_for_one_remaining_photo(monkeypatch):
             "message_id": 301, "photo": [{"file_id": "new-one"}],
         }}),
         _Response({"ok": True, "result": True}),
+        _Response({"ok": True, "result": True}),
     ])
     persisted = []
     monkeypatch.setattr(callbacks, "_telegram_session", lambda: session)
