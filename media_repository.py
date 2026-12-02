@@ -638,7 +638,8 @@ def reconcile_telegram_draft_media(*, limit: int = 100, connection=None) -> int:
         with db.cursor() as cursor:
             cursor.execute(
                 """
-                SELECT id, payload->'telegram_photo_file_ids'
+                SELECT id, payload->'telegram_photo_file_ids',
+                       payload->>'property_id', payload->>'source_listing_id'
                 FROM listing_drafts
                 WHERE platform = 'telegram'
                   AND jsonb_typeof(payload->'telegram_photo_file_ids') = 'array'
@@ -650,7 +651,7 @@ def reconcile_telegram_draft_media(*, limit: int = 100, connection=None) -> int:
             )
             drafts = cursor.fetchall()
         queued = 0
-        for draft_id, file_ids in drafts:
+        for draft_id, file_ids, property_id, source_listing_id in drafts:
             if isinstance(file_ids, str):
                 try:
                     file_ids = json.loads(file_ids)
@@ -669,6 +670,12 @@ def reconcile_telegram_draft_media(*, limit: int = 100, connection=None) -> int:
                         items, draft_id=str(draft_id), connection=db,
                     ) if item.get("queued")
                 )
+                if property_id:
+                    link_draft_media_to_property(
+                        str(draft_id), str(property_id),
+                        source_listing_id=str(source_listing_id) if source_listing_id else None,
+                        connection=db,
+                    )
         return queued
 
     return _with_connection(connection, run)
