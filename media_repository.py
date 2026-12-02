@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import random
 import re
 from uuid import UUID, uuid4
 
@@ -418,7 +419,8 @@ def retry_media_sync_job(
                 limit = min(stored_limit, attempts_limit)
                 terminal = attempts >= limit
                 next_status = "dead_letter" if terminal else "retry_wait"
-                delay = retry_delay_seconds(max(1, attempts), base=2, cap=900)
+                deterministic_delay = retry_delay_seconds(max(1, attempts), base=2, cap=900)
+                delay = min(900.0, deterministic_delay * random.uniform(0.8, 1.2))
                 cursor.execute(
                     """
                     UPDATE media_sync_jobs
