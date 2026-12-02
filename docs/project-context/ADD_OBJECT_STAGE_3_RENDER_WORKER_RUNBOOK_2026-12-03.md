@@ -1,0 +1,101 @@
+# Add Object Stage 3 — Frankfurt media sync worker runbook (2026-12-03)
+
+Status: **design only**. No Render resource has been created or changed. This runbook is a guarded handoff for the first real staging deployment after the prerequisites below are explicitly approved.
+
+## 1. Target topology
+
+Use one dedicated **Render Background Worker** in Frankfurt, not a Cron Job and not another web process:
+
+- It only polls the PostgreSQL `media_sync_jobs` queue; it exposes no inbound HTTP endpoint.
+- PostgreSQL remains the queue/source of truth. Do not add Redis/Key Value for this pipeline.
+- Start with one worker instance and sequential job processing. The current executor claims one job at a time; do not scale horizontally until measured.
+- Keep Youla/Telegram ingestion server-side. The Windows Worker and local spool are not dependencies for this service.
+- Use only the Frankfurt staging Aiven database and the separate staging Telegram bot. Never use production credentials or services.
+- Disable Auto Deploy and deploy manually only. The existing Frankfurt web service's Auto Deploy must remain OFF; this runbook does not change it.
+
+Recommended start command:
+
+```bash
+python media_sync_executor.py --loop --limit 10 --poll-interval 2
+```
+
+The loop handles SIGTERM/SIGINT by stopping after the current job returns. Each job is claimed with a 300-second lease; if the process is interrupted after a Cloud.ru PUT but before PostgreSQL completion, retry is safe because the object key is deterministic and the next attempt overwrites/verifies the same key.
+
+## 2. Hard prerequisites — all must be satisfied
+
+1. PR #173 reviewed and merged into the staging branch `feature/postgres-foundation` by explicit user approval. Until then, the worker code remains isolated in a Draft PR.
+2. Migration `009_media_ingestion.sql` applied to the staging Aiven database only, in a separately authorized guarded window. Do not run `database.py migrate` casually: it applies every pending migration, not just 009.
+3. User provisions a **private, non-production** Cloud.ru bucket in `ru-central-1` and supplies/configures its access key on the worker service. No public ACL.
+4. The staging Telegram bot token is configured on the new worker. Never reuse the production bot token.
+5. The new Render worker service ID is known and explicitly allowlisted in `worker_config.py` before the process starts.
+6. User approves the worker's Render plan/cost and the manual staging deployment.
+
+If any prerequisite is missing, keep the worker stopped.
+
+## 3. Important code-level service identity guard
+
+`database.connect()` calls `worker_config.resolve_database_environment()`. On Render, this function fails closed unless `RENDER_SERVICE_ID` is in `STAGING_RENDER_SERVICE_IDS` or is the known production service ID.
+
+The current staging allowlist contains the existing Frankfurt web service and the Oregon staging service; it does **not** contain the future media worker ID. Therefore, after creating the new worker resource but **before its first start**, add its exact Render service ID to `STAGING_RENDER_SERVICE_IDS` in a separate reviewed code commit. Do not weaken the guard with a broad environment override or permit unknown Render service IDs. Then rebuild/deploy manually with Auto Deploy still OFF.
+
+This is a deliberate dependency on resource creation: the worker ID does not exist yet and must not be guessed.
+
+## 4. Environment configuration
+
+Set these on the new worker only. Values must be entered by the user in Render; never copy secrets into Git or logs.
+
+| Variable | Required value/source |
+|---|---|
+| `DATABASE_URL` | Existing staging Aiven `proba-postgres-test/defaultdb` connection string |
+| `WORKER_ENVIRONMENT` | `staging` (cross-check; Render service ID remains authoritative) |
+| `TG_BOT_TOKEN` | Separate staging Telegram bot token |
+| `CLOUDRU_S3_ENDPOINT` | `https://s3.cloud.ru` |
+| `CLOUDRU_S3_REGION` | `ru-central-1` |
+| `CLOUDRU_S3_BUCKET` | User-provisioned private staging bucket |
+| `CLOUDRU_S3_ACCESS_KEY_ID` | Cloud.ru key ID |
+| `CLOUDRU_S3_SECRET_ACCESS_KEY` | Cloud.ru secret |
+| `MEDIA_SYNC_WORKER_ID` | Stable unique value such as `render-media-sync-frankfurt` |
+
+Keep `DATABASE_POOL_ENABLED` unset/false initially. No `REDIS_URL` is needed. The worker must not be given any production database, bot, VK, or Cloud.ru credentials.
+
+Build command can use the repository's existing dependency set:
+
+```bash
+pip install -r requirements.txt
+```
+
+The current dependency file includes Pillow, requests, psycopg and boto3 required by the executor. A narrower media-only dependency file can be considered later if build time warrants it; do not introduce a second dependency lock without measurement.
+
+## 5. First-run acceptance
+
+Run only after all gates above are met, against test content and the staging bot:
+
+1. Verify worker service identity is classified as `staging`; database connection succeeds.
+2. Send one small test photo through the staging Telegram flow. Confirm user-visible delivery completes without waiting for Cloud.ru (T1).
+3. Confirm the draft's Telegram file ID is queued once and a worker claims one `ingest_source` job.
+4. Confirm Telegram download, Cloud.ru PUT + HEAD, and PostgreSQL READY stages appear in logs without bot token, file ID, presigned URL, or credentials.
+5. Verify the object's private HEAD size and SHA-256 metadata match the asset row.
+6. Save the draft to the property catalog and confirm exactly one `property_media` row appears after the asset is READY.
+7. Replay/reconcile the same draft and confirm idempotency: no duplicate asset/job/property-media rows.
+8. Record T1 and T2 separately; report p50/p95 only after at least five repetitions per test size.
+
+Do not use a production Telegram chat, publish to VK, or use real customer listing media for this acceptance test.
+
+## 6. Failure and shutdown behavior
+
+- Missing configuration is validated before claiming a job; it must not consume queue attempts.
+- Telegram downloads are capped at 20 MB and validated as JPEG/PNG/WebP.
+- Cloud object success requires HEAD content length and SHA-256 metadata verification; ETag is not treated as SHA-256.
+- Transient failures use bounded retries and dead-letter after the configured attempt limit.
+- Deterministic object keys make a retry safe if PUT succeeded but the process died before the PostgreSQL READY commit.
+- SIGTERM/SIGINT stop further polling and let the current synchronous job return before process exit. Do not force-kill or restart the worker during a live upload unless the user accepts a retry.
+- Inspect logs and queue status before any manual retry. Never edit/delete queue rows directly as a workaround.
+
+## 7. Explicitly out of scope
+
+- Applying migrations, creating the Cloud.ru bucket, creating a Render worker, configuring secrets, deploying, or running live Telegram/Cloud.ru tests.
+- Production, Oregon staging, and the existing Frankfurt web service.
+- Windows Worker, local filesystem/spool, Avito/Cian local ingestion and VPN benchmarking.
+- Redis/Key Value, parallel worker instances, VK publishing, or changing the existing sequential VK photo-upload behavior.
+
+Current status is tracked in [ADD_OBJECT_STAGE_3_PHASE_0_CONTRACTS_2026-12-03.md](ADD_OBJECT_STAGE_3_PHASE_0_CONTRACTS_2026-12-03.md) and [PR #173](https://github.com/KiraFox777/vk-to-telegram/pull/173).
