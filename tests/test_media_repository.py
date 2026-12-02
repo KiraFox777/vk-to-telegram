@@ -116,6 +116,25 @@ def test_claim_next_job_uses_skip_locked_and_returns_source_metadata():
     assert "failed_permanent" in cursor.queries[0]
 
 
+def test_claim_binds_source_and_operation_filters_as_sql_arrays():
+    cursor = Cursor([(
+        UUID(JOB_ID), UUID(ASSET_ID), "ingest_source", 1, 8, None,
+        "telegram", "d" * 64, {"kind": "telegram_file_id"}, None,
+        None, "draft-1", 1, "image/jpeg", None, None, None, None,
+    )])
+    media.claim_next_media_sync_job(
+        worker_id="server-media-1",
+        source_platforms=("telegram",),
+        operations=("ingest_source",),
+        connection=Database(cursor),
+    )
+    params = cursor.params[1]
+    assert params[0] == ["telegram"]
+    assert params[1] == ["telegram"]
+    assert params[2] == ["ingest_source"]
+    assert params[3] == ["ingest_source"]
+
+
 def test_claim_rejects_unsafe_worker_identity():
     with pytest.raises(ValueError, match="worker_id"):
         media.claim_next_media_sync_job(
