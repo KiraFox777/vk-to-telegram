@@ -53,7 +53,9 @@ def normalize_district_rule_key(address: str) -> tuple[str, str, str, str]:
     street_part = candidate
 
     match = re.fullmatch(_HOUSE_PATTERN, candidate, flags=re.IGNORECASE)
-    if match and len(parts) >= 2:
+    if match:
+        if len(parts) < 2:
+            return "", "", "", ""
         house = re.sub(r"\s+", " ", match.group(1).casefold().replace("ё", "е")).strip()
         street_part = parts[-2]
     else:
@@ -173,5 +175,5 @@ def get_learned_district_rules(*, connection=None) -> list[dict]:
         logger.warning("DISTRICT_RULES_READ_FAILED error_type=%s", type(exc).__name__)
         return []
     finally:
-        if own_connection:
+        if own_connection and db is not None:
             db.close()
