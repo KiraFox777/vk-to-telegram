@@ -1,3 +1,12 @@
+## 2026-12-03 — Worker latency and throughput audit
+
+- Verified the Windows Worker queue polling interval is clamped to 1–3 seconds (default 2), and that it currently processes one listing job synchronously.
+- Recorded the shared main-loop interaction with catalog VK outbox processing.
+- Confirmed Cian downloads and Avito Base64 preparation are sequential; current Worker→Render completion sends photo data in a JSON payload.
+- Added bounded-concurrency benchmark candidates for Cian and Youla→VK photo downloads, while preserving sequential VK photo publication.
+- Added measurement requirements for queue wait, per-stage latency, p50/p95, memory, payload size, retries, and VPN-on network conditions.
+- Documentation only; no runtime behavior changed.
+
 ## 2026-12-03 — Stage 3 media-path and performance audit
 
 - Audited current Youla, Telegram editor, Avito/Cian Worker, and VK outbox code paths against the Stage 3 design.
