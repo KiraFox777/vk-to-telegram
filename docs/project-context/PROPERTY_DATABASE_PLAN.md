@@ -203,14 +203,19 @@ PostgreSQL и VK API не могут быть объединены в одну �
 ### Объектное хранилище
 Пользователь выбрал **Cloud.ru Evolution Object Storage** как первый провайдер. Начать с бесплатного уровня; минимальный платный тариф рассматривать только после измерения реального потребления и подтверждённой необходимости.
 
-Обязательная схема:
-- локальная копия медиа сохраняется сразу на машине, где файл получен;
-- доставка в Telegram/VK не должна ждать загрузки в Cloud.ru;
-- при появлении доступа Worker синхронизирует файлы в Cloud.ru в фоне;
-- при недоступности Cloud.ru файлы остаются в локальной очереди и синхронизируются позже;
-- должна существовать обратная процедура восстановления локальных файлов из Cloud.ru;
-- PostgreSQL содержит только metadata, checksum, размеры, MIME, storage provider/key, статусы и связи; не хранит большие Base64/BLOB;
-- использовать S3-compatible abstraction, чтобы смена провайдера не требовала изменения бизнес-логики.
+Обязательная схема и источник-зависимые маршруты:
+- **Avito/Cian:** локальная Windows Worker-копия и durable spool/manifest создаются до передачи результата; Worker синхронизирует файлы в Cloud.ru в фоне через короткоживущие presigned PUT URLs, выданные Render. Cloud credentials остаются только на Render.
+- **Youla:** парсер остаётся на Render. После Telegram delivery сохраняются file IDs и создаётся PostgreSQL media-sync job; Render-side executor переносит фото из Telegram в Cloud.ru. Не использовать Render ephemeral disk как постоянное хранилище.
+- **Telegram editor:** нативные Telegram attachments остаются исходным источником до проверки Cloud.ru объекта; server-side media job загружает их в Cloud.ru, не блокируя редактор или VK delivery.
+- Telegram/VK delivery не ждёт Cloud.ru sync.
+- При недоступности Cloud.ru Avito/Cian остаются в локальном spool; Youla/Telegram остаются в durable PostgreSQL retry queue с Telegram file ID как recovery reference.
+- Локальная копия из Cloud.ru должна восстанавливаться; PostgreSQL хранит только metadata, checksum, размеры, MIME, provider/key, статусы и связи.
+- Использовать S3-compatible abstraction; bucket private; не выдавать S3 secret локальному Worker.
+- Не удалять локальные оригиналы до проверки Cloud object existence, размера и SHA-256 metadata.
+
+**Оговорка для server-originated media:** ранее сформулированное требование «локальная копия на машине/контуре получения» напрямую выполнимо для Avito/Cian Worker. Для Youla/Telegram на Render durable local copy невозможна из-за ephemeral disk и отсутствия локального пользовательского Worker на источнике. Stage 3 предлагает durable PostgreSQL job + Telegram file reference до Cloud.ru verification как безопасную замену. Это исключение требует явного согласования до реализации; если локальная копия обязательна абсолютно для всех фото, надо отдельно утвердить relay на Windows Worker.
+
+Cloud.ru Evolution Object Storage уже выбран как первый provider. Stage 3 architecture and API contract: [ADD_OBJECT_STAGE_3_MEDIA_INGESTION_2026-12-03.md](ADD_OBJECT_STAGE_3_MEDIA_INGESTION_2026-12-03.md).
 
 До выбора компрессии исследовать реальные изображения из нескольких Avito/Cian объявлений и HTML: проверить, доступны ли уже уменьшенные версии. Сравнить фактические размеры и визуальное качество оригиналов, доступных thumbnail/responsive изображений и локальной оптимизации. Оригиналы не удалять до подтверждённой надёжной копии и проверки качества.
 
