@@ -48,12 +48,19 @@ def get_district_options() -> list[str]:
         "маньчжурия",
         "мичурин",
         "стрела",
-        "терновка",
         "междуречье",
         "глобус центр",
+        "автодром",
+        "автоодром",
+        "бугровка",
+        "веселовка",
+        "буратино",
+        "пенза-2",
+        "терновка междуречье",
+        "терновка гидрострой",
     }
     values = {
         value for value in values
-        if value.casefold().replace("ё", "е") not in hidden_labels
+        if value.casefold().replace("ё", "е").strip().replace(" - ", "-").replace(" -", "-").replace("- ", "-") not in hidden_labels
     }
     return sorted(values, key=lambda value: value.casefold())
