@@ -627,12 +627,16 @@ EDITABLE_LISTING_FIELDS = {
 
 
 def set_pending_listing_edit(
-    draft_id: str, *, user_id: int, field: str, chat_id: str | int, connection=None,
+    draft_id: str, *, user_id: int, field: str, chat_id: str | int,
+    mode: str = "replace", connection=None,
 ) -> bool:
     owner_id = _positive_id(user_id, "user_id")
     normalized_field = str(field or "").strip().lower()
     if normalized_field not in EDITABLE_LISTING_FIELDS and normalized_field != "photos_add":
         raise ValueError("unsupported listing field")
+    normalized_mode = str(mode or "replace").strip().lower()
+    if normalized_mode not in {"replace", "append", "prepend"}:
+        raise ValueError("unsupported listing edit mode")
     normalized_chat = str(chat_id).strip()
     if not normalized_chat:
         raise ValueError("chat_id is required")
@@ -640,7 +644,10 @@ def set_pending_listing_edit(
         normalized_id = str(UUID(str(draft_id)))
     except (ValueError, TypeError, AttributeError) as exc:
         raise ValueError("draft_id must be a valid UUID") from exc
-    encoded = json.dumps({"pending_edit": normalized_field})
+    encoded = json.dumps({
+        "pending_edit": normalized_field,
+        "pending_edit_mode": normalized_mode if normalized_field != "photos_add" else "replace",
+    })
 
     def operation(db):
         with db.transaction():
@@ -744,8 +751,21 @@ def complete_pending_listing_edit(
                     or field not in EDITABLE_LISTING_FIELDS
                 ):
                     return None
+                mode = str(payload.get("pending_edit_mode") or "replace")
+                current_value = str(payload.get(field) or "").strip()
+                if mode == "append" and current_value:
+                    separator = "\\n" if field == "description" else " "
+                    normalized_value = current_value + separator + normalized_value
+                elif mode == "prepend" and current_value:
+                    separator = "\\n" if field == "description" else " "
+                    normalized_value = normalized_value + separator + current_value
+                elif mode != "replace":
+                    raise ValueError("unsupported listing edit mode")
+                if len(normalized_value) > 4000:
+                    raise ValueError("combined value exceeds 4000 characters")
                 payload[field] = normalized_value
                 payload.pop("pending_edit", None)
+                payload.pop("pending_edit_mode", None)
                 payload.pop("publish_preview_token", None)
                 cursor.execute(
                     """
