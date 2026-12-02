@@ -58,14 +58,14 @@ Youla and Telegram remain server-side and must continue to work when the Windows
 
 ## Validation
 
-- Latest PR head `3929fa7f0e19572e304043c35ad4288e25b3e2ce` passed **641 tests + 38 subtests**, application/database compile, and listing UI/cache callback workflow (Python run [46985644034](https://github.com/KiraFox777/vk-to-telegram/actions/runs/46985644034), UI run [46985644121](https://github.com/KiraFox777/vk-to-telegram/actions/runs/46985644121)).
+- Exact current PR head `2a355927181ca2e313e9af8138803a50aee6ff14` passed both GitHub Actions workflows: Python tests + application/database compile ([run 46985773262](https://github.com/KiraFox777/vk-to-telegram/actions/runs/46985773262): **641 passed, 38 subtests passed**) and listing UI/cache tests ([run 46985773195](https://github.com/KiraFox777/vk-to-telegram/actions/runs/46985773195): success). The tested code head immediately before the documentation-only commit was `3929fa7f0e19572e304043c35ad4288e25b3e2ce`.
 - boto3/botocore tests perform local SigV4 signing and stubbed S3 responses. They do not prove live Cloud.ru compatibility.
+- Read-only static review cross-checked migration 009 against base migrations 001 and 004: referenced `source_listings`/`properties` tables and `property_media(property_id, checksum_sha256)` conflict target exist in the base schema. This is source-level validation only, not a live PostgreSQL migration or integration test.
 - T1/T2 performance baselines are not claimed yet. They require a separate measured staging run; Windows→Cloud.ru tests must use the real operating condition with VPN enabled.
 
 ## Next steps
 
-1. Finish exact-head CI and static review of migration/repository contracts.
-2. Add focused PostgreSQL integration tests using an isolated disposable test database (no staging credentials).
-3. Review server executor topology and add a Frankfurt-only background worker/cron plan without enabling auto-deploy.
-4. After the user provisions a non-production Cloud.ru bucket and separately authorizes a live compatibility test, verify provider behavior and collect T1/T2 baselines.
-5. Only then implement the local spool adapter and Worker integration against the stable API contract.
+1. Add focused PostgreSQL integration tests using an isolated disposable test database (no staging credentials); CI currently uses repository contract tests and does not apply migration 009 to a real PostgreSQL instance.
+2. Finalize the Frankfurt-only background-worker topology and operational limits without creating a Render service or enabling auto-deploy.
+3. After the user provisions a non-production Cloud.ru bucket and separately authorizes a live compatibility test, verify provider behavior and collect T1/T2 baselines.
+4. Only then implement the local spool adapter and Worker integration against the stable API contract.
