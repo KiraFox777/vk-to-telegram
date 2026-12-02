@@ -191,3 +191,33 @@ def test_media_idempotency_key_is_operation_scoped():
     verify = media.media_idempotency_key(ASSET_ID, "verify_object")
     assert upload != verify
     assert len(upload) == 64
+
+
+def test_batch_enqueue_telegram_media_is_draft_scoped_and_ordered():
+    cursor = Cursor([
+        (UUID(ASSET_ID), "source_pending"),
+        (UUID(JOB_ID), "source_pending"),
+    ])
+    result = media.enqueue_media_assets(
+        [{"file_id": "same-file", "sort_order": 0},
+         {"file_id": "second-file", "sort_order": 1}],
+        draft_id="draft-123",
+        connection=Database(cursor),
+    )
+    assert len(result) == 2
+    assert len(cursor.queries) == 4
+    first_asset_params = cursor.params[0]
+    second_asset_params = cursor.params[2]
+    assert first_asset_params[1] != second_asset_params[1]
+    assert first_asset_params[3] == second_asset_params[3] == "draft-123"
+    assert first_asset_params[7] == 0
+    assert second_asset_params[7] == 1
+    assert "ingest_source" in cursor.queries[1]
+
+
+def test_batch_enqueue_rejects_more_than_ten_photos():
+    with pytest.raises(ValueError, match="10"):
+        media.enqueue_media_assets(
+            [{"file_id": f"file-{index}"} for index in range(11)],
+            draft_id="draft-1", connection=Database(Cursor()),
+        )
