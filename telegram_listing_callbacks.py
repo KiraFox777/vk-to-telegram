@@ -21,7 +21,8 @@ from listing_drafts import (
     complete_pending_listing_edit, finish_listing_draft_action,
     get_listing_draft, get_pending_listing_edit,
     remove_listing_photo_file_id, replace_listing_draft_media_metadata,
-    set_listing_draft_preview_token, set_pending_listing_edit, update_listing_draft,
+    set_listing_draft_control_message, set_listing_draft_preview_token,
+    set_pending_listing_edit, update_listing_draft,
 )
 from vk_database import send_catalog_listing_to_vk
 from team_worker_api import _format_listing
@@ -462,17 +463,85 @@ def _refresh_telegram_media_album(
         except requests.RequestException:
             delete_failures += 1
 
+    warning = None
     if delete_failures:
         _logger.warning(
             "LISTING_EDITOR_OLD_ALBUM_CLEANUP_INCOMPLETE failed=%d total=%d",
             delete_failures, len(old_message_ids),
         )
-        return updated, "Новый альбом отправлен, но часть старых фотографий Telegram не позволил удалить."
+        warning = "Новый альбом отправлен, но часть старых фотографий Telegram не позволил удалить."
+
+    # Telegram media groups cannot carry inline keyboards. Move the editor
+    # controls into a fresh message directly after the replacement album.
+    old_control = payload.get("telegram_control") or {}
+    old_control_message_id = str(old_control.get("message_id") or "")
+    try:
+        control_response = _telegram_session().post(
+            _telegram_api(token, "sendMessage"),
+            json={
+                "chat_id": chat_id,
+                "text": _editor_text(updated),
+                "reply_markup": {"inline_keyboard": _editor_keyboard(draft_id)},
+            },
+            timeout=30,
+        )
+        try:
+            control_body = control_response.json()
+        except (ValueError, AttributeError):
+            control_body = {}
+        if (
+            not control_response.ok or not isinstance(control_body, dict)
+            or control_body.get("ok") is not True
+            or not isinstance(control_body.get("result"), dict)
+            or control_body["result"].get("message_id") is None
+        ):
+            raise RuntimeError("Telegram did not confirm the replacement editor controls")
+        new_control_message_id = str(control_body["result"]["message_id"])
+        if not set_listing_draft_control_message(
+            draft_id, user_id=user_id, chat_id=chat_id,
+            message_id=new_control_message_id,
+        ):
+            try:
+                _telegram_session().post(
+                    _telegram_api(token, "deleteMessage"),
+                    json={"chat_id": chat_id, "message_id": new_control_message_id},
+                    timeout=15,
+                )
+            except requests.RequestException:
+                pass
+            raise RuntimeError("Could not persist replacement editor control reference")
+        updated["telegram_control"] = {
+            "chat_id": chat_id, "message_id": new_control_message_id,
+        }
+        if old_control_message_id and old_control_message_id != new_control_message_id:
+            try:
+                old_control_response = _telegram_session().post(
+                    _telegram_api(token, "deleteMessage"),
+                    json={"chat_id": chat_id, "message_id": old_control_message_id},
+                    timeout=20,
+                )
+                old_control_body = old_control_response.json()
+                if (
+                    not old_control_response.ok
+                    or not isinstance(old_control_body, dict)
+                    or old_control_body.get("ok") is not True
+                ):
+                    warning = warning or "Новое меню создано, но старое сообщение управления не удалось убрать."
+            except (requests.RequestException, ValueError, AttributeError):
+                warning = warning or "Новое меню создано, но старое сообщение управления не удалось убрать."
+    except Exception as exc:
+        _logger.warning(
+            "LISTING_EDITOR_CONTROL_REFRESH_FAILED error_type=%s",
+            type(exc).__name__,
+        )
+        warning = warning or "Фото обновлены, но меню не удалось перенести. Старое меню оставлено; откройте редактор повторно."
+
     _logger.info(
-        "LISTING_EDITOR_ALBUM_REFRESHED photos=%d replaced_messages=%d",
+        "LISTING_EDITOR_ALBUM_REFRESHED photos=%d replaced_messages=%d control_replaced=%s",
         len(new_file_ids), len(old_message_ids),
+        str(updated.get("telegram_control", {}).get("message_id") or "") != old_control_message_id,
     )
-    return updated, None
+    return updated, warning
 
 
 def _show_duplicate_candidate(token: str, control: dict, draft_id: str, candidate: dict) -> None:
@@ -1013,10 +1082,11 @@ def handle_listing_callback(
         update_listing_ui_session(
             draft_id, user_id=actor["id"], payload=current_payload,
         )
-        _edit_control_message(
-            token, control, _editor_text(current_payload),
-            _editor_keyboard(draft_id),
-        )
+        if str((current_payload.get("telegram_control") or {}).get("message_id") or "") == str(control.get("message_id") or ""):
+            _edit_control_message(
+                token, control, _editor_text(current_payload),
+                _editor_keyboard(draft_id),
+            )
         return True
 
     if action == "photos_remove":
@@ -1053,6 +1123,8 @@ def handle_listing_callback(
         update_listing_ui_session(
             draft_id, user_id=actor["id"], payload=current_payload,
         )
+        if str((current_payload.get("telegram_control") or {}).get("message_id") or "") != str(control.get("message_id") or ""):
+            return True
         editor_text = _editor_text(current_payload)
         if warning:
             editor_text += "\n\n⚠️ " + warning
@@ -1087,6 +1159,8 @@ def handle_listing_callback(
         update_listing_ui_session(
             draft_id, user_id=actor["id"], payload=current_payload,
         )
+        if str((current_payload.get("telegram_control") or {}).get("message_id") or "") != str(control.get("message_id") or ""):
+            return True
         editor_text = _editor_text(current_payload)
         if warning:
             editor_text += "\\n\\n⚠️ " + warning
