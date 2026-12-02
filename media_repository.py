@@ -508,73 +508,93 @@ def attach_ready_media_to_property(
 def enqueue_media_assets(
     assets: list[dict], *, draft_id: str | None = None, connection=None,
 ) -> list[dict]:
-    """Batch-register Telegram-originated media references in one DB transaction."""
+    """Batch-register Telegram media references in two SQL statements per draft."""
     if not isinstance(assets, list) or len(assets) > 10:
         raise ValueError("assets must be a list of at most 10 media references")
-    normalized = []
+    draft_scope = str(draft_id or "").strip()[:128] or None
+    normalized_by_key = {}
     for item in assets:
         if not isinstance(item, dict):
             raise ValueError("each media reference must be an object")
         file_id = str(item.get("file_id") or "").strip()
         if not file_id or len(file_id) > 1024:
             raise ValueError("Telegram file_id is missing or invalid")
-        draft_scope = str(draft_id or "").strip()[:128]
-        digest = hashlib.sha256(f"{draft_scope}\\0{file_id}".encode("utf-8")).hexdigest()
-        normalized.append({
-            "source_platform": "telegram",
+        digest = hashlib.sha256(f"{draft_scope or ''}\0{file_id}".encode("utf-8")).hexdigest()
+        normalized_by_key.setdefault(digest, {
             "source_ref_key": digest,
-            "source_reference": {"kind": "telegram_file_id", "file_id": file_id},
+            "source_reference": json.dumps(
+                {"kind": "telegram_file_id", "file_id": file_id},
+                ensure_ascii=False,
+            ),
             "mime_type": item.get("mime_type") or "image/jpeg",
             "size_bytes": item.get("size_bytes"),
-            "draft_id": str(draft_id or "")[:128] or None,
             "sort_order": max(0, min(int(item.get("sort_order", 0)), 10000)),
         })
+    normalized = list(normalized_by_key.values())
+    if not normalized:
+        return []
 
     def run(db):
-        results = []
         with db.transaction():
             with db.cursor() as cursor:
+                asset_values = []
+                asset_params = []
                 for item in normalized:
-                    asset_id = str(uuid4())
-                    job_id = str(uuid4())
-                    cursor.execute(
-                        """
-                        INSERT INTO media_assets (
-                            id, source_platform, source_ref_key, source_reference,
-                            draft_id, media_version, mime_type, size_bytes, sort_order,
-                            status
-                        )
-                        VALUES (%s, 'telegram', %s, %s::jsonb, %s, 1, %s, %s, %s, 'source_pending')
-                        ON CONFLICT (source_platform, source_ref_key, media_version)
-                        DO UPDATE SET
-                            draft_id = COALESCE(media_assets.draft_id, EXCLUDED.draft_id),
-                            updated_at = media_assets.updated_at
-                        RETURNING id, status
-                        """,
-                        (
-                            asset_id, item["source_ref_key"],
-                            json.dumps(item["source_reference"]), item["draft_id"],
-                            item["mime_type"], item["size_bytes"], item["sort_order"],
-                        ),
+                    asset_values.append("(%s, 'telegram', %s, %s::jsonb, %s, 1, %s, %s, %s, 'source_pending')")
+                    asset_params.extend([
+                        str(uuid4()), item["source_ref_key"], item["source_reference"],
+                        draft_scope, item["mime_type"], item["size_bytes"],
+                        item["sort_order"],
+                    ])
+                cursor.execute(
+                    f"""
+                    INSERT INTO media_assets (
+                        id, source_platform, source_ref_key, source_reference,
+                        draft_id, media_version, mime_type, size_bytes, sort_order, status
                     )
-                    row = cursor.fetchone()
-                    actual_id, status = str(row[0]), row[1]
+                    VALUES {", ".join(asset_values)}
+                    ON CONFLICT (source_platform, source_ref_key, media_version)
+                    DO UPDATE SET
+                        draft_id = COALESCE(media_assets.draft_id, EXCLUDED.draft_id),
+                        updated_at = media_assets.updated_at
+                    RETURNING id, source_ref_key, status
+                    """,
+                    tuple(asset_params),
+                )
+                returned = cursor.fetchall()
+                by_key = {
+                    str(source_key): {"asset_id": str(asset_id), "status": status}
+                    for asset_id, source_key, status in returned
+                }
+                job_values = []
+                job_params = []
+                results = []
+                for item in normalized:
+                    row = by_key[item["source_ref_key"]]
+                    status = row["status"]
+                    results.append({
+                        "asset_id": row["asset_id"],
+                        "status": status,
+                        "queued": status != "ready",
+                    })
                     if status != "ready":
-                        cursor.execute(
-                            """
-                            INSERT INTO media_sync_jobs (
-                                id, media_asset_id, operation, idempotency_key
-                            )
-                            VALUES (%s, %s, 'ingest_source', %s)
-                            ON CONFLICT (idempotency_key) DO NOTHING
-                            """,
-                            (
-                                job_id, actual_id,
-                                media_idempotency_key(actual_id, "ingest_source", 1),
-                            ),
+                        job_values.append("(%s, %s, 'ingest_source', %s)")
+                        job_params.extend([
+                            str(uuid4()), row["asset_id"],
+                            media_idempotency_key(row["asset_id"], "ingest_source", 1),
+                        ])
+                if job_values:
+                    cursor.execute(
+                        f"""
+                        INSERT INTO media_sync_jobs (
+                            id, media_asset_id, operation, idempotency_key
                         )
-                    results.append({"asset_id": actual_id, "status": status, "queued": status != "ready"})
-        return results
+                        VALUES {", ".join(job_values)}
+                        ON CONFLICT (idempotency_key) DO NOTHING
+                        """,
+                        tuple(job_params),
+                    )
+                return results
 
     return _with_connection(connection, run)
 
