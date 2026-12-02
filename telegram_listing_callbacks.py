@@ -1053,16 +1053,21 @@ def handle_listing_callback(
     return None
 
 
-def handle_pending_listing_message(message: dict, actor: dict, token: str) -> bool:
+def _handle_pending_listing_message_impl(message: dict, actor: dict, token: str) -> bool:
     """Consume the next private text message for the owner's active field edit."""
     chat = message.get("chat") or {}
     chat_id = str(chat.get("id") or "")
     text_value = str(message.get("text") or "").strip()
     if not chat_id or not actor or not actor.get("id"):
         return False
+    lookup_started = time.perf_counter()
     try:
         pending = get_pending_listing_edit(user_id=actor["id"], chat_id=chat_id)
     except Exception as exc:
+        _logger.info(
+            "LISTING_FIELD_LOOKUP duration_ms=%d outcome=error error_type=%s",
+            round((time.perf_counter() - lookup_started) * 1000), type(exc).__name__,
+        )
         logging.getLogger(__name__).exception(
             "Pending listing edit lookup failed (%s)", type(exc).__name__,
         )
@@ -1075,6 +1080,11 @@ def handle_pending_listing_message(message: dict, actor: dict, token: str) -> bo
         except requests.RequestException:
             pass
         return True
+    _logger.info(
+        "LISTING_FIELD_LOOKUP duration_ms=%d outcome=%s",
+        round((time.perf_counter() - lookup_started) * 1000),
+        "found" if pending is not None else "miss",
+    )
     if pending is None:
         return False
     payload = pending.get("payload") or {}
@@ -1113,12 +1123,17 @@ def handle_pending_listing_message(message: dict, actor: dict, token: str) -> bo
         return True
     if not text_value:
         return False
+    save_started = time.perf_counter()
     try:
         updated = complete_pending_listing_edit(
             pending["id"], user_id=actor["id"], chat_id=chat_id,
             value=text_value,
         )
     except ValueError as exc:
+        _logger.info(
+            "LISTING_FIELD_SAVE duration_ms=%d outcome=validation_error",
+            round((time.perf_counter() - save_started) * 1000),
+        )
         _telegram_session().post(
             _telegram_api(token, "sendMessage"),
             json={"chat_id": chat_id, "text": str(exc)},
@@ -1126,6 +1141,10 @@ def handle_pending_listing_message(message: dict, actor: dict, token: str) -> bo
         )
         return True
     except Exception as exc:
+        _logger.info(
+            "LISTING_FIELD_SAVE duration_ms=%d outcome=error error_type=%s",
+            round((time.perf_counter() - save_started) * 1000), type(exc).__name__,
+        )
         logging.getLogger(__name__).exception(
             "Pending listing edit save failed (%s)", type(exc).__name__,
         )
@@ -1138,6 +1157,11 @@ def handle_pending_listing_message(message: dict, actor: dict, token: str) -> bo
         except requests.RequestException:
             pass
         return True
+    _logger.info(
+        "LISTING_FIELD_SAVE duration_ms=%d outcome=%s",
+        round((time.perf_counter() - save_started) * 1000),
+        "saved" if updated is not None else "missing",
+    )
     if updated is None:
         _telegram_session().post(
             _telegram_api(token, "sendMessage"),
@@ -1169,3 +1193,22 @@ def handle_pending_listing_message(message: dict, actor: dict, token: str) -> bo
         except requests.RequestException:
             pass
     return True
+
+ 
+def handle_pending_listing_message(message: dict, actor: dict, token: str) -> bool:
+    """Measure end-to-end pending-field message handling without logging user data."""
+    started = time.perf_counter()
+    try:
+        handled = _handle_pending_listing_message_impl(message, actor, token)
+    except Exception as exc:
+        _logger.info(
+            "LISTING_FIELD_MESSAGE duration_ms=%d outcome=error error_type=%s",
+            round((time.perf_counter() - started) * 1000), type(exc).__name__,
+        )
+        raise
+    _logger.info(
+        "LISTING_FIELD_MESSAGE duration_ms=%d outcome=%s",
+        round((time.perf_counter() - started) * 1000),
+        "handled" if handled else "unhandled",
+    )
+    return handled
