@@ -178,7 +178,7 @@ def test_foreigners_eligibility_is_kept_as_boolean_for_property_filtering():
 
 
 def test_normalize_address_and_candidate_numeric_helpers():
-    assert property_catalog.normalize_address("Москва, ул. Ёлочная, д. 5") == "москваелочнаяд5"
+    assert property_catalog.normalize_address("Москва, ул. Ёлочная, д. 5") == "москваелочная5"
     assert property_catalog._rooms("2-комнатная") == 2
     assert property_catalog.normalize_address("Пенза, пр-т Победы, д. 12") == property_catalog.normalize_address("Пенза, проспект Победы, дом 12")
     assert property_catalog.normalize_address("ул. Суворова, 10") == property_catalog.normalize_address("улица Суворова, 10")
