@@ -100,6 +100,7 @@ def test_listing_add_callback_routes_to_database_confirmation_workflow(monkeypat
         "actor": {"id": 7, "role": "member", "display_name": "Test", "is_active": True},
     })
     monkeypatch.setattr(callbacks, "_answer_callback", lambda *a, **k: None)
+    monkeypatch.setattr(callbacks, "vk_actions_enabled", lambda: True)
     monkeypatch.setattr(
         callbacks, "create_or_update_property_from_draft",
         lambda **kwargs: catalog_calls.append(kwargs) or {
@@ -454,6 +455,7 @@ def test_duplicate_reject_immediately_continues_and_creates_new_when_no_candidat
         "actor": {"id": 7, "role": "member", "display_name": "Test", "is_active": True},
     })
     monkeypatch.setattr(callbacks, "_answer_callback", lambda *a, **k: None)
+    monkeypatch.setattr(callbacks, "vk_actions_enabled", lambda: True)
     monkeypatch.setattr(callbacks, "find_duplicate_candidates", lambda **kwargs: [])
     monkeypatch.setattr(
         callbacks, "update_listing_draft",
@@ -464,12 +466,9 @@ def test_duplicate_reject_immediately_continues_and_creates_new_when_no_candidat
         lambda **kwargs: catalog_calls.append(kwargs) or {
             "property_id": "22222222-2222-4222-8222-222222222222",
             "source_listing_id": "33333333-3333-4333-8333-333333333333",
-        },
-    )
-    monkeypatch.setattr(
-        callbacks, "enqueue_catalog_vk_delivery",
-        lambda **kwargs: db_prompts.append(kwargs) or {
-            "id": "delivery-2", "status": "pending", "attempts": 0, "created": True,
+            "vk_delivery": {
+                "id": "delivery-2", "status": "pending", "attempts": 0, "created": True,
+            },
         },
     )
     monkeypatch.setattr(callbacks, "_edit_control_message", lambda *a: None)
@@ -481,7 +480,7 @@ def test_duplicate_reject_immediately_continues_and_creates_new_when_no_candidat
     assert result["status"] == "pending"
     assert updates[0][1]["changes"]["rejected_duplicate_property_ids"] == [candidate_id]
     assert catalog_calls[0]["target_property_id"] is None
-    assert db_prompts[0]["source_listing_id"] == "33333333-3333-4333-8333-333333333333"
+    assert catalog_calls[0]["vk_delivery"]["telegram_chat_id"] == "123"
 
 
 def test_duplicate_update_links_new_source_to_selected_existing_property(monkeypatch):
@@ -505,13 +504,10 @@ def test_duplicate_update_links_new_source_to_selected_existing_property(monkeyp
         lambda **kwargs: calls.append(kwargs) or {
             "property_id": candidate_id,
             "source_listing_id": "33333333-3333-4333-8333-333333333333",
+            "vk_delivery": {"id": "delivery-3", "status": "pending", "attempts": 0, "created": True},
         },
     )
     monkeypatch.setattr(callbacks, "update_listing_draft", lambda *a, **k: True)
-    monkeypatch.setattr(
-        callbacks, "enqueue_catalog_vk_delivery",
-        lambda **kwargs: {"id": "delivery-3", "status": "pending", "attempts": 0, "created": True},
-    )
     monkeypatch.setattr(callbacks, "_edit_control_message", lambda *a: None)
 
     callback = _callback(action="du")
