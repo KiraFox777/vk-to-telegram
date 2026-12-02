@@ -1091,8 +1091,8 @@ def handle_listing_callback(
         if warning:
             editor_text += "\\n\\n⚠️ " + warning
             keyboard = [[
-                {"text": "🔄 Повторить обновление альбома", "callback_data": f"listing|photos_done|{draft_id}"},
-            ], [{"text": "⬅️ Назад", "callback_data": f"listing|back|{draft_id}"}]]
+                {"text": "⬅️ Назад", "callback_data": f"listing|back|{draft_id}"},
+            ]]
         else:
             keyboard = _editor_keyboard(draft_id)
         _edit_control_message(token, control, editor_text, keyboard)
