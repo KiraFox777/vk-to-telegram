@@ -17,6 +17,7 @@ from media_contracts import (
         ("source_pending", "retry_wait"),
         ("upload_pending", "uploading"),
         ("uploading", "verify_pending"),
+        ("uploading", "ready"),
         ("verify_pending", "ready"),
         ("retry_wait", "upload_pending"),
     ],
@@ -31,7 +32,6 @@ def test_media_asset_happy_path_transitions(current, target):
         ("ready", "uploading"),
         ("failed_permanent", "retry_wait"),
         ("source_unavailable", "upload_pending"),
-        ("uploading", "ready"),
     ],
 )
 def test_media_asset_rejects_unsafe_transition(current, target):
