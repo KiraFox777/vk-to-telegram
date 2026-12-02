@@ -184,8 +184,10 @@ def test_listing_field_callback_sets_pending_edit_in_atomic_claim(monkeypatch):
     assert "Введите новое значение" in calls[0][2]
 
 
-def test_pending_listing_message_updates_owned_field_and_restores_card(monkeypatch):
+def test_pending_listing_message_updates_owned_field_and_restores_card(monkeypatch, caplog):
     import telegram_listing_callbacks as module
+
+    caplog.set_level("INFO", logger="app")
 
     pending = {"id": "12345678-1234-5678-1234-567812345678"}
     updated = {
@@ -211,6 +213,13 @@ def test_pending_listing_message_updates_owned_field_and_restores_card(monkeypat
     assert saved_values == ["нету"]
     assert calls[0][1] == {"chat_id": "123", "message_id": "456"}
     assert calls[0][3] == module._editor_keyboard(pending["id"])
+    assert "LISTING_FIELD_LOOKUP" in caplog.text
+    assert "outcome=found" in caplog.text
+    assert "LISTING_FIELD_SAVE" in caplog.text
+    assert "outcome=saved" in caplog.text
+    assert "LISTING_FIELD_MESSAGE" in caplog.text
+    assert "outcome=handled" in caplog.text
+    assert "нету" not in caplog.text
 
 
 def test_editor_places_utilities_description_and_phone_in_requested_slots():
