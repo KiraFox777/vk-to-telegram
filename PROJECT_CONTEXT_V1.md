@@ -1436,3 +1436,11 @@ git push origin main
 - Основной контекст и PR ledger: `PROJECT_CONTEXT_V1.md`.
 - Реестр staging diagnostics / experiments / cleanup: `docs/STAGING_DIAGNOSTICS_REGISTER.md`.
 - Не создавать третий параллельный документ с теми же фактами. В каждом PR поддерживать оба документа согласованными, если меняются проектный контекст или staging-ресурсы.
+
+
+### Runtime follow-up — 02.12.2026 01:28 UTC
+- Frankfurt deploy `dep-dc7n7pt1lr6c73bmri2g` завершился со статусом **Live** на commit `38d27fb1cf86f7e5a18f80dfba2dbff126128388`.
+- После обновления startup logs: webhook probe показал host `vk-to-telegram-test-fra.onrender.com`, path `/telegram`, pending=0, last_error_message=[none]. В этих startup logs не наблюдалось повторного `STAGING_TELEGRAM_WEBHOOK_SETUP success`; то есть повторный setWebhook после выключения startup flag не подтверждён и не выглядит произошедшим.
+- Startup dependency probe: `postgres=ok` (1514 ms), `redis=ok` (1299 ms). Это подтверждает доступность зависимостей на этом запуске.
+- Во время завершения предыдущего процесса снова был `PythonFinalizationError: cannot join thread at interpreter shutdown` из `psycopg_pool.ConnectionPool.__del__`. Это shutdown warning; причина первоначального зависания не доказана. Не объявлять его причиной без отдельного расследования.
+- Следующий незакрытый шаг — пользовательский E2E update через `@KiraF_StagingBot` и проверка `TELEGRAM_UPDATE_RECEIVED` + `LISTING_FIELD_*` в Frankfurt.
