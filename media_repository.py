@@ -177,15 +177,25 @@ def claim_next_media_sync_job(
                 # and are verified before being considered complete.
                 cursor.execute(
                     """
-                    UPDATE media_sync_jobs
-                    SET status = CASE WHEN attempts >= max_attempts
-                                      THEN 'dead_letter' ELSE 'retry_wait' END,
-                        lease_owner = NULL, lease_until = NULL,
-                        next_attempt_at = NOW(), updated_at = NOW(),
-                        completed_at = CASE WHEN attempts >= max_attempts
-                                            THEN NOW() ELSE NULL END,
-                        last_error = COALESCE(last_error, 'Media sync lease expired')
-                    WHERE status = 'leased' AND lease_until <= NOW()
+                    WITH expired AS (
+                        UPDATE media_sync_jobs
+                        SET status = CASE WHEN attempts >= max_attempts
+                                          THEN 'dead_letter' ELSE 'retry_wait' END,
+                            lease_owner = NULL, lease_until = NULL,
+                            next_attempt_at = NOW(), updated_at = NOW(),
+                            completed_at = CASE WHEN attempts >= max_attempts
+                                                THEN NOW() ELSE NULL END,
+                            last_error = COALESCE(last_error, 'Media sync lease expired')
+                        WHERE status = 'leased' AND lease_until <= NOW()
+                        RETURNING media_asset_id, status
+                    )
+                    UPDATE media_assets AS asset
+                    SET status = CASE WHEN expired.status = 'dead_letter'
+                                      THEN 'failed_permanent' ELSE 'retry_wait' END,
+                        last_error = 'Media sync lease expired',
+                        updated_at = NOW()
+                    FROM expired
+                    WHERE asset.id = expired.media_asset_id AND asset.status <> 'ready'
                     """
                 )
                 cursor.execute(
