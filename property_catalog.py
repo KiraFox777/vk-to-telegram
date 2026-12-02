@@ -26,9 +26,18 @@ _LISTING_FIELDS = (
 
 
 
+_ADDRESS_TYPE_TOKENS = {
+    "ул", "улица", "пр", "прт", "проспект", "пер", "переулок",
+    "ш", "шоссе", "бульвар", "б-р", "набережная", "наб",
+    "микрорайон", "мкр", "площадь", "пл", "проезд",
+}
+
+
 def normalize_address(value: str | None) -> str:
+    """Normalize address spelling while ignoring street-type abbreviations."""
     text = str(value or "").casefold().replace("ё", "е")
-    return re.sub(r"[^0-9a-zа-я]+", "", text)
+    tokens = re.findall(r"[0-9a-zа-я]+", text)
+    return "".join(token for token in tokens if token not in _ADDRESS_TYPE_TOKENS)
 
 
 def _number(value):
@@ -44,6 +53,24 @@ def _number(value):
 def _rooms(value):
     number = _number(value)
     return int(number) if number is not None else None
+
+
+def _room_key(value, property_type=None):
+    """Comparable room/property category key, including non-numeric types."""
+    text = " ".join(
+        str(part or "").casefold().replace("ё", "е")
+        for part in (value, property_type)
+    )
+    if re.search(r"студи", text):
+        return "studio"
+    if re.search(r"\bдом\b|\bкоттедж\b", text):
+        return "house"
+    if re.search(r"\bкомнат\b|\bкомната\b", text):
+        return "room"
+    number = _rooms(value)
+    if number is not None:
+        return f"rooms:{number}"
+    return None
 
 
 def _phone(value):
@@ -447,16 +474,16 @@ def find_duplicate_candidates(
     *, draft: dict, excluded_property_ids: list[str] | None = None,
     connection=None, limit: int = 3,
 ) -> list[dict]:
-    """Find conservative same-address candidates; address alone never matches."""
+    """Find conservative same-address candidates, including studio/house/room."""
     if not isinstance(draft, dict):
         raise ValueError("draft must be an object")
     address = normalize_address(draft.get("address"))
-    rooms = _rooms(draft.get("rooms"))
+    room_key = _room_key(draft.get("rooms"), draft.get("property_type"))
     area = _number(draft.get("area"))
     phone = _phone(
         draft.get("contact_phone") or draft.get("owner_phone") or draft.get("phone")
     )
-    if not address or rooms is None or (area is None and len(phone) < 10):
+    if not address or room_key is None or (area is None and len(phone) < 10):
         return []
 
     source, _original_url, normalized_url = normalize_source_url(
@@ -475,6 +502,7 @@ def find_duplicate_candidates(
             cursor.execute(
                 """
                 SELECT p.id, p.address, p.rooms, p.area, p.floor, p.total_floors,
+                       p.property_type,
                        latest.id, latest.platform, latest.source_url, latest.title,
                        latest.price, latest.contact_phone, latest.last_seen_at,
                        (SELECT COUNT(*) FROM property_media pm WHERE pm.property_id = p.id)
@@ -495,7 +523,7 @@ def find_duplicate_candidates(
                         AND own.platform = %s AND own.normalized_url = %s
                   )
                 ORDER BY p.updated_at DESC
-                LIMIT 25
+                LIMIT 500
                 """,
                 (address, source, normalized_url),
             )
@@ -504,21 +532,23 @@ def find_duplicate_candidates(
             for row in rows:
                 (
                     property_id, old_address, old_rooms, old_area, floor,
-                    total_floors, source_listing_id, platform, source_url,
-                    title, price, old_phone, last_seen_at, photo_count,
+                    total_floors, old_property_type, source_listing_id, platform,
+                    source_url, title, price, old_phone, last_seen_at, photo_count,
                 ) = row
                 property_key = str(property_id)
-                if property_key in excluded or _rooms(old_rooms) != rooms:
+                if property_key in excluded:
+                    continue
+                if _room_key(old_rooms, old_property_type) != room_key:
                     continue
                 old_area_number = _number(old_area)
                 area_match = (
                     area is not None and old_area_number is not None
-                    and abs(area - old_area_number) <= max(2.0, max(area, old_area_number) * 0.10)
+                    and abs(area - old_area_number) <= max(
+                        2.0, max(area, old_area_number) * 0.10
+                    )
                 )
                 old_phone_digits = _phone(old_phone)
-                phone_match = (
-                    len(phone) >= 10 and phone == old_phone_digits
-                )
+                phone_match = len(phone) >= 10 and phone == old_phone_digits
                 if not (area_match or phone_match):
                     continue
                 score = 40 + (40 if area_match else 0) + (20 if phone_match else 0)
@@ -538,6 +568,11 @@ def find_duplicate_candidates(
                     "last_seen_at": last_seen_at,
                     "photo_count": int(photo_count or 0),
                     "score": score,
+                    "match_reasons": [
+                        reason for matched, reason in (
+                            (area_match, "area"), (phone_match, "phone"),
+                        ) if matched
+                    ],
                 })
             candidates.sort(
                 key=lambda item: (item["score"], str(item["last_seen_at"] or "")),
