@@ -714,6 +714,12 @@ def _show_duplicate_candidate(token: str, control: dict, draft_id: str, candidat
 
 
 
+
+def _catalog_vk_outbox_enabled() -> bool:
+    queue_mode = os.getenv("TEAM_BOT_QUEUE_ENABLED", "false").strip().lower()
+    return queue_mode in {"1", "true", "yes", "on"} and vk_actions_enabled()
+
+
 def _schedule_catalog_vk_delivery_if_queued(result: dict | None, actor: dict) -> None:
     """Wake the durable outbox after the Telegram editor has shown its queued state."""
     if not isinstance(result, dict) or result.get("status") not in {"pending", "processing"}:
@@ -738,7 +744,7 @@ def _prepare_property_catalog_add(
     result["photos_count"] = int(
         payload.get("photos_count") or len(result.get("photos") or [])
     )
-    vk_enabled = bool(send_to_vk and vk_actions_enabled())
+    vk_enabled = bool(send_to_vk and _catalog_vk_outbox_enabled())
     vk_queue_error = None
     vk_delivery_request = None
     if vk_enabled:
@@ -799,7 +805,7 @@ def _prepare_property_catalog_add(
     elif not vk_enabled:
         vk_result = {
             "status": "blocked",
-            "text": "VK не настроен или отключён. Объект при этом сохранён в PostgreSQL.",
+            "text": "VK-очередь не включена или публикация запрещена настройкой. Объект сохранён в PostgreSQL.",
         }
     elif vk_queue_error:
         vk_result = {
