@@ -202,6 +202,8 @@ def listing_callback_feedback(callback_data: str) -> str:
         "add": "🔷 Добавляю объект…",
         "add_db": "💾 Сохраняю в базу…",
         "publish": "📤 Подготавливаю публикацию…",
+        "fr": "🗑 Подготавливаю удаление отметки…",
+        "fk": "↩️ Оставляю отметку…",
         "dr": "🔄 Проверяю совпадения…",
         "du": "🔗 Связываю объявление…",
     }.get(action, "⏳ Выполняю действие…")
@@ -1070,6 +1072,7 @@ def handle_listing_callback(
     action = {
         "er": "edit_replace", "ea": "edit_append", "ep": "edit_prepend",
         "pk": "pick", "dp": "district_page", "ds": "district_select",
+        "fr": "foreigners_remove", "fk": "foreigners_keep",
     }.get(action, action)
     if action in {"du", "dr"}:
         if not field or len(field) != 12 or not all(char in "0123456789abcdef" for char in field.lower()):
@@ -1192,6 +1195,32 @@ def handle_listing_callback(
     payload = claimed["payload"]
     control = payload.get("telegram_control") or {}
 
+    if action == "foreigners_remove":
+        if payload.get("foreigners_allowed") is True:
+            if not update_listing_draft(
+                draft_id, user_id=actor["id"], changes={"foreigners_allowed": None},
+                connection=connection,
+            ):
+                return None
+            payload["foreigners_allowed"] = None
+            update_listing_ui_session(draft_id, user_id=actor["id"], payload=payload)
+            notice = "🗑 Отметка о разрешении для иностранных жильцов удалена."
+        else:
+            notice = "ℹ️ Отметка уже не установлена."
+        _edit_control_message(
+            token, control, _editor_text(payload, notice=notice),
+            _editor_keyboard(draft_id),
+        )
+        return True
+
+    if action == "foreigners_keep":
+        _edit_control_message(
+            token, control,
+            _editor_text(payload, notice="✅ Оставил отметку без изменений."),
+            _editor_keyboard(draft_id),
+        )
+        return True
+
     if action == "edit":
         _edit_control_message(token, control, _editor_text(payload), _editor_keyboard(draft_id))
         return True
@@ -1233,6 +1262,16 @@ def handle_listing_callback(
             return True
 
         if field == "foreigners_allowed":
+            if payload.get("foreigners_allowed") is True:
+                _edit_control_message(
+                    token, control,
+                    "🇦🇪 Разрешение для иностранных жильцов уже отмечено. Что сделать?",
+                    [[
+                        {"text": "🗑 Удалить отметку", "callback_data": f"listing|fr|{draft_id}"},
+                        {"text": "Оставить как есть", "callback_data": f"listing|fk|{draft_id}"},
+                    ]],
+                )
+                return True
             if not update_listing_draft(
                 draft_id, user_id=actor["id"], changes={"foreigners_allowed": True},
                 connection=connection,
