@@ -196,8 +196,8 @@ def test_media_idempotency_key_is_operation_scoped():
 
 
 def test_batch_enqueue_telegram_media_is_draft_scoped_and_ordered():
-    first_ref = hashlib.sha256(b"draft-123\\0same-file").hexdigest()
-    second_ref = hashlib.sha256(b"draft-123\\0second-file").hexdigest()
+    first_ref = hashlib.sha256(b"draft-123\0same-file").hexdigest()
+    second_ref = hashlib.sha256(b"draft-123\0second-file").hexdigest()
     cursor = Cursor([
         (UUID(ASSET_ID), first_ref, "source_pending"),
         (UUID(JOB_ID), second_ref, "source_pending"),
