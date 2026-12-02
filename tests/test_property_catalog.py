@@ -178,8 +178,14 @@ def test_foreigners_eligibility_is_kept_as_boolean_for_property_filtering():
 
 
 def test_normalize_address_and_candidate_numeric_helpers():
-    assert property_catalog.normalize_address("Москва, ул. Ёлочная, д. 5") == "москваулелочнаяд5"
+    assert property_catalog.normalize_address("Москва, ул. Ёлочная, д. 5") == "москваелочная5"
     assert property_catalog._rooms("2-комнатная") == 2
+    assert property_catalog.normalize_address("Пенза, пр-т Победы, д. 12") == property_catalog.normalize_address("Пенза, проспект Победы, дом 12")
+    assert property_catalog.normalize_address("ул. Суворова, 10") == property_catalog.normalize_address("улица Суворова, 10")
+    assert property_catalog._room_key("Студия") == "studio"
+    assert property_catalog._room_key("Дом") == "house"
+    assert property_catalog._room_key("Комната") == "room"
+    assert property_catalog._room_key("2х комнатная") == "rooms:2"
     assert property_catalog._number("52,5 м²") == 52.5
     assert property_catalog._phone("+7 (999) 123-45-67") == "79991234567"
 
@@ -189,7 +195,7 @@ def test_duplicate_matching_requires_address_rooms_and_area_or_phone():
     listing_id = UUID("22222222-2222-4222-8222-222222222222")
     cursor = Cursor([(
         property_id, "Москва, ул. Тестовая, 1", "2", "50", "3", "9",
-        listing_id, "avito", "https://www.avito.ru/item/123",
+        "Квартира", listing_id, "avito", "https://www.avito.ru/item/123",
         "Квартира", "120000", "+79990000000", "2026-11-30T12:00:00Z", 5,
     )])
     candidates = property_catalog.find_duplicate_candidates(
@@ -208,6 +214,48 @@ def test_duplicate_matching_requires_address_rooms_and_area_or_phone():
     assert "NOT EXISTS" in cursor.queries[0]
 
 
+@pytest.mark.parametrize(
+    ("room_value", "property_type", "expected_key"),
+    [
+        ("Студия", "Квартира", "studio"),
+        ("Дом", "Дом", "house"),
+        ("Комната", "Комната", "room"),
+        ("2х комнатная", "Квартира", "rooms:2"),
+    ],
+)
+def test_duplicate_matching_supports_non_numeric_property_kinds(
+    room_value, property_type, expected_key,
+):
+    assert property_catalog._room_key(room_value, property_type) == expected_key
+
+
+@pytest.mark.parametrize(
+    ("rooms", "property_type"),
+    [("Студия", "Квартира"), ("Дом", "Дом"), ("Комната", "Комната")],
+)
+def test_duplicate_candidate_query_returns_categorical_matches(rooms, property_type):
+    property_id = UUID("11111111-1111-4111-8111-111111111111")
+    listing_id = UUID("22222222-2222-4222-8222-222222222222")
+    cursor = Cursor([(
+        property_id, "Пенза, улица Тестовая, 1", rooms, "40", "1", "5",
+        property_type, listing_id, "avito", "https://www.avito.ru/item/123",
+        "Объект", "100000", "+79990000000", "2026-11-30T12:00:00Z", 2,
+    )])
+    candidates = property_catalog.find_duplicate_candidates(
+        draft={
+            "source_url": "https://www.cian.ru/rent/flat/42",
+            "address": "Пенза, ул. Тестовая, 1",
+            "rooms": rooms,
+            "property_type": property_type,
+            "area": "40",
+        },
+        connection=Database(cursor),
+    )
+    assert len(candidates) == 1
+    assert candidates[0]["property_id"] == str(property_id)
+    assert "area" in candidates[0]["match_reasons"]
+
+
 def test_duplicate_matching_never_uses_address_alone():
     assert property_catalog.find_duplicate_candidates(
         draft={
@@ -223,7 +271,7 @@ def test_duplicate_matching_respects_user_rejected_candidates():
     listing_id = UUID("22222222-2222-4222-8222-222222222222")
     cursor = Cursor([(
         property_id, "Москва, ул. Тестовая, 1", "2", "50", "3", "9",
-        listing_id, "avito", "https://www.avito.ru/item/123",
+        "Квартира", listing_id, "avito", "https://www.avito.ru/item/123",
         "Квартира", "120000", "+79990000000", "2026-11-30T12:00:00Z", 5,
     )])
     candidates = property_catalog.find_duplicate_candidates(
