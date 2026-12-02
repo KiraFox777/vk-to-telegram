@@ -214,6 +214,21 @@ def test_duplicate_matching_requires_address_rooms_and_area_or_phone():
     assert "NOT EXISTS" in cursor.queries[0]
 
 
+@pytest.mark.parametrize(
+    ("room_value", "property_type", "expected_key"),
+    [
+        ("Студия", "Квартира", "studio"),
+        ("Дом", "Дом", "house"),
+        ("Комната", "Комната", "room"),
+        ("2х комнатная", "Квартира", "rooms:2"),
+    ],
+)
+def test_duplicate_matching_supports_non_numeric_property_kinds(
+    room_value, property_type, expected_key,
+):
+    assert property_catalog._room_key(room_value, property_type) == expected_key
+
+
 def test_duplicate_matching_never_uses_address_alone():
     assert property_catalog.find_duplicate_candidates(
         draft={
