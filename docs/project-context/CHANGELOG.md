@@ -2,7 +2,9 @@
 
 - Restored the complete historical changelog from the PR base branch; the Phase 0 entry is additive and no previous project history is removed.
 - Fixed Telegram draft media reconciliation transaction ownership: the initial SELECT and nested idempotent enqueue/property-link savepoints now commit together before the owned PostgreSQL connection closes. Added disposable PostgreSQL integration coverage for the full reconciliation path.
-- Follow-up hardening and CI results are recorded in the Phase 0 report and PR #173.
+- Scoped expired-lease recovery to the claiming worker's source/operation filters; the Telegram worker no longer mutates expired Avito/Cian jobs.
+- Added per-process worker-owner fencing, 300-second lease heartbeat (60-second renewal), 40 MP image dimension guard, bounded Cloud.ru SDK timeouts/retries, 60-second draft reconciliation cadence and a supporting partial index.
+- Added PostgreSQL integration coverage for owned-connection reconciliation commit and cross-source lease isolation. Exact CI results are tracked in the Phase 0 report and PR #173.
 
 ---
 
