@@ -707,15 +707,23 @@ def enqueue_catalog_vk_delivery(
                     """
                     INSERT INTO catalog_vk_outbox (
                         id, source_listing_id, property_id, user_id,
-                        telegram_chat_id, draft_id, payload, status
+                        telegram_chat_id, draft_id, payload, status, result
                     )
-                    VALUES (%s, %s, %s, %s, %s, %s, %s::jsonb, 'pending')
+                    VALUES (%s, %s, %s, %s, %s, %s, %s::jsonb, 'pending', %s::jsonb)
                     ON CONFLICT (source_listing_id) DO NOTHING
                     RETURNING id, status, attempts
                     """,
                     (
                         delivery_id, normalized_listing_id, normalized_property_id,
                         user_id, chat_id, normalized_draft_id, encoded_payload,
+                        json.dumps({
+                            "photo_count": len(photo_ids),
+                            "next_photo_index": 0,
+                            "vk_attachments": [],
+                            "photo_stats": {
+                                "expected": len(photo_ids), "uploaded": 0, "failed": 0,
+                            },
+                        }),
                     ),
                 )
                 inserted = cursor.fetchone()
@@ -838,7 +846,12 @@ def claim_next_catalog_vk_delivery(
                     )
                     UPDATE catalog_vk_outbox AS delivery
                     SET status = 'processing',
-                        attempts = delivery.attempts + 1,
+                        attempts = CASE
+                            WHEN COALESCE((delivery.result->>'next_photo_index')::integer, 0)
+                                 >= COALESCE((delivery.result->>'photo_count')::integer, 0)
+                            THEN delivery.attempts + 1
+                            ELSE delivery.attempts
+                        END,
                         lease_until = NOW() + (%s * INTERVAL '1 second'),
                         lease_owner = %s, updated_at = NOW()
                     FROM candidate
@@ -846,7 +859,7 @@ def claim_next_catalog_vk_delivery(
                     RETURNING delivery.id, delivery.source_listing_id,
                         delivery.property_id, delivery.user_id,
                         delivery.telegram_chat_id, delivery.draft_id,
-                        delivery.payload, delivery.attempts
+                        delivery.payload, delivery.attempts, delivery.result
                     """,
                     (attempts_limit, lease, worker),
                 )
@@ -855,7 +868,7 @@ def claim_next_catalog_vk_delivery(
                     return None
                 keys = (
                     "id", "source_listing_id", "property_id", "user_id",
-                    "telegram_chat_id", "draft_id", "payload", "attempts",
+                    "telegram_chat_id", "draft_id", "payload", "attempts", "result",
                 )
                 result = dict(zip(keys, row))
                 result["id"] = str(result["id"])
@@ -863,7 +876,48 @@ def claim_next_catalog_vk_delivery(
                 result["property_id"] = str(result["property_id"])
                 if not isinstance(result["payload"], dict):
                     result["payload"] = json.loads(result["payload"] or "{}")
+                if not isinstance(result["result"], dict):
+                    result["result"] = json.loads(result["result"] or "{}")
                 return result
+
+    return _with_connection(connection, operation)
+
+
+
+def update_catalog_vk_delivery_progress(
+    delivery_id: str,
+    *,
+    worker_id: str,
+    result: dict,
+    connection=None,
+) -> bool:
+    """Persist one photo-step result and release the lease for the next step."""
+    from uuid import UUID
+    worker = str(worker_id or "").strip()
+    if not worker or len(worker) > 128:
+        raise ValueError("worker_id must be a non-empty string up to 128 characters")
+    try:
+        normalized_id = str(UUID(str(delivery_id)))
+    except (ValueError, TypeError, AttributeError) as exc:
+        raise ValueError("delivery_id must be a valid UUID") from exc
+    encoded_result = json.dumps(result or {}, ensure_ascii=False)
+
+    def operation(db):
+        with db.transaction():
+            with db.cursor() as cursor:
+                cursor.execute(
+                    """
+                    UPDATE catalog_vk_outbox
+                    SET status = 'pending', result = %s::jsonb,
+                        error = NULL, lease_until = NULL, lease_owner = NULL,
+                        updated_at = NOW()
+                    WHERE id = %s AND status = 'processing'
+                      AND lease_owner = %s AND lease_until > NOW()
+                    RETURNING id
+                    """,
+                    (encoded_result, normalized_id, worker),
+                )
+                return cursor.fetchone() is not None
 
     return _with_connection(connection, operation)
 
@@ -932,9 +986,16 @@ def finish_catalog_vk_delivery(
                     UPDATE catalog_vk_outbox
                     SET status = %s, result = %s::jsonb, error = %s,
                         lease_until = NULL, lease_owner = NULL,
+                        attempts = attempts + CASE
+                            WHEN %s = 'error' AND status = 'processing' THEN 1
+                            ELSE 0
+                        END,
                         completed_at = CASE
                             WHEN %s IN ('sent', 'partial', 'unknown', 'blocked')
-                                 OR attempts >= 3 THEN NOW()
+                                 OR attempts + CASE
+                                     WHEN %s = 'error' AND status = 'processing' THEN 1
+                                     ELSE 0
+                                 END >= 3 THEN NOW()
                             ELSE NULL
                         END,
                         updated_at = NOW()
@@ -944,7 +1005,7 @@ def finish_catalog_vk_delivery(
                     """,
                     (
                         normalized_status, encoded_result, safe_error,
-                        normalized_status, normalized_id, worker,
+                        normalized_status, normalized_status, normalized_id, worker,
                     ),
                 )
                 return cursor.fetchone() is not None
