@@ -12,6 +12,7 @@ import requests
 from dotenv import load_dotenv
 
 from avito_parser import parse_avito
+from youla_parser import set_learned_district_rules
 from avito_parser_playwright import CianPageNotReadyError, fetch_cian_page
 from cian_parser import crop_cian_photo, parse_cian_html
 from worker_config import (
@@ -69,6 +70,25 @@ def _is_cian_host(host):
 
 def _is_avito_host(host):
     return host == "avito.ru" or host.endswith(".avito.ru")
+
+
+def get(path):
+    response = requests.get(
+        f"{RENDER_URL}{path}",
+        headers={
+            "X-Local-Secret": WORKER_SECRET,
+            **({"X-Worker-ID": WORKER_INSTANCE_ID} if TEAM_QUEUE_MODE else {}),
+        },
+        timeout=20,
+    )
+    response.raise_for_status()
+    try:
+        data = response.json()
+    except ValueError as exc:
+        raise RuntimeError(f"Render вернул не JSON для {path}") from exc
+    if not isinstance(data, dict) or data.get("status") != "ok":
+        raise RuntimeError("Render не подтвердил получение справочника районов")
+    return data
 
 
 def post(path, payload=None, log_response=False):
@@ -303,6 +323,16 @@ def process_job(job, lease_guard=None):
 
     print(f"[Avito Worker] ЗАДАЧА ПОЛУЧЕНА: id={job_id} host={host} url={job_url}", flush=True)
     transfer_logger.info("JOB_PROCESSING_START id=%s host=%s url=%s", job_id, host, job_url)
+
+    try:
+        district_payload = get("/worker/district-rules")
+        learned_rules = district_payload.get("rules") or []
+        set_learned_district_rules(learned_rules)
+        transfer_logger.info("DISTRICT_RULE_SYNC rules=%d", len(learned_rules))
+    except Exception as exc:
+        # Static parser dictionaries remain available if the optional learning
+        # endpoint is unavailable; parsing and delivery must continue.
+        transfer_logger.warning("DISTRICT_RULE_SYNC_FAILED error_type=%s", type(exc).__name__)
 
     if _is_cian_host(host):
         result = parse_cian_listing(job_url)
