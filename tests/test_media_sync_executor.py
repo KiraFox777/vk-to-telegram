@@ -49,11 +49,27 @@ class FakeSession:
     ("status_code", "permanent"),
     [(400, True), (404, True), (429, False), (503, False)],
 )
+@pytest.mark.parametrize("status_code", [401, 403])
+def test_authentication_http_errors_are_deferred_without_consuming_attempts(status_code):
+    response = requests.Response()
+    response.status_code = status_code
+    error = requests.HTTPError("auth error", response=response)
+    assert executor._is_deferred_media_error(error) is True
+
+
 def test_http_media_errors_are_classified_for_retry(status_code, permanent):
     response = requests.Response()
     response.status_code = status_code
     error = requests.HTTPError("http error", response=response)
     assert executor._is_permanent_media_error(error) is permanent
+
+
+def test_cloudru_authentication_errors_are_deferred():
+    error = ClientError(
+        {"Error": {"Code": "AccessDenied"}, "ResponseMetadata": {"HTTPStatusCode": 403}},
+        "PutObject",
+    )
+    assert executor._is_deferred_media_error(error) is True
 
 
 def test_cloudru_client_errors_distinguish_bad_digest_from_access_denied():
