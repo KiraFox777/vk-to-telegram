@@ -307,7 +307,7 @@ def complete_media_sync_job(
     if (
         not storage_key or len(storage_key) > 1024 or storage_key.startswith("/")
         or any(part in {"", ".", ".."} for part in storage_key.split("/"))
-        or "\\\\" in storage_key
+        or "\\" in storage_key
     ):
         raise ValueError("storage_key must be a safe relative key")
     if size_bytes <= 0 or not _SHA256_RE.fullmatch(checksum_sha256 or ""):
