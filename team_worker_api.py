@@ -7,6 +7,7 @@ import json
 import logging
 import os
 import time
+import threading
 import requests
 from flask import Blueprint, jsonify, request
 
@@ -35,6 +36,7 @@ from vk_action_policy import vk_actions_enabled
 
 team_worker_api = Blueprint("team_worker_api", __name__)
 logger = logging.getLogger(__name__)
+_catalog_vk_executor_lock = threading.Lock()
 
 
 def _log_telegram_delivery_stage(stage: str, started_at: float) -> None:
@@ -710,15 +712,9 @@ def enqueue_for_user(
 
 
 
-@team_worker_api.post("/catalog-vk/process-next")
-def catalog_vk_process_next():
-    """Process one photo step or the final VK post from the durable catalog outbox."""
-    if not queue_enabled():
-        return jsonify({"status": "error", "message": "Team queue is disabled"}), 404
-    if not _authorized():
-        return jsonify({"status": "error", "message": "Unauthorized"}), 401
+def _process_catalog_vk_delivery_one_step(worker: str) -> bool:
+    """Process one bounded durable outbox step outside the HTTP request thread."""
 
-    worker = _worker_identity()
     notification_token = os.getenv("TG_BOT_TOKEN", "").strip()
     try:
         recovered = recover_expired_catalog_vk_deliveries()
@@ -727,7 +723,7 @@ def catalog_vk_process_next():
             "CATALOG_VK_OUTBOX_RECOVERY_FAILED error_type=%s",
             type(exc).__name__,
         )
-        return jsonify({"status": "error", "message": "Catalog VK recovery unavailable"}), 503
+        return False
 
     for expired in recovered:
         try:
@@ -760,10 +756,10 @@ def catalog_vk_process_next():
         )
     except Exception as exc:
         logger.warning("CATALOG_VK_OUTBOX_CLAIM_FAILED error_type=%s", type(exc).__name__)
-        return jsonify({"status": "error", "message": "Catalog VK queue unavailable"}), 503
+        return False
 
     if delivery is None:
-        return jsonify({"status": "ok", "processed": False})
+        return False
 
     delivery_id = delivery["id"]
     source_listing_id = delivery["source_listing_id"]
@@ -820,7 +816,7 @@ def catalog_vk_process_next():
 
     if not isinstance(listing, dict):
         finish("error", error="Outbox payload does not contain a listing object")
-        return jsonify({"status": "ok", "processed": True, "job_status": "error"})
+        return True
 
     if photo_count != len(photo_file_ids) or next_photo_index > photo_count:
         set_source_listing_vk_status(
@@ -828,7 +824,7 @@ def catalog_vk_process_next():
             error="Catalog VK outbox photo progress does not match the stored Telegram file references",
         )
         finish("error", error="Invalid persisted photo progress", result=progress)
-        return jsonify({"status": "ok", "processed": True, "job_status": "error"})
+        return True
 
     if not token:
         set_source_listing_vk_status(
@@ -836,7 +832,7 @@ def catalog_vk_process_next():
             error="Telegram bot token is not configured for photo restore",
         )
         finish("error", error="Telegram bot token is not configured", result=progress)
-        return jsonify({"status": "ok", "processed": True, "job_status": "error"})
+        return True
 
     if not vk_actions_enabled():
         set_source_listing_vk_status(
@@ -844,7 +840,7 @@ def catalog_vk_process_next():
             error="VK writes are disabled by runtime policy",
         )
         finish("blocked", error="VK writes are disabled by runtime policy")
-        return jsonify({"status": "ok", "processed": True, "job_status": "blocked"})
+        return True
 
     try:
         _require_production_vk_delivery()
@@ -853,7 +849,7 @@ def catalog_vk_process_next():
             source_listing_id, status="blocked", error=str(exc),
         )
         finish("blocked", error=str(exc))
-        return jsonify({"status": "ok", "processed": True, "job_status": "blocked"})
+        return True
 
     from vk_database import _token as get_vk_token
     vk_token = get_vk_token()
@@ -862,7 +858,7 @@ def catalog_vk_process_next():
             source_listing_id, status="error", error="VK token is not configured",
         )
         finish("error", error="VK token is not configured", result=progress)
-        return jsonify({"status": "ok", "processed": True, "job_status": "error"})
+        return True
 
     if next_photo_index < photo_count:
         try:
@@ -908,22 +904,13 @@ def catalog_vk_process_next():
         if not update_catalog_vk_delivery_progress(
             delivery_id, worker_id=worker, result=progress,
         ):
-            return jsonify({
-                "status": "error",
-                "message": "Catalog VK photo-step lease is no longer owned by this worker",
-            }), 409
-        return jsonify({
-            "status": "ok", "processed": True, "step": "photo",
-            "photo_index": photo_number, "photos_total": photo_count,
-        })
+            return False
+        return True
 
     if not mark_catalog_vk_delivery_sending(
         delivery_id, worker_id=worker, lease_seconds=300,
     ):
-        return jsonify({
-            "status": "error",
-            "message": "Catalog VK delivery lease is no longer owned by this worker",
-        }), 409
+        return False
 
     listing.update({
         "property_id": delivery["property_id"],
@@ -957,9 +944,7 @@ def catalog_vk_process_next():
                 "photo_stats": final_photo_stats,
             },
         )
-        return jsonify({
-            "status": "ok", "processed": True, "job_status": final_status,
-        })
+        return True
     except Exception as exc:
         # Once the sender is entered, an unexpected failure may follow a remote
         # acceptance. Persist unknown and never automatically repeat it.
@@ -984,6 +969,55 @@ def catalog_vk_process_next():
             "CATALOG_VK_OUTBOX_SEND_UNKNOWN id=%s error_type=%s",
             delivery_id, safe_error,
         )
-        return jsonify({
-            "status": "ok", "processed": True, "job_status": "unknown",
-        })
+        return True
+
+
+def _run_catalog_vk_delivery_worker(worker: str) -> None:
+    try:
+        _process_catalog_vk_delivery_one_step(worker)
+    except Exception as exc:
+        logger.warning(
+            "CATALOG_VK_BACKGROUND_STEP_FAILED error_type=%s",
+            type(exc).__name__,
+        )
+    finally:
+        _catalog_vk_executor_lock.release()
+
+
+def schedule_catalog_vk_delivery(worker: str) -> bool:
+    """Start at most one bounded outbox step; PostgreSQL remains the durable queue."""
+    if not _catalog_vk_executor_lock.acquire(blocking=False):
+        return False
+    try:
+        thread = threading.Thread(
+            target=_run_catalog_vk_delivery_worker,
+            args=(worker,),
+            name="catalog-vk-outbox",
+            daemon=True,
+        )
+        thread.start()
+        return True
+    except Exception as exc:
+        _catalog_vk_executor_lock.release()
+        logger.warning(
+            "CATALOG_VK_BACKGROUND_START_FAILED error_type=%s",
+            type(exc).__name__,
+        )
+        return False
+
+
+@team_worker_api.post("/catalog-vk/process-next")
+def catalog_vk_process_next():
+    """Schedule one durable outbox step without blocking Telegram webhook requests."""
+    if not queue_enabled():
+        return jsonify({"status": "error", "message": "Team queue is disabled"}), 404
+    if not _authorized():
+        return jsonify({"status": "error", "message": "Unauthorized"}), 401
+
+    scheduled = schedule_catalog_vk_delivery(_worker_identity())
+    return jsonify({
+        "status": "ok",
+        "processed": scheduled,
+        "scheduled": scheduled,
+        "busy": not scheduled,
+    })
