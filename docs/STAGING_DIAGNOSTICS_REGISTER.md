@@ -169,3 +169,11 @@ Frankfurt использует staging PostgreSQL Aiven и общий Oregon Red
 - PR #130 tests в `tests/test_app_team_auth.py` — постоянные regression tests, не мусор; если helper будет удалён окончательно, пересмотреть тесты вместе с кодом и оставить эквивалентную проверку безопасного поведения.
 - Ничего не удалено. Ни тесты, ни ресурсы, ни env vars не удалять в рамках этой актуализации.
 - Старые EXP-001 / DEP-003 и DEP-005 выше содержат исторические формулировки «webhook пока не переключён» и «ожидает deploy». Считать их историей, а не текущим статусом.
+
+
+### DEP-005 runtime follow-up — 02.12.2026 01:28 UTC
+- Deploy `dep-dc7n7pt1lr6c73bmri2g` теперь **Live** на commit `38d27fb1cf86f7e5a18f80dfba2dbff126128388`.
+- После рестарта startup `STAGING_TELEGRAM_WEBHOOK_INFO` снова подтвердил Frankfurt URL, path `/telegram`, pending=0, last_error_message=[none]. В startup logs этого рестарта нет записи `STAGING_TELEGRAM_WEBHOOK_SETUP success`; повторный setWebhook не подтверждён.
+- `STAGING_DEPENDENCY_PROBE postgres=ok` (1514 ms) и `redis=ok` (1299 ms).
+- При остановке предыдущего процесса присутствовал `PythonFinalizationError: cannot join thread at interpreter shutdown` из psycopg pool destructor. Зафиксировать как shutdown warning; root cause старого deploy hang не установлен.
+- Осталось: провести пользовательский E2E тест входящего update и проверить `TELEGRAM_UPDATE_RECEIVED` / `LISTING_FIELD_LOOKUP/SAVE/MESSAGE` на Frankfurt.
