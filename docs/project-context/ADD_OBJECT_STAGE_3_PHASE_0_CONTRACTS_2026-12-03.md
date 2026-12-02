@@ -7,7 +7,7 @@ Status: **implementation on an isolated feature branch / Draft PR #173. No migra
 ### 1. Media lifecycle contracts
 
 - `media_contracts.py`: legal asset/job transitions, version-scoped opaque idempotency keys, transient HTTP classification, bounded exponential retry, and safe expired-lease recovery policy.
-- `media_repository.py`: PostgreSQL repository for asset registration, batch Telegram enqueue, scoped claims with `FOR UPDATE SKIP LOCKED`, lease renewal, verified completion, bounded retries/dead-letter, linking to properties, and draft reconciliation.
+- `media_repository.py`: PostgreSQL repository for asset registration, two-statement batch Telegram enqueue (up to 10 photos), scoped claims with `FOR UPDATE SKIP LOCKED`, lease renewal, verified completion, bounded retries/dead-letter, linking to properties, and draft reconciliation.
 - Expired media leases become retryable or dead-lettered; associated asset state is updated. Object writes use deterministic keys and are verified before being marked ready.
 
 ### 2. Cloud.ru S3-compatible adapter
@@ -22,7 +22,7 @@ Status: **implementation on an isolated feature branch / Draft PR #173. No migra
 - After a Telegram album/control card is delivered and Telegram file IDs are durably written to the draft, the server queues media references for background ingestion.
 - When a user saves the draft to the property catalog, its media assets are linked to `property_id` and `source_listing_id`. If an asset finishes later, verified completion automatically inserts it into `property_media`.
 - A reconciliation pass scans persisted Telegram draft file IDs and repairs a missed enqueue/link. This closes the crash window between draft metadata persistence and queue insertion.
-- `media_sync_executor.py` processes only Telegram-originated `ingest_source` jobs: Telegram `getFile` → bounded download (20 MB cap) → JPEG/PNG/WebP validation → Cloud.ru upload → HEAD/SHA-256 verification → PostgreSQL READY. The Windows Worker is not involved.
+- `media_sync_executor.py` processes only Telegram-originated `ingest_source` jobs: Telegram `getFile` → bounded download (20 MB cap) → JPEG/PNG/WebP validation → Cloud.ru upload → HEAD/SHA-256 verification → PostgreSQL READY. It supports both a one-shot batch and graceful long-running mode: `python media_sync_executor.py --loop --limit 10 --poll-interval 2`. Configuration is validated before a job is claimed, so missing credentials do not consume retries. The Windows Worker is not involved.
 - Telegram token-bearing request URLs and raw request exception text are suppressed from logs and persisted error messages.
 
 ### 4. PostgreSQL schema
@@ -50,16 +50,15 @@ Youla and Telegram remain server-side and must continue to work when the Windows
 
 ## Execution and deployment boundaries
 
-- The server executor is a callable batch script, not yet deployed as a Render background worker/cron. Its deployment topology and schedule require a later staging-only change.
-- It needs a configured staging database, Telegram bot token, and user-provisioned Cloud.ru bucket credentials. None were read or tested here.
+- The server executor is ready as a batch/long-running process, but is not yet deployed as a Render background worker/cron. Recommended future Frankfurt-only worker command: `python media_sync_executor.py --loop --limit 10 --poll-interval 2`. Service creation/configuration and rollout require a later explicit staging-only step.
+- Runtime configuration names are `DATABASE_URL`, `TG_BOT_TOKEN`, `CLOUDRU_S3_ENDPOINT`, `CLOUDRU_S3_REGION`, `CLOUDRU_S3_BUCKET`, `CLOUDRU_S3_ACCESS_KEY_ID`, and `CLOUDRU_S3_SECRET_ACCESS_KEY`. No values were read, requested, or tested here.
 - Migration 009 is authored only. It has not been applied to Aiven or any other database.
 - No Cloud.ru API calls, bucket creation, paid resources, Worker runs, Telegram/VK API writes, Render changes or deployments occurred.
 - Frankfurt staging Auto Deploy remains OFF. Production and both Oregon services remain untouched.
 
 ## Validation
 
-- The first Phase 0 contract-only code head passed **602 tests + 38 subtests** and compile.
-- The expanded server media implementation is undergoing a new exact-head CI run; its final count/result will be recorded after completion.
+- Exact code head `01cfa0411296fc87773d70ab0dfcabdfd48433d9` passed **640 tests + 38 subtests**, application/database compile, and listing UI/cache callback workflow. The expanded worker-configuration guard added after that head is undergoing a new exact-head CI run; final count/result will be recorded after completion.
 - boto3/botocore tests perform local SigV4 signing and stubbed S3 responses. They do not prove live Cloud.ru compatibility.
 - T1/T2 performance baselines are not claimed yet. They require a separate measured staging run; Windows→Cloud.ru tests must use the real operating condition with VPN enabled.
 
