@@ -80,3 +80,16 @@ Tasks 010–013 и интеграция PR #80 добавили общую мо�
 - Legacy VK callback protection `UNCERTAIN_POSTS` находится в памяти процесса и теряется при рестарте. PostgreSQL team queue сохраняет `unknown` в БД и требует ручной административной сверки; ни один путь не обещает exactly-once для внешнего API.
 
 Подробности Tasks 010–013, PR #80, fallback и ограничений — в [TELEGRAM_DELIVERY_RELIABILITY.md](TELEGRAM_DELIVERY_RELIABILITY.md). Интеграция PR #80 не означает, что team queue/auth включены в production или что Render был развёрнут.
+
+
+---
+
+## Актуализация 2026-12-02 — текущий staging и Telegram editor
+
+Старое описание in-memory queue выше относится к legacy `/worker/*`. Для второго бота актуальный путь — PostgreSQL team queue через `/team-worker/*`, Aiven staging `proba-postgres-test/defaultdb`, отдельный Frankfurt Render service и локальный staging Worker для Avito/Cian. Youla остаётся синхронным server-side Render path.
+
+Активный staging service: `vk-to-telegram-test-fra` (`srv-dc7loojm8hqs738499bg`), URL https://vk-to-telegram-test-fra.onrender.com, branch `feature/postgres-foundation`, Auto Deploy OFF. Последний проверенный deploy `dep-dc85bfuk1f9s73anh55g` LIVE на `715f0bf8357a3bff0c3633c1a0560cd047a25d6f`. Production `vk-to-telegram-1` не менялся.
+
+Telegram result delivery использует альбом фото и отдельное control message. Управляющее сообщение связано с persistent listing draft; callbacks проверяют owner/context и атомарно claim-ят действие. Итоговая структура и логика редактора описаны в [EDITOR_COMPLETION_AND_FRANKFURT_CHECKPOINT_2026-12-02.md](EDITOR_COMPLETION_AND_FRANKFURT_CHECKPOINT_2026-12-02.md).
+
+Важное уточнение по производительности: экспериментальный Redis UI cache отключён в Frankfurt (`LISTING_UI_REDIS_ENABLED=false`), PostgreSQL остаётся source of truth и используется fallback. Не трактовать исторические разделы с Redis/in-memory как описание активного callback path.

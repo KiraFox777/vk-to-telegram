@@ -550,3 +550,14 @@
 - После merge сравнение main vs feature: ahead 1 / behind 0, changed files 0; исходное дерево feature совпадает с main.
 - Render vk-to-telegram-test уже отслеживает эту ветку, Auto Deploy OFF; live deploy остался на старом commit d06ef5e822c1b8a4b915c64fde4c42b93812cd17. Deploy не запускался.
 - Старые Draft PR, использующие feature branch как base, сохранены и требуют отдельной reconciliation; никакие PR/ветки не удалялись.
+
+
+---
+
+## 2026-12-02 — завершение Telegram editor и Frankfurt staging
+
+- PR #150–#163 довели Telegram listing editor до согласованного пользователем интерфейса и логики: фотоальбом/control message, текстовые режимы, quick choices, district picker/learning, мгновенный ввод цены/залога, телефон change/keep, foreigners opt-in + remove, финальный layout.
+- Последний PR #163 merged; Frankfurt deploy `dep-dc85bfuk1f9s73anh55g` LIVE на `715f0bf8357a3bff0c3633c1a0560cd047a25d6f`.
+- Redis UI cache отключён на Frankfurt; PostgreSQL fallback и connection pooling остаются активными. Callback telemetry показывает быстрый ACK и значительно более короткий UI roundtrip, с отдельными медленными выбросами.
+- Обновлены контрольные точки архитектуры, очереди, плана и рисков. Полный итог: [EDITOR_COMPLETION_AND_FRANKFURT_CHECKPOINT_2026-12-02.md](EDITOR_COMPLETION_AND_FRANKFURT_CHECKPOINT_2026-12-02.md).
+- Oregon Render resources не удалялись: требуется отдельная проверка зависимостей.
