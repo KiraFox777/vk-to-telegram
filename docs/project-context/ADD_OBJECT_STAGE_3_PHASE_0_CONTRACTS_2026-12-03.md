@@ -12,7 +12,7 @@ Status: **implementation on an isolated feature branch / Draft PR #173. No migra
 
 ### 2. Cloud.ru S3-compatible adapter
 
-- `media_storage.py`: injectable presigned PUT/GET, SHA-256 metadata + HEAD verification, private-object upload, restore bytes, and explicit Cloud.ru client creation.
+- `media_storage.py`: injectable presigned PUT/GET, server-validated S3 SHA-256 upload checksum + SHA-256 metadata/HEAD verification, private-object upload, restore bytes, and explicit Cloud.ru client creation. The checksum is sent as the S3 `x-amz-checksum-sha256` header; presigned PUT URLs require that checksum header to be signed.
 - Client creation is lazy and only reads the `CLOUDRU_S3_*` environment variables when invoked. Endpoint is restricted to HTTPS `s3.cloud.ru`; SigV4 and path-style addressing are configured.
 - Upload success requires a matching HEAD content length and SHA-256 metadata. ETag is never treated as a checksum.
 - No public ACL is set. No bucket or credentials are provisioned by this work.
@@ -65,7 +65,7 @@ Youla and Telegram remain server-side and must continue to work when the Windows
 - **Lease heartbeat:** активное задание продлевает 300-секундную аренду каждые 60 секунд во время сетевых операций; завершение остаётся fenced по владельцу и сроку lease.
 - **Source-scoped recovery:** Telegram worker больше не изменяет просроченные Avito/Cian jobs при своём claim. Expired-lease recovery ограничен теми же source/operation фильтрами, что и claim.
 - **Image resource guard:** помимо лимита 20 MB добавлен лимит 40 мегапикселей, чтобы ограничить decompression/memory abuse.
-- **Cloud.ru SDK:** заданы bounded connect/read timeouts и конечное число стандартных retries.
+- **Cloud.ru SDK:** заданы bounded connect/read timeouts и конечное число стандартных retries. Повторно сверил текущую документацию Cloud.ru: PutObject явно поддерживает `X-Amz-Checksum-Sha256`; теперь фактические PUT и presigned PUT подписывают SHA-256 payload checksum, а не только пользовательскую metadata.
 - **Reconciliation efficiency:** recovery scan выполняется при старте и далее раз в 60 секунд, а не на каждом 2-секундном poll; добавлен partial index по `(source_platform, draft_id)`.
 - **Documentation integrity:** полная историческая версия `CHANGELOG.md` восстановлена из base branch; Phase 0 добавлена отдельной верхней записью без удаления истории.
 
