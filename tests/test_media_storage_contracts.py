@@ -1,11 +1,13 @@
 import base64
 import hashlib
+import io
 from urllib.parse import parse_qs, urlparse
 
 import boto3
 import pytest
 from botocore.exceptions import ClientError
 from botocore.stub import Stubber
+from botocore.response import StreamingBody
 
 from media_storage import presign_get, presign_put, signed_headers_from_url, verify_head_object
 
@@ -257,3 +259,56 @@ def test_upload_verified_bytes_rejects_checksum_mismatch_before_network(s3):
             s3, bucket=BUCKET, key=KEY, body=BODY,
             content_type="image/jpeg", expected_sha256="0" * 64,
         )
+
+
+
+def test_download_object_bytes_streams_and_verifies_expected_size_and_sha256(s3):
+    from media_storage import download_object_bytes
+
+    body = StreamingBody(io.BytesIO(BODY), len(BODY))
+    stubber = Stubber(s3)
+    stubber.add_response(
+        "get_object",
+        {"Body": body, "ContentLength": len(BODY)},
+        {"Bucket": BUCKET, "Key": KEY},
+    )
+    with stubber:
+        restored = download_object_bytes(
+            s3, bucket=BUCKET, key=KEY,
+            expected_size=len(BODY), expected_sha256=SHA256,
+        )
+    assert restored == BODY
+    assert body._raw_stream.closed
+
+
+def test_download_object_bytes_rejects_size_limit_before_reading(s3):
+    from media_storage import download_object_bytes
+
+    body = StreamingBody(io.BytesIO(BODY), len(BODY))
+    stubber = Stubber(s3)
+    stubber.add_response(
+        "get_object",
+        {"Body": body, "ContentLength": len(BODY)},
+        {"Bucket": BUCKET, "Key": KEY},
+    )
+    with stubber, pytest.raises(ValueError, match="size limit"):
+        download_object_bytes(s3, bucket=BUCKET, key=KEY, max_bytes=len(BODY) - 1)
+    assert body._raw_stream.closed
+
+
+def test_download_object_bytes_rejects_wrong_checksum(s3):
+    from media_storage import download_object_bytes
+
+    body = StreamingBody(io.BytesIO(BODY), len(BODY))
+    stubber = Stubber(s3)
+    stubber.add_response(
+        "get_object",
+        {"Body": body, "ContentLength": len(BODY)},
+        {"Bucket": BUCKET, "Key": KEY},
+    )
+    with stubber, pytest.raises(ValueError, match="SHA-256"):
+        download_object_bytes(
+            s3, bucket=BUCKET, key=KEY,
+            expected_size=len(BODY), expected_sha256="0" * 64,
+        )
+    assert body._raw_stream.closed
