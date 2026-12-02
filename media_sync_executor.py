@@ -374,13 +374,16 @@ def run_forever(
                 idle_interval = base_interval
                 if len(processed) >= max(1, min(int(limit), 100)):
                     continue
+                wait_interval = base_interval
             else:
+                wait_interval = idle_interval
                 idle_interval = min(idle_interval * 2, 30.0)
         except Exception as exc:
             # Never log exception strings: HTTP errors can contain credential URLs.
             print(f"MEDIA_SYNC_LOOP_ERROR error_type={type(exc).__name__}")
+            wait_interval = idle_interval
             idle_interval = min(idle_interval * 2, 30.0)
-        stop.wait(idle_interval)
+        stop.wait(wait_interval)
 
 
 def _worker_instance_id(prefix: str, suffix: str | None = None) -> str:
