@@ -1,5 +1,11 @@
 # Самая свежая контрольная точка — 2026-12-03
 
+Stage 3 Phase 0: серверная основа media ingestion подготовлена в Draft PR #173 — media registry/queue, Cloud.ru adapter с проверкой SHA-256, Telegram server-side ingest/reconciliation и связь с property catalog. Migration 009 только создана, не применялась; live Cloud.ru/Render не запускались. Локальный durable spool Avito/Cian намеренно оставлен на отдельный следующий этап, но schema/API уже предусматривают relative spool reference и последующее подключение. Подробности: [ADD_OBJECT_STAGE_3_PHASE_0_CONTRACTS_2026-12-03.md](ADD_OBJECT_STAGE_3_PHASE_0_CONTRACTS_2026-12-03.md).
+
+---
+
+# Самая свежая контрольная точка — 2026-12-03
+
 Stage 3 Phase 0: добавлены чистые media lifecycle contracts и S3-compatible presign/HEAD helpers с SDK-local/mocked tests. **Локальный durable spool Avito/Cian остаётся обязательной частью следующего этапа и ещё не реализован**; Youla/Telegram должны оставаться независимыми от Windows Worker. Подробности и границы проверки: [ADD_OBJECT_STAGE_3_PHASE_0_CONTRACTS_2026-12-03.md](ADD_OBJECT_STAGE_3_PHASE_0_CONTRACTS_2026-12-03.md).
 
 ---
