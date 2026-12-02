@@ -1321,3 +1321,36 @@ git push origin main
 Основная историческая и рабочая памятка: `PROJECT_CONTEXT_V1.md`.
 
 Новая краткая памятка `PROJECT_CONTEXT_RU.md`, созданная 06.11.2026, дублирует часть разделов 45 и не является отдельным источником истины. При дальнейшей работе ориентироваться на этот файл; не поддерживать два расходящихся описания проекта.
+
+
+## 47. Frankfurt staging — переключение Telegram webhook и реестр временных работ (02.12.2026)
+
+### Контуры — не путать
+- **Текущий тестовый контур:** Frankfurt, Render service `vk-to-telegram-test-fra`, ID `srv-dc7loojm8hqs738499bg`, URL `https://vk-to-telegram-test-fra.onrender.com`.
+- **Oregon staging:** `vk-to-telegram-test`, ID `srv-dbv15mgm7kps739u5lh0`. В текущем эксперименте не трогать.
+- **Production:** `vk-to-telegram-1`, ID `srv-d90ja4btqb8s73ft58a0`. Никогда не трогать.
+- Auto Deploy на обоих staging выключен. Не включать.
+
+### PR #130 — безопасная настройка webhook тестового бота
+- PR: https://github.com/KiraFox777/vk-to-telegram/pull/130
+- Ветка PR: `ops/frankfurt-staging-webhook-setup`; squash commit: `f2c12f7349c6e0d8b30860f5659be3ca1e5cfb18`.
+- Изменения: startup helper в `app.py` настраивает webhook только при явном флаге `STAGING_TELEGRAM_WEBHOOK_SET_ON_START=true`, только при точном Frankfurt Render service ID, при включённых team auth/queue и валидной конфигурации.
+- Перед `setWebhook` код вызывает `getMe` и требует username `KiraF_StagingBot`. URL зафиксирован как `https://vk-to-telegram-test-fra.onrender.com/telegram`; pending updates не сбрасываются. Затем вызывается `getWebhookInfo` для проверки.
+- Тесты в `tests/test_app_team_auth.py`: успешная настройка+проверка; отказ на неверном Render service ID; отказ при неожиданной личности бота.
+- CI для PR прошёл успешно.
+- **Ограничение:** флаг не является самосбрасывающимся. После подтверждённого успеха его обязательно выключить (`false` или удалить) и дождаться штатного рестарта/deploy Frankfurt. Не оставлять true.
+- **Секреты:** не читать и не выводить значения `TG_BOT_TOKEN` / `TELEGRAM_WEBHOOK_SECRET`; не просить присылать их в чат.
+
+### Текущий статус на момент записи
+- На Frankfurt было установлено только имя флага `STAGING_TELEGRAM_WEBHOOK_SET_ON_START` со значением true через Render env update; Render автоматически инициировал новый deploy несмотря на Auto Deploy OFF.
+- Deploy: `dep-dc7mrtmi0phs73dk07qg`, commit `f2c12f7...`, старт `2026-12-02T01:01:42Z`. Последняя проверка в доступных логах: build ещё выполнялся; подтверждения старта приложения, успешного `STAGING_TELEGRAM_WEBHOOK_SETUP` и webhook host Frankfurt **пока нет**.
+- Следовательно, нельзя считать переключение завершённым и нельзя отключать флаг до проверки результата. Следующий шаг — проверить именно этот deploy и свежие логи Frankfurt. При успехе проверить `STAGING_TELEGRAM_WEBHOOK_INFO` с host `vk-to-telegram-test-fra.onrender.com`, затем выключить флаг и проверить второй deploy.
+- После этого пользователь вручную тестирует @KiraF_StagingBot, например редактирование поля объявления; проверять `TELEGRAM_UPDATE_RECEIVED` и `LISTING_FIELD_LOOKUP/SAVE/MESSAGE` именно в логах Frankfurt.
+- Не путать старые Oregon webhook diagnostics из предыдущих deploy с логами текущего Frankfurt deploy.
+
+### Правила учёта тестов и мусора
+- Единственный реестр временных диагностик и cleanup-кандидатов: `docs/STAGING_DIAGNOSTICS_REGISTER.md`.
+- Список файлов в `tests/` сам по себе не означает мусор. Постоянные регрессионные тесты, в том числе тесты staging guard, webhook, Telegram callbacks, очереди, worker, PostgreSQL и схемы, сохранять.
+- Новые тесты по существующей теме добавлять в уже имеющийся тематический файл; не плодить временные копии/файлы `test_temp_*.py`.
+- Ни один тестовый файл или Render/Redis ресурс не удалять по одному только внешнему виду или возрасту. Сначала проверить ссылки в коде, импорты, CI/workflows, docs и staging config; составить отдельный список кандидатов с причиной и риском; только затем согласовывать удаление.
+- Текущая уборка не выполнялась. Неизвестные/старые артефакты остаются нетронутыми до инвентаризации.

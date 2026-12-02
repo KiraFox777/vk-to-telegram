@@ -22,7 +22,7 @@
 | Frankfurt | `srv-dc7loojm8hqs738499bg` | региональный эксперимент | выключен |
 | Production | `srv-d90ja4btqb8s73ft58a0` | рабочий сервис | **не трогать** |
 
-Frankfurt использует staging PostgreSQL Aiven и общий Oregon Redis. Не переключать Telegram webhook между контурами без отдельного плана переключения и возврата. Одновременно не запускать два poller/receiver с одним bot token.
+Frankfurt использует staging PostgreSQL Aiven и общий Oregon Redis. Текущий тестовый контур — Frankfurt. Oregon в рамках текущего эксперимента не трогать. Production не трогать. Одновременно не запускать два poller/receiver с одним bot token.
 
 ## Активные проверки и изменения
 
@@ -53,7 +53,7 @@ Frankfurt использует staging PostgreSQL Aiven и общий Oregon Red
 - **Назначение:** read-only вызов Telegram `getWebhookInfo`.
 - **Важно:** не переключает webhook и не вызывает `setWebhook`.
 - **Лог:** `STAGING_TELEGRAM_WEBHOOK_INFO`.
-- **Статус:** существующая диагностика; webhook Frankfurt на момент последней проверки указывал на Oregon.
+- **Статус:** существующая read-only диагностика. До выполнения PR #130 она показывала Oregon; после переключения использовать только свежий лог Frankfurt для подтверждения.
 - **Удаление:** только после проверки, что на неё больше не опираются при диагностике webhook.
 
 ### DEP-004 — идемпотентное редактирование Telegram control message
@@ -108,3 +108,25 @@ Frankfurt использует staging PostgreSQL Aiven и общий Oregon Red
 - [ ] получить отдельное подтверждение пользователя на фактическое удаление.
 
 **Запрещено:** массово удалять файлы по маске, удалять неизвестные Redis-ключи, удалять staging-ресурсы или диагностические записи без инвентаризации.
+
+
+## DEP-005 — управляемое переключение Telegram webhook на Frankfurt (PR #130)
+
+- **Код:** `app.py`, `_configure_frankfurt_staging_telegram_webhook()`.
+- **Цель:** перевести только тестовый бот `@KiraF_StagingBot` с Oregon на Frankfurt.
+- **Точный guard:** Render service ID должен быть `srv-dc7loojm8hqs738499bg`; требуется явный startup-флаг `STAGING_TELEGRAM_WEBHOOK_SET_ON_START=true`, включённые team auth/queue, валидные настройки и совпадение Telegram getMe username.
+- **Webhook URL:** `https://vk-to-telegram-test-fra.onrender.com/telegram`; `drop_pending_updates=false`; после установки выполняется getWebhookInfo.
+- **PR/commit:** [PR #130](https://github.com/KiraFox777/vk-to-telegram/pull/130), squash commit `f2c12f7349c6e0d8b30860f5659be3ca1e5cfb18`; CI прошёл.
+- **Тесты:** `tests/test_app_team_auth.py` — success path, отказ на чужом Render service ID, отказ при неожиданной личности бота. Это постоянные regression tests, не временный мусор.
+- **Текущий статус:** Render env update включил флаг только на Frankfurt и инициировал deploy `dep-dc7mrtmi0phs73dk07qg`. Последние доступные логи показывали build_in_progress; setup success и фактический host webhook ещё не подтверждены.
+- **Обязательное завершение:** после подтверждения success и host Frankfurt выключить флаг (false/удалить), дождаться следующего Frankfurt deploy/restart и проверить, что webhook остаётся Frankfurt. Не оставлять флаг true.
+- **Безопасность:** никогда не читать/логировать значения bot token или webhook secret. Oregon и production не изменять.
+- **Удаление:** не удалять helper или тесты до завершения миграции и отдельного решения; затем оценить, оставить ли helper как защищённый ops механизм или удалить его вместе с соответствующими тестами.
+
+## Реестр тестов и cleanup-кандидатов
+
+- На ветке `feature/postgres-foundation` в `tests/` присутствует набор unit/regression и staging integration tests. Файлы `staging_*.py` — не автоматически мусор: они проверяют fencing, heartbeat, app event integration и PostgreSQL integration.
+- `tests/test_app_team_auth.py` содержит как существующие проверки team auth, так и новые тесты защищённой webhook-настройки из PR #130.
+- Текущий cleanup status: **ничего не удалено; кандидаты на удаление ещё не утверждены**.
+- Перед уборкой инвентаризировать все тестовые файлы, workflow references, imports, fixtures, env usage и связи с staging. Отдельно помечать: `keep/regression`, `keep/integration`, `temporary/needs-review`, `candidate/remove-after-proof`.
+- Запрещено удалять тесты/артефакты пакетно, по имени или только из-за того, что они выглядят временными. Сначала список кандидатов и риски, затем отдельное согласование удаления.
