@@ -532,6 +532,19 @@ def _refresh_telegram_media_album(
                             _telegram_api(token, "editMessageText"),
                             json={
                                 "chat_id": chat_id,
+                                "message_id": old_control_message_id,
+                                "text": "Редактор обновлён. Используйте новое меню ниже.",
+                                "reply_markup": {"inline_keyboard": []},
+                            },
+                            timeout=20,
+                        )
+                    except requests.RequestException:
+                        pass
+                    try:
+                        _telegram_session().post(
+                            _telegram_api(token, "editMessageText"),
+                            json={
+                                "chat_id": chat_id,
                                 "message_id": new_control_message_id,
                                 "text": (_editor_text(updated) + "\\n\\n⚠️ " + warning)[:4000],
                                 "reply_markup": {"inline_keyboard": _editor_keyboard(draft_id)},
