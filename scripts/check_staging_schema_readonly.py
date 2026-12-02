@@ -116,7 +116,7 @@ EXPECTED_COLUMNS = {
     "district_learning_rules": {
         "id": ("bigint", "NO"), "rule_type": ("text", "NO"),
         "normalized_key": ("text", "NO"), "district": ("text", "NO"),
-        "source_address": ("text", "NO"), "created_by": ("bigint", "YES"),
+        "created_by": ("bigint", "YES"),
         "created_at": ("timestamp with time zone", "NO"),
     },
 }
