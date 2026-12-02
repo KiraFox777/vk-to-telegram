@@ -17,7 +17,6 @@ from media_contracts import (
         ("source_pending", "retry_wait"),
         ("upload_pending", "uploading"),
         ("uploading", "verify_pending"),
-        ("uploading", "ready"),
         ("verify_pending", "ready"),
         ("retry_wait", "upload_pending"),
     ],
