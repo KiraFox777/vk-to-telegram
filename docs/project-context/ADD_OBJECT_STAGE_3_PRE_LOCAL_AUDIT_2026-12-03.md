@@ -4,7 +4,7 @@ Status: **design/audit checkpoint only**. This document does not authorize apply
 
 ## Executive result
 
-The Phase 0 server-side media foundation is ready for the next implementation slice, but local Worker upload is **not yet end-to-end implemented**.
+The Phase 0 server-side media foundation and a guarded local Worker HTTP contract are now implemented in code, but local Worker upload is **not yet end-to-end operational**. The API is disabled by default and has not been deployed or tested against a live bucket.
 
 Implemented:
 - media_assets / media_sync_jobs schema migration 009 (authored, not applied);
@@ -13,9 +13,13 @@ Implemented:
 - a Frankfurt-compatible background executor for Telegram-originated media only;
 - tests for repository state transitions, queue behavior, Cloud.ru SDK signing contracts, upload verification, and bounded restore reads.
 
-Not implemented:
-- authenticated local Worker media registration/presign/complete/status endpoints;
-- a transaction that marks a direct local upload READY and closes its corresponding queue job without claiming it through the background executor;
+Implemented in code after this audit:
+- authenticated local Worker register, presign, complete, status, and restore-URL endpoints under /team-worker/media;
+- a dedicated atomic repository transaction that verifies source/version/size/SHA/key, marks a direct upload READY, completes its upload_object job without fabricating a queue lease, and attaches property_media when linked;
+- the MEDIA_LOCAL_UPLOAD_API_ENABLED kill switch, default false;
+- route tests for authentication/feature gating, request validation, signed PUT headers, HEAD-before-commit, safe status output, and restore URL issuance.
+
+Still not implemented or operational:
 - local Worker manifest/spool integration or atomic local restore-to-file;
 - a live Cloud.ru bucket compatibility test;
 - Render media-worker configuration/deployment.
@@ -44,11 +48,11 @@ enqueue_media_asset() is idempotent by (source_platform, source_ref_key, media_v
 
 The Worker-supplied source_ref_key must be an opaque stable identifier, not a URL, absolute path, filename, or raw source identifier. Prefer a deterministic SHA-256 over a canonical tuple such as (worker_job_id, photo_index, media_version) with an explicit namespace/version prefix. Never use the file checksum alone as the unique source key: two distinct listing photos may have identical bytes but distinct order/ownership.
 
-### Direct-upload completion needs its own transaction
+### Direct-upload completion has its own transaction
 
-The current complete_media_sync_job() is lease-fenced for background workers. A local Worker uploading directly to Cloud.ru does not own a Render queue lease, so the API must not call that function with a fabricated worker ID.
+The current complete_media_sync_job() is lease-fenced for background workers. A local Worker uploading directly to Cloud.ru does not own a Render queue lease, so the API does not call that function with a fabricated worker ID.
 
-Add a dedicated repository transaction for direct upload completion. It must:
+The new complete_direct_media_upload() repository transaction:
 1. lock the media_assets row and its upload_object job;
 2. verify source platform, media version, expected size, SHA-256, current status, and deterministic storage key;
 3. accept an identical already-READY completion as an idempotent duplicate;
@@ -59,9 +63,9 @@ Add a dedicated repository transaction for direct upload completion. It must:
 
 If Cloud.ru HEAD succeeds but PostgreSQL commit fails, the object remains private and deterministic. The Worker retries the completion call; the server repeats HEAD and commits. Do not delete the object on a transient database failure.
 
-## Proposed local Worker API v1
+## Implemented local Worker API v1 contract (disabled by default)
 
-All endpoints are under the existing /team-worker blueprint and require the existing shared-secret authentication.
+The endpoints are implemented under the existing /team-worker blueprint and require the existing shared-secret authentication. They additionally require TEAM_BOT_QUEUE_ENABLED and MEDIA_LOCAL_UPLOAD_API_ENABLED=true. The latter is false by default and has not been set in Render.
 
 ### 1. Register an upload intent
 
@@ -81,7 +85,7 @@ Request fields:
 
 Do not send absolute local paths, Windows drive letters, file bytes, source URLs, Cloud.ru credentials, or object keys.
 
-Response: asset_id, status, duplicate, and an opaque upload-intent identifier if needed. No Cloud.ru URL is issued by registration.
+Response: asset_id, asset_status, and queued. Repeated identical registration returns the same asset ID through repository idempotency. A conflicting MIME/size/SHA for the same source key/version returns HTTP 409. No Cloud.ru URL is issued by registration.
 
 ### 2. Issue or renew a direct PUT URL
 
@@ -104,7 +108,7 @@ Return the URL, exact required headers, and expiry. Recommended application expi
 
 POST /team-worker/media/<asset_id>/complete
 
-The server performs HEAD against its configured private bucket and derived key. It checks content length and SHA-256 metadata against the immutable registered intent. Only then does it call the dedicated atomic repository completion described above.
+The server performs HEAD against its configured private bucket and derived key. It checks content length and SHA-256 metadata against the immutable registered intent. Only then does it call complete_direct_media_upload(), which atomically completes the pending upload_object job and marks the asset READY. Identical repeated completion is accepted.
 
 The endpoint must not trust a Worker claim that PUT succeeded. A missing object returns a retryable conflict/not-ready response; a mismatched object is not marked READY and is surfaced for controlled retry/investigation.
 
@@ -118,7 +122,7 @@ Return only: asset ID, source platform, version, status, size, checksum, sort or
 
 POST /team-worker/media/<asset_id>/restore-url
 
-Issue a short-lived GET URL only for a READY asset after checking the caller is authorized and the object key/provider are server-owned. Prefer 300 seconds or less. The Worker downloads to a temporary file in the spool directory, verifies exact size and SHA-256, fsyncs, and atomically renames to the final relative path. The file is not considered restored before verification succeeds.
+Issue a short-lived GET URL only for a READY asset after checking the caller is authorized and the object key/provider are server-owned. Prefer 300 seconds or less. The endpoint currently issues a short-lived GET URL after checking READY state and HEAD integrity. The future Worker must download to a temporary file in the spool directory, verify exact size and SHA-256, fsync, and atomically rename to the final relative path. The file is not considered restored before verification succeeds.
 
 ## Presigned URL threat model
 
@@ -199,6 +203,7 @@ Benchmark Worker→Cloud.ru with VPN enabled on the actual local machine, using 
 ## Current gates — unchanged
 
 - Migration 009 is authored only and has not been applied.
+- MEDIA_LOCAL_UPLOAD_API_ENABLED is false by default and has not been enabled in Render.
 - Cloud.ru bucket and credentials have not been provisioned or tested live.
 - No Render service, cron, or worker has been created or deployed.
 - No Windows Worker or local file has been read or changed.
