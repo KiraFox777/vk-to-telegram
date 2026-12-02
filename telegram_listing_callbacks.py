@@ -12,7 +12,10 @@ from datetime import datetime, timezone
 import requests
 from requests.adapters import HTTPAdapter
 
-from property_catalog import (\n    create_or_update_property_from_draft, enqueue_catalog_vk_delivery,\n    find_duplicate_candidates,\n)
+from property_catalog import (
+    create_or_update_property_from_draft, enqueue_catalog_vk_delivery,
+    find_duplicate_candidates,
+)
 from district_options import get_district_options
 from district_learning import learn_district_rule
 
