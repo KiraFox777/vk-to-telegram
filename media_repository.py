@@ -530,7 +530,7 @@ def get_media_asset(asset_id: str, *, connection=None) -> dict | None:
                 SELECT id, source_platform, source_ref_key, source_listing_id,
                        property_id, draft_id, media_version, mime_type, size_bytes,
                        checksum_sha256, storage_provider, storage_key, status,
-                       last_error, created_at, updated_at, ready_at
+                       last_error, created_at, updated_at, ready_at, sort_order
                 FROM media_assets WHERE id = %s
                 """,
                 (normalized_id,),
@@ -542,7 +542,7 @@ def get_media_asset(asset_id: str, *, connection=None) -> dict | None:
                 "id", "source_platform", "source_ref_key", "source_listing_id",
                 "property_id", "draft_id", "media_version", "mime_type", "size_bytes",
                 "checksum_sha256", "storage_provider", "storage_key", "status",
-                "last_error", "created_at", "updated_at", "ready_at",
+                "last_error", "created_at", "updated_at", "ready_at", "sort_order",
             )
             result = dict(zip(keys, row))
             result["id"] = str(result["id"])
@@ -550,6 +550,130 @@ def get_media_asset(asset_id: str, *, connection=None) -> dict | None:
                 if result[key] is not None:
                     result[key] = str(result[key])
             return result
+
+    return _with_connection(connection, run)
+
+
+def complete_direct_media_upload(
+    asset_id: str, *, storage_provider: str, storage_key: str,
+    size_bytes: int, checksum_sha256: str, mime_type: str, connection=None,
+) -> bool:
+    """Atomically mark a verified direct Worker upload READY and close its queue job.
+
+    The caller must verify the object with the configured storage provider first.
+    This transaction independently fences the source/version/key/metadata and is
+    idempotent for an identical already-READY asset.
+    """
+    normalized_asset = _uuid(asset_id, "asset_id")
+    extensions = {"image/jpeg": "jpg", "image/png": "png", "image/webp": "webp"}
+    if mime_type not in extensions:
+        raise ValueError("mime_type is unsupported")
+    if storage_provider != "cloudru":
+        raise ValueError("storage_provider is unsupported")
+    if size_bytes <= 0 or not _SHA256_RE.fullmatch(checksum_sha256 or ""):
+        raise ValueError("verified size and SHA-256 are required")
+
+    def run(db):
+        with db.transaction():
+            with db.cursor() as cursor:
+                cursor.execute(
+                    """
+                    SELECT source_platform, media_version, status, mime_type,
+                           size_bytes, checksum_sha256, storage_provider, storage_key,
+                           property_id, source_listing_id, sort_order
+                    FROM media_assets
+                    WHERE id = %s
+                    FOR UPDATE
+                    """,
+                    (normalized_asset,),
+                )
+                asset = cursor.fetchone()
+                if asset is None or asset[0] not in {"avito", "cian"}:
+                    return False
+                (
+                    source_platform, version, status, expected_mime, expected_size,
+                    expected_checksum, current_provider, current_key, property_id,
+                    source_listing_id, sort_order,
+                ) = asset
+                extension = extensions[expected_mime] if expected_mime in extensions else None
+                expected_key = (
+                    f"media/{normalized_asset}/v{version}/original.{extension}"
+                    if extension else None
+                )
+                if (
+                    expected_key != storage_key
+                    or expected_mime != mime_type
+                    or expected_size != size_bytes
+                    or expected_checksum != checksum_sha256
+                ):
+                    return False
+                if status == "ready":
+                    return (
+                        current_provider == storage_provider
+                        and current_key == storage_key
+                    )
+                if status not in {"upload_pending", "uploading", "retry_wait"}:
+                    return False
+
+                cursor.execute(
+                    """
+                    SELECT id, status
+                    FROM media_sync_jobs
+                    WHERE media_asset_id = %s AND operation = 'upload_object'
+                    ORDER BY created_at DESC, id
+                    LIMIT 1
+                    FOR UPDATE
+                    """,
+                    (normalized_asset,),
+                )
+                job = cursor.fetchone()
+                if job is None or job[1] not in {"pending", "retry_wait"}:
+                    return False
+                cursor.execute(
+                    """
+                    UPDATE media_sync_jobs
+                    SET status = 'succeeded',
+                        result = '{"verified":true,"direct_upload":true}'::jsonb,
+                        lease_owner = NULL, lease_until = NULL,
+                        completed_at = NOW(), updated_at = NOW(), last_error = NULL
+                    WHERE id = %s AND status IN ('pending', 'retry_wait')
+                    RETURNING id
+                    """,
+                    (job[0],),
+                )
+                if cursor.fetchone() is None:
+                    return False
+                cursor.execute(
+                    """
+                    UPDATE media_assets
+                    SET storage_provider = %s, storage_key = %s,
+                        status = 'ready', last_error = NULL,
+                        ready_at = NOW(), updated_at = NOW()
+                    WHERE id = %s
+                    """,
+                    (storage_provider, storage_key, normalized_asset),
+                )
+                if property_id is not None:
+                    cursor.execute(
+                        """
+                        INSERT INTO property_media (
+                            id, property_id, source_listing_id, storage_provider,
+                            storage_key, mime_type, size_bytes, checksum_sha256,
+                            sort_order, status
+                        )
+                        VALUES (
+                            gen_random_uuid(), %s, %s, %s, %s, %s, %s, %s, %s, 'ready'
+                        )
+                        ON CONFLICT (property_id, checksum_sha256)
+                        DO UPDATE SET sort_order = EXCLUDED.sort_order
+                        """,
+                        (
+                            property_id, source_listing_id, storage_provider,
+                            storage_key, mime_type, size_bytes, checksum_sha256,
+                            sort_order,
+                        ),
+                    )
+                return True
 
     return _with_connection(connection, run)
 
