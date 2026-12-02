@@ -13,6 +13,7 @@ from flask import Blueprint, jsonify, request
 from property_catalog import (
     claim_next_catalog_vk_delivery, finish_catalog_vk_delivery,
     mark_catalog_vk_delivery_sending, set_source_listing_vk_status,
+    update_catalog_vk_delivery_progress,
 )
 from team_jobs import (
     claim_next_job, complete_job, fail_job, get_job, mark_job_sending,
@@ -707,9 +708,10 @@ def enqueue_for_user(
     )
 
 
+
 @team_worker_api.post("/catalog-vk/process-next")
 def catalog_vk_process_next():
-    """Process one durable catalog VK outbox item from the already-running local worker."""
+    """Process one photo step or the final VK post from the durable catalog outbox."""
     if not queue_enabled():
         return jsonify({"status": "error", "message": "Team queue is disabled"}), 404
     if not _authorized():
@@ -733,6 +735,13 @@ def catalog_vk_process_next():
     listing = payload.get("listing") if isinstance(payload, dict) else None
     photo_file_ids = payload.get("telegram_photo_file_ids") if isinstance(payload, dict) else None
     photo_file_ids = photo_file_ids if isinstance(photo_file_ids, list) else []
+    progress = delivery.get("result") or {}
+    photo_count = int(progress.get("photo_count", len(photo_file_ids)))
+    next_photo_index = int(progress.get("next_photo_index") or 0)
+    attachments = list(progress.get("vk_attachments") or [])
+    photo_stats = dict(progress.get("photo_stats") or {
+        "expected": photo_count, "uploaded": 0, "failed": 0,
+    })
     token = os.getenv("TG_BOT_TOKEN", "").strip()
 
     def finish(status, *, error=None, result=None):
@@ -777,6 +786,14 @@ def catalog_vk_process_next():
         finish("error", error="Outbox payload does not contain a listing object")
         return jsonify({"status": "ok", "processed": True, "job_status": "error"})
 
+    if photo_count != len(photo_file_ids) or next_photo_index > photo_count:
+        set_source_listing_vk_status(
+            source_listing_id, status="error",
+            error="Catalog VK outbox photo progress does not match the stored Telegram file references",
+        )
+        finish("error", error="Invalid persisted photo progress")
+        return jsonify({"status": "ok", "processed": True, "job_status": "error"})
+
     if not token:
         set_source_listing_vk_status(
             source_listing_id, status="error",
@@ -793,24 +810,67 @@ def catalog_vk_process_next():
         finish("blocked", error="VK writes are disabled by runtime policy")
         return jsonify({"status": "ok", "processed": True, "job_status": "blocked"})
 
-    try:
-        from telegram_listing_callbacks import _load_draft_photos
-        photos, photo_error = _load_draft_photos(
-            {
-                "telegram_photo_file_ids": photo_file_ids,
-                "photos_count": len(photo_file_ids),
-            },
-            token,
-        )
-    except Exception as exc:
-        photos, photo_error = None, f"Photo restore failed: {type(exc).__name__}"
-
-    if photo_error:
+    from vk_database import _token as get_vk_token
+    vk_token = get_vk_token()
+    if not vk_token:
         set_source_listing_vk_status(
-            source_listing_id, status="error", error=photo_error,
+            source_listing_id, status="error", error="VK token is not configured",
         )
-        finish("error", error=photo_error)
+        finish("error", error="VK token is not configured")
         return jsonify({"status": "ok", "processed": True, "job_status": "error"})
+
+    if next_photo_index < photo_count:
+        try:
+            from telegram_listing_callbacks import _load_draft_photos
+            photos, photo_error = _load_draft_photos(
+                {
+                    "telegram_photo_file_ids": [photo_file_ids[next_photo_index]],
+                    "photos_count": 1,
+                },
+                token,
+            )
+        except Exception as exc:
+            photos, photo_error = None, f"Photo restore failed: {type(exc).__name__}"
+
+        photo_number = next_photo_index + 1
+        if photo_error or not photos:
+            photo_stats["failed"] = int(photo_stats.get("failed") or 0) + 1
+            logger.warning(
+                "CATALOG_VK_PHOTO_RESTORE_FAILED id=%s photo=%s",
+                delivery_id, photo_number,
+            )
+        else:
+            try:
+                from vk_database import _upload_message_photo
+                attachment = _upload_message_photo(vk_token, photos[0], photo_number)
+                attachments.append(attachment)
+                photo_stats["uploaded"] = int(photo_stats.get("uploaded") or 0) + 1
+            except Exception as exc:
+                # A failed photo upload cannot publish a duplicate listing.
+                # Continue with remaining photos and report a partial result.
+                photo_stats["failed"] = int(photo_stats.get("failed") or 0) + 1
+                logger.warning(
+                    "CATALOG_VK_PHOTO_UPLOAD_FAILED id=%s photo=%s error_type=%s",
+                    delivery_id, photo_number, type(exc).__name__,
+                )
+
+        progress.update({
+            "photo_count": photo_count,
+            "next_photo_index": photo_number,
+            "vk_attachments": attachments,
+            "photo_stats": photo_stats,
+        })
+        if not update_catalog_vk_delivery_progress(
+            delivery_id, worker_id=worker, result=progress,
+        ):
+            return jsonify({
+                "status": "error",
+                "message": "Catalog VK photo-step lease is no longer owned by this worker",
+            }), 409
+        return jsonify({
+            "status": "ok", "processed": True, "step": "photo",
+            "photo_index": photo_number, "photos_total": photo_count,
+        })
 
     if not mark_catalog_vk_delivery_sending(
         delivery_id, worker_id=worker, lease_seconds=300,
@@ -825,8 +885,10 @@ def catalog_vk_process_next():
         "property_source_listing_id": source_listing_id,
         "catalog_user_id": delivery["user_id"],
         "url": listing.get("url") or listing.get("source_url"),
-        "photos": photos or [],
-        "photos_count": len(photos or []),
+        "photos": [],
+        "photos_count": photo_count,
+        "_vk_preuploaded_attachments": attachments,
+        "_vk_photo_stats": photo_stats,
         "status": "editing",
     })
     try:
@@ -835,8 +897,8 @@ def catalog_vk_process_next():
         source_status = str(outcome.get("status") or "unknown").lower()
         if source_status not in {"sent", "error", "unknown", "blocked"}:
             source_status = "unknown"
-        photo_stats = outcome.get("photo_stats") or {}
-        failed_photos = int(photo_stats.get("failed") or 0)
+        final_photo_stats = outcome.get("photo_stats") or photo_stats
+        failed_photos = int(final_photo_stats.get("failed") or 0)
         final_status = "partial" if source_status == "sent" and failed_photos else source_status
         finish(
             final_status,
@@ -844,7 +906,10 @@ def catalog_vk_process_next():
             result={
                 "vk_status": source_status,
                 "vk_message_ids": outcome.get("vk_message_ids") or [],
-                "photo_stats": photo_stats,
+                "photo_count": photo_count,
+                "next_photo_index": photo_count,
+                "vk_attachments": attachments,
+                "photo_stats": final_photo_stats,
             },
         )
         return jsonify({
@@ -861,7 +926,15 @@ def catalog_vk_process_next():
             )
         except Exception:
             pass
-        finish("unknown", error=f"Unexpected sender failure: {safe_error}")
+        finish(
+            "unknown", error=f"Unexpected sender failure: {safe_error}",
+            result={
+                "photo_count": photo_count,
+                "next_photo_index": photo_count,
+                "vk_attachments": attachments,
+                "photo_stats": photo_stats,
+            },
+        )
         logger.warning(
             "CATALOG_VK_OUTBOX_SEND_UNKNOWN id=%s error_type=%s",
             delivery_id, safe_error,
