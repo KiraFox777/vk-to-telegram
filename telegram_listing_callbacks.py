@@ -87,8 +87,6 @@ _DISTRICT_PAGE_COUNT = max(1, (len(_DISTRICT_OPTIONS) + _DISTRICT_PAGE_SIZE - 1)
 _FIELD_CHOICE_VALUES = {
     "u1": ("utilities", "Включены"),
     "u0": ("utilities", "Не включены"),
-    "p1": ("price_type", "За всё"),
-    "p2": ("price_type", "+КУ"),
     "rs": ("rooms", "Студия"),
     "r2": ("rooms", "2х комнатная квартира"),
     "r3": ("rooms", "3х комнатная квартира"),
@@ -353,8 +351,6 @@ def _editor_text(payload: dict, notice: str | None = None) -> str:
             value = "Можно" if payload.get(key) is True else "—"
         else:
             value = str(payload.get(key) or (payload.get("prepayment") if key == "deposit" else None) or payload.get("owner_phone" if key == "phone" else key) or "").strip()
-        if key == "price" and payload.get("price_type"):
-            value = f"{value} · {payload['price_type']}".strip(" ·")
         lines.append(f"{label}: {value or '—'}")
     photo_count = int(payload.get("photos_count") or len(payload.get("telegram_photo_file_ids") or []))
     lines.append(f"📷 Фотографии: {photo_count} из 10")
@@ -396,11 +392,6 @@ def _field_choice_keyboard(draft_id: str, field: str) -> list:
             ("Включены", "u1"),
             ("Не включены", "u0"),
         ],
-        "price": [
-            ("За всё", "p1"),
-            ("+ КУ", "p2"),
-            ("✏️ Изменить сумму", "amount"),
-        ],
         "rooms": [
             ("Студия", "rs"),
             ("2х Комнатная", "r2"),
@@ -412,16 +403,10 @@ def _field_choice_keyboard(draft_id: str, field: str) -> list:
     options = choices[field]
     keyboard = []
     for label, token in options:
-        if token == "amount":
-            keyboard.append([{
-                "text": label,
-                "callback_data": f"listing|er|{draft_id}|price",
-            }])
-        else:
-            keyboard.append([{
-                "text": label,
-                "callback_data": f"listing|pk|{draft_id}|{token}",
-            }])
+        keyboard.append([{
+            "text": label,
+            "callback_data": f"listing|pk|{draft_id}|{token}",
+        }])
     keyboard.append([{"text": "↩️ Назад", "callback_data": f"listing|edit|{draft_id}"}])
     return keyboard
 
@@ -1245,7 +1230,7 @@ def handle_listing_callback(
             )
             return True
 
-        if field == "deposit":
+        if field in {"deposit", "price"}:
             if not set_pending_listing_edit(
                 draft_id, user_id=actor["id"], field=field,
                 chat_id=chat_id, mode="replace",
@@ -1254,9 +1239,40 @@ def handle_listing_callback(
             payload["pending_edit"] = field
             payload["pending_edit_mode"] = "replace"
             update_listing_ui_session(draft_id, user_id=actor["id"], payload=payload)
+            prompt = (
+                "🔑 Введите сумму залога одним сообщением."
+                if field == "deposit"
+                else "💰 Введите цену одним сообщением."
+            )
             _edit_control_message(
                 token, control,
-                "🔑 Введите сумму залога одним сообщением. Для отмены нажмите «Назад».",
+                f"{prompt} Для отмены нажмите «Назад».",
+                [[{"text": "⬅️ Назад", "callback_data": f"listing|edit|{draft_id}"}]],
+            )
+            return True
+
+        if field == "phone":
+            if current_value:
+                _edit_control_message(
+                    token, control,
+                    f"📞 Уже указан телефон: {shown_value}. Изменить номер или оставить как есть?",
+                    [[
+                        {"text": "✏️ Изменить", "callback_data": f"listing|er|{draft_id}|phone"},
+                        {"text": "Оставить как есть", "callback_data": f"listing|edit|{draft_id}"},
+                    ]],
+                )
+                return True
+            if not set_pending_listing_edit(
+                draft_id, user_id=actor["id"], field="phone",
+                chat_id=chat_id, mode="replace",
+            ):
+                return None
+            payload["pending_edit"] = "phone"
+            payload["pending_edit_mode"] = "replace"
+            update_listing_ui_session(draft_id, user_id=actor["id"], payload=payload)
+            _edit_control_message(
+                token, control,
+                "📞 Телефон не указан. Введите номер одним сообщением. Для отмены нажмите «Назад».",
                 [[{"text": "⬅️ Назад", "callback_data": f"listing|edit|{draft_id}"}]],
             )
             return True
@@ -1286,10 +1302,9 @@ def handle_listing_callback(
             )
             return True
 
-        if field in {"utilities", "price", "rooms"}:
+        if field in {"utilities", "rooms"}:
             prompts = {
                 "utilities": "💡 Коммунальные услуги. Выберите вариант:",
-                "price": "💰 Как указывать условия цены?",
                 "rooms": "🚪 Выберите тип объекта / комнат:",
             }
             _edit_control_message(
@@ -1373,7 +1388,6 @@ def handle_listing_callback(
         update_listing_ui_session(draft_id, user_id=actor["id"], payload=payload)
         label = {
             "utilities": "Коммунальные услуги",
-            "price_type": "Условия цены",
             "rooms": "Тип объекта",
         }[target_field]
         shown_selected_value = selected_value
