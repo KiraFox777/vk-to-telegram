@@ -184,8 +184,10 @@ def test_download_rejects_unsafe_telegram_file_path():
         executor.download_telegram_photo("file-id", token="token", session=UnsafeSession())
 
 
-def test_process_one_telegram_job_uploads_verifies_and_marks_ready(monkeypatch):
+@pytest.mark.parametrize(("attempts", "reuse_existing"), [(1, False), (2, True)])
+def test_process_one_telegram_job_uploads_verifies_and_marks_ready(monkeypatch, attempts, reuse_existing):
     job = {
+        "attempts": attempts,
         "id": "job-id",
         "media_asset_id": "asset-id",
         "operation": "ingest_source",
@@ -221,6 +223,7 @@ def test_process_one_telegram_job_uploads_verifies_and_marks_ready(monkeypatch):
     assert result["status"] == "succeeded"
     assert uploaded[0]["bucket"] == "private-bucket"
     assert uploaded[0]["key"] == "media/asset-id/v1/original.jpg"
+    assert uploaded[0]["reuse_existing"] is reuse_existing
     assert completed[0][1]["storage_provider"] == "cloudru"
     assert completed[0][1]["size_bytes"] == len(_image_bytes())
 
