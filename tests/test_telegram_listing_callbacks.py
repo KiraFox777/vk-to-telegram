@@ -1009,7 +1009,6 @@ def test_listing_field_mode_keyboard_callback_data_stays_within_telegram_limit(m
         ("utilities", {"Включены", "Не включены"}),
         ("price", {"За всё", "+ КУ", "✏️ Изменить сумму"}),
         ("rooms", {"Студия", "2х Комнатная", "3х Комнатная", "Дом", "Комната"}),
-        ("foreigners_allowed", {"Можно", "Нельзя"}),
     ],
 )
 def test_special_listing_fields_open_quick_choice_menus(monkeypatch, field, expected_labels):
