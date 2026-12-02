@@ -2,7 +2,7 @@
 
 - Добавлен PRE_LOCAL_RESOURCE_AUDIT_2026-12-03.md: официальные Cloud.ru Free Tier, актуальные тарифы, организационные квоты, bucket hard cap, versioning, retention, скрытые затраты, Render/Aiven polling, presigned API gaps, Telegram restore fallback, Base64 limits и VPN/Chrome ограничения.
 - Media executor получил adaptive idle backoff 2→4→8→16→30 секунд; после появления работы быстрый интервал восстанавливается. Reconciliation cadence остаётся 60 секунд.
-- CI на исходном изменении выявил устаревшее ожидание в idle-poll unit test; поведение и regression test скорректированы. Финальная проверка нового head выполняется отдельно.
+- Первый CI выявил устаревшее ожидание в idle-poll unit test; интервал исправлен так, чтобы первая пауза оставалась базовой. На code head ac03efc481db112e9dd41b245aaf2d573ff5be7f: Python **663 passed, 1 skipped, 38 subtests**, UI/cache success; PostgreSQL integration не затрагивалась и последний завершённый прогон остаётся 2 passed.
 
 ---
 
