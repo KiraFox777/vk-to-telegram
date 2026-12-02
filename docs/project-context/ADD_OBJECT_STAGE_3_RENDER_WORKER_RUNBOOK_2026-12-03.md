@@ -90,7 +90,7 @@ Do not use a production Telegram chat, publish to VK, or use real customer listi
 - Cloud.ru SDK calls use bounded connect/read timeouts and a finite standard retry policy.
 - Draft reconciliation runs at startup and then every 60 seconds, independently of the 2-second queue poll; its SQL lookup is indexed by source and draft.
 - Cloud object success requires the S3 `X-Amz-Checksum-Sha256` payload checksum on PUT plus HEAD content length and SHA-256 metadata verification; ETag is not treated as SHA-256. Presigned PUT clients must send the signed checksum header.
-- Transient failures use bounded retries and dead-letter after the configured attempt limit.
+- Invalid source references, unsupported/malformed images and non-retryable 4xx responses are dead-lettered immediately. Network errors, 408/425/429, 5xx and Cloud.ru BadDigest use bounded exponential retries with jitter; the configured attempt limit moves repeated failures to dead-letter.
 - Deterministic object keys make a retry safe if PUT succeeded but the process died before the PostgreSQL READY commit.
 - SIGTERM/SIGINT stop further polling and let the current synchronous job return before process exit. Do not force-kill or restart the worker during a live upload unless the user accepts a retry.
 - Inspect logs and queue status before any manual retry. Never edit/delete queue rows directly as a workaround.
