@@ -189,6 +189,12 @@ def claim_next_media_sync_job(
                                                 THEN NOW() ELSE NULL END,
                             last_error = COALESCE(last_error, 'Media sync lease expired')
                         WHERE status = 'leased' AND lease_until <= NOW()
+                          AND (%s::text[] IS NULL OR EXISTS (
+                              SELECT 1 FROM media_assets AS expired_asset
+                              WHERE expired_asset.id = media_sync_jobs.media_asset_id
+                                AND expired_asset.source_platform = ANY(%s::text[])
+                          ))
+                          AND (%s::text[] IS NULL OR operation = ANY(%s::text[]))
                         RETURNING media_asset_id, status
                     )
                     UPDATE media_assets AS asset
@@ -198,7 +204,8 @@ def claim_next_media_sync_job(
                         updated_at = NOW()
                     FROM expired
                     WHERE asset.id = expired.media_asset_id AND asset.status <> 'ready'
-                    """
+                    """,
+                    (allowed_sources, allowed_sources, allowed_operations, allowed_operations),
                 )
                 cursor.execute(
                     """
