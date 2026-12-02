@@ -433,7 +433,7 @@ def _refresh_telegram_media_album(
             "LISTING_EDITOR_ALBUM_REFRESH_FAILED error_type=%s",
             type(exc).__name__,
         )
-        return None, "Фотографии сохранены, но новый альбом не подтверждён. Старый альбом оставлен."
+        return None, "Не удалось подтвердить обновление альбома. Старые сообщения не удалялись; перед повторной отправкой проверьте чат."
 
     updated = dict(payload)
     updated["telegram_media_message_ids"] = new_message_ids
@@ -1005,7 +1005,6 @@ def handle_listing_callback(
                     token, control,
                     warning or "Не удалось обновить альбом.",
                     [[
-                        {"text": "🔄 Повторить", "callback_data": f"listing|photos_done|{draft_id}"},
                         {"text": "⬅️ Назад", "callback_data": f"listing|back|{draft_id}"},
                     ]],
                 )
@@ -1058,8 +1057,8 @@ def handle_listing_callback(
         if warning:
             editor_text += "\n\n⚠️ " + warning
             keyboard = [[
-                {"text": "🔄 Повторить обновление альбома", "callback_data": f"listing|photos_done|{draft_id}"},
-            ], [{"text": "⬅️ Назад", "callback_data": f"listing|back|{draft_id}"}]]
+                {"text": "⬅️ Назад", "callback_data": f"listing|back|{draft_id}"},
+            ]]
         else:
             keyboard = _editor_keyboard(draft_id)
         _edit_control_message(token, control, editor_text, keyboard)
