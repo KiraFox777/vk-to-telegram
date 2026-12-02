@@ -33,6 +33,7 @@ from listing_drafts import (
 from listing_ui_state import warm_listing_ui_session
 from worker_config import resolve_database_environment
 from vk_action_policy import vk_actions_enabled
+from media_repository import enqueue_media_assets
 
 team_worker_api = Blueprint("team_worker_api", __name__)
 logger = logging.getLogger(__name__)
@@ -182,6 +183,28 @@ def _telegram_post_state(endpoint: str, **kwargs):
     return None, response
 
 
+def _enqueue_telegram_draft_media(draft_id: str, file_ids: list[str]) -> None:
+    """Queue durable server-side copies after the Telegram album/control card is visible."""
+    if not file_ids:
+        return
+    try:
+        queued = enqueue_media_assets(
+            [{"file_id": file_id, "sort_order": index} for index, file_id in enumerate(file_ids[:10])],
+            draft_id=draft_id,
+        )
+        logger.info(
+            "MEDIA_SYNC_ENQUEUED source=telegram count=%s queued=%s",
+            len(queued), sum(1 for item in queued if item.get("queued")),
+        )
+    except Exception as exc:
+        # Telegram file IDs are already persisted in listing_drafts. Do not
+        # turn a successful user-visible delivery into an ambiguous delivery.
+        logger.warning(
+            "MEDIA_SYNC_ENQUEUE_FAILED draft_id=%s error_type=%s",
+            str(draft_id)[:64], type(exc).__name__,
+        )
+
+
 def send_listing_control_card(job: dict, result: dict, delivery_response):
     """Attach the persistent unified control panel after a source-specific delivery."""
     token = os.getenv("TG_BOT_TOKEN", "").strip()
@@ -329,6 +352,9 @@ def send_listing_control_card(job: dict, result: dict, delivery_response):
         raise _DeliveryOutcomeUnknown(
             "Listing and control message were sent but control reference was not persisted"
         ) from exc
+
+    if photos_count and len(photo_file_ids) == photos_count:
+        _enqueue_telegram_draft_media(draft_id, photo_file_ids)
 
     return {
         "draft_id": draft_id,
