@@ -624,3 +624,51 @@ def link_draft_media_to_property(
                 return len(linked)
 
     return _with_connection(connection, run)
+
+
+def reconcile_telegram_draft_media(*, limit: int = 100, connection=None) -> int:
+    """Recover media queue entries from durable Telegram draft file IDs.
+
+    This closes the crash window between Telegram metadata persistence and the
+    first enqueue attempt. Reconciliation is idempotent and never downloads files.
+    """
+    safe_limit = max(1, min(int(limit), 500))
+
+    def run(db):
+        with db.cursor() as cursor:
+            cursor.execute(
+                """
+                SELECT id, payload->'telegram_photo_file_ids'
+                FROM listing_drafts
+                WHERE platform = 'telegram'
+                  AND jsonb_typeof(payload->'telegram_photo_file_ids') = 'array'
+                  AND jsonb_array_length(payload->'telegram_photo_file_ids') > 0
+                ORDER BY updated_at DESC, id
+                LIMIT %s
+                """,
+                (safe_limit,),
+            )
+            drafts = cursor.fetchall()
+        queued = 0
+        for draft_id, file_ids in drafts:
+            if isinstance(file_ids, str):
+                try:
+                    file_ids = json.loads(file_ids)
+                except (TypeError, ValueError):
+                    continue
+            if not isinstance(file_ids, list):
+                continue
+            items = [
+                {"file_id": file_id, "sort_order": index}
+                for index, file_id in enumerate(file_ids[:10])
+                if isinstance(file_id, str) and file_id.strip()
+            ]
+            if items:
+                queued += sum(
+                    1 for item in enqueue_media_assets(
+                        items, draft_id=str(draft_id), connection=db,
+                    ) if item.get("queued")
+                )
+        return queued
+
+    return _with_connection(connection, run)
