@@ -481,7 +481,7 @@ def claim_listing_callback_for_telegram(
                                 CASE
                                     WHEN %s::text IS NOT NULL THEN
                                         jsonb_set(d.payload, '{pending_edit}', to_jsonb(%s::text), true)
-                                    WHEN %s::text IN ('back', 'photos_done') THEN
+                                    WHEN %s::text IN ('back', 'photos_done', 'field') THEN
                                         d.payload - 'pending_edit' - 'pending_edit_mode'
                                     ELSE d.payload
                                 END,
