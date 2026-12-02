@@ -112,3 +112,73 @@ def test_head_verification_rejects_wrong_checksum_or_size(s3):
             s3, bucket=BUCKET, key=KEY,
             expected_size=len(BODY), expected_sha256=SHA256,
         )
+
+
+def test_create_cloudru_client_requires_https_and_complete_credentials():
+    from media_storage import create_cloudru_s3_client
+
+    with pytest.raises(RuntimeError):
+        create_cloudru_s3_client({
+            "CLOUDRU_S3_ENDPOINT": "http://s3.cloud.ru",
+            "CLOUDRU_S3_REGION": "ru-central-1",
+            "CLOUDRU_S3_ACCESS_KEY_ID": "tenant:key",
+            "CLOUDRU_S3_SECRET_ACCESS_KEY": "secret",
+        })
+    with pytest.raises(RuntimeError):
+        create_cloudru_s3_client({
+            "CLOUDRU_S3_ENDPOINT": "https://s3.cloud.ru",
+            "CLOUDRU_S3_REGION": "ru-central-1",
+        })
+
+
+def test_create_cloudru_client_rejects_unapproved_endpoint():
+    from media_storage import create_cloudru_s3_client
+
+    with pytest.raises(RuntimeError, match="approved endpoint"):
+        create_cloudru_s3_client({
+            "CLOUDRU_S3_ENDPOINT": "https://attacker.example",
+            "CLOUDRU_S3_REGION": "ru-central-1",
+            "CLOUDRU_S3_ACCESS_KEY_ID": "tenant:key",
+            "CLOUDRU_S3_SECRET_ACCESS_KEY": "secret",
+        })
+
+
+def test_upload_verified_bytes_puts_sha_metadata_then_verifies_head(s3):
+    from media_storage import upload_verified_bytes
+
+    stubber = Stubber(s3)
+    stubber.add_response(
+        "put_object",
+        {"ETag": '"etag-is-not-a-checksum"'},
+        {
+            "Bucket": BUCKET, "Key": KEY, "Body": BODY,
+            "ContentType": "image/jpeg", "Metadata": {"sha256": SHA256},
+        },
+    )
+    stubber.add_response(
+        "head_object",
+        {"ContentLength": len(BODY), "Metadata": {"sha256": SHA256}},
+        {"Bucket": BUCKET, "Key": KEY},
+    )
+    with stubber:
+        result = upload_verified_bytes(
+            s3, bucket=BUCKET, key=KEY, body=BODY,
+            content_type="image/jpeg", expected_sha256=SHA256,
+        )
+    assert result == {
+        "storage_provider": "cloudru",
+        "storage_key": KEY,
+        "size_bytes": len(BODY),
+        "checksum_sha256": SHA256,
+        "verified": True,
+    }
+
+
+def test_upload_verified_bytes_rejects_checksum_mismatch_before_network(s3):
+    from media_storage import upload_verified_bytes
+
+    with pytest.raises(ValueError, match="checksum"):
+        upload_verified_bytes(
+            s3, bucket=BUCKET, key=KEY, body=BODY,
+            content_type="image/jpeg", expected_sha256="0" * 64,
+        )
