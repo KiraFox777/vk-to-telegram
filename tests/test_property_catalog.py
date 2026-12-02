@@ -349,3 +349,102 @@ def test_atomic_vk_delivery_claim_rejects_invalid_uuid():
         property_catalog.claim_source_listing_vk_delivery(
             "not-a-uuid", connection=Database(Cursor([])),
         )
+
+
+def test_enqueue_catalog_vk_delivery_is_idempotent_and_stores_only_photo_file_ids():
+    delivery_id = UUID("44444444-4444-4444-8444-444444444444")
+    cursor = Cursor([(delivery_id, "pending", 0)])
+    result = property_catalog.enqueue_catalog_vk_delivery(
+        source_listing_id="22222222-2222-4222-8222-222222222222",
+        property_id="11111111-1111-4111-8111-111111111111",
+        user_id=7,
+        telegram_chat_id="-100123",
+        draft_id="draft-1",
+        listing={
+            "source_url": "https://www.avito.ru/item/1",
+            "title": "Квартира",
+            "photos": [b"must-not-be-persisted"],
+        },
+        telegram_photo_file_ids=["telegram-file-1"],
+        connection=Database(cursor),
+    )
+
+    assert result == {
+        "id": str(delivery_id), "status": "pending", "attempts": 0, "created": True,
+    }
+    assert "ON CONFLICT (source_listing_id) DO NOTHING" in cursor.queries[0]
+    stored = json.loads(cursor.params[0][6])
+    assert stored["telegram_photo_file_ids"] == ["telegram-file-1"]
+    assert "photos" not in stored["listing"]
+
+
+def test_enqueue_catalog_vk_delivery_returns_existing_active_request():
+    delivery_id = UUID("44444444-4444-4444-8444-444444444444")
+    cursor = Cursor([None, None, (delivery_id, "sending", 1)])
+    result = property_catalog.enqueue_catalog_vk_delivery(
+        source_listing_id="22222222-2222-4222-8222-222222222222",
+        property_id="11111111-1111-4111-8111-111111111111",
+        user_id=7, telegram_chat_id="123", draft_id="draft-1",
+        listing={"title": "Квартира"}, connection=Database(cursor),
+    )
+    assert result == {
+        "id": str(delivery_id), "status": "sending", "attempts": 1, "created": False,
+    }
+    assert len(cursor.queries) == 3
+
+
+def test_claim_next_catalog_vk_delivery_uses_skip_locked_and_returns_payload():
+    delivery_id = UUID("44444444-4444-4444-8444-444444444444")
+    listing_id = UUID("22222222-2222-4222-8222-222222222222")
+    property_id = UUID("11111111-1111-4111-8111-111111111111")
+    cursor = Cursor([(
+        delivery_id, listing_id, property_id, 7, "123", "draft-1",
+        {"listing": {"title": "Квартира"}, "telegram_photo_file_ids": []}, 1,
+    )])
+    result = property_catalog.claim_next_catalog_vk_delivery(
+        worker_id="worker-test", connection=Database(cursor),
+    )
+    assert result["id"] == str(delivery_id)
+    assert result["source_listing_id"] == str(listing_id)
+    assert result["property_id"] == str(property_id)
+    assert result["payload"]["listing"]["title"] == "Квартира"
+    assert any("FOR UPDATE SKIP LOCKED" in query for query in cursor.queries)
+    assert any("status = 'unknown'" in query for query in cursor.queries)
+    assert any("status = 'pending'" in query for query in cursor.queries)
+
+
+def test_mark_catalog_vk_delivery_sending_requires_live_owned_lease():
+    delivery_id = UUID("44444444-4444-4444-8444-444444444444")
+    cursor = Cursor([(delivery_id,)])
+    changed = property_catalog.mark_catalog_vk_delivery_sending(
+        str(delivery_id), worker_id="worker-test", connection=Database(cursor),
+    )
+    assert changed is True
+    assert "status = 'processing'" in cursor.queries[0]
+    assert "lease_owner = %s AND lease_until > NOW()" in cursor.queries[0]
+
+
+@pytest.mark.parametrize("status", ["sent", "partial", "error", "unknown", "blocked"])
+def test_finish_catalog_vk_delivery_persists_terminal_or_retryable_state(status):
+    delivery_id = UUID("44444444-4444-4444-8444-444444444444")
+    cursor = Cursor([(delivery_id,)])
+    changed = property_catalog.finish_catalog_vk_delivery(
+        str(delivery_id), worker_id="worker-test", status=status,
+        result={"photos_uploaded": 2}, error="test error",
+        connection=Database(cursor),
+    )
+    assert changed is True
+    assert "status IN ('processing', 'sending')" in cursor.queries[0]
+    assert "lease_owner = %s" in cursor.queries[0]
+    assert cursor.params[0][0] == status
+    assert json.loads(cursor.params[0][1]) == {"photos_uploaded": 2}
+
+
+def test_finish_catalog_vk_delivery_rejects_non_outbox_status():
+    with pytest.raises(ValueError, match="status"):
+        property_catalog.finish_catalog_vk_delivery(
+            "44444444-4444-4444-8444-444444444444",
+            worker_id="worker-test", status="done",
+            connection=Database(Cursor([])),
+        )
+
