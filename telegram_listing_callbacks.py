@@ -185,6 +185,7 @@ def _edit_control_message(token: str, control: dict, text: str, keyboard: list) 
     )
     response = None
     body = {}
+    no_op = False
     try:
         response = _telegram_session().post(
             _telegram_api(token, "editMessageText"),
@@ -201,16 +202,34 @@ def _edit_control_message(token: str, control: dict, text: str, keyboard: list) 
         except (ValueError, AttributeError):
             body = {}
         if not response.ok or not isinstance(body, dict) or body.get("ok") is not True:
+            description = str(body.get("description") or "") if isinstance(body, dict) else ""
+            # Telegram returns HTTP/API 400 when the requested text and keyboard
+            # already match the message. That is an idempotent no-op, not a failure.
+            if (
+                getattr(response, "status_code", None) == 400
+                and isinstance(body, dict)
+                and body.get("error_code") == 400
+                and description.startswith("Bad Request: message is not modified:")
+            ):
+                no_op = True
+                _logger.info("TELEGRAM_CONTROL_EDIT_NOOP trace_id=%s reason=message_not_modified", trace_id)
+                return
             raise _telegram_api_error(response, "editMessageText", token)
     finally:
         returned_at = time.perf_counter()
         parameters = body.get("parameters") if isinstance(body, dict) else None
         ack_at = (timing or {}).get("ack_returned_at")
+        api_ok = bool(
+            no_op or (
+                response is not None and response.ok
+                and isinstance(body, dict) and body.get("ok") is True
+            )
+        )
         _logger.info(
-            "TELEGRAM_CONTROL_EDIT_RETURN trace_id=%s duration_ms=%d http_status=%s api_ok=%s error_code=%s retry_after=%s ack_finished_before_edit_start=%s gap_after_ack_ms=%s",
+            "TELEGRAM_CONTROL_EDIT_RETURN trace_id=%s duration_ms=%d http_status=%s api_ok=%s noop=%s error_code=%s retry_after=%s ack_finished_before_edit_start=%s gap_after_ack_ms=%s",
             trace_id, round((returned_at - started) * 1000),
             getattr(response, "status_code", "no-response"),
-            bool(response is not None and response.ok and isinstance(body, dict) and body.get("ok") is True),
+            api_ok, no_op,
             body.get("error_code") if isinstance(body, dict) else None,
             parameters.get("retry_after") if isinstance(parameters, dict) else None,
             ack_at is not None and ack_at <= started,
