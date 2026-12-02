@@ -1384,7 +1384,7 @@ def test_catalog_add_exception_handler_preserves_original_failure(monkeypatch, c
         callbacks, "invalidate_listing_ui_session", lambda *a, **k: None,
     )
 
-    caplog.set_level(logging.ERROR, logger="app")
+    caplog.set_level(logging.ERROR)
     result = callbacks._prepare_property_catalog_add(
         token="test-token",
         chat_id="123",
