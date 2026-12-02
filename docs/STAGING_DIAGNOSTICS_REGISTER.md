@@ -297,3 +297,14 @@ Frankfurt использует staging PostgreSQL Aiven и общий Oregon Red
 - CI: Python tests run #1742 — success; Listing UI cache tests run #28 — success.
 - Updated four project docs to clarify Frankfurt as active staging endpoint and Oregon as legacy. No deployment/runtime side effects.
 - Local Worker `.env.staging` was not read; actual running Worker target remains unverified.
+
+
+## EDITOR-ALBUM-001 — Telegram photo edits must refresh the delivered album (02.12.2026)
+
+- Confirmed root cause: the editor's photo removal and clear callbacks only updated PostgreSQL telegram_photo_file_ids / photos_count and edited the control text. They did not re-send the already-delivered Telegram album. The old telegram_media_message_ids remained in the draft.
+- Initial media delivery and persistence live in team_worker_api._deliver() and send_listing_control_card(). The editor fix is isolated to the callback/draft path.
+- PR #150 is open as a draft against feature/postgres-foundation. It refreshes multi-photo albums with sendMediaGroup, single-photo output with sendPhoto, and clears old media references when no photos remain. New references are persisted before old messages are deleted; a failed/uncertain replacement does not delete the previous album.
+- Added a PostgreSQL-backed editor-cache refresh after photo additions and a fresh DB read on «Готово».
+- Mocked tests added for album replacement and empty metadata. Final CI for the latest PR head SHA is still pending.
+- Telegram may reject deletion of old messages due to permissions or its deletion time window. The user-facing editor reports incomplete cleanup instead of claiming the old album was removed.
+- No Frankfurt deploy, Render config change, webhook update, database mutation, VK write, Worker process action, Oregon change or production action. Keep PR unmerged pending final CI and code review.
