@@ -974,7 +974,10 @@ def _process_catalog_vk_delivery_one_step(worker: str) -> bool:
 
 def _run_catalog_vk_delivery_worker(worker: str) -> None:
     try:
-        _process_catalog_vk_delivery_one_step(worker)
+        # One run can finish a ten-photo album plus its final text post.
+        for _step in range(12):
+            if not _process_catalog_vk_delivery_one_step(worker):
+                break
     except Exception as exc:
         logger.warning(
             "CATALOG_VK_BACKGROUND_STEP_FAILED error_type=%s",
