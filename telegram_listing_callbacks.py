@@ -77,6 +77,7 @@ _FIELD_LABELS = {
     "deposit": "🔑 Залог",
     "utilities": "💡 Коммунальные услуги",
     "phone": "📞 Телефон",
+    "foreigners_allowed": "🇦🇪 Можно иностранцев",
 }
 
 _DISTRICT_OPTIONS = get_district_options()
@@ -93,6 +94,8 @@ _FIELD_CHOICE_VALUES = {
     "r3": ("rooms", "3х комнатная квартира"),
     "rh": ("rooms", "Дом"),
     "rc": ("rooms", "Комната"),
+    "f1": ("foreigners_allowed", True),
+    "f0": ("foreigners_allowed", False),
 }
 
 
@@ -334,6 +337,7 @@ def _editor_keyboard(draft_id: str) -> list:
             {"text": _FIELD_LABELS["description"], "callback_data": f"listing|field|{draft_id}|description"},
             {"text": "📞 Телефон", "callback_data": f"listing|field|{draft_id}|phone"},
         ],
+        [{"text": _FIELD_LABELS["foreigners_allowed"], "callback_data": f"listing|field|{draft_id}|foreigners_allowed"}],
         [{"text": "💾 Добавить в БД", "callback_data": f"listing|add_db|{draft_id}"}],
         [{"text": "⬅️ Назад", "callback_data": f"listing|back|{draft_id}"}],
     ])
@@ -345,7 +349,10 @@ def _editor_text(payload: dict, notice: str | None = None) -> str:
     if notice:
         lines.extend([notice, ""])
     for key, label in _FIELD_LABELS.items():
-        value = str(payload.get(key) or (payload.get("prepayment") if key == "deposit" else None) or payload.get("owner_phone" if key == "phone" else key) or "").strip()
+        if key == "foreigners_allowed" and payload.get(key) is not None:
+            value = "Можно" if payload[key] is True else "Нельзя"
+        else:
+            value = str(payload.get(key) or (payload.get("prepayment") if key == "deposit" else None) or payload.get("owner_phone" if key == "phone" else key) or "").strip()
         if key == "price" and payload.get("price_type"):
             value = f"{value} · {payload['price_type']}".strip(" ·")
         lines.append(f"{label}: {value or '—'}")
@@ -396,10 +403,14 @@ def _field_choice_keyboard(draft_id: str, field: str) -> list:
         ],
         "rooms": [
             ("Студия", "rs"),
-            ("2х ком кв", "r2"),
-            ("3х ком кв", "r3"),
+            ("2х Комнатная", "r2"),
+            ("3х Комнатная", "r3"),
             ("Дом", "rh"),
             ("Комната", "rc"),
+        ],
+        "foreigners_allowed": [
+            ("Можно", "f1"),
+            ("Нельзя", "f0"),
         ],
     }
     options = choices[field]
@@ -1207,11 +1218,28 @@ def handle_listing_callback(
             )
             return True
 
-        if field in {"utilities", "price", "rooms"}:
+        if field == "deposit":
+            if not set_pending_listing_edit(
+                draft_id, user_id=actor["id"], field=field,
+                chat_id=chat_id, mode="replace",
+            ):
+                return None
+            payload["pending_edit"] = field
+            payload["pending_edit_mode"] = "replace"
+            update_listing_ui_session(draft_id, user_id=actor["id"], payload=payload)
+            _edit_control_message(
+                token, control,
+                "🔑 Введите сумму залога одним сообщением. Для отмены нажмите «Назад».",
+                [[{"text": "⬅️ Назад", "callback_data": f"listing|edit|{draft_id}"}]],
+            )
+            return True
+
+        if field in {"utilities", "price", "rooms", "foreigners_allowed"}:
             prompts = {
                 "utilities": "💡 Коммунальные услуги. Выберите вариант:",
                 "price": "💰 Как указывать условия цены?",
                 "rooms": "🚪 Выберите тип объекта / комнат:",
+                "foreigners_allowed": "🇦🇪 Разрешено ли проживание иностранцам?",
             }
             _edit_control_message(
                 token, control,
@@ -1296,6 +1324,7 @@ def handle_listing_callback(
             "utilities": "Коммунальные услуги",
             "price_type": "Условия цены",
             "rooms": "Тип объекта",
+            "foreigners_allowed": "Проживание иностранцев",
         }[target_field]
         _edit_control_message(
             token, control,
