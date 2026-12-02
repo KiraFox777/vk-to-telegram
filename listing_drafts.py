@@ -398,6 +398,7 @@ def claim_listing_callback(
                         payload["pending_edit"] = pending_field
                     elif normalized_action in {"back", "photos_done"}:
                         payload.pop("pending_edit", None)
+                        payload.pop("pending_edit_mode", None)
                     payload_ms = (time.perf_counter() - phase) * 1000
                     phase = time.perf_counter()
                     cursor.execute(
@@ -656,7 +657,7 @@ def set_pending_listing_edit(
                 cursor.execute(
                     """
                     UPDATE listing_drafts
-                    SET payload = payload - 'pending_edit' - 'publish_preview_token', updated_at = NOW()
+                    SET payload = payload - 'pending_edit' - 'pending_edit_mode' - 'publish_preview_token', updated_at = NOW()
                     WHERE user_id = %s AND status = 'draft'
                       AND payload->'telegram_control'->>'chat_id' = %s
                     """,
