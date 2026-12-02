@@ -103,3 +103,16 @@ Do not use a production Telegram chat, publish to VK, or use real customer listi
 - Redis/Key Value, parallel worker instances, VK publishing, or changing the existing sequential VK photo-upload behavior.
 
 Current status is tracked in [ADD_OBJECT_STAGE_3_PHASE_0_CONTRACTS_2026-12-03.md](ADD_OBJECT_STAGE_3_PHASE_0_CONTRACTS_2026-12-03.md) and [PR #173](https://github.com/KiraFox777/vk-to-telegram/pull/173).
+
+
+## 8. Existing web API for future local Worker (separate from this background worker)
+
+Draft PR #173 also implements a guarded HTTP API on the existing team-worker web blueprint for future Avito/Cian local uploads. It is not part of the Telegram media background worker described in this runbook and is not yet deployed.
+
+- Routes: register, presign PUT, complete, safe status, and restore URL under `/team-worker/media`.
+- Existing local-worker shared-secret auth is required. `MEDIA_LOCAL_UPLOAD_API_ENABLED` defaults to false; do not enable it until migration 009 is applied to the intended staging database, a private non-production Cloud.ru bucket is provisioned, and the local client contract is reviewed.
+- Worker uploads directly to Cloud.ru using a short-lived, checksum-bound presigned PUT URL. The server verifies object HEAD before committing READY in PostgreSQL.
+- The API does not expose Cloud credentials or storage keys in status responses. Restore URL issuance requires READY + verified HEAD.
+- The local client still needs atomic spool manifest, restart recovery, local checksum verification, atomic temp-file rename on restore, cleanup only after server READY confirmation, and VPN-on throughput/retry tests.
+
+This API must not be confused with the Telegram-originated background queue executor. Youla/Telegram remain server-side and must not become dependent on the Windows machine. See [pre-local audit](ADD_OBJECT_STAGE_3_PRE_LOCAL_AUDIT_2026-12-03.md) for full API semantics and acceptance criteria.
