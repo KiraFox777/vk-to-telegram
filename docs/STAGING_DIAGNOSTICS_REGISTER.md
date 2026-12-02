@@ -323,3 +323,13 @@ Frankfurt использует staging PostgreSQL Aiven и общий Oregon Red
 - PR #151 squash-merged into `feature/postgres-foundation`, merge SHA `2dc754af15837f901597420dc7abaf59e9105c95`. Frankfurt deploy `dep-dc81edmtlv9c73c5f56g` is Live. Startup: PostgreSQL OK (3116.9 ms), Redis disabled, Frankfurt webhook `/telegram`, pending=0. Existing historical `Read timeout expired` remains visible in webhook diagnostics; no webhook mutation. Auto Deploy remains OFF. User visual E2E remains pending.
 - Expected layout: media album + caption, then a separate editor message with all navigation buttons. This separation is a Telegram API limitation, not a design choice.
 - No production/Oregon, Render runtime, webhook, environment, DB migration or VK side effects.
+
+
+## EDITOR-VISUAL-001 — единый визуальный стиль Telegram editor (02.12.2026)
+
+- Добавлены/планируются emoji-маркеры для всех основных полей: заголовок, описание, цена, адрес, район, комнаты, площадь, этаж, залог, коммунальные услуги, телефон; фото и действия также используют понятные пиктограммы.
+- Действие «Добавить объект» выносится на отдельную строку основного меню и получает синий маркер 🔷 для визуального акцента.
+- Важно: Telegram inline keyboard API не предоставляет настройку цвета фона кнопки. Реальный синий цвет кнопки выставить нельзя; используется только синий emoji-маркер и отдельная строка.
+- Для callback-действий предусмотрены короткие toast-статусы («Открываю редактор», «Сохраняю», «Удаляю фото» и т. п.). Это лёгкая обратная связь Telegram, не полноценная анимация; искусственные задержки и лишние сообщения не добавляются.
+- Сохранить неизменной проверенную логику PostgreSQL, авторизации, callback dedupe и обновления альбома/контрольного сообщения PR #150/#151.
+- До завершения CI и staging E2E статус не считать принятым. Отдельная feature-ветка; деплой не выполнялся. Frankfurt — единственный допустимый target; Auto Deploy OFF. Oregon и production не затрагивать.

@@ -32,7 +32,7 @@ from team_ingress import (
 from team_worker_api import team_worker_api, queue_enabled, enqueue_for_user, send_listing_control_card
 from telegram_listing_callbacks import (
     handle_listing_callback, handle_pending_listing_message,
-    schedule_listing_callback_ack,
+    listing_callback_feedback, schedule_listing_callback_ack,
 )
 from team_vk_adapter import (
     send_message as send_vk_message, callback_button as vk_callback_button,
@@ -1396,6 +1396,7 @@ def telegram_webhook():
             return jsonify({"ok": True})
         ack_future = schedule_listing_callback_ack(
             TG_BOT_TOKEN or "", str(callback_query.get("id") or ""),
+            listing_callback_feedback(callback_query.get("data") or ""),
         )
         callback_timing = getattr(ack_future, "callback_timing", None)
         try:
