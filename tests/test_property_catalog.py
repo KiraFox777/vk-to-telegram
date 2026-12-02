@@ -88,6 +88,7 @@ def test_create_property_and_source_listing_is_transactional_and_idempotent_by_s
             "price": "120000",
             "address": "Москва, улица Тестовая, 1",
             "rooms": "2",
+            "foreigners_allowed": False,
             "phone": "+79990000000",
             "photos_count": 4,
             "telegram_photo_file_ids": ["private-file-id"],
@@ -107,6 +108,8 @@ def test_create_property_and_source_listing_is_transactional_and_idempotent_by_s
     assert "pg_advisory_xact_lock" in cursor.queries[0]
     assert "SELECT id, property_id" in cursor.queries[1]
     assert "INSERT INTO properties" in cursor.queries[2]
+    assert "foreigners_allowed" in cursor.queries[2]
+    assert False in cursor.params[2]
     assert "INSERT INTO source_listings" in cursor.queries[3]
     assert "INSERT INTO property_events" in cursor.queries[4]
     assert "SELECT media_status, vk_status" in cursor.queries[5]
@@ -163,6 +166,15 @@ def test_vk_status_rejects_unknown_state():
             connection=Database(Cursor([])),
         )
 
+
+
+def test_foreigners_eligibility_is_kept_as_boolean_for_property_filtering():
+    assert property_catalog._nonempty_fields(
+        {"foreigners_allowed": False}, ("foreigners_allowed",)
+    ) == {"foreigners_allowed": False}
+    assert property_catalog._nonempty_fields(
+        {"foreigners_allowed": True}, ("foreigners_allowed",)
+    ) == {"foreigners_allowed": True}
 
 
 def test_normalize_address_and_candidate_numeric_helpers():
