@@ -257,7 +257,7 @@ Frankfurt использует staging PostgreSQL Aiven и общий Oregon Red
 
 - Frankfurt staging webhook is hosted on `srv-dc7loojm8hqs738499bg`; the previous local Worker guard accepted only Oregon URL `https://vk-to-telegram-test.onrender.com`.
 - This created a potential queue split: Frankfurt webhook enqueues into Frankfurt PostgreSQL while the local Worker polls Oregon. This is a code/config alignment risk; no current local Worker process target was independently observed.
-- PR under review makes Frankfurt the canonical staging URL and retains Oregon as a separately named legacy staging URL in the allowlist. `.env.staging.example` now points to Frankfurt. Production URL remains rejected in staging.
+- PR #143 merged squash (SHA `37890f61b44509ac5f771969b7fb4872a655fde7`); CI passed (Python tests #1712; Listing UI cache tests #23). Frankfurt is canonical and Oregon remains an explicitly named legacy staging URL in the allowlist. `.env.staging.example` now points to Frankfurt. Production URL remains rejected in staging.
 - The real ignored `.env.staging` was not read or modified. Before local Worker restart, its RENDER_SERVICE_URL must be checked/updated to Frankfurt; do not claim live Avito E2E until Frankfurt enqueue/claim/complete are observed.
 - No Render config/deploy, Worker process, webhook, database, Redis, VK, Oregon or production action.
 
@@ -282,3 +282,10 @@ Frankfurt использует staging PostgreSQL Aiven и общий Oregon Red
 - **Runtime classification proof:** pending next Telegram message/callback after deploy; do not claim new log labels observed until then.
 - No production/Oregon change.
 
+
+
+## PR-LEDGER-003 — PR #147 (02.12.2026)
+
+- PR #147 documentation ledger merged squash, SHA `d522b8181f1ef0347543bf30bd12518357e16402`.
+- CI: Python tests run #1734 — success; Listing UI cache tests run #27 — success.
+- Documentation only; no deploy or runtime side effects.
