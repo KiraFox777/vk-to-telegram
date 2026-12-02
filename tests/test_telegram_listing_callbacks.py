@@ -103,7 +103,7 @@ def test_listing_add_callback_routes_to_database_confirmation_workflow(monkeypat
         "actor": {"id": 7, "role": "member", "display_name": "Test", "is_active": True},
     })
     monkeypatch.setattr(callbacks, "_answer_callback", lambda *a, **k: None)
-    monkeypatch.setattr(callbacks, "vk_actions_enabled", lambda: True)
+    monkeypatch.setattr(callbacks, "_catalog_vk_outbox_enabled", lambda: True)
     monkeypatch.setattr(
         callbacks, "create_or_update_property_from_draft",
         lambda **kwargs: catalog_calls.append(kwargs) or {
@@ -117,7 +117,7 @@ def test_listing_add_callback_routes_to_database_confirmation_workflow(monkeypat
         callbacks, "update_listing_draft",
         lambda *a, **k: draft_updates.append((a, k)) or True,
     )
-    monkeypatch.setattr(callbacks, "vk_actions_enabled", lambda: True)
+    monkeypatch.setattr(callbacks, "_catalog_vk_outbox_enabled", lambda: True)
     monkeypatch.setattr(
         callbacks, "_load_draft_photos",
         lambda *a: pytest.fail("photos must be restored by the asynchronous worker"),
@@ -460,7 +460,7 @@ def test_duplicate_reject_immediately_continues_and_creates_new_when_no_candidat
         "actor": {"id": 7, "role": "member", "display_name": "Test", "is_active": True},
     })
     monkeypatch.setattr(callbacks, "_answer_callback", lambda *a, **k: None)
-    monkeypatch.setattr(callbacks, "vk_actions_enabled", lambda: True)
+    monkeypatch.setattr(callbacks, "_catalog_vk_outbox_enabled", lambda: True)
     monkeypatch.setattr(callbacks, "find_duplicate_candidates", lambda **kwargs: [])
     monkeypatch.setattr(
         callbacks, "update_listing_draft",
@@ -506,7 +506,7 @@ def test_duplicate_update_links_new_source_to_selected_existing_property(monkeyp
         "actor": {"id": 7, "role": "member", "display_name": "Test", "is_active": True},
     })
     monkeypatch.setattr(callbacks, "_answer_callback", lambda *a, **k: None)
-    monkeypatch.setattr(callbacks, "vk_actions_enabled", lambda: True)
+    monkeypatch.setattr(callbacks, "_catalog_vk_outbox_enabled", lambda: True)
     monkeypatch.setattr(
         callbacks, "create_or_update_property_from_draft",
         lambda **kwargs: calls.append(kwargs) or {
@@ -558,7 +558,7 @@ def test_persistent_publish_confirmation_saves_success_and_edits_same_card(monke
         "actor": {"id": 7, "role": "member", "display_name": "Test", "is_active": True},
     })
     monkeypatch.setattr(callbacks, "claim_listing_draft_action", lambda *a, **k: payload)
-    monkeypatch.setattr(callbacks, "vk_actions_enabled", lambda: True)
+    monkeypatch.setattr(callbacks, "_catalog_vk_outbox_enabled", lambda: True)
     monkeypatch.setattr(callbacks, "_load_draft_photos", lambda *a: ([], None))
     monkeypatch.setattr(
         callbacks, "_publish_to_vk",
@@ -629,7 +629,7 @@ def test_persistent_publish_unknown_result_is_not_retryable(monkeypatch):
         "actor": {"id": 7, "role": "member", "display_name": "Test", "is_active": True},
     })
     monkeypatch.setattr(callbacks, "claim_listing_draft_action", lambda *a, **k: payload)
-    monkeypatch.setattr(callbacks, "vk_actions_enabled", lambda: True)
+    monkeypatch.setattr(callbacks, "_catalog_vk_outbox_enabled", lambda: True)
     monkeypatch.setattr(callbacks, "_load_draft_photos", lambda *a: ([], None))
     monkeypatch.setattr(
         callbacks, "_publish_to_vk",
