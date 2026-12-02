@@ -449,3 +449,127 @@ def attach_ready_media_to_property(
                 return str(row[0]) if row else None
 
     return _with_connection(connection, run)
+
+
+def enqueue_media_assets(
+    assets: list[dict], *, draft_id: str | None = None, connection=None,
+) -> list[dict]:
+    """Batch-register Telegram-originated media references in one DB transaction."""
+    if not isinstance(assets, list) or len(assets) > 10:
+        raise ValueError("assets must be a list of at most 10 media references")
+    normalized = []
+    for item in assets:
+        if not isinstance(item, dict):
+            raise ValueError("each media reference must be an object")
+        file_id = str(item.get("file_id") or "").strip()
+        if not file_id or len(file_id) > 1024:
+            raise ValueError("Telegram file_id is missing or invalid")
+        digest = hashlib.sha256(file_id.encode("utf-8")).hexdigest()
+        normalized.append({
+            "source_platform": "telegram",
+            "source_ref_key": digest,
+            "source_reference": {"kind": "telegram_file_id", "file_id": file_id},
+            "mime_type": item.get("mime_type") or "image/jpeg",
+            "size_bytes": item.get("size_bytes"),
+            "draft_id": str(draft_id or "")[:128] or None,
+            "sort_order": max(0, min(int(item.get("sort_order", 0)), 10000)),
+        })
+
+    def run(db):
+        results = []
+        with db.transaction():
+            with db.cursor() as cursor:
+                for item in normalized:
+                    asset_id = str(uuid4())
+                    job_id = str(uuid4())
+                    cursor.execute(
+                        """
+                        INSERT INTO media_assets (
+                            id, source_platform, source_ref_key, source_reference,
+                            draft_id, media_version, mime_type, size_bytes, sort_order,
+                            status
+                        )
+                        VALUES (%s, 'telegram', %s, %s::jsonb, %s, 1, %s, %s, %s, 'source_pending')
+                        ON CONFLICT (source_platform, source_ref_key, media_version)
+                        DO UPDATE SET
+                            draft_id = COALESCE(media_assets.draft_id, EXCLUDED.draft_id),
+                            updated_at = media_assets.updated_at
+                        RETURNING id, status
+                        """,
+                        (
+                            asset_id, item["source_ref_key"],
+                            json.dumps(item["source_reference"]), item["draft_id"],
+                            item["mime_type"], item["size_bytes"], item["sort_order"],
+                        ),
+                    )
+                    row = cursor.fetchone()
+                    actual_id, status = str(row[0]), row[1]
+                    if status != "ready":
+                        cursor.execute(
+                            """
+                            INSERT INTO media_sync_jobs (
+                                id, media_asset_id, operation, idempotency_key
+                            )
+                            VALUES (%s, %s, 'ingest_source', %s)
+                            ON CONFLICT (idempotency_key) DO NOTHING
+                            """,
+                            (
+                                job_id, actual_id,
+                                media_idempotency_key(actual_id, "ingest_source", 1),
+                            ),
+                        )
+                    results.append({"asset_id": actual_id, "status": status, "queued": status != "ready"})
+        return results
+
+    return _with_connection(connection, run)
+
+
+def link_draft_media_to_property(
+    draft_id: str, property_id: str, *, source_listing_id: str | None = None,
+    connection=None,
+) -> int:
+    """Link draft media to its catalog property; ready assets enter property_media."""
+    draft = str(draft_id or "").strip()
+    if not draft or len(draft) > 128:
+        raise ValueError("draft_id is required")
+    property_ref = _uuid(property_id, "property_id")
+    listing_ref = _uuid(source_listing_id, "source_listing_id") if source_listing_id else None
+
+    def run(db):
+        with db.transaction():
+            with db.cursor() as cursor:
+                cursor.execute(
+                    """
+                    UPDATE media_assets
+                    SET property_id = %s,
+                        source_listing_id = COALESCE(%s, source_listing_id),
+                        updated_at = NOW()
+                    WHERE draft_id = %s AND (property_id IS NULL OR property_id = %s)
+                    RETURNING id
+                    """,
+                    (property_ref, listing_ref, draft, property_ref),
+                )
+                linked = cursor.fetchall()
+                if not linked:
+                    return 0
+                cursor.execute(
+                    """
+                    INSERT INTO property_media (
+                        id, property_id, source_listing_id, storage_provider,
+                        storage_key, mime_type, size_bytes, checksum_sha256,
+                        sort_order, status
+                    )
+                    SELECT gen_random_uuid(), asset.property_id, asset.source_listing_id,
+                           asset.storage_provider, asset.storage_key, asset.mime_type,
+                           asset.size_bytes, asset.checksum_sha256, asset.sort_order, 'ready'
+                    FROM media_assets AS asset
+                    WHERE asset.draft_id = %s AND asset.property_id = %s
+                      AND asset.status = 'ready'
+                    ON CONFLICT (property_id, checksum_sha256)
+                    DO UPDATE SET sort_order = EXCLUDED.sort_order
+                    """,
+                    (draft, property_ref),
+                )
+                return len(linked)
+
+    return _with_connection(connection, run)
