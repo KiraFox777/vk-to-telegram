@@ -154,7 +154,7 @@ def process_one_telegram_media_job(
         }
     except Exception as exc:
         status = retry_media_sync_job(
-            job["id"], f"{type(exc).__name__}: {exc}",
+            job["id"], f"{type(exc).__name__}: media sync operation failed",
             worker_id=worker_id, connection=connection,
         )
         return {
