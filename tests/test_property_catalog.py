@@ -244,7 +244,7 @@ def test_duplicate_matching_respects_user_rejected_candidates():
     listing_id = UUID("22222222-2222-4222-8222-222222222222")
     cursor = Cursor([(
         property_id, "Москва, ул. Тестовая, 1", "2", "50", "3", "9",
-        listing_id, "avito", "https://www.avito.ru/item/123",
+        "Квартира", listing_id, "avito", "https://www.avito.ru/item/123",
         "Квартира", "120000", "+79990000000", "2026-11-30T12:00:00Z", 5,
     )])
     candidates = property_catalog.find_duplicate_candidates(
