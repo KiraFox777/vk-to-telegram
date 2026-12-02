@@ -1,12 +1,10 @@
-import pytest
-
 from district_learning import (
     get_learned_district_rules,
     learn_district_rule,
     normalize_district_rule_key,
 )
 from district_options import get_district_options
-from listing_format import format_rooms
+from listing_format import extract_rooms, format_rooms
 import youla_parser
 
 
@@ -97,6 +95,8 @@ def test_room_formatter_preserves_house_and_room_types():
     assert format_rooms("Комната") == "Комната"
     assert format_rooms("2х комнатная квартира") == "2х комнатная квартира"
     assert format_rooms("3х комнатная квартира") == "3х комнатная квартира"
+    assert extract_rooms("Дом") == "Дом"
+    assert extract_rooms("Комната") == "Комната"
 
 
 class _FakeCursor:
