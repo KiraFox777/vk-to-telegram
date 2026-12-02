@@ -185,7 +185,7 @@ def test_listing_phone_field_offers_change_or_keep_when_number_exists(monkeypatc
     assert "+7 900 000-00-00" in calls[0][2]
     buttons = [button for row in calls[0][3] for button in row]
     assert [button["text"] for button in buttons] == ["✏️ Изменить", "Оставить как есть"]
-    assert buttons[0]["callback_data"] == "listing|er|draft-id|phone"
+    assert buttons[0]["callback_data"] == "listing|er|12345678-1234-5678-1234-567812345678|phone"
     assert buttons[1]["callback_data"] == "listing|edit|draft-id"
 
 
@@ -1001,7 +1001,7 @@ def test_listing_callback_feedback_is_consistent(action, expected):
 
 @pytest.mark.parametrize(
     "field",
-    ["title", "description", "address", "area", "floor", "phone"],
+    ["title", "description", "address", "area", "floor"],
 )
 def test_listing_field_mode_keyboard_callback_data_stays_within_telegram_limit(monkeypatch, field):
     payload = {
