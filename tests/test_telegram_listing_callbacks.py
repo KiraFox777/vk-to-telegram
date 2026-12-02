@@ -1199,13 +1199,17 @@ def test_price_field_immediately_prompts_for_amount_without_mode_menu(monkeypatc
     assert buttons[0]["text"] == "⬅️ Назад"
 
 
-def test_foreigners_button_is_between_photo_actions_and_description_phone():
+def test_foreigners_and_district_buttons_are_above_photo_actions():
     keyboard = callbacks._editor_keyboard("draft-id")
     texts = [[button["text"] for button in row] for row in keyboard]
     photo_row = next(i for i, row in enumerate(texts) if "📷 Добавить фото" in row)
     foreigners_row = next(i for i, row in enumerate(texts) if "🇦🇪 Можно иностранцев" in row)
+    district_row = next(i for i, row in enumerate(texts) if "🗺 Район" in row)
     description_row = next(i for i, row in enumerate(texts) if "📝 Описание" in row)
-    assert photo_row < foreigners_row < description_row
+    deposit_row = next(i for i, row in enumerate(texts) if "🔑 Залог" in row)
+    assert foreigners_row < district_row < photo_row < description_row
+    assert deposit_row < photo_row
+    assert all("🗺 Район" not in row for row in texts[:5])
 
 
 def test_foreigners_button_directly_sets_true_without_choice_menu(monkeypatch):
