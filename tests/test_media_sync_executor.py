@@ -1,4 +1,6 @@
 import io
+import threading
+import time
 
 import pytest
 from PIL import Image
@@ -41,6 +43,42 @@ class FakeSession:
         if url.endswith("/getFile"):
             return FakeResponse({"ok": True, "result": {"file_path": "photos/photo_1.jpg"}})
         return FakeResponse(data=self.data, headers={"Content-Length": str(len(self.data))})
+
+
+def test_validate_image_bytes_rejects_excessive_pixel_dimensions(monkeypatch):
+    class OversizedImage:
+        size = (10_000, 10_000)
+        format = "JPEG"
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_args):
+            return False
+
+        def verify(self):
+            raise AssertionError("verify must not run for oversized dimensions")
+
+    monkeypatch.setattr(executor.Image, "open", lambda *_args, **_kwargs: OversizedImage())
+    with pytest.raises(ValueError, match="pixel limit"):
+        executor.validate_image_bytes(b"fake-image-header")
+
+
+def test_lease_heartbeat_marks_job_lost_when_database_rejects_renewal(monkeypatch):
+    calls = []
+    monkeypatch.setattr(
+        executor,
+        "renew_media_sync_lease",
+        lambda job_id, **kwargs: calls.append((job_id, kwargs)) or False,
+    )
+    heartbeat = executor._LeaseHeartbeat(
+        "job-1", "worker-1", interval=1, enabled=True,
+    )
+    assert heartbeat.lost.wait(timeout=2)
+    heartbeat.stop()
+    assert calls
+    assert calls[0][0] == "job-1"
+    assert calls[0][1]["worker_id"] == "worker-1"
 
 
 def test_validate_image_bytes_accepts_supported_raster_formats():
