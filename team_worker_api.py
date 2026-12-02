@@ -13,7 +13,8 @@ from flask import Blueprint, jsonify, request
 from property_catalog import (
     claim_next_catalog_vk_delivery, finish_catalog_vk_delivery,
     mark_catalog_vk_delivery_sending, set_source_listing_vk_status,
-)\nfrom team_jobs import (
+)
+from team_jobs import (
     claim_next_job, complete_job, fail_job, get_job, mark_job_sending,
     mark_job_unknown, renew_job_lease, retry_job,
 )
