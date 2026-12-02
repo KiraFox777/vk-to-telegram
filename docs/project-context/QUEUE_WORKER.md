@@ -134,3 +134,16 @@ HTTP timeout в helper post() — 180 секунд.
 ## 2026-11-30 — обязательное сетевое правило Avito/Cian
 
 VPN должен оставаться включённым при любых проверках Avito и Cian. Старое указание выключать VPN в историческом блоке выше устарело и не применяется. Реальные E2E запускаются только в отдельно согласованное окно; CAPTCHA решается вручную, обход антибот-защиты не автоматизируется.
+
+
+---
+
+## Актуализация 2026-12-02 — Frankfurt и быстрые callbacks
+
+Активный staging Worker должен опрашивать Frankfurt URL https://vk-to-telegram-test-fra.onrender.com — тот же Render service, которому принадлежит webhook и PostgreSQL team queue. Oregon URL https://vk-to-telegram-test.onrender.com — отдельный legacy staging service; не переключать Worker туда без явного изменения владельца webhook/queue.
+
+В активном Frankfurt сервисе `LISTING_UI_REDIS_ENABLED=false`; Redis UI cache не является зависимостью редактора. Render KV `kiraf-staging-session-cache` находится в Oregon, а приложение — во Frankfurt; межрегиональные обращения к нему давали timeout/latency. Сейчас callback работает через PostgreSQL fallback/connection pool, а PostgreSQL остаётся источником истины.
+
+Наблюдавшиеся Frankfurt logs 2026-12-02: callback ACK часто 17–70 ms, atomic DB claim примерно 80–150 ms, Telegram control-message edit — десятки миллисекунд; встречаются более медленные выбросы. Это telemetry, не SLA.
+
+Редакторский итоговый порядок кнопок и field semantics: [EDITOR_COMPLETION_AND_FRANKFURT_CHECKPOINT_2026-12-02.md](EDITOR_COMPLETION_AND_FRANKFURT_CHECKPOINT_2026-12-02.md).
