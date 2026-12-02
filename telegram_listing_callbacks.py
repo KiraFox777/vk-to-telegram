@@ -333,11 +333,11 @@ def _editor_keyboard(draft_id: str) -> list:
             {"text": "📷 Добавить фото", "callback_data": f"listing|photos_add|{draft_id}"},
             {"text": "➖ Удалить фото", "callback_data": f"listing|photos_remove|{draft_id}"},
         ],
+        [{"text": _FIELD_LABELS["foreigners_allowed"], "callback_data": f"listing|field|{draft_id}|foreigners_allowed"}],
         [
             {"text": _FIELD_LABELS["description"], "callback_data": f"listing|field|{draft_id}|description"},
             {"text": "📞 Телефон", "callback_data": f"listing|field|{draft_id}|phone"},
         ],
-        [{"text": _FIELD_LABELS["foreigners_allowed"], "callback_data": f"listing|field|{draft_id}|foreigners_allowed"}],
         [{"text": "💾 Добавить в БД", "callback_data": f"listing|add_db|{draft_id}"}],
         [{"text": "⬅️ Назад", "callback_data": f"listing|back|{draft_id}"}],
     ])
