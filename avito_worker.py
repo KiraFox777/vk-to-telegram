@@ -118,6 +118,22 @@ def post(path, payload=None, log_response=False, timeout=180):
     return data
 
 
+
+def poll_catalog_vk_delivery():
+    """Drain one catalog VK outbox item without starving the parser queue on failure."""
+    if not TEAM_QUEUE_MODE:
+        return False
+    try:
+        response = post("/catalog-vk/process-next", timeout=210)
+        return bool(response.get("processed"))
+    except Exception as exc:
+        transfer_logger.warning(
+            "CATALOG_VK_QUEUE_POLL_FAILED error_type=%s; continuing normal worker queue",
+            type(exc).__name__,
+        )
+        return False
+
+
 class _LeaseHeartbeat:
     """Keep a PostgreSQL queue lease alive while a listing is being parsed."""
 
@@ -395,12 +411,10 @@ def main():
 
     while True:
         try:
-            if TEAM_QUEUE_MODE:
-                # The same already-running local worker also drains the durable
-                # catalog VK outbox; no extra Render service or poller is needed.
-                catalog_delivery = post("/catalog-vk/process-next", timeout=210)
-                if catalog_delivery.get("processed"):
-                    continue
+            # The same already-running local worker also drains the durable
+            # catalog VK outbox; failures must not starve the parser queue.
+            if poll_catalog_vk_delivery():
+                continue
 
             claim_path = "/team-worker/claim" if TEAM_QUEUE_MODE else "/worker/claim"
             data = post(claim_path)
