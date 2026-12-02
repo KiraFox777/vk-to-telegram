@@ -376,6 +376,10 @@ def test_enqueue_catalog_vk_delivery_is_idempotent_and_stores_only_photo_file_id
     stored = json.loads(cursor.params[0][6])
     assert stored["telegram_photo_file_ids"] == ["telegram-file-1"]
     assert "photos" not in stored["listing"]
+    initial_progress = json.loads(cursor.params[0][7])
+    assert initial_progress["photo_count"] == 1
+    assert initial_progress["next_photo_index"] == 0
+    assert initial_progress["vk_attachments"] == []
 
 
 def test_enqueue_catalog_vk_delivery_returns_existing_active_request():
@@ -400,6 +404,8 @@ def test_claim_next_catalog_vk_delivery_uses_skip_locked_and_returns_payload():
     cursor = Cursor([(
         delivery_id, listing_id, property_id, 7, "123", "draft-1",
         {"listing": {"title": "Квартира"}, "telegram_photo_file_ids": []}, 1,
+        {"photo_count": 0, "next_photo_index": 0, "vk_attachments": [],
+         "photo_stats": {"expected": 0, "uploaded": 0, "failed": 0}},
     )])
     result = property_catalog.claim_next_catalog_vk_delivery(
         worker_id="worker-test", connection=Database(cursor),
@@ -408,7 +414,9 @@ def test_claim_next_catalog_vk_delivery_uses_skip_locked_and_returns_payload():
     assert result["source_listing_id"] == str(listing_id)
     assert result["property_id"] == str(property_id)
     assert result["payload"]["listing"]["title"] == "Квартира"
+    assert result["result"]["photo_count"] == 0
     assert any("FOR UPDATE SKIP LOCKED" in query for query in cursor.queries)
+    assert any("next_photo_index" in query and "attempts = CASE" in query for query in cursor.queries)
     assert any("status = 'unknown'" in query for query in cursor.queries)
     assert any("status = 'pending'" in query for query in cursor.queries)
 
@@ -447,4 +455,25 @@ def test_finish_catalog_vk_delivery_rejects_non_outbox_status():
             worker_id="worker-test", status="done",
             connection=Database(Cursor([])),
         )
+
+
+
+def test_update_catalog_vk_delivery_progress_releases_lease_for_next_photo():
+    delivery_id = UUID("44444444-4444-4444-8444-444444444444")
+    progress = {
+        "photo_count": 2,
+        "next_photo_index": 1,
+        "vk_attachments": ["photo-1"],
+        "photo_stats": {"expected": 2, "uploaded": 1, "failed": 0},
+    }
+    cursor = Cursor([(delivery_id,)])
+    changed = property_catalog.update_catalog_vk_delivery_progress(
+        str(delivery_id), worker_id="worker-test", result=progress,
+        connection=Database(cursor),
+    )
+    assert changed is True
+    assert "status = 'pending'" in cursor.queries[0]
+    assert "status = 'processing'" in cursor.queries[0]
+    assert "lease_until > NOW()" in cursor.queries[0]
+    assert json.loads(cursor.params[0][0]) == progress
 
