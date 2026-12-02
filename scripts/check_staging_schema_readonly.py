@@ -221,7 +221,7 @@ EXPECTED_INDEXES = {
     "catalog_vk_outbox_source_listing_id_key",
     "idx_catalog_vk_outbox_claim", "idx_catalog_vk_outbox_retry",
     "idx_catalog_vk_outbox_expired_lease",
-    "idx_media_assets_property", "idx_media_assets_listing",
+    "idx_media_assets_property", "idx_media_assets_source_draft", "idx_media_assets_listing",
     "idx_media_assets_status", "idx_media_sync_jobs_claim",
     "idx_media_sync_jobs_expired_lease", "idx_media_sync_jobs_asset",
 }
@@ -301,6 +301,7 @@ EXPECTED_INDEX_FRAGMENTS = {
     "idx_catalog_vk_outbox_retry": ("catalog_vk_outbox", "updated_at", "created_at", "id", "where", "error"),
     "idx_catalog_vk_outbox_expired_lease": ("catalog_vk_outbox", "lease_until", "where", "processing", "sending"),
     "idx_media_assets_property": ("media_assets", "property_id", "created_at", "where", "property_id is not null"),
+    "idx_media_assets_source_draft": ("media_assets", "source_platform", "draft_id", "where", "draft_id is not null"),
     "idx_media_assets_listing": ("media_assets", "source_listing_id", "created_at", "where", "source_listing_id is not null"),
     "idx_media_assets_status": ("media_assets", "status", "updated_at", "where", "source_pending"),
     "idx_media_sync_jobs_claim": ("media_sync_jobs", "next_attempt_at", "created_at", "where", "pending", "retry_wait"),
