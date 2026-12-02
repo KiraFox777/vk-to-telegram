@@ -77,6 +77,25 @@ def test_enqueue_ready_asset_does_not_create_another_job():
     assert len(cursor.queries) == 1
 
 
+def test_enqueue_rejects_reused_source_key_with_conflicting_immutable_metadata():
+    cursor = Cursor([None])
+    with pytest.raises(media.MediaRepositoryError, match="idempotency key"):
+        media.enqueue_media_asset(
+            source_platform="avito",
+            source_ref_key="e" * 64,
+            source_reference={"kind": "local_worker_upload"},
+            operation="upload_object",
+            mime_type="image/jpeg",
+            size_bytes=1234,
+            checksum_sha256="a" * 64,
+            connection=Database(cursor),
+        )
+    assert len(cursor.queries) == 1
+    query = cursor.queries[0]
+    assert "media_assets.checksum_sha256 = EXCLUDED.checksum_sha256" in query
+    assert "COALESCE(media_assets.size_bytes, EXCLUDED.size_bytes)" in query
+
+
 @pytest.mark.parametrize(
     ("kwargs", "message"),
     [
