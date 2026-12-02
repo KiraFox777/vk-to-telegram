@@ -771,3 +771,64 @@ def test_cached_duplicate_navigation_callback_is_ignored_without_database(monkey
         "bot-token",
     ) is None
 
+
+
+
+def test_edit_control_message_treats_unchanged_message_as_success(monkeypatch, caplog):
+    caplog.set_level("INFO", logger="app")
+
+    class Response:
+        ok = False
+        status_code = 400
+
+        @staticmethod
+        def json():
+            return {
+                "ok": False,
+                "error_code": 400,
+                "description": (
+                    "Bad Request: message is not modified: specified new message content "
+                    "and reply markup are exactly the same as a current content and reply markup "
+                    "of the message"
+                ),
+            }
+
+    class Session:
+        @staticmethod
+        def post(*args, **kwargs):
+            return Response()
+
+    monkeypatch.setattr(callbacks, "_telegram_session", lambda: Session())
+
+    callbacks._edit_control_message(
+        "secret-token", {"chat_id": "123", "message_id": "456"}, "same text", [],
+    )
+
+    assert "TELEGRAM_CONTROL_EDIT_NOOP" in caplog.text
+    assert "noop=True" in caplog.text
+
+
+def test_edit_control_message_still_raises_for_other_telegram_400(monkeypatch):
+    class Response:
+        ok = False
+        status_code = 400
+
+        @staticmethod
+        def json():
+            return {
+                "ok": False,
+                "error_code": 400,
+                "description": "Bad Request: message to edit not found",
+            }
+
+    class Session:
+        @staticmethod
+        def post(*args, **kwargs):
+            return Response()
+
+    monkeypatch.setattr(callbacks, "_telegram_session", lambda: Session())
+
+    with pytest.raises(callbacks._TelegramAPIError, match="message to edit not found"):
+        callbacks._edit_control_message(
+            "secret-token", {"chat_id": "123", "message_id": "456"}, "text", [],
+        )
