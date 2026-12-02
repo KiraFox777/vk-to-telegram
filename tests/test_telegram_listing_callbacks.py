@@ -891,3 +891,47 @@ def test_disabled_redis_navigation_falls_back_to_postgres(monkeypatch, caplog):
     assert db_claims[0][1]["expected_message_id"] == "456"
     assert edits and "Редактирование объявления" in edits[0][2]
     assert "LISTING_CALLBACK_DB_CLAIM action=edit cache_status=unavailable" in caplog.text
+
+
+def test_editor_labels_use_intuitive_icons_for_every_field():
+    expected = {
+        "title": "🏠 Заголовок",
+        "description": "📝 Описание",
+        "price": "💰 Цена",
+        "address": "📍 Адрес",
+        "district": "🗺 Район",
+        "rooms": "🚪 Комнаты",
+        "area": "📐 Площадь",
+        "floor": "🏢 Этаж",
+        "deposit": "🔑 Залог",
+        "utilities": "💡 Коммунальные услуги",
+        "phone": "📞 Телефон",
+    }
+    assert callbacks._FIELD_LABELS == expected
+    keyboard = callbacks._editor_keyboard("12345678-1234-5678-1234-567812345678")
+    button_texts = [button["text"] for row in keyboard for button in row]
+    assert all(label in button_texts for label in expected.values())
+
+
+def test_add_object_action_is_prominent_and_has_blue_marker():
+    keyboard = callbacks._main_keyboard("draft-id")
+    add_button = keyboard[-1][0]
+    assert add_button["text"] == "🔷 ➕ Добавить объект"
+    assert add_button["callback_data"] == "listing|add|draft-id"
+    assert len(keyboard[-1]) == 1
+
+
+@pytest.mark.parametrize(
+    ("action", "expected"),
+    [
+        ("edit", "✏️ Открываю редактор…"),
+        ("field", "📝 Выбираю поле…"),
+        ("photos_remove", "🗑 Подготовка удаления…"),
+        ("photos_clear", "🧹 Удаляю фотографии…"),
+        ("add", "🔷 Добавляю объект…"),
+        ("add_db", "💾 Сохраняю в базу…"),
+        ("back", "↩️ Возвращаюсь…"),
+    ],
+)
+def test_listing_callback_feedback_is_consistent(action, expected):
+    assert callbacks.listing_callback_feedback(f"listing|{action}|draft-id") == expected
