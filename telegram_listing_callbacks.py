@@ -753,6 +753,8 @@ def _prepare_property_catalog_add(
         if result["photos_count"] and len(photo_file_ids) != result["photos_count"]:
             vk_queue_error = "Не все фотографии доступны для восстановления."
         else:
+            if not result["photos_count"]:
+                photo_file_ids = []
             vk_delivery_request = {
                 "telegram_chat_id": chat_id,
                 "draft_id": draft_id,
