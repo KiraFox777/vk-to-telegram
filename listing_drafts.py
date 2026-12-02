@@ -754,19 +754,20 @@ def complete_pending_listing_edit(
                     return None
                 mode = str(payload.get("pending_edit_mode") or "replace")
                 current_value = str(payload.get(field) or "").strip()
+                new_value = normalized_value
                 if mode == "append":
                     if current_value:
                         separator = "\n" if field == "description" else " "
-                        normalized_value = current_value + separator + normalized_value
+                        new_value = current_value + separator + new_value
                 elif mode == "prepend":
                     if current_value:
                         separator = "\n" if field == "description" else " "
-                        normalized_value = normalized_value + separator + current_value
+                        new_value = new_value + separator + current_value
                 elif mode != "replace":
                     raise ValueError("unsupported listing edit mode")
-                if len(normalized_value) > 4000:
+                if len(new_value) > 4000:
                     raise ValueError("combined value exceeds 4000 characters")
-                payload[field] = normalized_value
+                payload[field] = new_value
                 payload.pop("pending_edit", None)
                 payload.pop("pending_edit_mode", None)
                 payload.pop("publish_preview_token", None)
