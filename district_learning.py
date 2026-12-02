@@ -120,12 +120,12 @@ def learn_district_rule(
                 cursor.execute(
                     """
                     INSERT INTO district_learning_rules
-                        (rule_type, normalized_key, district, source_address, created_by)
-                    VALUES (%s, %s, %s, %s, %s)
+                        (rule_type, normalized_key, district, created_by)
+                    VALUES (%s, %s, %s, %s)
                     ON CONFLICT (rule_type, normalized_key) DO NOTHING
                     RETURNING district
                     """,
-                    (rule_type, key, selected, str(address or "")[:500], user_id),
+                    (rule_type, key, selected, user_id),
                 )
                 inserted = cursor.fetchone()
                 if inserted:
