@@ -45,10 +45,6 @@ class FakeSession:
         return FakeResponse(data=self.data, headers={"Content-Length": str(len(self.data))})
 
 
-@pytest.mark.parametrize(
-    ("status_code", "permanent"),
-    [(400, True), (404, True), (429, False), (503, False)],
-)
 @pytest.mark.parametrize("status_code", [401, 403])
 def test_authentication_http_errors_are_deferred_without_consuming_attempts(status_code):
     response = requests.Response()
@@ -57,6 +53,10 @@ def test_authentication_http_errors_are_deferred_without_consuming_attempts(stat
     assert executor._is_deferred_media_error(error) is True
 
 
+@pytest.mark.parametrize(
+    ("status_code", "permanent"),
+    [(400, True), (404, True), (429, False), (503, False)],
+)
 def test_http_media_errors_are_classified_for_retry(status_code, permanent):
     response = requests.Response()
     response.status_code = status_code
