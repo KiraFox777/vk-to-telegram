@@ -1202,7 +1202,10 @@ def handle_listing_callback(
         return True
 
     if action == "field":
-        current_value = str(payload.get(field) or (payload.get("owner_phone") if field == "phone" else "") or "").strip()
+        if field == "foreigners_allowed" and payload.get(field) is not None:
+            current_value = "Можно" if payload[field] is True else "Нельзя"
+        else:
+            current_value = str(payload.get(field) or (payload.get("owner_phone") if field == "phone" else "") or "").strip()
         shown_value = current_value if current_value else "—"
         if len(shown_value) > 1800:
             shown_value = shown_value[:1800] + "…"
@@ -1326,9 +1329,12 @@ def handle_listing_callback(
             "rooms": "Тип объекта",
             "foreigners_allowed": "Проживание иностранцев",
         }[target_field]
+        shown_selected_value = (
+            "Можно" if selected_value is True else "Нельзя"
+        ) if target_field == "foreigners_allowed" else selected_value
         _edit_control_message(
             token, control,
-            _editor_text(payload, notice=f"✅ {label}: {selected_value}."),
+            _editor_text(payload, notice=f"✅ {label}: {shown_selected_value}."),
             _editor_keyboard(draft_id),
         )
         return True
