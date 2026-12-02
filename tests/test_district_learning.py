@@ -137,6 +137,12 @@ class _FakeConnection:
     def transaction(self):
         return self
 
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *_args):
+        return False
+
     def cursor(self):
         return self.fake_cursor
 
