@@ -122,3 +122,12 @@ Read-only аудит кода, production reference и Frankfurt runtime вып�
 - performance baseline editor callbacks имеет p95 550 ms и p99 1,796 ms по доступным 460 лог-записям, но это не Add Object-only baseline.
 
 **Решение:** Этап 0 закрыт на уровне read-only аудита. Следующая работа — узкий кодовый scope Этапа 1, без изменения production, без миграции БД до отдельного согласования и без реальных VK writes.
+
+## 9. Дополнительная проверка существующего PostgreSQL Worker
+
+- В team_jobs.py уже реализован зрелый шаблон очереди: idempotent enqueue по external event key, атомарный claim через FOR UPDATE SKIP LOCKED, lease owner/expiry, renewal, переход в unknown после истечения sending lease и ограничение попыток.
+- Это полезный технический образец для outbox, но текущая таблица jobs и её lifecycle обслуживают pipeline входящих Avito/Cian/Youla задач; не следует автоматически смешивать их с каталоговой операцией отправки в VK «Домики 3.0».
+- В team_worker_api.py VK delivery дополнительно защищена _require_production_vk_delivery(), которая запрещает VK writes вне production. Поэтому существующий /team-worker/complete нельзя использовать для staging VK E2E без отдельного согласованного изменения guard. В рамках Этапа 0 guard не менялся.
+- team_vk_adapter.py содержит reusable VK transport primitives, но photo upload выполняется последовательно и сам по себе не предоставляет durable outbox/idempotency. Использовать как transport reference, не как готовую очередь.
+- Уточнённая рекомендация: отдельная catalog VK outbox-модель и атомарный claim, используя проверенные механизмы lease/SKIP LOCKED из team_jobs.py; staging delivery policy проектировать отдельно и не ослаблять production safety guard случайно.
+
