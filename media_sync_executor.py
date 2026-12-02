@@ -296,12 +296,13 @@ def run_forever(
     """Long-running server worker loop; safe to stop with SIGTERM/SIGINT."""
     stop = stop_event or threading.Event()
     interval = max(0.5, min(float(poll_interval), 30.0))
-    last_reconcile = 0.0
+    last_reconcile = None
     while not stop.is_set():
         try:
             now = time.monotonic()
             should_reconcile = (
-                now - last_reconcile >= DRAFT_RECONCILE_INTERVAL_SECONDS
+                last_reconcile is None
+                or now - last_reconcile >= DRAFT_RECONCILE_INTERVAL_SECONDS
             )
             processed = run_batch(
                 worker_id=worker_id, limit=limit, reconcile=should_reconcile,
