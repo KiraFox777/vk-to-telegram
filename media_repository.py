@@ -159,8 +159,10 @@ def claim_next_media_sync_job(
 ) -> dict | None:
     worker = _worker(worker_id)
     lease = max(30, min(int(lease_seconds), 3600))
-    allowed_sources = tuple(source_platforms) if source_platforms is not None else None
-    allowed_operations = tuple(operations) if operations is not None else None
+    # psycopg adapts Python tuples as PostgreSQL records, not SQL arrays.
+    # These filters are bound to %s::text[] below, so normalize to lists.
+    allowed_sources = list(source_platforms) if source_platforms is not None else None
+    allowed_operations = list(operations) if operations is not None else None
     if allowed_sources is not None and (
         not allowed_sources or any(source not in SOURCES for source in allowed_sources)
     ):
