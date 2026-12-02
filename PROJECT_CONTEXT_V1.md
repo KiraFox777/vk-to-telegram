@@ -1607,3 +1607,13 @@ git push origin main
 - Added unit test `test_disabled_redis_navigation_falls_back_to_postgres` verifies that with `LISTING_UI_REDIS_ENABLED=false`, navigation callbacks use the PostgreSQL authorization claim and continue to render the editor. This is code-level fallback coverage, not live Telegram E2E.
 - No fresh user-driven callback/editor/photo E2E has yet been run after disabling Redis. Do not claim latency preserved, Redis root cause fixed, or editor flow fully validated in fallback mode.
 - Next acceptance test: navigation/back, field lookup/save, photo operations, repeat callback/idempotency, and Youla link with photo delivery; compare callback and PostgreSQL timings. No VK publication.
+
+
+## 55. FRANKFURT STAGING WORKER ENDPOINT ALIGNMENT (02.12.2026)
+
+- Active Telegram staging webhook and current end-to-end test service are Frankfurt: `vk-to-telegram-test-fra.onrender.com` / `srv-dc7loojm8hqs738499bg`.
+- The local staging Worker configuration previously hard-coded only the Oregon staging URL `vk-to-telegram-test.onrender.com`. This could leave the Worker polling the Oregon queue while the test bot webhook enqueues jobs in Frankfurt.
+- PR under review updates the canonical `STAGING_RENDER_URL` and `.env.staging.example` to Frankfurt, while retaining the Oregon URL as an explicitly named legacy staging endpoint in the allowlist. Production remains excluded by the existing fail-closed checks.
+- The actual ignored local `.env.staging` is not accessible through GitHub and was not read or modified. Before restarting the local Worker for Frankfurt E2E, its `RENDER_SERVICE_URL` must be aligned with Frankfurt. Do not infer the running Worker target from this code change.
+- No local Worker was started/stopped; no Render deploy, env update, webhook, database, Redis, VK or production action performed by this change.
+- Next acceptance: verify the staging Worker process reports the Frankfurt endpoint without exposing secrets, then send a harmless Avito test URL and confirm matching job enqueue/claim/complete logs all originate from Frankfurt. If the Worker cannot be switched safely, retain separate Oregon/Frankfurt test-bot ownership.
