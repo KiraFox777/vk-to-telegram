@@ -767,7 +767,7 @@ def _duplicate_result_payload(payload: dict) -> dict:
     result = dict(payload)
     for key in (
         "telegram_control", "telegram_media_message_ids", "telegram_photo_file_ids",
-        "processed_callback_ids", "processed_actions", "pending_edit",
+        "processed_callback_ids", "processed_actions", "pending_edit", "pending_edit_mode",
         "duplicate_candidate", "duplicate_candidate_ids",
         "rejected_duplicate_property_ids", "property_id", "source_listing_id",
         "catalog_status", "catalog_add_mode",
@@ -1042,7 +1042,7 @@ def handle_listing_callback(
                 action=action,
                 expected_chat_id=chat_id,
                 expected_message_id=message_id,
-                pending_field=field if action == "field" else None,
+                pending_field=None,
                 connection=connection,
             )
         except Exception:
