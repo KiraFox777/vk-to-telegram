@@ -33,4 +33,27 @@ def get_district_options() -> list[str]:
                 if label:
                     values.add(label)
 
+    # These are legacy/overlapping labels that should not be offered in the
+    # manual picker. Parser dictionaries and house rules remain untouched.
+    hidden_labels = {
+        "арбеково западное",
+        "арбеково поселок",
+        "арбековская застава",
+        "бессоновка",
+        "бригада м",
+        "глобус",
+        "западная поляна",
+        "заречный",
+        "заря-1",
+        "маньчжурия",
+        "мичурин",
+        "стрела",
+        "терновка",
+        "междуречье",
+        "глобус центр",
+    }
+    values = {
+        value for value in values
+        if value.casefold().replace("ё", "е") not in hidden_labels
+    }
     return sorted(values, key=lambda value: value.casefold())
