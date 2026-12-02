@@ -1,3 +1,21 @@
+## Результат Этапа 0 — 2026-12-02
+
+Read-only аудит кода и Frankfurt runtime завершён. Подробные findings и baseline: [ADD_OBJECT_STAGE_0_AUDIT_2026-12-02.md](ADD_OBJECT_STAGE_0_AUDIT_2026-12-02.md).
+
+Уточнения по результатам:
+- Каталог уже имеет транзакционное создание property/source/event и source-URL idempotency через advisory transaction lock + unique constraint.
+- `property_media` уже определена в `migrations/004_property_catalog.sql`; миграция 006 — foreigners_allowed.
+- Add Object пока синхронно скачивает Telegram-фото и отправляет их/текст в VK до завершения callback.
+- VK status check + локальный `threading.Lock` не дают межпроцессной атомарной гарантии; нужен PostgreSQL outbox claim.
+- Обнаружена ошибка с не определённой переменной `action` в exception handler.
+- Duplicate matching не поддерживает категории без числового значения rooms (Студия/Дом/Комната).
+- Доступный runtime baseline редакторских callbacks: 460 samples, median 175 ms, p95 550 ms, p99 1,796 ms, max 1,895 ms. Это общий callback baseline, не Add Object-only SLA. Два обычных Add Object claim заняли 102.7 и 186.0 ms; callback totals рядом с ними — 441 и 634 ms.
+- Следующий кодовый scope уточнён: исправить exception path; добавить outbox + атомарный claim в той же транзакции с catalog save; обеспечить быстрый ACK до любых фото/VK операций; добавить concurrency/restart/unknown tests. Worker topology выбирать после оценки бесплатного Render staging и не создавать платные ресурсы без согласования.
+
+Этап 0 — read-only. Код, БД, Render и VK не изменялись.
+
+---
+
 # План реализации быстрого и надёжного действия «Добавить объект»
 
 Дата фиксации: **2026-12-02**  
