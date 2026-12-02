@@ -333,8 +333,10 @@ def claim_listing_callback(
         "duplicate_reject", "duplicate_new",
     }:
         raise ValueError("unsupported listing callback action")
-    if normalized_action == "field" and pending_field not in EDITABLE_LISTING_FIELDS:
-        raise ValueError("field callbacks require a supported pending_field")
+    # Selecting a field now only opens its mode chooser. The actual pending
+    # edit is armed after the user selects replace/append/prepend.
+    if normalized_action == "field" and pending_field is not None:
+        raise ValueError("field selection must not arm a pending edit")
     if normalized_action == "photos_add":
         pending_field = "photos_add"
     if pending_field is not None and pending_field not in EDITABLE_LISTING_FIELDS | {"photos_add"}:
@@ -447,8 +449,10 @@ def claim_listing_callback_for_telegram(
         "duplicate_reject", "duplicate_new",
     }:
         raise ValueError("unsupported listing callback action")
-    if normalized_action == "field" and pending_field not in EDITABLE_LISTING_FIELDS:
-        raise ValueError("field callbacks require a supported pending_field")
+    # Field selection only opens the edit-mode chooser. A pending edit is
+    # armed later, after the user explicitly selects replace/append/prepend.
+    if normalized_action == "field" and pending_field is not None:
+        raise ValueError("field selection must not arm a pending edit")
     if normalized_action == "photos_add":
         pending_field = "photos_add"
     if pending_field is not None and pending_field not in EDITABLE_LISTING_FIELDS | {"photos_add"}:
@@ -479,8 +483,8 @@ def claim_listing_callback_for_telegram(
                                 CASE
                                     WHEN %s::text IS NOT NULL THEN
                                         jsonb_set(d.payload, '{pending_edit}', to_jsonb(%s::text), true)
-                                    WHEN %s::text IN ('back', 'photos_done') THEN
-                                        d.payload - 'pending_edit'
+                                    WHEN %s::text IN ('back', 'photos_done', 'field') THEN
+                                        d.payload - 'pending_edit' - 'pending_edit_mode'
                                     ELSE d.payload
                                 END,
                                 '{processed_callback_ids}',

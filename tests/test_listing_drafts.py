@@ -219,6 +219,35 @@ def test_atomic_telegram_callback_claim_authenticates_actor_and_updates_draft_in
     assert cursor.params[-2:] == ("callback-atomic", "back")
 
 
+def test_atomic_telegram_field_selection_does_not_arm_pending_edit():
+    draft_id = UUID("12345678-1234-5678-1234-567812345678")
+    payload = {
+        "telegram_control": {"chat_id": "123", "message_id": "456"},
+        "pending_edit": "older_pending_value",
+        "pending_edit_mode": "append",
+    }
+    cursor = FakeCursor(row=(payload, "draft", 7, "admin", "Алексей", True))
+    claimed = listing_drafts.claim_listing_callback_for_telegram(
+        str(draft_id), telegram_user_id="987654", callback_id="callback-field",
+        action="field", expected_chat_id="123", expected_message_id="456",
+        connection=FakeDatabase(cursor),
+    )
+    assert claimed["duplicate"] is False
+    # FakeCursor returns the fixture row unchanged; verify the SQL update removes stale state.
+    assert "d.payload - 'pending_edit' - 'pending_edit_mode'" in cursor.query
+    assert "'field')" in cursor.query
+
+
+def test_atomic_telegram_back_clears_pending_edit_mode():
+    cursor = FakeCursor(row=({}, "draft", 7, "admin", "Алексей", True))
+    listing_drafts.claim_listing_callback_for_telegram(
+        "12345678-1234-5678-1234-567812345678", telegram_user_id="987654",
+        callback_id="callback-back", action="back", expected_chat_id="123",
+        expected_message_id="456", connection=FakeDatabase(cursor),
+    )
+    assert "d.payload - 'pending_edit' - 'pending_edit_mode'" in cursor.query
+
+
 def test_atomic_telegram_callback_claim_fails_closed_for_unknown_actor_or_draft():
     cursor = FakeCursor(row=None)
     claimed = listing_drafts.claim_listing_callback_for_telegram(
