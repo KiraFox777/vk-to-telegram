@@ -1017,7 +1017,6 @@ def catalog_vk_process_next():
     scheduled = schedule_catalog_vk_delivery(_worker_identity())
     return jsonify({
         "status": "ok",
-        "processed": scheduled,
         "scheduled": scheduled,
         "busy": not scheduled,
     })
