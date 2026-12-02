@@ -326,7 +326,7 @@ def claim_listing_callback(
     if not callback or len(callback) > 256:
         raise ValueError("callback_id must be a non-empty string up to 256 characters")
     if normalized_action not in {
-        "publish", "edit", "add", "field", "back", "photos_add",
+        "publish", "edit", "add", "field", "edit_replace", "edit_append", "edit_prepend", "back", "photos_add",
         "photos_done", "photos_remove", "photo_remove",
         "photos_clear_q", "photos_clear_confirm", "photos_clear", "photos_clear_cancel",
         "publish_confirm", "add_confirm", "duplicate_update",
@@ -398,6 +398,7 @@ def claim_listing_callback(
                         payload["pending_edit"] = pending_field
                     elif normalized_action in {"back", "photos_done"}:
                         payload.pop("pending_edit", None)
+                        payload.pop("pending_edit_mode", None)
                     payload_ms = (time.perf_counter() - phase) * 1000
                     phase = time.perf_counter()
                     cursor.execute(
@@ -439,7 +440,7 @@ def claim_listing_callback_for_telegram(
     if not callback or len(callback) > 256:
         raise ValueError("callback_id must be a non-empty string up to 256 characters")
     if normalized_action not in {
-        "publish", "edit", "add", "field", "back", "photos_add",
+        "publish", "edit", "add", "field", "edit_replace", "edit_append", "edit_prepend", "back", "photos_add",
         "photos_done", "photos_remove", "photo_remove",
         "photos_clear_q", "photos_clear_confirm", "photos_clear", "photos_clear_cancel",
         "publish_confirm", "add_confirm", "duplicate_update",
@@ -627,12 +628,16 @@ EDITABLE_LISTING_FIELDS = {
 
 
 def set_pending_listing_edit(
-    draft_id: str, *, user_id: int, field: str, chat_id: str | int, connection=None,
+    draft_id: str, *, user_id: int, field: str, chat_id: str | int,
+    mode: str = "replace", connection=None,
 ) -> bool:
     owner_id = _positive_id(user_id, "user_id")
     normalized_field = str(field or "").strip().lower()
     if normalized_field not in EDITABLE_LISTING_FIELDS and normalized_field != "photos_add":
         raise ValueError("unsupported listing field")
+    normalized_mode = str(mode or "replace").strip().lower()
+    if normalized_mode not in {"replace", "append", "prepend"}:
+        raise ValueError("unsupported listing edit mode")
     normalized_chat = str(chat_id).strip()
     if not normalized_chat:
         raise ValueError("chat_id is required")
@@ -640,7 +645,10 @@ def set_pending_listing_edit(
         normalized_id = str(UUID(str(draft_id)))
     except (ValueError, TypeError, AttributeError) as exc:
         raise ValueError("draft_id must be a valid UUID") from exc
-    encoded = json.dumps({"pending_edit": normalized_field})
+    encoded = json.dumps({
+        "pending_edit": normalized_field,
+        "pending_edit_mode": normalized_mode if normalized_field != "photos_add" else "replace",
+    })
 
     def operation(db):
         with db.transaction():
@@ -649,7 +657,7 @@ def set_pending_listing_edit(
                 cursor.execute(
                     """
                     UPDATE listing_drafts
-                    SET payload = payload - 'pending_edit' - 'publish_preview_token', updated_at = NOW()
+                    SET payload = payload - 'pending_edit' - 'pending_edit_mode' - 'publish_preview_token', updated_at = NOW()
                     WHERE user_id = %s AND status = 'draft'
                       AND payload->'telegram_control'->>'chat_id' = %s
                     """,
@@ -744,8 +752,24 @@ def complete_pending_listing_edit(
                     or field not in EDITABLE_LISTING_FIELDS
                 ):
                     return None
-                payload[field] = normalized_value
+                mode = str(payload.get("pending_edit_mode") or "replace")
+                current_value = str(payload.get(field) or "").strip()
+                new_value = normalized_value
+                if mode == "append":
+                    if current_value:
+                        separator = "\n" if field == "description" else " "
+                        new_value = current_value + separator + new_value
+                elif mode == "prepend":
+                    if current_value:
+                        separator = "\n" if field == "description" else " "
+                        new_value = new_value + separator + current_value
+                elif mode != "replace":
+                    raise ValueError("unsupported listing edit mode")
+                if len(new_value) > 4000:
+                    raise ValueError("combined value exceeds 4000 characters")
+                payload[field] = new_value
                 payload.pop("pending_edit", None)
+                payload.pop("pending_edit_mode", None)
                 payload.pop("publish_preview_token", None)
                 cursor.execute(
                     """

@@ -163,8 +163,11 @@ def test_listing_edit_opens_persistent_field_editor_in_same_control_message(monk
     assert calls[0][3][-1][0]["callback_data"].startswith("listing|back|")
 
 
-def test_listing_field_callback_sets_pending_edit_in_atomic_claim(monkeypatch):
-    payload = {"telegram_control": {"chat_id": "123", "message_id": "456"}}
+def test_listing_field_callback_shows_edit_modes_without_starting_input(monkeypatch):
+    payload = {
+        "phone": "+7 900 000-00-00",
+        "telegram_control": {"chat_id": "123", "message_id": "456"},
+    }
     claimed = []
     calls = []
     monkeypatch.setattr(callbacks, "claim_listing_callback_for_telegram", lambda *a, **k: (
@@ -180,8 +183,40 @@ def test_listing_field_callback_sets_pending_edit_in_atomic_claim(monkeypatch):
     callback["data"] += "|phone"
     callbacks.handle_listing_callback(callback, {"id": 7, "telegram_user_id": 123}, "bot-token")
 
-    assert claimed[0][1]["pending_field"] == "phone"
-    assert "Введите новое значение" in calls[0][2]
+    assert claimed[0][1]["pending_field"] is None
+    assert "+7 900 000-00-00" in calls[0][2]
+    assert calls[0][3][0][0]["text"] == "✏️ Заменить целиком"
+    assert calls[0][3][1][0]["text"] == "➕ Добавить в конец"
+    assert calls[0][3][2][0]["text"] == "⬆️ Добавить в начало"
+
+
+def test_listing_edit_append_mode_arms_pending_field(monkeypatch):
+    payload = {
+        "description": "Светлая квартира",
+        "telegram_control": {"chat_id": "123", "message_id": "456"},
+    }
+    calls = []
+    pending = []
+    monkeypatch.setattr(callbacks, "claim_listing_callback_for_telegram", lambda *a, **k: {
+        "duplicate": False, "payload": payload, "status": "draft",
+        "actor": {"id": 7, "role": "member", "display_name": "Test", "is_active": True},
+    })
+    monkeypatch.setattr(callbacks, "_answer_callback", lambda *a, **k: None)
+    monkeypatch.setattr(callbacks, "_edit_control_message", lambda *a: calls.append(a))
+    monkeypatch.setattr(callbacks, "set_pending_listing_edit", lambda *a, **k: pending.append(k) or True)
+    monkeypatch.setattr(callbacks, "update_listing_ui_session", lambda *a, **k: None)
+
+    callback = _callback(action="edit_append")
+    callback["data"] += "|description"
+    assert callbacks.handle_listing_callback(
+        callback, {"id": 7, "telegram_user_id": 123}, "bot-token"
+    ) is True
+
+    assert pending[0]["field"] == "description"
+    assert pending[0]["mode"] == "append"
+    assert payload["pending_edit"] == "description"
+    assert payload["pending_edit_mode"] == "append"
+    assert "Существующий текст сохранится" in calls[0][2]
 
 
 def test_pending_listing_message_updates_owned_field_and_restores_card(monkeypatch, caplog):
