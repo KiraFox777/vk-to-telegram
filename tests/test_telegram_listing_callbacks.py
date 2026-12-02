@@ -244,6 +244,11 @@ def test_photo_edit_accepts_native_telegram_photo_messages(monkeypatch):
     calls = []
     monkeypatch.setattr(module, "get_pending_listing_edit", lambda **kwargs: pending)
     monkeypatch.setattr(
+        module, "get_listing_draft",
+        lambda *a, **k: {"payload": pending["payload"]},
+    )
+    monkeypatch.setattr(module, "update_listing_ui_session", lambda *a, **k: None)
+    monkeypatch.setattr(
         module, "add_listing_photo_file_id",
         lambda *a, **k: added.append((a, k)) or {"duplicate": False, "count": 3},
     )
