@@ -600,7 +600,7 @@ def test_catalog_vk_process_next_restores_photos_and_finishes_delivery(client, m
     monkeypatch.setenv("TG_BOT_TOKEN", "test-telegram-token")
     monkeypatch.setattr(vk_database, "_token", lambda: "test-vk-token")
     monkeypatch.setattr(api, "recover_expired_catalog_vk_deliveries", lambda: [])
-    monkeypatch.setattr(api, "schedule_catalog_vk_delivery", lambda worker: api._process_catalog_vk_delivery_one_step(worker))
+    monkeypatch.setattr(api, "schedule_catalog_vk_delivery", lambda worker: (api._process_catalog_vk_delivery_one_step(worker), True)[1])
     monkeypatch.setattr(api, "claim_next_catalog_vk_delivery", lambda **kwargs: delivery)
     monkeypatch.setattr(api, "vk_actions_enabled", lambda: True)
     monkeypatch.setattr(api, "_require_production_vk_delivery", lambda: None)
@@ -651,7 +651,7 @@ def test_catalog_vk_photo_restore_failure_is_recorded_and_next_step_continues(cl
     monkeypatch.setenv("TG_BOT_TOKEN", "test-telegram-token")
     monkeypatch.setattr(vk_database, "_token", lambda: "test-vk-token")
     monkeypatch.setattr(api, "recover_expired_catalog_vk_deliveries", lambda: [])
-    monkeypatch.setattr(api, "schedule_catalog_vk_delivery", lambda worker: api._process_catalog_vk_delivery_one_step(worker))
+    monkeypatch.setattr(api, "schedule_catalog_vk_delivery", lambda worker: (api._process_catalog_vk_delivery_one_step(worker), True)[1])
     monkeypatch.setattr(api, "claim_next_catalog_vk_delivery", lambda **kwargs: delivery)
     monkeypatch.setattr(api, "vk_actions_enabled", lambda: True)
     monkeypatch.setattr(api, "_require_production_vk_delivery", lambda: None)
@@ -695,7 +695,7 @@ def test_catalog_vk_photo_upload_step_persists_attachment_without_sending_post(c
     monkeypatch.setenv("TG_BOT_TOKEN", "test-telegram-token")
     monkeypatch.setattr(vk_database, "_token", lambda: "test-vk-token")
     monkeypatch.setattr(api, "recover_expired_catalog_vk_deliveries", lambda: [])
-    monkeypatch.setattr(api, "schedule_catalog_vk_delivery", lambda worker: api._process_catalog_vk_delivery_one_step(worker))
+    monkeypatch.setattr(api, "schedule_catalog_vk_delivery", lambda worker: (api._process_catalog_vk_delivery_one_step(worker), True)[1])
     monkeypatch.setattr(api, "claim_next_catalog_vk_delivery", lambda **kwargs: delivery)
     monkeypatch.setattr(api, "vk_actions_enabled", lambda: True)
     monkeypatch.setattr(api, "_require_production_vk_delivery", lambda: None)
@@ -736,7 +736,7 @@ def test_catalog_vk_unexpected_sender_failure_is_marked_unknown(client, monkeypa
     monkeypatch.setenv("TG_BOT_TOKEN", "test-telegram-token")
     monkeypatch.setattr(vk_database, "_token", lambda: "test-vk-token")
     monkeypatch.setattr(api, "recover_expired_catalog_vk_deliveries", lambda: [])
-    monkeypatch.setattr(api, "schedule_catalog_vk_delivery", lambda worker: api._process_catalog_vk_delivery_one_step(worker))
+    monkeypatch.setattr(api, "schedule_catalog_vk_delivery", lambda worker: (api._process_catalog_vk_delivery_one_step(worker), True)[1])
     monkeypatch.setattr(api, "claim_next_catalog_vk_delivery", lambda **kwargs: delivery)
     monkeypatch.setattr(api, "vk_actions_enabled", lambda: True)
     monkeypatch.setattr(api, "_require_production_vk_delivery", lambda: None)
@@ -778,7 +778,7 @@ def test_catalog_vk_outbox_respects_production_only_delivery_guard(client, monke
     monkeypatch.setenv("TG_BOT_TOKEN", "test-telegram-token")
     monkeypatch.setattr(vk_database, "_token", lambda: pytest.fail("VK token must not be used"))
     monkeypatch.setattr(api, "recover_expired_catalog_vk_deliveries", lambda: [])
-    monkeypatch.setattr(api, "schedule_catalog_vk_delivery", lambda worker: api._process_catalog_vk_delivery_one_step(worker))
+    monkeypatch.setattr(api, "schedule_catalog_vk_delivery", lambda worker: (api._process_catalog_vk_delivery_one_step(worker), True)[1])
     monkeypatch.setattr(api, "claim_next_catalog_vk_delivery", lambda **kwargs: delivery)
     monkeypatch.setattr(api, "vk_actions_enabled", lambda: True)
     monkeypatch.setattr(
@@ -818,7 +818,7 @@ def test_catalog_vk_expired_sending_lease_updates_draft_and_notifies_owner(clien
     notices = []
     monkeypatch.setenv("TG_BOT_TOKEN", "test-telegram-token")
     monkeypatch.setattr(api, "recover_expired_catalog_vk_deliveries", lambda: recovered)
-    monkeypatch.setattr(api, "schedule_catalog_vk_delivery", lambda worker: api._process_catalog_vk_delivery_one_step(worker))
+    monkeypatch.setattr(api, "schedule_catalog_vk_delivery", lambda worker: (api._process_catalog_vk_delivery_one_step(worker), True)[1])
     monkeypatch.setattr(api, "claim_next_catalog_vk_delivery", lambda **kwargs: None)
     monkeypatch.setattr(
         api, "update_listing_draft",
