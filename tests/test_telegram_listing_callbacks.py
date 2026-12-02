@@ -941,6 +941,7 @@ def test_editor_labels_use_intuitive_icons_for_every_field():
         "deposit": "🔑 Залог",
         "utilities": "💡 Коммунальные услуги",
         "phone": "📞 Телефон",
+        "foreigners_allowed": "🇦🇪 Можно иностранцев",
     }
     assert callbacks._FIELD_LABELS == expected
     keyboard = callbacks._editor_keyboard("12345678-1234-5678-1234-567812345678")
@@ -1007,7 +1008,8 @@ def test_listing_field_mode_keyboard_callback_data_stays_within_telegram_limit(m
     [
         ("utilities", {"Включены", "Не включены"}),
         ("price", {"За всё", "+ КУ", "✏️ Изменить сумму"}),
-        ("rooms", {"Студия", "2х ком кв", "3х ком кв", "Дом", "Комната"}),
+        ("rooms", {"Студия", "2х Комнатная", "3х Комнатная", "Дом", "Комната"}),
+        ("foreigners_allowed", {"Можно", "Нельзя"}),
     ],
 )
 def test_special_listing_fields_open_quick_choice_menus(monkeypatch, field, expected_labels):
@@ -1057,13 +1059,15 @@ def test_district_picker_is_paginated_and_contains_all_parser_labels(monkeypatch
         callback, {"id": 7, "telegram_user_id": 123}, "bot-token"
     ) is True
 
-    assert len(callbacks._DISTRICT_OPTIONS) == 53
+    assert len(callbacks._DISTRICT_OPTIONS) < 53
+    assert "Центр Глобус" in callbacks._DISTRICT_OPTIONS
+    assert "Арбеково западное" not in callbacks._DISTRICT_OPTIONS
     option_buttons = [
         button for row in edits[0][3] for button in row
         if button["callback_data"].startswith("listing|ds|")
     ]
     assert len(option_buttons) == 10
-    assert "Всего вариантов: 53" in edits[0][2]
+    assert f"Всего вариантов: {len(callbacks._DISTRICT_OPTIONS)}" in edits[0][2]
     assert all(len(button["callback_data"].encode("utf-8")) <= 64 for button in option_buttons)
 
 
@@ -1077,15 +1081,17 @@ def test_district_page_callback_shows_last_three_options(monkeypatch):
     monkeypatch.setattr(callbacks, "_answer_callback", lambda *a, **k: None)
     monkeypatch.setattr(callbacks, "_edit_control_message", lambda *a: edits.append(a))
 
+    last_page = callbacks._DISTRICT_PAGE_COUNT - 1
     callback = _callback(action="dp")
-    callback["data"] += "|5"
+    callback["data"] += f"|{last_page}"
     assert callbacks.handle_listing_callback(
         callback, {"id": 7, "telegram_user_id": 123}, "bot-token"
     ) is True
 
     buttons = [button for row in edits[0][3] for button in row]
-    assert len([b for b in buttons if b["callback_data"].startswith("listing|ds|")]) == 3
-    assert "страница 6 из 6" in edits[0][2]
+    expected_last_page_size = len(callbacks._DISTRICT_OPTIONS) - last_page * callbacks._DISTRICT_PAGE_SIZE
+    assert len([b for b in buttons if b["callback_data"].startswith("listing|ds|")]) == expected_last_page_size
+    assert f"страница {last_page + 1} из {callbacks._DISTRICT_PAGE_COUNT}" in edits[0][2]
 
 
 def test_quick_choice_saves_value_and_returns_to_editor(monkeypatch):
@@ -1111,6 +1117,65 @@ def test_quick_choice_saves_value_and_returns_to_editor(monkeypatch):
     assert payload["utilities"] == "Включены"
     assert "Коммунальные услуги: Включены" in edits[0][2]
     assert edits[0][3][-1][0]["callback_data"].startswith("listing|back|")
+
+
+def test_deposit_field_immediately_prompts_for_amount_without_mode_menu(monkeypatch):
+    payload = {"deposit": "10000", "telegram_control": {"chat_id": "123", "message_id": "456"}}
+    edits, pending, sessions = [], [], []
+    monkeypatch.setattr(callbacks, "claim_listing_callback_for_telegram", lambda *a, **k: {
+        "duplicate": False, "payload": payload, "status": "draft",
+        "actor": {"id": 7, "role": "member", "display_name": "Test", "is_active": True},
+    })
+    monkeypatch.setattr(callbacks, "_answer_callback", lambda *a, **k: None)
+    monkeypatch.setattr(callbacks, "set_pending_listing_edit", lambda *a, **k: pending.append(k) or True)
+    monkeypatch.setattr(callbacks, "update_listing_ui_session", lambda *a, **k: sessions.append(k))
+    monkeypatch.setattr(callbacks, "_edit_control_message", lambda *a: edits.append(a))
+
+    callback = _callback(action="field")
+    callback["data"] += "|deposit"
+    assert callbacks.handle_listing_callback(
+        callback, {"id": 7, "telegram_user_id": 123}, "bot-token"
+    ) is True
+
+    assert pending[0]["field"] == "deposit"
+    assert pending[0]["mode"] == "replace"
+    assert payload["pending_edit"] == "deposit"
+    assert "Введите сумму залога" in edits[0][2]
+    buttons = [button for row in edits[0][3] for button in row]
+    assert len(buttons) == 1
+    assert buttons[0]["text"] == "⬅️ Назад"
+
+
+def test_foreigners_button_is_between_photo_actions_and_description_phone():
+    keyboard = callbacks._editor_keyboard("draft-id")
+    texts = [[button["text"] for button in row] for row in keyboard]
+    photo_row = next(i for i, row in enumerate(texts) if "📷 Добавить фото" in row)
+    foreigners_row = next(i for i, row in enumerate(texts) if "🇦🇪 Можно иностранцев" in row)
+    description_row = next(i for i, row in enumerate(texts) if "📝 Описание" in row)
+    assert photo_row < foreigners_row < description_row
+
+
+def test_foreigners_choice_persists_boolean_and_returns_to_editor(monkeypatch):
+    payload = {"telegram_control": {"chat_id": "123", "message_id": "456"}}
+    updates, edits = [], []
+    monkeypatch.setattr(callbacks, "claim_listing_callback_for_telegram", lambda *a, **k: {
+        "duplicate": False, "payload": payload, "status": "draft",
+        "actor": {"id": 7, "role": "member", "display_name": "Test", "is_active": True},
+    })
+    monkeypatch.setattr(callbacks, "_answer_callback", lambda *a, **k: None)
+    monkeypatch.setattr(callbacks, "update_listing_draft", lambda *a, **k: updates.append(k) or True)
+    monkeypatch.setattr(callbacks, "update_listing_ui_session", lambda *a, **k: None)
+    monkeypatch.setattr(callbacks, "_edit_control_message", lambda *a: edits.append(a))
+
+    callback = _callback(action="pk")
+    callback["data"] += "|f1"
+    assert callbacks.handle_listing_callback(
+        callback, {"id": 7, "telegram_user_id": 123}, "bot-token"
+    ) is True
+
+    assert updates[0]["changes"] == {"foreigners_allowed": True}
+    assert payload["foreigners_allowed"] is True
+    assert "Можно иностранцев" in edits[0][2]
 
 
 def test_manual_district_selection_saves_and_attempts_learning(monkeypatch):
