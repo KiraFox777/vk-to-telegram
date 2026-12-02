@@ -1,3 +1,9 @@
+# Самая свежая контрольная точка — 2026-12-03
+
+Stage 3 Phase 0: добавлены чистые media lifecycle contracts и S3-compatible presign/HEAD helpers с SDK-local/mocked tests. **Локальный durable spool Avito/Cian остаётся обязательной частью следующего этапа и ещё не реализован**; Youla/Telegram должны оставаться независимыми от Windows Worker. Подробности и границы проверки: [ADD_OBJECT_STAGE_3_PHASE_0_CONTRACTS_2026-12-03.md](ADD_OBJECT_STAGE_3_PHASE_0_CONTRACTS_2026-12-03.md).
+
+---
+
 # Самая свежая контрольная точка — 2026-12-02
 
 Сначала читать [EDITOR_COMPLETION_AND_FRANKFURT_CHECKPOINT_2026-12-02.md](EDITOR_COMPLETION_AND_FRANKFURT_CHECKPOINT_2026-12-02.md): Telegram-редактор завершён и принят пользователем; Frankfurt staging deploy LIVE на `715f0bf...`; Auto Deploy OFF; Oregon cleanup только после проверки зависимостей. Следующий этап — staging acceptance единой кнопки «Добавить объект» (PostgreSQL catalog + VK «Домики 3.0»).
