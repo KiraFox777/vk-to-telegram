@@ -1369,9 +1369,17 @@ def test_catalog_add_exception_handler_preserves_original_failure(monkeypatch, c
         raise RuntimeError("database unavailable")
     monkeypatch.setattr(callbacks, "create_or_update_property_from_draft", fail_catalog_save)
     monkeypatch.setattr(callbacks, "_telegram_session", lambda: session)
-    monkeypatch.setattr(callbacks, "update_listing_draft", lambda *a, **k: draft_updates.append((a, k)))
-    monkeypatch.setattr(callbacks, "send_catalog_listing_to_vk", lambda result: vk_calls.append(result))
-    monkeypatch.setattr(callbacks, "invalidate_listing_ui_session", lambda *a, **k: None)
+    monkeypatch.setattr(
+        callbacks, "update_listing_draft",
+        lambda *a, **k: draft_updates.append((a, k)),
+    )
+    monkeypatch.setattr(
+        callbacks, "send_catalog_listing_to_vk",
+        lambda result: vk_calls.append(result),
+    )
+    monkeypatch.setattr(
+        callbacks, "invalidate_listing_ui_session", lambda *a, **k: None,
+    )
 
     caplog.set_level(logging.ERROR, logger="app")
     result = callbacks._prepare_property_catalog_add(
