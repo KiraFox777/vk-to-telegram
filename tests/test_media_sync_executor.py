@@ -295,6 +295,26 @@ def test_run_forever_waits_when_queue_is_idle(monkeypatch):
     assert calls == [1.5]
 
 
+def test_run_forever_backs_off_when_queue_is_idle_and_resets_after_work(monkeypatch):
+    waits = []
+    batches = iter([[], [], [], [{"status": "succeeded"}], []])
+
+    class StopAfterFiveWaits:
+        def is_set(self):
+            return len(waits) >= 5
+
+        def wait(self, interval):
+            waits.append(interval)
+
+    monkeypatch.setattr(executor, "run_batch", lambda **kwargs: next(batches))
+    executor.run_forever(
+        worker_id="server-loop",
+        stop_event=StopAfterFiveWaits(),
+        poll_interval=1,
+    )
+    assert waits == [2, 4, 8, 1, 2]
+
+
 def test_run_forever_reconciles_at_start_then_throttles_the_scan(monkeypatch):
     reconcile_flags = []
 
