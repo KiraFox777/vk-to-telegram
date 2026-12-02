@@ -231,7 +231,7 @@ def test_catalog_vk_outbox_poll_uses_existing_worker_queue(monkeypatch):
     monkeypatch.setattr(worker, "TEAM_QUEUE_MODE", True)
     monkeypatch.setattr(
         worker, "post",
-        lambda path, timeout=None: calls.append((path, timeout)) or {"processed": True},
+        lambda path, timeout=None: calls.append((path, timeout)) or {"scheduled": True},
     )
 
     assert worker.poll_catalog_vk_delivery() is True
