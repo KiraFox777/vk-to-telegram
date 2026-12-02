@@ -285,33 +285,60 @@ def test_get_property_vk_publications_excludes_current_source_listing():
 
 def test_atomic_vk_delivery_claim_updates_only_pending_or_error_status():
     listing_id = UUID("22222222-2222-4222-8222-222222222222")
-    cursor = Cursor([("sending",)])
+    property_id = UUID("11111111-1111-4111-8111-111111111111")
+    cursor = Cursor([(property_id,), None, ("sending",)])
     claim = property_catalog.claim_source_listing_vk_delivery(
         str(listing_id), connection=Database(cursor),
     )
 
     assert claim == {"claimed": True, "status": "sending", "error": None}
-    assert "UPDATE source_listings" in cursor.queries[0]
-    assert "vk_status IN ('pending', 'error')" in cursor.queries[0]
-    assert "RETURNING vk_status" in cursor.queries[0]
+    assert "FOR UPDATE" in cursor.queries[0]
+    assert "pg_advisory_xact_lock" in cursor.queries[1]
+    assert "vk_status IN ('sent', 'sending', 'unknown')" in cursor.queries[2]
+    assert "vk_status IN ('pending', 'error')" in cursor.queries[3]
 
 
 @pytest.mark.parametrize("status", ["sent", "sending", "unknown", "blocked"])
 def test_atomic_vk_delivery_claim_does_not_reclaim_unsafe_states(status):
     listing_id = UUID("22222222-2222-4222-8222-222222222222")
-    cursor = Cursor([None, (status, "previous result")])
+    property_id = UUID("11111111-1111-4111-8111-111111111111")
+    cursor = Cursor([(property_id,), None, None, None, (status, "previous result")])
     claim = property_catalog.claim_source_listing_vk_delivery(
         str(listing_id), connection=Database(cursor),
     )
 
     assert claim == {"claimed": False, "status": status, "error": "previous result"}
-    assert len(cursor.queries) == 2
-    assert "SELECT vk_status, vk_error" in cursor.queries[1]
+    assert "SELECT vk_status, vk_error" in cursor.queries[-1]
+
+
+def test_atomic_vk_delivery_claim_blocks_a_second_source_for_same_property():
+    listing_id = UUID("22222222-2222-4222-8222-222222222222")
+    other_listing_id = UUID("33333333-3333-4333-8333-333333333333")
+    property_id = UUID("11111111-1111-4111-8111-111111111111")
+    cursor = Cursor([
+        (property_id,),
+        (other_listing_id, "sending"),
+        ("blocked",),
+    ])
+    claim = property_catalog.claim_source_listing_vk_delivery(
+        str(listing_id), connection=Database(cursor),
+    )
+
+    assert claim == {
+        "claimed": False,
+        "status": "blocked",
+        "error": (
+            "Another source for this property already has a VK publication "
+            "or an unresolved delivery (sending)"
+        ),
+    }
+    assert "property_id = %s AND id <> %s" in cursor.queries[1]
+    assert "UPDATE source_listings" in cursor.queries[2]
 
 
 def test_atomic_vk_delivery_claim_returns_none_for_missing_source_listing():
     listing_id = UUID("22222222-2222-4222-8222-222222222222")
-    cursor = Cursor([None, None])
+    cursor = Cursor([None])
     assert property_catalog.claim_source_listing_vk_delivery(
         str(listing_id), connection=Database(cursor),
     ) is None
