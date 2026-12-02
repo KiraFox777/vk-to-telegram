@@ -103,8 +103,8 @@ def test_full_migration_chain_and_media_constraints_on_clean_postgres():
             )
             assert cursor.fetchone() == (1, 7)
 
-            with connection.transaction():
-                with pytest.raises(psycopg.errors.CheckViolation):
+            with pytest.raises(psycopg.errors.CheckViolation):
+                with connection.transaction():
                     cursor.execute(
                         """
                         INSERT INTO media_assets (
