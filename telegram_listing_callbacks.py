@@ -1076,7 +1076,7 @@ def handle_listing_callback(
 
     if action == "field":
         prompt = (
-            f"Введите новое значение поля «{_FIELD_LABELS[field]}».\n"
+            f"📝 Введите новое значение поля «{_FIELD_LABELS[field]}».\n"
             "Отправьте одним сообщением. Для возврата нажмите кнопку ниже."
         )
         _edit_control_message(
