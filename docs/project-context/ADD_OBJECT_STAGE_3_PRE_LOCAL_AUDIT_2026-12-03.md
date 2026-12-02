@@ -40,7 +40,7 @@ New media routes must:
 
 ### Registration must reject idempotency collisions
 
-enqueue_media_asset() is idempotent by (source_platform, source_ref_key, media_version), but its current conflict path intentionally leaves the existing row unchanged and returns it. Before the local API uses this helper, it must compare the existing immutable upload intent (mime_type, size_bytes, checksum_sha256, and source scope) with the new request. An identical retry is accepted; a same-key/different-payload retry must return conflict and must not mutate the existing asset or enqueue a second job.
+enqueue_media_asset() is idempotent by (source_platform, source_ref_key, media_version). This audit identified that its original conflict path could silently return an existing asset for a different payload. The helper has now been hardened: a retry fills previously missing MIME/size/checksum metadata, accepts matching immutable metadata, and raises MediaRepositoryError when non-null MIME, size, or SHA-256 values conflict. The conflicting request does not enqueue a second job. A regression test covers the conflict branch. The future API must preserve this behavior and map the repository conflict to HTTP 409.
 
 The Worker-supplied source_ref_key must be an opaque stable identifier, not a URL, absolute path, filename, or raw source identifier. Prefer a deterministic SHA-256 over a canonical tuple such as (worker_job_id, photo_index, media_version) with an explicit namespace/version prefix. Never use the file checksum alone as the unique source key: two distinct listing photos may have identical bytes but distinct order/ownership.
 
