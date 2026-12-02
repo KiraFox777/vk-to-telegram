@@ -661,12 +661,16 @@ def reconcile_telegram_draft_media(*, limit: int = 100, connection=None) -> int:
     safe_limit = max(1, min(int(limit), 500))
 
     def run(db):
-        with db.cursor() as cursor:
-            cursor.execute(
-                """
-                SELECT id, payload->'telegram_photo_file_ids',
-                       payload->>'property_id', payload->>'source_listing_id'
-                FROM listing_drafts
+        # The initial SELECT starts an implicit psycopg transaction. Keep the
+        # scan and all nested enqueue/link savepoints inside one explicit outer
+        # transaction so closing an owned connection cannot roll them back.
+        with db.transaction():
+            with db.cursor() as cursor:
+                cursor.execute(
+                    """
+                    SELECT id, payload->'telegram_photo_file_ids',
+                           payload->>'property_id', payload->>'source_listing_id'
+                    FROM listing_drafts
                 WHERE platform = 'telegram'
                   AND jsonb_typeof(payload->'telegram_photo_file_ids') = 'array'
                   AND jsonb_array_length(payload->'telegram_photo_file_ids') > 0
@@ -688,36 +692,36 @@ def reconcile_telegram_draft_media(*, limit: int = 100, connection=None) -> int:
                   )
                 ORDER BY updated_at DESC, id
                 LIMIT %s
-                """,
-                (safe_limit,),
-            )
-            drafts = cursor.fetchall()
-        queued = 0
-        for draft_id, file_ids, property_id, source_listing_id in drafts:
-            if isinstance(file_ids, str):
-                try:
-                    file_ids = json.loads(file_ids)
-                except (TypeError, ValueError):
-                    continue
-            if not isinstance(file_ids, list):
-                continue
-            items = [
-                {"file_id": file_id, "sort_order": index}
-                for index, file_id in enumerate(file_ids[:10])
-                if isinstance(file_id, str) and file_id.strip()
-            ]
-            if items:
-                queued += sum(
-                    1 for item in enqueue_media_assets(
-                        items, draft_id=str(draft_id), connection=db,
-                    ) if item.get("queued")
+                    """,
+                    (safe_limit,),
                 )
-                if property_id:
-                    link_draft_media_to_property(
-                        str(draft_id), str(property_id),
-                        source_listing_id=str(source_listing_id) if source_listing_id else None,
-                        connection=db,
+                drafts = cursor.fetchall()
+            queued = 0
+            for draft_id, file_ids, property_id, source_listing_id in drafts:
+                if isinstance(file_ids, str):
+                    try:
+                        file_ids = json.loads(file_ids)
+                    except (TypeError, ValueError):
+                        continue
+                if not isinstance(file_ids, list):
+                    continue
+                items = [
+                    {"file_id": file_id, "sort_order": index}
+                    for index, file_id in enumerate(file_ids[:10])
+                    if isinstance(file_id, str) and file_id.strip()
+                ]
+                if items:
+                    queued += sum(
+                        1 for item in enqueue_media_assets(
+                            items, draft_id=str(draft_id), connection=db,
+                        ) if item.get("queued")
                     )
-        return queued
+                    if property_id:
+                        link_draft_media_to_property(
+                            str(draft_id), str(property_id),
+                            source_listing_id=str(source_listing_id) if source_listing_id else None,
+                            connection=db,
+                        )
+            return queued
 
     return _with_connection(connection, run)
