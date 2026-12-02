@@ -418,6 +418,7 @@ def test_claim_next_catalog_vk_delivery_uses_skip_locked_and_returns_payload():
     assert any("FOR UPDATE SKIP LOCKED" in query for query in cursor.queries)
     assert any("next_photo_index" in query and "attempts = CASE" in query for query in cursor.queries)
     assert any("status = 'unknown'" in query for query in cursor.queries)
+    assert any("UPDATE source_listings" in query and "vk_status = 'unknown'" in query for query in cursor.queries)
     assert any("status = 'pending'" in query for query in cursor.queries)
 
 
