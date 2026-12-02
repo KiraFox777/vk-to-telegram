@@ -1,6 +1,7 @@
 """Owner-bound Telegram callbacks and persistent editor for listing control cards."""
 from __future__ import annotations
 
+import os
 import base64
 from concurrent.futures import ThreadPoolExecutor
 import logging
