@@ -262,10 +262,10 @@ def claim_next_media_sync_job(
                 for key in ("source_listing_id", "property_id"):
                     if result[key] is not None:
                         result[key] = str(result[key])
-                if result["operation"] == "upload_object":
+                if result["operation"] in ("ingest_source", "upload_object"):
                     cursor.execute(
                         "UPDATE media_assets SET status = 'uploading', updated_at = NOW() "
-                        "WHERE id = %s AND status IN ('upload_pending', 'retry_wait', 'uploading')",
+                        "WHERE id = %s AND status IN ('source_pending', 'upload_pending', 'retry_wait', 'uploading')",
                         (result["media_asset_id"],),
                     )
                 elif result["operation"] == "verify_object":
