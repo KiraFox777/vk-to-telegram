@@ -97,7 +97,7 @@ def _clean_payload(draft: dict) -> dict:
         "duplicate_candidate_ids", "rejected_duplicate_property_ids",
         "_vk_preuploaded_attachments", "_vk_photo_stats",
         "property_id", "source_listing_id", "property_source_listing_id",
-        "catalog_user_id", "vk_delivery_id", "catalog_status",
+        "catalog_user_id", "vk_delivery_id", "catalog_status", "status",
     }
     clean = {}
     for key, value in draft.items():
