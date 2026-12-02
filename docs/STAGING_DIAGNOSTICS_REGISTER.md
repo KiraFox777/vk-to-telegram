@@ -250,3 +250,10 @@ Frankfurt использует staging PostgreSQL Aiven и общий Oregon Red
 - **CI:** Python tests run #1670 — success; Listing UI cache tests run #15 — success.
 - **Runtime:** Frankfurt deploy `dep-dc7nvgek1f9s73aml240` Live on code commit `819529d...`; subsequent deploy `dep-dc7o02t9fdbs73bpr7k0` Live on `f9cd071...`. During shutdown of the preceding process, `STAGING_DB_POOL_CLOSED` was logged; no destructor warning appeared in that shutdown interval.
 - **Conclusion:** explicit pool cleanup is runtime-verified on Frankfurt staging. No production/Oregon action.
+
+## PR-LEDGER-002 — PR #138–#141 status (02.12.2026)
+
+- PR #138 pool shutdown code fix merged and runtime-verified on Frankfurt staging; see DBPOOL-001 and PROJECT_CONTEXT_V1.md Section 53.
+- PR #139, #140 documentation updates and PR #141 Redis-disabled PostgreSQL fallback test merged; CI successful for all.
+- PR #137 was closed as superseded by PR #139; no code or runtime effect.
+- PR #124 remains open and unmerged; production promotion remains blocked by Section 49 gates.
