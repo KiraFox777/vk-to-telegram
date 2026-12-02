@@ -12,7 +12,8 @@ import requests
 
 from property_catalog import (
     create_or_update_property_from_draft, get_property_vk_publications,
-    claim_source_listing_vk_delivery, get_source_listing_vk_status,\n    set_source_listing_vk_status,
+    claim_source_listing_vk_delivery, get_source_listing_vk_status,
+    set_source_listing_vk_status,
 )
 from vk_action_policy import vk_actions_enabled
 from listing_format import extract_rooms, filter_characteristics, format_rooms
