@@ -1,3 +1,13 @@
+## 2026-12-02 — зафиксирован план быстрого и надёжного «Добавить объект»
+
+- Добавлен [ADD_OBJECT_FAST_RELIABLE_IMPLEMENTATION_PLAN_2026-12-02.md](ADD_OBJECT_FAST_RELIABLE_IMPLEMENTATION_PLAN_2026-12-02.md): этапы read-only аудита, атомарного сохранения, поиска дублей, PostgreSQL VK Outbox, фонового Worker, Object Storage, измерений производительности и Telegram UX.
+- Зафиксирован принцип: Telegram подтверждает сохранение сразу после короткой транзакции PostgreSQL; фото и VK API обрабатываются отдельно в фоне.
+- Добавлены целевые performance budgets (проектные цели, не SLA) и критерии приёмки по p50/p95/p99, конкурентным запросам, перезапускам Worker и неопределённым результатам VK.
+- Production остаётся read-only/не трогать; реализация и проверки — только на Frankfurt staging, Auto Deploy OFF. Миграции и реальные VK writes требуют отдельного согласования.
+- Документ фиксирует план, а не утверждает, что код или инфраструктура уже реализованы.
+
+---
+
 ## 2026-12-01 — staging E2E Avito → PostgreSQL queue → local Worker → Telegram пройден
 
 - На staging Render `vk-to-telegram-test` подключён второй Telegram-бот `@KiraF_StagingBot`, а локальный Worker запущен из отдельной clone `D:\БОТ\GITgabClone\KiraF-Staging\vk-to-telegram-staging` через `start_worker_staging.bat`.
