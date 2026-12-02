@@ -1088,10 +1088,10 @@ def handle_listing_callback(
     if action == "photos_add":
         _edit_control_message(
             token, control,
-            "Отправляйте фотографии сюда отдельными сообщениями или альбомом. "
+            "📷 Отправляйте фотографии сюда отдельными сообщениями или альбомом. "
             "Порядок сохранится. Максимум — 10 фото.",
             [[
-                {"text": "Готово", "callback_data": f"listing|photos_done|{draft_id}"},
+                {"text": "✅ Готово", "callback_data": f"listing|photos_done|{draft_id}"},
                 {"text": "⬅️ Назад", "callback_data": f"listing|back|{draft_id}"},
             ]],
         )
@@ -1131,17 +1131,17 @@ def handle_listing_callback(
         photo_ids = payload.get("telegram_photo_file_ids") or []
         if not photo_ids:
             _edit_control_message(
-                token, control, "В черновике нет доступных фотографий для удаления.",
+                token, control, "📷 В черновике нет доступных фотографий для удаления.",
                 _editor_keyboard(draft_id),
             )
             return True
         keyboard = [
-            [{"text": f"Удалить фото {index + 1}", "callback_data": f"listing|photo_remove|{draft_id}|{index}"}]
+            [{"text": f"🗑 Удалить фото {index + 1}", "callback_data": f"listing|photo_remove|{draft_id}|{index}"}]
             for index in range(len(photo_ids))
         ]
         keyboard.append([{"text": "⬅️ Назад", "callback_data": f"listing|back|{draft_id}"}])
         _edit_control_message(
-            token, control, f"В черновике {len(photo_ids)} фото. Выберите, какое удалить:",
+            token, control, f"🗑 В черновике {len(photo_ids)} фото. Выберите, какое удалить:",
             keyboard,
         )
         return True
@@ -1177,10 +1177,10 @@ def handle_listing_callback(
 
     if action == "photos_clear_q":
         _edit_control_message(
-            token, control, "Удалить все фотографии из черновика? Это действие нельзя отменить.",
+            token, control, "🧹 Удалить все фотографии из черновика? Это действие нельзя отменить.",
             [[
-                {"text": "Да, очистить все фото", "callback_data": f"listing|photos_clear|{draft_id}"},
-                {"text": "Отмена", "callback_data": f"listing|photos_clear_cancel|{draft_id}"},
+                {"text": "🗑 Да, очистить все фото", "callback_data": f"listing|photos_clear|{draft_id}"},
+                {"text": "↩️ Отмена", "callback_data": f"listing|photos_clear_cancel|{draft_id}"},
             ]],
         )
         return True
@@ -1220,7 +1220,7 @@ def handle_listing_callback(
 
     if action == "back":
         _edit_control_message(
-            token, control, "Объявление обработано. Выберите действие:",
+            token, control, "✅ Объявление обработано. Выберите действие:",
             _main_keyboard(draft_id),
         )
         return True
@@ -1386,7 +1386,7 @@ def _handle_pending_listing_message_impl(message: dict, actor: dict, token: str)
         if not photo_sizes:
             _telegram_session().post(
                 _telegram_api(token, "sendMessage"),
-                json={"chat_id": chat_id, "text": "Отправьте фотографию или нажмите «Готово»."},
+                json={"chat_id": chat_id, "text": "📷 Отправьте фотографию или нажмите «Готово»."},
                 timeout=20,
             )
             return True
@@ -1484,7 +1484,7 @@ def _handle_pending_listing_message_impl(message: dict, actor: dict, token: str)
         try:
             _telegram_session().post(
                 _telegram_api(token, "sendMessage"),
-                json={"chat_id": chat_id, "text": f"Сохранил значение поля «{_FIELD_LABELS.get(updated.get('field'), 'объявления')}». Откройте редактор повторно, чтобы увидеть обновлённую карточку."},
+                json={"chat_id": chat_id, "text": f"✅ Сохранил значение поля «{_FIELD_LABELS.get(updated.get('field'), 'объявления')}». Откройте редактор повторно, чтобы увидеть обновлённую карточку."},
                 timeout=15,
             )
         except requests.RequestException:
