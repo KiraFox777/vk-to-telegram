@@ -561,3 +561,14 @@
 - Redis UI cache отключён на Frankfurt; PostgreSQL fallback и connection pooling остаются активными. Callback telemetry показывает быстрый ACK и значительно более короткий UI roundtrip, с отдельными медленными выбросами.
 - Обновлены контрольные точки архитектуры, очереди, плана и рисков. Полный итог: [EDITOR_COMPLETION_AND_FRANKFURT_CHECKPOINT_2026-12-02.md](EDITOR_COMPLETION_AND_FRANKFURT_CHECKPOINT_2026-12-02.md).
 - Oregon Render resources не удалялись: требуется отдельная проверка зависимостей.
+
+## 2026-12-03 — Add Object Stage 3 media architecture
+
+- Created [ADD_OBJECT_STAGE_3_MEDIA_INGESTION_2026-12-03.md](ADD_OBJECT_STAGE_3_MEDIA_INGESTION_2026-12-03.md) as the current source-of-truth design for durable media ingestion.
+- Corrected the Stage 2 audit: Cloud.ru Evolution Object Storage had already been selected in canonical project documents; only implementation/account/bucket configuration is outstanding.
+- Documented current photo paths: Avito/Cian local Worker → Base64/Render; Youla server-side Render → Telegram/VK; Telegram editor file IDs → PostgreSQL draft/outbox.
+- Proposed Avito/Cian durable local spool + manifest and Render-issued short-lived presigned Cloud.ru uploads; S3 credentials remain on Render.
+- Proposed durable PostgreSQL media-sync jobs for Youla/Telegram, retaining Telegram file IDs as recovery references until verified Cloud.ru objects exist.
+- Explicitly recorded that the server-originated route is an exception to the former universal local-copy requirement and needs user approval before implementation.
+- Kept VK photo upload sequential; no code or VK delivery behavior changed.
+- No migration was executed, no Cloud.ru resource/account/bucket was created, no Render setting/deploy changed, no Worker was launched, and no Telegram/VK writes were performed. Production untouched; Frankfurt Auto Deploy OFF.
