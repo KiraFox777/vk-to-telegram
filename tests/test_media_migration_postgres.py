@@ -256,7 +256,36 @@ def test_full_migration_chain_and_media_constraints_on_clean_postgres(monkeypatc
             assert recovered_avito_lease["id"] == avito_first_lease["id"]
             assert recovered_avito_lease["attempts"] == 2
 
-            # Reconciliation owns its DB connection in production. Verify its
+            # A credential/permission failure must release the job without
+            # consuming its bounded media attempts or dead-lettering it.
+            deferred_asset = media.enqueue_media_asset(
+                source_platform="telegram",
+                source_ref_key="repository-deferred-config-test",
+                source_reference={"kind": "telegram_file_id", "file_id": "deferred-config-file"},
+                connection=connection,
+            )
+            deferred_claim = media.claim_next_media_sync_job(
+                worker_id="pg-config-worker",
+                source_platforms=("telegram",),
+                operations=("ingest_source",),
+                connection=connection,
+            )
+            assert deferred_claim["media_asset_id"] == deferred_asset["asset_id"]
+            assert media.defer_media_sync_job(
+                deferred_claim["id"],
+                "ClientError: runtime credentials rejected",
+                worker_id="pg-config-worker",
+                delay_seconds=300,
+                connection=connection,
+            ) == "retry_wait"
+            cursor.execute(
+                "SELECT status, attempts, lease_owner FROM media_sync_jobs WHERE id = %s",
+                (deferred_claim["id"],),
+            )
+            assert cursor.fetchone() == ("retry_wait", 0, None)
+            assert media.get_media_asset(deferred_asset["asset_id"], connection=connection)["status"] == "retry_wait"
+
+            # Reconciliation owns a DB connection in production. Verify its
             # SELECT + nested enqueue/link operations commit before that
             # connection is closed (otherwise psycopg rolls the implicit
             # outer transaction back and the recovery pass silently does nothing).
