@@ -71,6 +71,7 @@ def enqueue_media_asset(
     mime_type: str | None = None,
     size_bytes: int | None = None,
     checksum_sha256: str | None = None,
+    sort_order: int = 0,
     connection=None,
 ) -> dict:
     """Atomically register a source asset and its first durable sync job.
@@ -90,6 +91,8 @@ def enqueue_media_asset(
         raise ValueError("media_version must be positive")
     if size_bytes is not None and size_bytes <= 0:
         raise ValueError("size_bytes must be positive")
+    if type(sort_order) is not int or not 0 <= sort_order <= 10000:
+        raise ValueError("sort_order must be between 0 and 10000")
     if checksum_sha256 is not None and not _SHA256_RE.fullmatch(checksum_sha256):
         raise ValueError("checksum_sha256 must be lowercase SHA-256")
     if mime_type is not None and ("/" not in mime_type or len(mime_type) > 128):
@@ -110,14 +113,15 @@ def enqueue_media_asset(
                     INSERT INTO media_assets (
                         id, source_platform, source_ref_key, source_reference,
                         source_listing_id, property_id, draft_id, media_version,
-                        mime_type, size_bytes, checksum_sha256, status
+                        mime_type, size_bytes, checksum_sha256, sort_order, status
                     )
-                    VALUES (%s, %s, %s, %s::jsonb, %s, %s, %s, %s, %s, %s, %s, %s)
+                    VALUES (%s, %s, %s, %s::jsonb, %s, %s, %s, %s, %s, %s, %s, %s, %s)
                     ON CONFLICT (source_platform, source_ref_key, media_version)
                     DO UPDATE SET
                         mime_type = COALESCE(media_assets.mime_type, EXCLUDED.mime_type),
                         size_bytes = COALESCE(media_assets.size_bytes, EXCLUDED.size_bytes),
                         checksum_sha256 = COALESCE(media_assets.checksum_sha256, EXCLUDED.checksum_sha256),
+                        sort_order = EXCLUDED.sort_order,
                         updated_at = media_assets.updated_at
                     WHERE (
                         media_assets.mime_type IS NULL OR EXCLUDED.mime_type IS NULL
@@ -134,7 +138,7 @@ def enqueue_media_asset(
                     (
                         asset_id, source_platform, source_ref_key, encoded_source,
                         listing_id, property_ref, str(draft_id or "")[:128] or None,
-                        media_version, mime_type, size_bytes, checksum_sha256,
+                        media_version, mime_type, size_bytes, checksum_sha256, sort_order,
                         "upload_pending" if operation == "upload_object" else "source_pending",
                     ),
                 )
