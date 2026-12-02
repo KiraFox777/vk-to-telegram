@@ -870,3 +870,33 @@ def test_catalog_vk_scheduler_is_single_flight_and_does_not_run_inline(monkeypat
     assert calls == ["worker-test"]
     assert api._catalog_vk_executor_lock.locked() is False
 
+
+
+def test_telegram_draft_media_is_queued_only_after_references_are_available(monkeypatch):
+    calls = []
+    monkeypatch.setattr(
+        api, "enqueue_media_assets",
+        lambda assets, **kwargs: calls.append((assets, kwargs)) or [
+            {"asset_id": "asset-1", "queued": True},
+        ],
+    )
+    api._enqueue_telegram_draft_media("draft-1", ["file-a", "file-b"])
+    assert calls == [(
+        [
+            {"file_id": "file-a", "sort_order": 0},
+            {"file_id": "file-b", "sort_order": 1},
+        ],
+        {"draft_id": "draft-1"},
+    )]
+
+
+def test_telegram_media_enqueue_failure_does_not_break_visible_delivery(monkeypatch):
+    warnings = []
+    monkeypatch.setattr(
+        api, "enqueue_media_assets",
+        lambda *args, **kwargs: (_ for _ in ()).throw(RuntimeError("database unavailable")),
+    )
+    monkeypatch.setattr(api.logger, "warning", lambda *args, **kwargs: warnings.append((args, kwargs)))
+    api._enqueue_telegram_draft_media("draft-1", ["file-a"])
+    assert warnings
+    assert "MEDIA_SYNC_ENQUEUE_FAILED" in warnings[0][0][0]
