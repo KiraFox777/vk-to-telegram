@@ -180,6 +180,8 @@ EXPECTED_INDEXES = {
     "idx_source_listings_property", "idx_source_listings_vk_status",
     "idx_property_media_order", "idx_property_events_property",
     "idx_district_learning_rules_district",
+    "catalog_vk_outbox_source_listing_id_key",
+    "idx_catalog_vk_outbox_claim", "idx_catalog_vk_outbox_expired_lease",
 }
 
 # Required semantic fragments from the migration contract. PostgreSQL may add
