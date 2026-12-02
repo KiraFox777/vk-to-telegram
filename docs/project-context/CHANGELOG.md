@@ -1,3 +1,12 @@
+## 2026-12-03 — Stage 3 media-path and performance audit
+
+- Audited current Youla, Telegram editor, Avito/Cian Worker, and VK outbox code paths against the Stage 3 design.
+- Corrected the Youla distinction: Telegram fetches source CDN URLs directly in the Youla→Telegram path; Render downloads Youla photos separately for Youla→VK.
+- Recorded the Telegram album-to-draft persistence crash window and the need for reconciliation without blind resend.
+- Added explicit speed acceptance criteria: user-visible delivery must not wait for Cloud.ru; bounded concurrency may be benchmarked for downloads/sync; VK photo publication remains sequential.
+- Added benchmark matrix including Windows Worker with VPN enabled, Frankfurt Render, Telegram file_id retrieval, and optional relay.
+- Documentation only. No code, migrations, Cloud.ru resources, Render configuration/deploys, Worker execution, or VK/Telegram writes.
+
 ## 2026-12-01 — staging E2E Avito → PostgreSQL queue → local Worker → Telegram пройден
 
 - На staging Render `vk-to-telegram-test` подключён второй Telegram-бот `@KiraF_StagingBot`, а локальный Worker запущен из отдельной clone `D:\БОТ\GITgabClone\KiraF-Staging\vk-to-telegram-staging` через `start_worker_staging.bat`.
