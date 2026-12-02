@@ -684,7 +684,7 @@ def enqueue_catalog_vk_delivery(
     photo_ids = [str(value).strip() for value in (telegram_photo_file_ids or [])]
     if len(photo_ids) > 10 or any(not value or len(value) > 512 for value in photo_ids):
         raise ValueError("telegram_photo_file_ids must contain up to 10 valid file IDs")
-    safe_listing = _clean_payload(listing)
+    safe_listing = _clean_payload({\n        key: value for key, value in listing.items()\n        if key not in {\n            "property_id", "property_source_listing_id", "catalog_user_id",\n            "status", "photos_count",\n        }\n    })
     payload = {
         "listing": safe_listing,
         "telegram_photo_file_ids": photo_ids,
