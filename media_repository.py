@@ -304,7 +304,11 @@ def complete_media_sync_job(
     worker = _worker(worker_id)
     if not storage_provider or len(storage_provider) > 32:
         raise ValueError("storage_provider is required")
-    if not storage_key or len(storage_key) > 1024 or storage_key.startswith("/"):
+    if (
+        not storage_key or len(storage_key) > 1024 or storage_key.startswith("/")
+        or any(part in {"", ".", ".."} for part in storage_key.split("/"))
+        or "\\\\" in storage_key
+    ):
         raise ValueError("storage_key must be a safe relative key")
     if size_bytes <= 0 or not _SHA256_RE.fullmatch(checksum_sha256 or ""):
         raise ValueError("verified size and SHA-256 are required")
