@@ -117,6 +117,14 @@ def process_one_telegram_media_job(
     token: str | None = None, connection=None,
 ) -> dict | None:
     """Download Telegram media, persist to Cloud.ru, verify, then commit READY."""
+    # Validate credentials/configuration before claiming anything. A missing
+    # bucket must not consume attempts or dead-letter otherwise healthy media.
+    configured_token = token or os.getenv("TG_BOT_TOKEN", "").strip()
+    if not configured_token:
+        raise RuntimeError("Telegram media source configuration is unavailable")
+    client = s3_client or create_cloudru_s3_client()
+    target_bucket = bucket or cloudru_bucket_name()
+
     job = claim_next_media_sync_job(
         worker_id=worker_id, lease_seconds=300,
         source_platforms=("telegram",), operations=("ingest_source",),
@@ -132,12 +140,9 @@ def process_one_telegram_media_job(
         if not isinstance(reference, dict) or reference.get("kind") != "telegram_file_id":
             raise ValueError("Unsupported Telegram media source reference")
         file_id = reference.get("file_id")
-        configured_token = token or os.getenv("TG_BOT_TOKEN", "").strip()
         data, mime_type, extension = download_telegram_photo(
             file_id, token=configured_token, session=session,
         )
-        client = s3_client or create_cloudru_s3_client()
-        target_bucket = bucket or cloudru_bucket_name()
         version = int(job.get("media_version") or 1)
         key = f"media/{job['media_asset_id']}/v{version}/original.{extension}"
         stored = upload_verified_bytes(
