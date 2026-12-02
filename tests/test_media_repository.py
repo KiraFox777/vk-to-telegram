@@ -111,7 +111,8 @@ def test_claim_next_job_uses_skip_locked_and_returns_source_metadata():
     assert result["media_asset_id"] == ASSET_ID
     assert result["operation"] == "ingest_source"
     assert "FOR UPDATE SKIP LOCKED" in cursor.queries[1]
-    assert "UPDATE media_assets" not in " ".join(cursor.queries)
+    assert "UPDATE media_assets AS asset" in cursor.queries[0]
+    assert "failed_permanent" in cursor.queries[0]
 
 
 def test_claim_rejects_unsafe_worker_identity():
@@ -169,7 +170,7 @@ def test_retry_media_job_moves_to_retry_wait_or_dead_letter():
 
 
 def test_link_draft_media_to_property_updates_assets_and_attaches_ready_media():
-    cursor = Cursor([(UUID(ASSET_ID),), (UUID(ASSET_ID),)])
+    cursor = Cursor([(UUID(ASSET_ID),)])
     linked = media.link_draft_media_to_property(
         "draft-1", PROPERTY_ID, source_listing_id=LISTING_ID,
         connection=Database(cursor),
