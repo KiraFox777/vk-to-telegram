@@ -152,10 +152,23 @@ def enqueue_media_asset(
 
 
 def claim_next_media_sync_job(
-    *, worker_id: str, lease_seconds: int = 180, connection=None,
+    *, worker_id: str, lease_seconds: int = 180,
+    source_platforms: tuple[str, ...] | None = None,
+    operations: tuple[str, ...] | None = None,
+    connection=None,
 ) -> dict | None:
     worker = _worker(worker_id)
     lease = max(30, min(int(lease_seconds), 3600))
+    allowed_sources = tuple(source_platforms) if source_platforms is not None else None
+    allowed_operations = tuple(operations) if operations is not None else None
+    if allowed_sources is not None and (
+        not allowed_sources or any(source not in SOURCES for source in allowed_sources)
+    ):
+        raise ValueError("source_platforms contains an unsupported source")
+    if allowed_operations is not None and (
+        not allowed_operations or any(operation not in OPERATIONS for operation in allowed_operations)
+    ):
+        raise ValueError("operations contains an unsupported operation")
 
     def run(db):
         with db.transaction():
@@ -183,6 +196,12 @@ def claim_next_media_sync_job(
                         WHERE status IN ('pending', 'retry_wait')
                           AND next_attempt_at <= NOW()
                           AND attempts < max_attempts
+                          AND (%s::text[] IS NULL OR EXISTS (
+                              SELECT 1 FROM media_assets AS eligible_asset
+                              WHERE eligible_asset.id = media_sync_jobs.media_asset_id
+                                AND eligible_asset.source_platform = ANY(%s::text[])
+                          ))
+                          AND (%s::text[] IS NULL OR operation = ANY(%s::text[]))
                         ORDER BY next_attempt_at, created_at, id
                         FOR UPDATE SKIP LOCKED
                         LIMIT 1
@@ -204,7 +223,8 @@ def claim_next_media_sync_job(
                         asset.mime_type, asset.size_bytes, asset.checksum_sha256,
                         asset.storage_provider, asset.storage_key
                     """,
-                    (worker, lease),
+                    (allowed_sources, allowed_sources, allowed_operations, allowed_operations,
+                     worker, lease),
                 )
                 row = cursor.fetchone()
                 if row is None:
