@@ -20,10 +20,11 @@ from listing_drafts import (
     add_listing_photo_file_id, clear_listing_photo_file_ids,
     complete_pending_listing_edit, finish_listing_draft_action,
     get_listing_draft, get_pending_listing_edit,
-    remove_listing_photo_file_id, set_listing_draft_preview_token,
-    set_pending_listing_edit, update_listing_draft,
+    remove_listing_photo_file_id, replace_listing_draft_media_metadata,
+    set_listing_draft_preview_token, set_pending_listing_edit, update_listing_draft,
 )
 from vk_database import send_catalog_listing_to_vk
+from team_worker_api import _format_listing
 from vk_action_policy import vk_actions_enabled
 from vk_workflow import _publish_to_vk, render_vk_post
 from listing_ui_state import (
@@ -341,6 +342,137 @@ def _download_photos(token: str, file_ids: list[str]) -> list[str]:
 
 
 
+
+
+
+def _refresh_telegram_media_album(
+    token: str, draft_id: str, user_id: int, payload: dict,
+) -> tuple[dict | None, str | None]:
+    """Publish the current draft photos as a fresh album and retire the old one."""
+    control = payload.get("telegram_control") or {}
+    chat_id = str(control.get("chat_id") or "")
+    if not chat_id:
+        return None, "Не найден чат исходного альбома."
+
+    old_message_ids = [
+        str(value) for value in (payload.get("telegram_media_message_ids") or [])
+        if str(value).strip()
+    ]
+    file_ids = [
+        str(value) for value in (payload.get("telegram_photo_file_ids") or [])[:10]
+        if str(value).strip()
+    ]
+    new_message_ids: list[str] = []
+    new_file_ids: list[str] = []
+
+    try:
+        if len(file_ids) == 1:
+            response = _telegram_session().post(
+                _telegram_api(token, "sendPhoto"),
+                json={
+                    "chat_id": chat_id,
+                    "photo": file_ids[0],
+                    "caption": _format_listing(payload)[:1024],
+                },
+                timeout=60,
+            )
+        elif len(file_ids) > 1:
+            media = [
+                {
+                    "type": "photo",
+                    "media": file_id,
+                    **({"caption": _format_listing(payload)[:1024]} if index == 0 else {}),
+                }
+                for index, file_id in enumerate(file_ids)
+            ]
+            response = _telegram_session().post(
+                _telegram_api(token, "sendMediaGroup"),
+                json={"chat_id": chat_id, "media": media},
+                timeout=90,
+            )
+        else:
+            response = None
+
+        if response is not None:
+            try:
+                body = response.json()
+            except (ValueError, AttributeError):
+                body = {}
+            if (
+                not response.ok or not isinstance(body, dict)
+                or body.get("ok") is not True
+            ):
+                raise RuntimeError("Telegram did not confirm the replacement album")
+            delivered = body.get("result")
+            messages = (
+                delivered if isinstance(delivered, list)
+                else [delivered] if isinstance(delivered, dict) else []
+            )
+            for item in messages:
+                if not isinstance(item, dict) or item.get("message_id") is None:
+                    continue
+                new_message_ids.append(str(item["message_id"]))
+                sizes = item.get("photo") or []
+                if isinstance(sizes, list) and sizes:
+                    largest = sizes[-1]
+                    if isinstance(largest, dict) and largest.get("file_id"):
+                        new_file_ids.append(str(largest["file_id"]))
+            if (
+                len(new_message_ids) != len(file_ids)
+                or len(new_file_ids) != len(file_ids)
+            ):
+                raise RuntimeError("Telegram replacement album returned incomplete media references")
+
+        if not replace_listing_draft_media_metadata(
+            draft_id, user_id=user_id,
+            message_ids=new_message_ids, file_ids=new_file_ids,
+        ):
+            raise RuntimeError("Could not persist replacement album references")
+    except Exception as exc:
+        _logger.warning(
+            "LISTING_EDITOR_ALBUM_REFRESH_FAILED error_type=%s",
+            type(exc).__name__,
+        )
+        return None, "Не удалось подтвердить обновление альбома. Старые сообщения не удалялись; перед повторной отправкой проверьте чат."
+
+    updated = dict(payload)
+    updated["telegram_media_message_ids"] = new_message_ids
+    updated["telegram_photo_file_ids"] = new_file_ids
+    updated["photos_count"] = len(new_file_ids)
+
+    delete_failures = 0
+    for message_id in old_message_ids:
+        if message_id in new_message_ids:
+            continue
+        try:
+            deleted = _telegram_session().post(
+                _telegram_api(token, "deleteMessage"),
+                json={"chat_id": chat_id, "message_id": message_id},
+                timeout=20,
+            )
+            try:
+                delete_body = deleted.json()
+            except (ValueError, AttributeError):
+                delete_body = {}
+            if (
+                not deleted.ok or not isinstance(delete_body, dict)
+                or delete_body.get("ok") is not True
+            ):
+                delete_failures += 1
+        except requests.RequestException:
+            delete_failures += 1
+
+    if delete_failures:
+        _logger.warning(
+            "LISTING_EDITOR_OLD_ALBUM_CLEANUP_INCOMPLETE failed=%d total=%d",
+            delete_failures, len(old_message_ids),
+        )
+        return updated, "Новый альбом отправлен, но часть старых фотографий Telegram не позволил удалить."
+    _logger.info(
+        "LISTING_EDITOR_ALBUM_REFRESHED photos=%d replaced_messages=%d",
+        len(new_file_ids), len(old_message_ids),
+    )
+    return updated, None
 
 
 def _show_duplicate_candidate(token: str, control: dict, draft_id: str, candidate: dict) -> None:
@@ -860,8 +992,29 @@ def handle_listing_callback(
         return True
 
     if action == "photos_done":
+        refreshed = get_listing_draft(draft_id, user_id=actor["id"]) or {}
+        current_payload = refreshed.get("payload") or payload
+        if len(current_payload.get("telegram_media_message_ids") or []) != len(
+            current_payload.get("telegram_photo_file_ids") or []
+        ):
+            updated_payload, warning = _refresh_telegram_media_album(
+                token, draft_id, actor["id"], current_payload,
+            )
+            if updated_payload is None:
+                _edit_control_message(
+                    token, control,
+                    warning or "Не удалось обновить альбом.",
+                    [[
+                        {"text": "⬅️ Назад", "callback_data": f"listing|back|{draft_id}"},
+                    ]],
+                )
+                return True
+            current_payload = updated_payload
+        update_listing_ui_session(
+            draft_id, user_id=actor["id"], payload=current_payload,
+        )
         _edit_control_message(
-            token, control, _editor_text(payload),
+            token, control, _editor_text(current_payload),
             _editor_keyboard(draft_id),
         )
         return True
@@ -891,11 +1044,24 @@ def handle_listing_callback(
         )
         if removed is None:
             return None
-        update_listing_ui_session(draft_id, user_id=actor["id"], payload=removed["payload"])
-        _edit_control_message(
-            token, control, _editor_text(removed["payload"]),
-            _editor_keyboard(draft_id),
+        current_payload = removed["payload"]
+        updated_payload, warning = _refresh_telegram_media_album(
+            token, draft_id, actor["id"], current_payload,
         )
+        if updated_payload is not None:
+            current_payload = updated_payload
+        update_listing_ui_session(
+            draft_id, user_id=actor["id"], payload=current_payload,
+        )
+        editor_text = _editor_text(current_payload)
+        if warning:
+            editor_text += "\n\n⚠️ " + warning
+            keyboard = [[
+                {"text": "⬅️ Назад", "callback_data": f"listing|back|{draft_id}"},
+            ]]
+        else:
+            keyboard = _editor_keyboard(draft_id)
+        _edit_control_message(token, control, editor_text, keyboard)
         return True
 
     if action == "photos_clear_q":
@@ -909,15 +1075,27 @@ def handle_listing_callback(
         return True
 
     if action == "photos_clear":
-        clear_listing_photo_file_ids(draft_id, user_id=actor["id"])
+        if not clear_listing_photo_file_ids(draft_id, user_id=actor["id"]):
+            return None
         refreshed = get_listing_draft(draft_id, user_id=actor["id"]) or {}
+        current_payload = refreshed.get("payload") or {}
+        updated_payload, warning = _refresh_telegram_media_album(
+            token, draft_id, actor["id"], current_payload,
+        )
+        if updated_payload is not None:
+            current_payload = updated_payload
         update_listing_ui_session(
-            draft_id, user_id=actor["id"], payload=refreshed.get("payload") or {},
+            draft_id, user_id=actor["id"], payload=current_payload,
         )
-        _edit_control_message(
-            token, control, _editor_text(refreshed.get("payload") or {}),
-            _editor_keyboard(draft_id),
-        )
+        editor_text = _editor_text(current_payload)
+        if warning:
+            editor_text += "\\n\\n⚠️ " + warning
+            keyboard = [[
+                {"text": "⬅️ Назад", "callback_data": f"listing|back|{draft_id}"},
+            ]]
+        else:
+            keyboard = _editor_keyboard(draft_id)
+        _edit_control_message(token, control, editor_text, keyboard)
         return True
 
     if action == "photos_clear_cancel":
@@ -1113,6 +1291,11 @@ def _handle_pending_listing_message_impl(message: dict, actor: dict, token: str)
             note = f"Это фото уже добавлено. Сейчас фотографий: {added['count']}."
         else:
             note = f"Фото добавлено. Сейчас фотографий: {added['count']} из 10."
+        latest = get_listing_draft(pending["id"], user_id=actor["id"]) or {}
+        if latest.get("payload"):
+            update_listing_ui_session(
+                pending["id"], user_id=actor["id"], payload=latest["payload"],
+            )
         _edit_control_message(
             token, control, note,
             [[

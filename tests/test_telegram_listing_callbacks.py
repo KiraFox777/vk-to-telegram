@@ -244,6 +244,11 @@ def test_photo_edit_accepts_native_telegram_photo_messages(monkeypatch):
     calls = []
     monkeypatch.setattr(module, "get_pending_listing_edit", lambda **kwargs: pending)
     monkeypatch.setattr(
+        module, "get_listing_draft",
+        lambda *a, **k: {"payload": pending["payload"]},
+    )
+    monkeypatch.setattr(module, "update_listing_ui_session", lambda *a, **k: None)
+    monkeypatch.setattr(
         module, "add_listing_photo_file_id",
         lambda *a, **k: added.append((a, k)) or {"duplicate": False, "count": 3},
     )
@@ -282,6 +287,10 @@ def test_photo_remove_callback_updates_editor_without_creating_legacy_draft(monk
     )
     monkeypatch.setattr(callbacks, "_answer_callback", lambda *a, **k: None)
     monkeypatch.setattr(callbacks, "_edit_control_message", lambda *a: calls.append(a))
+    monkeypatch.setattr(
+        callbacks, "_refresh_telegram_media_album",
+        lambda token, draft_id, user_id, payload: (payload, None),
+    )
 
     callback = _callback(action="photo_remove")
     callback["data"] += "|1"

@@ -264,3 +264,31 @@ def test_publish_action_finish_persists_published_status():
     assert finished is True
     assert cursor.params == ("published", '{"published_post_id": "42"}', str(draft_id), 7)
     assert "status = 'publishing'" in cursor.query
+
+
+
+def test_replace_listing_draft_media_metadata_accepts_empty_album():
+    draft_id = UUID("12345678-1234-5678-1234-123456789abc")
+    cursor = FakeCursor(row=(draft_id,))
+    changed = listing_drafts.replace_listing_draft_media_metadata(
+        str(draft_id), user_id=7, message_ids=[], file_ids=[],
+        connection=FakeDatabase(cursor),
+    )
+    assert changed is True
+    payload = json.loads(cursor.params[0])
+    assert payload == {
+        "telegram_media_message_ids": [],
+        "telegram_photo_file_ids": [],
+        "photos_count": 0,
+    }
+    assert "status = 'draft'" in cursor.query
+
+
+def test_replace_listing_draft_media_metadata_rejects_mismatched_references():
+    draft_id = UUID("12345678-1234-5678-1234-123456789abc")
+    with pytest.raises(ValueError, match="must match"):
+        listing_drafts.replace_listing_draft_media_metadata(
+            str(draft_id), user_id=7,
+            message_ids=[101], file_ids=[],
+            connection=FakeDatabase(FakeCursor(row=(draft_id,))),
+        )
