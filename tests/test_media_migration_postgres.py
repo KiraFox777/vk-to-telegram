@@ -132,6 +132,30 @@ def test_full_migration_chain_and_media_constraints_on_clean_postgres(monkeypatc
             )
             assert cursor.fetchone()[0] == 1
 
+            # A matching retry may enrich previously unknown immutable metadata,
+            # but a reused idempotency key with a different payload must conflict.
+            enriched_args = dict(enqueue_args)
+            enriched_args.update(
+                mime_type="image/jpeg", size_bytes=123,
+                checksum_sha256="a" * 64,
+            )
+            enriched = media.enqueue_media_asset(**enriched_args)
+            assert enriched["asset_id"] == first["asset_id"]
+            enriched_asset = media.get_media_asset(first["asset_id"], connection=connection)
+            assert enriched_asset["mime_type"] == "image/jpeg"
+            assert enriched_asset["size_bytes"] == 123
+            assert enriched_asset["checksum_sha256"] == "a" * 64
+
+            conflicting_args = dict(enriched_args)
+            conflicting_args["checksum_sha256"] = "f" * 64
+            with pytest.raises(media.MediaRepositoryError, match="idempotency key"):
+                media.enqueue_media_asset(**conflicting_args)
+            cursor.execute(
+                "SELECT count(*) FROM media_sync_jobs WHERE media_asset_id = %s",
+                (first["asset_id"],),
+            )
+            assert cursor.fetchone()[0] == 1
+
             claimed = media.claim_next_media_sync_job(
                 worker_id="pg-integration-worker",
                 source_platforms=("telegram",),
