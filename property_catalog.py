@@ -214,7 +214,7 @@ def _update_property_fields(cursor, property_id, property_fields, attributes):
 
 def create_or_update_property_from_draft(
     *, user_id: int, draft: dict, target_property_id: str | None = None,
-    connection=None,
+    vk_delivery: dict | None = None, connection=None,
 ) -> dict:
     if isinstance(user_id, bool) or not isinstance(user_id, int) or user_id <= 0:
         raise ValueError("user_id must be a positive internal user ID")
@@ -232,6 +232,19 @@ def create_or_update_property_from_draft(
     if not isinstance(attributes, dict):
         attributes = {}
     safe_payload = _clean_payload(draft)
+    vk_delivery_request = None
+    vk_delivery_error = None
+    if vk_delivery is not None:
+        try:
+            vk_delivery_request = _prepare_catalog_vk_delivery_request(
+                user_id=user_id,
+                telegram_chat_id=vk_delivery.get("telegram_chat_id"),
+                draft_id=vk_delivery.get("draft_id"),
+                listing=vk_delivery.get("listing"),
+                telegram_photo_file_ids=vk_delivery.get("telegram_photo_file_ids"),
+            )
+        except Exception as exc:
+            vk_delivery_error = type(exc).__name__
     try:
         photos_count = max(0, min(int(draft.get("photos_count") or 0), 10))
     except (TypeError, ValueError) as exc:
@@ -247,6 +260,7 @@ def create_or_update_property_from_draft(
             raise ValueError("target_property_id must be a valid UUID") from exc
 
     def operation(db):
+        delivery_error = vk_delivery_error
         with db.transaction():
             with db.cursor() as cursor:
                 cursor.execute(
@@ -396,7 +410,23 @@ def create_or_update_property_from_draft(
                     (source_listing_id,),
                 )
                 statuses = cursor.fetchone() or (media_status, "pending")
-                return {
+                outbox = None
+                if vk_delivery_request is not None:
+                    cursor.execute("SAVEPOINT catalog_vk_outbox_enqueue")
+                    try:
+                        outbox = _insert_catalog_vk_outbox(
+                            cursor,
+                            source_listing_id=str(source_listing_id),
+                            property_id=str(property_id),
+                            request_data=vk_delivery_request,
+                        )
+                    except Exception as exc:
+                        cursor.execute("ROLLBACK TO SAVEPOINT catalog_vk_outbox_enqueue")
+                        cursor.execute("RELEASE SAVEPOINT catalog_vk_outbox_enqueue")
+                        delivery_error = type(exc).__name__
+                    else:
+                        cursor.execute("RELEASE SAVEPOINT catalog_vk_outbox_enqueue")
+                result = {
                     "property_id": str(property_id),
                     "source_listing_id": str(source_listing_id),
                     "source": source,
@@ -405,6 +435,10 @@ def create_or_update_property_from_draft(
                     "media_status": statuses[0],
                     "vk_status": statuses[1],
                 }
+                if vk_delivery is not None:
+                    result["vk_delivery"] = outbox
+                    result["vk_delivery_error"] = delivery_error
+                return result
 
     return _with_connection(connection, operation)
 
