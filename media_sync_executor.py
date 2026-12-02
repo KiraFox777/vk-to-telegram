@@ -140,7 +140,7 @@ def _is_permanent_media_error(exc: Exception) -> bool:
         metadata = response.get("ResponseMetadata") or {}
         status = metadata.get("HTTPStatusCode")
         code = str((response.get("Error") or {}).get("Code") or "")
-        if code in {"RequestTimeout", "RequestTimeoutException", "SlowDown", "Throttling", "ServiceUnavailable", "InternalError"}:
+        if code in {"RequestTimeout", "RequestTimeoutException", "SlowDown", "Throttling", "ServiceUnavailable", "InternalError", "BadDigest"}:
             return False
         return status is not None and not retryable_http_status(int(status))
     if BotoCoreError and isinstance(exc, BotoCoreError):
