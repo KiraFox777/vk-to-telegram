@@ -91,7 +91,7 @@ def get(path):
     return data
 
 
-def post(path, payload=None, log_response=False):
+def post(path, payload=None, log_response=False, timeout=180):
     response = requests.post(
         f"{RENDER_URL}{path}",
         headers={
@@ -99,7 +99,7 @@ def post(path, payload=None, log_response=False):
             **({"X-Worker-ID": WORKER_INSTANCE_ID} if TEAM_QUEUE_MODE else {}),
         },
         json=payload or {},
-        timeout=180,
+        timeout=timeout,
     )
     response.raise_for_status()
     if log_response:
@@ -395,6 +395,13 @@ def main():
 
     while True:
         try:
+            if TEAM_QUEUE_MODE:
+                # The same already-running local worker also drains the durable
+                # catalog VK outbox; no extra Render service or poller is needed.
+                catalog_delivery = post("/catalog-vk/process-next", timeout=210)
+                if catalog_delivery.get("processed"):
+                    continue
+
             claim_path = "/team-worker/claim" if TEAM_QUEUE_MODE else "/worker/claim"
             data = post(claim_path)
             job = data.get("job")
