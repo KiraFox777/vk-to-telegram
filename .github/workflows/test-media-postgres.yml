@@ -2,8 +2,24 @@ name: Media migration PostgreSQL integration
 
 on:
   pull_request:
+    paths:
+      - "migrations/**"
+      - "media_*.py"
+      - "requirements-media-sync.txt"
+      - "tests/test_media_migration_postgres.py"
+      - ".github/workflows/test-media-postgres.yml"
   push:
-    branches: ['**']
+    branches: [main, feature/postgres-foundation]
+    paths:
+      - "migrations/**"
+      - "media_*.py"
+      - "requirements-media-sync.txt"
+      - "tests/test_media_migration_postgres.py"
+      - ".github/workflows/test-media-postgres.yml"
+
+concurrency:
+  group: media-postgres-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
 
 permissions:
   contents: read
