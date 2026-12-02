@@ -226,7 +226,7 @@ def test_batch_enqueue_rejects_more_than_ten_photos():
 def test_reconcile_telegram_draft_media_recovers_persisted_file_ids(monkeypatch):
     draft_id = UUID("55555555-5555-4555-8555-555555555555")
     cursor = Cursor()
-    cursor.fetchall = lambda: [(draft_id, ["file-a", "file-b"])]
+    cursor.fetchall = lambda: [(draft_id, ["file-a", "file-b"], PROPERTY_ID, LISTING_ID)]
     calls = []
     monkeypatch.setattr(
         media, "enqueue_media_assets",
