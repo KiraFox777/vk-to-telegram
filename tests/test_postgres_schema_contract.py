@@ -149,6 +149,7 @@ def test_readonly_staging_audit_covers_property_catalog_and_new_indexes():
     )
     assert "district_learning_rules" in constants["EXPECTED_COLUMNS"]
     assert "catalog_vk_outbox" in constants["EXPECTED_COLUMNS"]
+    assert {"media_assets", "media_sync_jobs"} <= set(constants["EXPECTED_COLUMNS"])
     assert {
         "uq_listing_drafts_job",
         "idx_listing_drafts_status_updated",
@@ -162,6 +163,9 @@ def test_readonly_staging_audit_covers_property_catalog_and_new_indexes():
         "idx_district_learning_rules_district",
         "idx_catalog_vk_outbox_claim", "idx_catalog_vk_outbox_retry",
         "idx_catalog_vk_outbox_expired_lease",
+        "idx_media_assets_property", "idx_media_assets_listing",
+        "idx_media_assets_status", "idx_media_sync_jobs_claim",
+        "idx_media_sync_jobs_expired_lease", "idx_media_sync_jobs_asset",
         "catalog_vk_outbox_source_listing_id_key",
     } <= constants["EXPECTED_INDEXES"]
     assert {
