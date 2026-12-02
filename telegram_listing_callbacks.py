@@ -480,7 +480,7 @@ def _refresh_telegram_media_album(
             _telegram_api(token, "sendMessage"),
             json={
                 "chat_id": chat_id,
-                "text": (_editor_text(updated) + ("\\n\\n⚠️ " + warning if warning else ""))[:4000],
+                "text": (_editor_text(updated) + ("\n\n⚠️ " + warning if warning else ""))[:4000],
                 "reply_markup": {"inline_keyboard": _editor_keyboard(draft_id)},
             },
             timeout=30,
@@ -546,7 +546,7 @@ def _refresh_telegram_media_album(
                             json={
                                 "chat_id": chat_id,
                                 "message_id": new_control_message_id,
-                                "text": (_editor_text(updated) + "\\n\\n⚠️ " + warning)[:4000],
+                                "text": (_editor_text(updated) + "\n\n⚠️ " + warning)[:4000],
                                 "reply_markup": {"inline_keyboard": _editor_keyboard(draft_id)},
                             },
                             timeout=20,
@@ -1192,7 +1192,7 @@ def handle_listing_callback(
             return True
         editor_text = _editor_text(current_payload)
         if warning:
-            editor_text += "\\n\\n⚠️ " + warning
+            editor_text += "\n\n⚠️ " + warning
             keyboard = [[
                 {"text": "⬅️ Назад", "callback_data": f"listing|back|{draft_id}"},
             ]]
