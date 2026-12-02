@@ -922,6 +922,11 @@ def _send_database_draft(tg_token, chat_id, draft_id, draft, *, notify=True):
                 f"{type(exc).__name__}: {str(exc)[:250]}"
             )
 
+    draft["_vk_photo_stats"] = {
+        "expected": len(photos[:10]),
+        "uploaded": len(attachments),
+        "failed": failed_photos,
+    }
     chunks = _split_text(_render_database_listing(draft))
     sent_count = 0
     message_ids = []
@@ -982,6 +987,11 @@ def _send_database_draft(tg_token, chat_id, draft_id, draft, *, notify=True):
 def send_catalog_listing_to_vk(draft: dict) -> dict:
     """Send a PostgreSQL-backed listing to VK without creating a legacy Telegram message."""
     result = _send_database_draft("", "", "persistent", draft, notify=False)
+    result["photo_stats"] = draft.get("_vk_photo_stats") or {
+        "expected": len(draft.get("photos") or []),
+        "uploaded": 0,
+        "failed": 0,
+    }
     source_listing_id = draft.get("property_source_listing_id")
     if source_listing_id:
         try:
