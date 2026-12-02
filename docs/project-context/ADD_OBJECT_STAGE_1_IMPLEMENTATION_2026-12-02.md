@@ -35,13 +35,13 @@ Claims use PostgreSQL `FOR UPDATE SKIP LOCKED` and an expiring lease. An expired
 
 ### Bounded worker steps
 
-No new Render service, paid resource, or second worker process was added. The existing Windows Worker, when running in team-queue mode, polls `/catalog-vk/process-next` in its normal loop. The endpoint schedules at most one bounded in-process background step and returns immediately, so the single Gunicorn request worker is free to handle Telegram callbacks. The PostgreSQL outbox—not the thread—is the durable queue.
+No new Render service, paid resource, or second worker process was added. After the Telegram callback has displayed the queued state, it wakes the same in-process executor. The existing Windows Worker also polls `/catalog-vk/process-next` in its normal team-queue loop as a recovery/wakeup path. The endpoint schedules a bounded in-process background run and returns immediately, so the single Gunicorn request worker is free to handle Telegram callbacks. The PostgreSQL outbox—not the thread—is the durable queue.
 
-Each request handles one bounded step:
+Each processing step handles one bounded unit:
 - restore one Telegram photo and upload it to VK, then persist progress; or
 - after all photo steps, publish the text with the already-uploaded attachments.
 
-This avoids keeping a Gunicorn request open during photo downloads or VK uploads. A process-local single-flight lock prevents unbounded concurrent outbox threads. If the Render process restarts, an expired pre-send lease is returned to the queue; an expired sending lease becomes `unknown` and is not resent. The Windows Worker continues to service the existing Avito/Cian queue while the bounded background step runs. If catalog polling fails, the parser queue is not starved.
+This avoids keeping a Gunicorn request open during photo downloads or VK uploads. A process-local single-flight lock prevents unbounded concurrent outbox threads; one run is capped at 12 steps, enough for a ten-photo album and its final text post. If the Render process restarts, an expired pre-send lease is returned to the queue; an expired sending lease becomes `unknown` and is not resent. The Windows Worker continues to service the existing Avito/Cian queue while the bounded background step runs. If catalog polling fails, the parser queue is not starved.
 
 A failed photo is recorded as a partial-photo outcome and does not prevent the listing text from being sent. The final outbox status becomes `partial` when the text is sent but one or more photos failed. Pre-uploaded attachments are passed to the existing sender so they are not uploaded a second time.
 
