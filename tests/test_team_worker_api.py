@@ -557,3 +557,156 @@ def test_rejected_photo_album_fallback_keeps_controls_on_text_card(monkeypatch):
     }
     assert delivered["media_message_ids"] == []
     assert delivered["control_message_id"] == 401
+
+
+def _catalog_delivery_fixture():
+    return {
+        "id": "44444444-4444-4444-8444-444444444444",
+        "source_listing_id": "22222222-2222-4222-8222-222222222222",
+        "property_id": "11111111-1111-4111-8111-111111111111",
+        "user_id": 7,
+        "telegram_chat_id": "123",
+        "draft_id": "33333333-3333-4333-8333-333333333333",
+        "payload": {
+            "listing": {
+                "title": "Дом",
+                "source_url": "https://www.avito.ru/item/123",
+            },
+            "telegram_photo_file_ids": [],
+        },
+        "attempts": 1,
+    }
+
+
+def test_catalog_vk_process_next_returns_idle_when_outbox_is_empty(client, monkeypatch):
+    monkeypatch.setattr(api, "claim_next_catalog_vk_delivery", lambda **kwargs: None)
+
+    response = client.post("/catalog-vk/process-next")
+
+    assert response.status_code == 200
+    assert response.get_json() == {"status": "ok", "processed": False}
+
+
+def test_catalog_vk_process_next_restores_photos_and_finishes_delivery(client, monkeypatch):
+    import telegram_listing_callbacks
+    import vk_database
+
+    delivery = _catalog_delivery_fixture()
+    finished = []
+    sent = []
+    updated = []
+    monkeypatch.setenv("TG_BOT_TOKEN", "test-telegram-token")
+    monkeypatch.setattr(api, "claim_next_catalog_vk_delivery", lambda **kwargs: delivery)
+    monkeypatch.setattr(api, "vk_actions_enabled", lambda: True)
+    monkeypatch.setattr(api, "mark_catalog_vk_delivery_sending", lambda *a, **k: True)
+    monkeypatch.setattr(
+        telegram_listing_callbacks, "_load_draft_photos",
+        lambda payload, token: ([], None),
+    )
+    monkeypatch.setattr(
+        vk_database, "send_catalog_listing_to_vk",
+        lambda listing: sent.append(listing) or {
+            "status": "sent", "vk_message_ids": ["123"], "photo_stats": {"failed": 0},
+        },
+    )
+    monkeypatch.setattr(
+        api, "finish_catalog_vk_delivery",
+        lambda *a, **k: finished.append((a, k)) or True,
+    )
+    monkeypatch.setattr(
+        api, "update_listing_draft",
+        lambda *a, **k: updated.append((a, k)) or True,
+    )
+    monkeypatch.setattr(vk_database, "_telegram_send", lambda *a, **k: "sent")
+
+    response = client.post("/catalog-vk/process-next")
+
+    assert response.status_code == 200
+    assert response.get_json()["job_status"] == "sent"
+    assert len(sent) == 1
+    assert sent[0]["property_source_listing_id"] == delivery["source_listing_id"]
+    assert sent[0]["catalog_user_id"] == 7
+    assert finished[0][1]["status"] == "sent"
+    assert finished[0][1]["result"]["vk_message_ids"] == ["123"]
+    assert updated[0][1]["changes"]["vk_status"] == "sent"
+
+
+def test_catalog_vk_photo_restore_failure_is_retryable_and_does_not_start_vk(client, monkeypatch):
+    import telegram_listing_callbacks
+    import vk_database
+
+    delivery = _catalog_delivery_fixture()
+    delivery["payload"]["telegram_photo_file_ids"] = ["telegram-file"]
+    finished = []
+    statuses = []
+    monkeypatch.setenv("TG_BOT_TOKEN", "test-telegram-token")
+    monkeypatch.setattr(api, "claim_next_catalog_vk_delivery", lambda **kwargs: delivery)
+    monkeypatch.setattr(api, "vk_actions_enabled", lambda: True)
+    monkeypatch.setattr(
+        telegram_listing_callbacks, "_load_draft_photos",
+        lambda payload, token: (None, "photo restore failed"),
+    )
+    monkeypatch.setattr(
+        api, "mark_catalog_vk_delivery_sending",
+        lambda *a, **k: pytest.fail("VK sending state must not begin before photos are restored"),
+    )
+    monkeypatch.setattr(
+        api, "set_source_listing_vk_status",
+        lambda *a, **k: statuses.append((a, k)) or True,
+    )
+    monkeypatch.setattr(
+        api, "finish_catalog_vk_delivery",
+        lambda *a, **k: finished.append((a, k)) or True,
+    )
+    monkeypatch.setattr(api, "update_listing_draft", lambda *a, **k: True)
+    monkeypatch.setattr(
+        vk_database, "send_catalog_listing_to_vk",
+        lambda *a, **k: pytest.fail("VK sender must not run when Telegram photos cannot be restored"),
+    )
+    monkeypatch.setattr(vk_database, "_telegram_send", lambda *a, **k: "sent")
+
+    response = client.post("/catalog-vk/process-next")
+
+    assert response.status_code == 200
+    assert response.get_json()["job_status"] == "error"
+    assert statuses[0][1]["status"] == "error"
+    assert finished[0][1]["status"] == "error"
+
+
+def test_catalog_vk_unexpected_sender_failure_is_marked_unknown(client, monkeypatch):
+    import telegram_listing_callbacks
+    import vk_database
+
+    delivery = _catalog_delivery_fixture()
+    finished = []
+    statuses = []
+    monkeypatch.setenv("TG_BOT_TOKEN", "test-telegram-token")
+    monkeypatch.setattr(api, "claim_next_catalog_vk_delivery", lambda **kwargs: delivery)
+    monkeypatch.setattr(api, "vk_actions_enabled", lambda: True)
+    monkeypatch.setattr(api, "mark_catalog_vk_delivery_sending", lambda *a, **k: True)
+    monkeypatch.setattr(
+        telegram_listing_callbacks, "_load_draft_photos",
+        lambda payload, token: ([], None),
+    )
+    monkeypatch.setattr(
+        vk_database, "send_catalog_listing_to_vk",
+        lambda *a, **k: (_ for _ in ()).throw(TimeoutError("ambiguous send")),
+    )
+    monkeypatch.setattr(
+        api, "set_source_listing_vk_status",
+        lambda *a, **k: statuses.append((a, k)) or True,
+    )
+    monkeypatch.setattr(
+        api, "finish_catalog_vk_delivery",
+        lambda *a, **k: finished.append((a, k)) or True,
+    )
+    monkeypatch.setattr(api, "update_listing_draft", lambda *a, **k: True)
+    monkeypatch.setattr(vk_database, "_telegram_send", lambda *a, **k: "sent")
+
+    response = client.post("/catalog-vk/process-next")
+
+    assert response.status_code == 200
+    assert response.get_json()["job_status"] == "unknown"
+    assert statuses[0][1]["status"] == "unknown"
+    assert finished[0][1]["status"] == "unknown"
+
