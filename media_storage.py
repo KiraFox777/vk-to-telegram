@@ -227,11 +227,64 @@ def upload_verified_bytes(
     }
 
 
-def download_object_bytes(s3_client: Any, *, bucket: str, key: str) -> bytes:
-    """Restore a private object; caller is responsible for writing to durable storage."""
+def download_object_bytes(
+    s3_client: Any,
+    *,
+    bucket: str,
+    key: str,
+    expected_size: int | None = None,
+    expected_sha256: str | None = None,
+    max_bytes: int = 50 * 1024 * 1024,
+) -> bytes:
+    """Restore a private object with bounded streaming and optional integrity checks.
+
+    The default cap protects callers from accidentally loading an unbounded object
+    into memory. Restore callers should pass the size and SHA-256 from media_assets;
+    the function never trusts ETag as a content checksum.
+    """
+    import hashlib
+
     _validate_key(bucket, key)
+    safe_limit = int(max_bytes)
+    if safe_limit < 1:
+        raise ValueError("max_bytes must be positive")
+    if expected_size is not None and expected_size <= 0:
+        raise ValueError("expected_size must be positive")
+    if expected_sha256 is not None and not _SHA256_RE.fullmatch(expected_sha256):
+        raise ValueError("expected_sha256 must be a lowercase SHA-256 digest")
+
     response = s3_client.get_object(Bucket=bucket, Key=key)
     body = response.get("Body")
     if body is None:
         raise RuntimeError("Cloud.ru returned an empty object body")
-    return body.read()
+
+    try:
+        declared_size = response.get("ContentLength")
+        if declared_size is not None:
+            declared_size = int(declared_size)
+            if declared_size > safe_limit:
+                raise ValueError("Cloud.ru object exceeds the configured restore size limit")
+            if expected_size is not None and declared_size != expected_size:
+                raise ValueError("Cloud.ru object size does not match the media asset")
+        chunks = bytearray()
+        digest = hashlib.sha256()
+        total = 0
+        while True:
+            chunk = body.read(min(64 * 1024, safe_limit - total + 1))
+            if not chunk:
+                break
+            total += len(chunk)
+            if total > safe_limit:
+                raise ValueError("Cloud.ru object exceeds the configured restore size limit")
+            chunks.extend(chunk)
+            digest.update(chunk)
+
+        if expected_size is not None and total != expected_size:
+            raise ValueError("Restored object size does not match the media asset")
+        if expected_sha256 is not None and digest.hexdigest() != expected_sha256:
+            raise ValueError("Restored object SHA-256 does not match the media asset")
+        return bytes(chunks)
+    finally:
+        close = getattr(body, "close", None)
+        if callable(close):
+            close()
