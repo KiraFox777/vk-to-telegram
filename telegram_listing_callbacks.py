@@ -992,8 +992,30 @@ def handle_listing_callback(
         return True
 
     if action == "photos_done":
+        refreshed = get_listing_draft(draft_id, user_id=actor["id"]) or {}
+        current_payload = refreshed.get("payload") or payload
+        if len(current_payload.get("telegram_media_message_ids") or []) != len(
+            current_payload.get("telegram_photo_file_ids") or []
+        ):
+            updated_payload, warning = _refresh_telegram_media_album(
+                token, draft_id, actor["id"], current_payload,
+            )
+            if updated_payload is None:
+                _edit_control_message(
+                    token, control,
+                    warning or "Не удалось обновить альбом.",
+                    [[
+                        {"text": "🔄 Повторить", "callback_data": f"listing|photos_done|{draft_id}"},
+                        {"text": "⬅️ Назад", "callback_data": f"listing|back|{draft_id}"},
+                    ]],
+                )
+                return True
+            current_payload = updated_payload
+        update_listing_ui_session(
+            draft_id, user_id=actor["id"], payload=current_payload,
+        )
         _edit_control_message(
-            token, control, _editor_text(payload),
+            token, control, _editor_text(current_payload),
             _editor_keyboard(draft_id),
         )
         return True
@@ -1023,11 +1045,24 @@ def handle_listing_callback(
         )
         if removed is None:
             return None
-        update_listing_ui_session(draft_id, user_id=actor["id"], payload=removed["payload"])
-        _edit_control_message(
-            token, control, _editor_text(removed["payload"]),
-            _editor_keyboard(draft_id),
+        current_payload = removed["payload"]
+        updated_payload, warning = _refresh_telegram_media_album(
+            token, draft_id, actor["id"], current_payload,
         )
+        if updated_payload is not None:
+            current_payload = updated_payload
+        update_listing_ui_session(
+            draft_id, user_id=actor["id"], payload=current_payload,
+        )
+        editor_text = _editor_text(current_payload)
+        if warning:
+            editor_text += "\\n\\n⚠️ " + warning
+            keyboard = [[
+                {"text": "🔄 Повторить обновление альбома", "callback_data": f"listing|photos_done|{draft_id}"},
+            ], [{"text": "⬅️ Назад", "callback_data": f"listing|back|{draft_id}"}]]
+        else:
+            keyboard = _editor_keyboard(draft_id)
+        _edit_control_message(token, control, editor_text, keyboard)
         return True
 
     if action == "photos_clear_q":
@@ -1041,15 +1076,27 @@ def handle_listing_callback(
         return True
 
     if action == "photos_clear":
-        clear_listing_photo_file_ids(draft_id, user_id=actor["id"])
+        if not clear_listing_photo_file_ids(draft_id, user_id=actor["id"]):
+            return None
         refreshed = get_listing_draft(draft_id, user_id=actor["id"]) or {}
+        current_payload = refreshed.get("payload") or {}
+        updated_payload, warning = _refresh_telegram_media_album(
+            token, draft_id, actor["id"], current_payload,
+        )
+        if updated_payload is not None:
+            current_payload = updated_payload
         update_listing_ui_session(
-            draft_id, user_id=actor["id"], payload=refreshed.get("payload") or {},
+            draft_id, user_id=actor["id"], payload=current_payload,
         )
-        _edit_control_message(
-            token, control, _editor_text(refreshed.get("payload") or {}),
-            _editor_keyboard(draft_id),
-        )
+        editor_text = _editor_text(current_payload)
+        if warning:
+            editor_text += "\\n\\n⚠️ " + warning
+            keyboard = [[
+                {"text": "🔄 Повторить обновление альбома", "callback_data": f"listing|photos_done|{draft_id}"},
+            ], [{"text": "⬅️ Назад", "callback_data": f"listing|back|{draft_id}"}]]
+        else:
+            keyboard = _editor_keyboard(draft_id)
+        _edit_control_message(token, control, editor_text, keyboard)
         return True
 
     if action == "photos_clear_cancel":
@@ -1245,6 +1292,11 @@ def _handle_pending_listing_message_impl(message: dict, actor: dict, token: str)
             note = f"Это фото уже добавлено. Сейчас фотографий: {added['count']}."
         else:
             note = f"Фото добавлено. Сейчас фотографий: {added['count']} из 10."
+        latest = get_listing_draft(pending["id"], user_id=actor["id"]) or {}
+        if latest.get("payload"):
+            update_listing_ui_session(
+                pending["id"], user_id=actor["id"], payload=latest["payload"],
+            )
         _edit_control_message(
             token, control, note,
             [[
