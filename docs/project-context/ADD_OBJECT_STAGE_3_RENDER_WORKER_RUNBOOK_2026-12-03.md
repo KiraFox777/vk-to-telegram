@@ -23,6 +23,8 @@ The loop handles SIGTERM/SIGINT by stopping after the current job returns. Each 
 
 ## 2. Hard prerequisites — all must be satisfied
 
+CI preflight is green on tested code head `c0b08973abaed27ca4a5da36467516543bab731f`: Python suite 644 passed + 38 subtests (one skip because no staging DB URL is provided to ordinary CI), UI/cache workflow passed, and the disposable PostgreSQL 16 workflow passed 2 tests while applying migrations 001–009 and importing the lightweight worker runtime. This proves migration-chain compatibility on a clean ephemeral database, not on Aiven staging.
+
 1. PR #173 reviewed and merged into the staging branch `feature/postgres-foundation` by explicit user approval. Until then, the worker code remains isolated in a Draft PR.
 2. Migration `009_media_ingestion.sql` applied to the staging Aiven database only, in a separately authorized guarded window. Do not run `database.py migrate` casually: it applies every pending migration, not just 009.
 3. User provisions a **private, non-production** Cloud.ru bucket in `ru-central-1` and supplies/configures its access key on the worker service. No public ACL.
