@@ -177,3 +177,25 @@ Frankfurt использует staging PostgreSQL Aiven и общий Oregon Red
 - `STAGING_DEPENDENCY_PROBE postgres=ok` (1514 ms) и `redis=ok` (1299 ms).
 - При остановке предыдущего процесса присутствовал `PythonFinalizationError: cannot join thread at interpreter shutdown` из psycopg pool destructor. Зафиксировать как shutdown warning; root cause старого deploy hang не установлен.
 - Осталось: провести пользовательский E2E тест входящего update и проверить `TELEGRAM_UPDATE_RECEIVED` / `LISTING_FIELD_LOOKUP/SAVE/MESSAGE` на Frankfurt.
+
+
+## PROMOTION-001 — обязательный staging → production runbook (02.12.2026)
+
+- **Статус:** обязательный контрольный процесс; production rollout не начат и не разрешён.
+- **Документ истины:** `PROJECT_CONTEXT_V1.md`, раздел 49.
+- **Назначение:** переносить только конкретные проверенные PR/commits из Frankfurt staging, а не всю тестовую ветку автоматически.
+- **Обязательные проверки:** staging E2E Telegram/editor/PostgreSQL/queue/worker/photos; migration/schema diff; отдельный production PostgreSQL и Redis/Valkey; Render env-name parity без чтения секретных значений; отдельные Telegram bot credentials/webhook; VK external side effects; локальный Worker/Chrome profile isolation; backup, rollback, single receiver.
+- **Production guard:** service `srv-d90ja4btqb8s73ft58a0` не трогать без отдельного явного подтверждения точного rollout scope. Не менять production env, deploy, schema, webhook, bot, VK публикации или worker.
+- **Staging guard:** Frankfurt `srv-dc7loojm8hqs738499bg` — текущий тестовый контур; Oregon `srv-dbv15mgm7kps739u5lh0` — отдельный staging, не менять в текущем эксперименте. Auto Deploy OFF на обоих; ручные deploy only.
+- **Rollback:** до production rollout документировать previous commit/deploy, schema backward compatibility, backup/restore, webhook receiver ownership и external side effects.
+- **Критерий завершения:** каждый gate в разделе 49 отмечен, либо пользователь отдельно согласовал исключение; после каждого действия подтверждены deploy/runtime/E2E и оба документа обновлены.
+
+## GIT-001 — PR #132 recovery и повторное добавление webhook helper (02.12.2026)
+
+- **PR #132:** merged commit `15068928637d9bef7e267006a2c3910be5b49056`; он удалил startup helper и три связанных теста из кода.
+- **Повторное добавление:** commit `38d27fb1cf86f7e5a18f80dfba2dbff126128388`, создан 01:25:17Z, прямой потомок #132 merge, повторно добавил тот же helper и тесты. GitHub связывает этот commit с открытым umbrella PR #124; текущий base branch head на момент проверки — `f3b24de0db8e32b12ad63fdf3571f91e078dc372`, parent `38d27fb...`.
+- **Render Frankfurt:** текущий service branch `feature/postgres-foundation`, Auto Deploy OFF; deploy `dep-dc7n7pt1lr6c73bmri2g` Live на `38d27fb...`. Предыдущий recovery deploy `dep-dc7n57m8bjmc7385eup0` на `1506892...` deactivated.
+- **Интерпретация:** Render исполнял текущий commit ветки; это не подтверждение того, что Render проигнорировал revert. Почему helper повторно добавлен отдельным commit — не установлено. Никаких reset/force-push.
+- **Следующий шаг:** проверить PR #124 head/base и diff до следующих code changes. Пока Frankfurt стабилен, не запускать новый deploy ради этой проверки.
+- **Production/Oregon:** не затронуты и не должны затрагиваться в этом расследовании.
+
