@@ -1,3 +1,12 @@
+## 2026-12-03 — Stage 3 technical implementation specification
+
+- Added `ADD_OBJECT_STAGE_3_TECHNICAL_SPEC_2026-12-03.md` with source-specific flows, proposed PostgreSQL media/job models, Cloud.ru presigned access contract, idempotent claims/leases/retries, recovery matrix, performance targets/benchmark plan, and phased implementation gates.
+- Explicitly separates user-visible latency from durable media completion; Cloud sync must not block the current Telegram/VK result.
+- Preserves Youla→Telegram's direct source-URL-to-Telegram path and sequential VK photo publication.
+- Proposes initial bounded-concurrency experiments only; no production concurrency defaults are selected without measurements.
+- Updated project-context README to make the new specification the next implementation reference.
+- Documentation only. No code, migrations, Cloud.ru resources/credentials, Render configuration/deploys, Worker execution, or platform writes.
+
 ## 2026-12-03 — Worker latency and throughput audit
 
 - Verified the Windows Worker queue polling interval is clamped to 1–3 seconds (default 2), and that it currently processes one listing job synchronously.
