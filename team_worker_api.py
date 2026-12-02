@@ -10,7 +10,10 @@ import time
 import requests
 from flask import Blueprint, jsonify, request
 
-from property_catalog import (\n    claim_next_catalog_vk_delivery, finish_catalog_vk_delivery,\n    mark_catalog_vk_delivery_sending, set_source_listing_vk_status,\n)\nfrom team_jobs import (
+from property_catalog import (
+    claim_next_catalog_vk_delivery, finish_catalog_vk_delivery,
+    mark_catalog_vk_delivery_sending, set_source_listing_vk_status,
+)\nfrom team_jobs import (
     claim_next_job, complete_job, fail_job, get_job, mark_job_sending,
     mark_job_unknown, renew_job_lease, retry_job,
 )
@@ -21,10 +24,11 @@ from team_vk_adapter import (
 from listing_history import record_successful_processing
 from listing_drafts import (
     create_or_update_listing_draft, set_listing_draft_control_message,
-    set_listing_draft_media_metadata,
+    set_listing_draft_media_metadata, update_listing_draft,
 )
 from listing_ui_state import warm_listing_ui_session
 from worker_config import resolve_database_environment
+from vk_action_policy import vk_actions_enabled
 
 team_worker_api = Blueprint("team_worker_api", __name__)
 logger = logging.getLogger(__name__)
@@ -757,7 +761,7 @@ def catalog_vk_process_next():
             "unknown": "VK: результат отправки неизвестен. Автоматический повтор запрещён; нужна ручная проверка.",
             "blocked": "VK: отправка заблокирована настройкой безопасности или защитой от дублей.",
         }.get(status, "VK: статус отправки обновлён.")
-        if token and delivery.get("telegram_chat_id"):
+        if saved and token and delivery.get("telegram_chat_id"):
             try:
                 from vk_database import _telegram_send
                 _telegram_send(token, delivery["telegram_chat_id"], status_text)
