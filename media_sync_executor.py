@@ -22,7 +22,7 @@ from PIL import Image
 
 from media_contracts import retryable_http_status
 from media_repository import (
-    claim_next_media_sync_job, complete_media_sync_job,
+    claim_next_media_sync_job, complete_media_sync_job, defer_media_sync_job,
     reconcile_telegram_draft_media, renew_media_sync_lease, retry_media_sync_job,
 )
 from media_storage import (
@@ -121,6 +121,26 @@ def download_telegram_photo(
     data = b"".join(chunks)
     mime_type, extension = validate_image_bytes(data)
     return data, mime_type, extension
+
+
+def _is_deferred_media_error(exc: Exception) -> bool:
+    """Treat rejected credentials/permissions as runtime configuration, not bad media."""
+    if isinstance(exc, requests.exceptions.RequestException):
+        response = getattr(exc, "response", None)
+        return getattr(response, "status_code", None) in {401, 403}
+    try:
+        from botocore.exceptions import ClientError
+    except ImportError:
+        return False  # pragma: no cover - boto3 is a worker dependency
+    if isinstance(exc, ClientError):
+        response = getattr(exc, "response", {}) or {}
+        metadata = response.get("ResponseMetadata") or {}
+        code = str((response.get("Error") or {}).get("Code") or "")
+        return metadata.get("HTTPStatusCode") in {401, 403} or code in {
+            "AccessDenied", "InvalidAccessKeyId", "SignatureDoesNotMatch",
+            "ExpiredToken", "InvalidToken",
+        }
+    return False
 
 
 def _is_permanent_media_error(exc: Exception) -> bool:
@@ -288,13 +308,20 @@ def process_one_telegram_media_job(
         }
     except Exception as exc:
         heartbeat.stop()
-        permanent = _is_permanent_media_error(exc)
-        status = retry_media_sync_job(
-            job["id"], f"{type(exc).__name__}: media sync operation failed",
-            worker_id=worker_id,
-            max_attempts=1 if permanent else 8,
-            connection=connection,
-        )
+        safe_reason = f"{type(exc).__name__}: media sync operation failed"
+        if _is_deferred_media_error(exc):
+            status = defer_media_sync_job(
+                job["id"], safe_reason, worker_id=worker_id,
+                delay_seconds=300, connection=connection,
+            )
+        else:
+            permanent = _is_permanent_media_error(exc)
+            status = retry_media_sync_job(
+                job["id"], safe_reason,
+                worker_id=worker_id,
+                max_attempts=1 if permanent else 8,
+                connection=connection,
+            )
         logger.warning(
             "MEDIA_SYNC_JOB outcome=%s source=telegram attempt=%s error_type=%s total_ms=%.1f",
             status or "lease_lost", job.get("attempts"), type(exc).__name__,
