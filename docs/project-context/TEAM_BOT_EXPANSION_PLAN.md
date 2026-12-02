@@ -1,3 +1,9 @@
+## 2026-12-02 — Этап 0 «Добавить объект» завершён
+
+Read-only аудит кода, production reference и Frankfurt runtime зафиксирован в [ADD_OBJECT_STAGE_0_AUDIT_2026-12-02.md](ADD_OBJECT_STAGE_0_AUDIT_2026-12-02.md). Подтверждено, что каталог уже имеет транзакционное source-URL idempotency, но VK delivery синхронна в callback и не имеет атомарного межпроцессного claim/outbox. Зафиксированы defect exception path, ограничения duplicate matcher и latency baseline. Следующий шаг — Этап 1 по [плану реализации](ADD_OBJECT_FAST_RELIABLE_IMPLEMENTATION_PLAN_2026-12-02.md). Этап 0 read-only: никаких code/DB/Render/VK mutations.
+
+---
+
 ## 2026-12-02 — план быстрого и надёжного «Добавить объект»
 
 Подробный поэтапный план и критерии приёмки: [ADD_OBJECT_FAST_RELIABLE_IMPLEMENTATION_PLAN_2026-12-02.md](ADD_OBJECT_FAST_RELIABLE_IMPLEMENTATION_PLAN_2026-12-02.md).
