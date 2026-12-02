@@ -972,3 +972,31 @@ def test_add_object_action_is_prominent_and_has_blue_marker():
 )
 def test_listing_callback_feedback_is_consistent(action, expected):
     assert callbacks.listing_callback_feedback(f"listing|{action}|draft-id") == expected
+
+
+@pytest.mark.parametrize(
+    "field",
+    ["title", "description", "price", "address", "district", "rooms", "area", "floor", "deposit", "utilities", "phone"],
+)
+def test_listing_field_mode_keyboard_callback_data_stays_within_telegram_limit(monkeypatch, field):
+    payload = {
+        field: "Тестовое значение",
+        "telegram_control": {"chat_id": "123", "message_id": "456"},
+    }
+    edits = []
+    monkeypatch.setattr(callbacks, "claim_listing_callback_for_telegram", lambda *a, **k: {
+        "duplicate": False, "payload": payload, "status": "draft",
+        "actor": {"id": 7, "role": "member", "display_name": "Test", "is_active": True},
+    })
+    monkeypatch.setattr(callbacks, "_answer_callback", lambda *a, **k: None)
+    monkeypatch.setattr(callbacks, "_edit_control_message", lambda *a: edits.append(a))
+
+    callback = _callback(action="field")
+    callback["data"] += f"|{field}"
+    assert callbacks.handle_listing_callback(
+        callback, {"id": 7, "telegram_user_id": 123}, "bot-token"
+    ) is True
+
+    buttons = [button for row in edits[0][3] for button in row]
+    assert all(len(button["callback_data"].encode("utf-8")) <= 64 for button in buttons)
+    assert [button["callback_data"].split("|")[1] for button in buttons[:3]] == ["er", "ea", "ep"]
