@@ -142,14 +142,16 @@ def learn_district_rule(
                     return {"status": "already_exists", "district": existing_district}
                 return {"status": "existing_rule_conflict", "district": existing_district}
     finally:
-        if own_connection:
+        if own_connection and db is not None:
             db.close()
 
 
 def get_learned_district_rules(*, connection=None) -> list[dict]:
     own_connection = connection is None
-    db = connection or connect()
+    db = connection
     try:
+        if db is None:
+            db = connect()
         with db.cursor() as cursor:
             cursor.execute(
                 """
