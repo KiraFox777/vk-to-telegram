@@ -321,7 +321,26 @@ def complete_media_sync_job(
                     """,
                     (encoded_result, normalized_id, worker),
                 )
-                return cursor.fetchone() is not None
+                completed = cursor.fetchone() is not None
+                if completed:
+                    cursor.execute(
+                        """
+                        INSERT INTO property_media (
+                            id, property_id, source_listing_id, storage_provider,
+                            storage_key, mime_type, size_bytes, checksum_sha256,
+                            sort_order, status
+                        )
+                        SELECT gen_random_uuid(), property_id, source_listing_id,
+                               storage_provider, storage_key, mime_type, size_bytes,
+                               checksum_sha256, sort_order, 'ready'
+                        FROM media_assets
+                        WHERE id = %s AND property_id IS NOT NULL AND status = 'ready'
+                        ON CONFLICT (property_id, checksum_sha256)
+                        DO UPDATE SET sort_order = EXCLUDED.sort_order
+                        """,
+                        (asset_id,),
+                    )
+                return completed
 
     return _with_connection(connection, run)
 
