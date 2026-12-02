@@ -163,7 +163,7 @@ def test_readonly_staging_audit_covers_property_catalog_and_new_indexes():
         "idx_district_learning_rules_district",
         "idx_catalog_vk_outbox_claim", "idx_catalog_vk_outbox_retry",
         "idx_catalog_vk_outbox_expired_lease",
-        "idx_media_assets_property", "idx_media_assets_listing",
+        "idx_media_assets_property", "idx_media_assets_source_draft", "idx_media_assets_listing",
         "idx_media_assets_status", "idx_media_sync_jobs_claim",
         "idx_media_sync_jobs_expired_lease", "idx_media_sync_jobs_asset",
         "catalog_vk_outbox_source_listing_id_key",
@@ -249,3 +249,4 @@ def test_media_ingestion_schema_has_durable_assets_jobs_and_no_binary_columns():
     assert "large object" not in migration
     assert "idx_media_sync_jobs_claim" in migration
     assert "idx_media_sync_jobs_expired_lease" in migration
+    assert "idx_media_assets_source_draft" in migration
