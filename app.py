@@ -83,6 +83,88 @@ TG_BOT_TOKEN = os.getenv("TG_BOT_TOKEN")
 TG_CHANNEL_ID = os.getenv("TG_CHANNEL_ID")
 PINNED_MESSAGE_ID = os.getenv("PINNED_MESSAGE_ID")
 
+def _configure_frankfurt_staging_telegram_webhook():
+    """One-shot, explicitly enabled setup for the dedicated Frankfurt staging bot."""
+    enabled = os.getenv("STAGING_TELEGRAM_WEBHOOK_SET_ON_START", "").strip().lower() in {
+        "1", "true", "yes", "on",
+    }
+    if not enabled:
+        return False
+
+    # Hard guard: this operation must never run on Oregon or production.
+    if os.getenv("RENDER_SERVICE_ID", "").strip() != "srv-dc7loojm8hqs738499bg":
+        print("STAGING_TELEGRAM_WEBHOOK_SETUP skipped reason=wrong_render_service", flush=True)
+        return False
+
+    queue_flag = os.getenv("TEAM_BOT_QUEUE_ENABLED", "").strip().lower() in {"1", "true", "yes", "on"}
+    auth_flag = os.getenv("TEAM_BOT_AUTH_ENABLED", "").strip().lower() in {"1", "true", "yes", "on"}
+    webhook_secret = os.getenv("TELEGRAM_WEBHOOK_SECRET", "").strip()
+    if not (queue_flag and auth_flag and TG_BOT_TOKEN and re.fullmatch(r"[A-Za-z0-9_-]{1,256}", webhook_secret)):
+        print("STAGING_TELEGRAM_WEBHOOK_SETUP skipped reason=configuration_incomplete", flush=True)
+        return False
+
+    target_url = "https://vk-to-telegram-test-fra.onrender.com/telegram"
+    api_base = f"https://api.telegram.org/bot{TG_BOT_TOKEN}"
+
+    try:
+        identity_response = requests.get(f"{api_base}/getMe", timeout=(5, 10))
+        identity_body = identity_response.json() if identity_response.ok else {}
+        identity = identity_body.get("result") if isinstance(identity_body, dict) else None
+        if not (
+            isinstance(identity_body, dict)
+            and identity_body.get("ok") is True
+            and isinstance(identity, dict)
+            and identity.get("username") == "KiraF_StagingBot"
+        ):
+            print("STAGING_TELEGRAM_WEBHOOK_SETUP skipped reason=bot_identity_mismatch", flush=True)
+            return False
+
+        set_response = requests.post(
+            f"{api_base}/setWebhook",
+            data={
+                "url": target_url,
+                "secret_token": webhook_secret,
+                "drop_pending_updates": "false",
+            },
+            timeout=(5, 10),
+        )
+        set_body = set_response.json() if set_response.ok else {}
+        if not (isinstance(set_body, dict) and set_body.get("ok") is True):
+            print(
+                f"STAGING_TELEGRAM_WEBHOOK_SETUP failed stage=set_webhook http_status={set_response.status_code}",
+                flush=True,
+            )
+            return False
+
+        verify_response = requests.get(f"{api_base}/getWebhookInfo", timeout=(5, 10))
+        verify_body = verify_response.json() if verify_response.ok else {}
+        info = verify_body.get("result") if isinstance(verify_body, dict) else None
+        if not (
+            isinstance(verify_body, dict)
+            and verify_body.get("ok") is True
+            and isinstance(info, dict)
+            and info.get("url") == target_url
+        ):
+            print(
+                f"STAGING_TELEGRAM_WEBHOOK_SETUP failed stage=verify http_status={verify_response.status_code}",
+                flush=True,
+            )
+            return False
+
+        print(
+            "STAGING_TELEGRAM_WEBHOOK_SETUP success "
+            "bot=@KiraF_StagingBot host=vk-to-telegram-test-fra.onrender.com path=/telegram",
+            flush=True,
+        )
+        return True
+    except Exception as exc:
+        print(
+            f"STAGING_TELEGRAM_WEBHOOK_SETUP failed error={type(exc).__name__}",
+            flush=True,
+        )
+        return False
+
+
 def _start_staging_telegram_webhook_probe():
     # One-shot, read-only diagnostic. Never log the Bot API URL/token or webhook secret.
     queue_flag = os.getenv("TEAM_BOT_QUEUE_ENABLED", "").strip().lower() in {"1", "true", "yes", "on"}
@@ -98,6 +180,7 @@ def _start_staging_telegram_webhook_probe():
 
     def probe():
         try:
+            _configure_frankfurt_staging_telegram_webhook()
             response = requests.get(
                 f"https://api.telegram.org/bot{TG_BOT_TOKEN}/getWebhookInfo",
                 timeout=(5, 10),
