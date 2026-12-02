@@ -186,6 +186,24 @@ def test_full_migration_chain_and_media_constraints_on_clean_postgres(monkeypatc
 
             # A worker crash must release an expired lease and make the job
             # claimable again without creating a duplicate job.
+            avito_lease_asset = media.enqueue_media_asset(
+                source_platform="avito",
+                source_ref_key="repository-avito-expired-lease-test",
+                source_reference={"kind": "source_url", "url": "https://example.test/avito/1"},
+                connection=connection,
+            )
+            avito_first_lease = media.claim_next_media_sync_job(
+                worker_id="pg-avito-worker",
+                source_platforms=("avito",),
+                operations=("ingest_source",),
+                connection=connection,
+            )
+            assert avito_first_lease["media_asset_id"] == avito_lease_asset["asset_id"]
+            cursor.execute(
+                "UPDATE media_sync_jobs SET lease_until = NOW() - INTERVAL '1 second' WHERE id = %s",
+                (avito_first_lease["id"],),
+            )
+
             lease_asset = media.enqueue_media_asset(
                 source_platform="telegram",
                 source_ref_key="repository-expired-lease-test",
@@ -200,6 +218,11 @@ def test_full_migration_chain_and_media_constraints_on_clean_postgres(monkeypatc
             )
             assert first_lease is not None
             assert first_lease["media_asset_id"] == lease_asset["asset_id"]
+            cursor.execute(
+                "SELECT status FROM media_sync_jobs WHERE id = %s",
+                (avito_first_lease["id"],),
+            )
+            assert cursor.fetchone()[0] == "leased"
             cursor.execute(
                 "UPDATE media_sync_jobs SET lease_until = NOW() - INTERVAL '1 second' WHERE id = %s",
                 (first_lease["id"],),
@@ -224,6 +247,14 @@ def test_full_migration_chain_and_media_constraints_on_clean_postgres(monkeypatc
                 result={"verified": True},
                 connection=connection,
             ) is True
+            recovered_avito_lease = media.claim_next_media_sync_job(
+                worker_id="pg-avito-worker-recovered",
+                source_platforms=("avito",),
+                operations=("ingest_source",),
+                connection=connection,
+            )
+            assert recovered_avito_lease["id"] == avito_first_lease["id"]
+            assert recovered_avito_lease["attempts"] == 2
 
             # Reconciliation owns its DB connection in production. Verify its
             # SELECT + nested enqueue/link operations commit before that
