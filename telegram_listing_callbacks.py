@@ -480,7 +480,7 @@ def _refresh_telegram_media_album(
             _telegram_api(token, "sendMessage"),
             json={
                 "chat_id": chat_id,
-                "text": _editor_text(updated)[:4000],
+                "text": (_editor_text(updated) + ("\\n\\n⚠️ " + warning if warning else ""))[:4000],
                 "reply_markup": {"inline_keyboard": _editor_keyboard(draft_id)},
             },
             timeout=30,
