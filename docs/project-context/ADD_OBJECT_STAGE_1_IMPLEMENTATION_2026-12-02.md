@@ -35,13 +35,13 @@ Claims use PostgreSQL `FOR UPDATE SKIP LOCKED` and an expiring lease. An expired
 
 ### Bounded worker steps
 
-No new Render service, paid resource, daemon thread, or second local poller was added. The existing Windows Worker, when running in team-queue mode, polls `/catalog-vk/process-next` in its normal loop.
+No new Render service, paid resource, or second worker process was added. The existing Windows Worker, when running in team-queue mode, polls `/catalog-vk/process-next` in its normal loop. The endpoint schedules at most one bounded in-process background step and returns immediately, so the single Gunicorn request worker is free to handle Telegram callbacks. The PostgreSQL outbox—not the thread—is the durable queue.
 
 Each request handles one bounded step:
 - restore one Telegram photo and upload it to VK, then persist progress; or
 - after all photo steps, publish the text with the already-uploaded attachments.
 
-This avoids keeping a single Gunicorn request open while downloading and uploading an entire ten-photo album. The worker continues to service the existing Avito/Cian queue between catalog photo steps. If catalog polling fails, the parser queue is not starved.
+This avoids keeping a Gunicorn request open during photo downloads or VK uploads. A process-local single-flight lock prevents unbounded concurrent outbox threads. If the Render process restarts, an expired pre-send lease is returned to the queue; an expired sending lease becomes `unknown` and is not resent. The Windows Worker continues to service the existing Avito/Cian queue while the bounded background step runs. If catalog polling fails, the parser queue is not starved.
 
 A failed photo is recorded as a partial-photo outcome and does not prevent the listing text from being sent. The final outbox status becomes `partial` when the text is sent but one or more photos failed. Pre-uploaded attachments are passed to the existing sender so they are not uploaded a second time.
 
@@ -72,7 +72,7 @@ These are repository/unit tests. They do not replace a real PostgreSQL concurren
 - No automatic resend is allowed for `unknown`.
 - No real VK API call was made during implementation.
 - No staging database migration was applied.
-- No Render service, environment variable, webhook, or deployment was changed.
+- No Render service, environment variable, webhook, or deployment was changed. The background executor is code only and has not been started in a live environment.
 - Production was not touched. Frankfurt staging Auto Deploy remains OFF.
 
 ## Next controlled validation
