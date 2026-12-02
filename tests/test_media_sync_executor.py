@@ -312,7 +312,7 @@ def test_run_forever_backs_off_when_queue_is_idle_and_resets_after_work(monkeypa
         stop_event=StopAfterFiveWaits(),
         poll_interval=1,
     )
-    assert waits == [2, 4, 8, 1, 2]
+    assert waits == [1, 2, 4, 1, 1]
 
 
 def test_run_forever_reconciles_at_start_then_throttles_the_scan(monkeypatch):
