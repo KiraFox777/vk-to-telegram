@@ -250,3 +250,12 @@ Frankfurt использует staging PostgreSQL Aiven и общий Oregon Red
 - **CI:** Python tests run #1670 — success; Listing UI cache tests run #15 — success.
 - **Runtime:** Frankfurt deploy `dep-dc7nvgek1f9s73aml240` Live on code commit `819529d...`; subsequent deploy `dep-dc7o02t9fdbs73bpr7k0` Live on `f9cd071...`. During shutdown of the preceding process, `STAGING_DB_POOL_CLOSED` was logged; no destructor warning appeared in that shutdown interval.
 - **Conclusion:** explicit pool cleanup is runtime-verified on Frankfurt staging. No production/Oregon action.
+
+
+## WORKER-001 — Staging Worker endpoint must match the webhook queue (02.12.2026)
+
+- Frankfurt staging webhook is hosted on `srv-dc7loojm8hqs738499bg`; the previous local Worker guard accepted only Oregon URL `https://vk-to-telegram-test.onrender.com`.
+- This created a potential queue split: Frankfurt webhook enqueues into Frankfurt PostgreSQL while the local Worker polls Oregon. This is a code/config alignment risk; no current local Worker process target was independently observed.
+- PR under review makes Frankfurt the canonical staging URL and retains Oregon as a separately named legacy staging URL in the allowlist. `.env.staging.example` now points to Frankfurt. Production URL remains rejected in staging.
+- The real ignored `.env.staging` was not read or modified. Before local Worker restart, its RENDER_SERVICE_URL must be checked/updated to Frankfurt; do not claim live Avito E2E until Frankfurt enqueue/claim/complete are observed.
+- No Render config/deploy, Worker process, webhook, database, Redis, VK, Oregon or production action.
