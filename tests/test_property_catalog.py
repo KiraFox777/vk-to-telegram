@@ -302,7 +302,7 @@ def test_atomic_vk_delivery_claim_updates_only_pending_or_error_status():
 def test_atomic_vk_delivery_claim_does_not_reclaim_unsafe_states(status):
     listing_id = UUID("22222222-2222-4222-8222-222222222222")
     property_id = UUID("11111111-1111-4111-8111-111111111111")
-    cursor = Cursor([(property_id,), None, None, None, (status, "previous result")])
+    cursor = Cursor([(property_id,), None, None, (status, "previous result")])
     claim = property_catalog.claim_source_listing_vk_delivery(
         str(listing_id), connection=Database(cursor),
     )
@@ -332,7 +332,7 @@ def test_atomic_vk_delivery_claim_blocks_a_second_source_for_same_property():
             "or an unresolved delivery (sending)"
         ),
     }
-    assert "property_id = %s AND id <> %s" in cursor.queries[1]
+    assert "property_id = %s AND id <> %s" in cursor.queries[2]
     assert "UPDATE source_listings" in cursor.queries[2]
 
 
