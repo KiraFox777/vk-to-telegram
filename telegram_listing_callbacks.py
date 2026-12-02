@@ -310,9 +310,8 @@ def _editor_keyboard(draft_id: str) -> list:
         # Phone takes Utilities' former position.
         ("title", "utilities"),
         ("price", "address"),
-        ("district", "rooms"),
+        ("deposit", "rooms"),
         ("area", "floor"),
-        ("deposit",),
     ]
     keyboard = []
     for row in field_rows:
@@ -323,15 +322,16 @@ def _editor_keyboard(draft_id: str) -> list:
             }
             for key in row
         ])
-    # Clear-photo action takes the old utilities slot; utilities moves beside
-    # the phone, while phone takes the former clear-all-photo position.
+    # Keep the one-way foreigner permission and district controls together
+    # above the photo actions; deposit takes the district field's former slot.
     keyboard.extend([
+        [{"text": _FIELD_LABELS["foreigners_allowed"], "callback_data": f"listing|field|{draft_id}|fa"}],
+        [{"text": _FIELD_LABELS["district"], "callback_data": f"listing|field|{draft_id}|district"}],
         [{"text": "🗑 Очистить фото", "callback_data": f"listing|photos_clear_q|{draft_id}"}],
         [
             {"text": "📷 Добавить фото", "callback_data": f"listing|photos_add|{draft_id}"},
             {"text": "➖ Удалить фото", "callback_data": f"listing|photos_remove|{draft_id}"},
         ],
-        [{"text": _FIELD_LABELS["foreigners_allowed"], "callback_data": f"listing|field|{draft_id}|fa"}],
         [
             {"text": _FIELD_LABELS["description"], "callback_data": f"listing|field|{draft_id}|description"},
             {"text": "📞 Телефон", "callback_data": f"listing|field|{draft_id}|phone"},
