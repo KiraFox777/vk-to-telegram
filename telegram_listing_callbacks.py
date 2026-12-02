@@ -12,7 +12,7 @@ from datetime import datetime, timezone
 import requests
 from requests.adapters import HTTPAdapter
 
-from property_catalog import create_or_update_property_from_draft, find_duplicate_candidates
+from property_catalog import (\n    create_or_update_property_from_draft, enqueue_catalog_vk_delivery,\n    find_duplicate_candidates,\n)
 from district_options import get_district_options
 from district_learning import learn_district_rule
 
@@ -765,27 +765,41 @@ def _prepare_property_catalog_add(
             "text": "VK не настроен или отключён. Объект при этом сохранён в PostgreSQL.",
         }
     else:
-        photos, photo_error = _load_draft_photos(payload, token)
-        if photo_error:
+        photo_file_ids = payload.get("telegram_photo_file_ids") or []
+        if result["photos_count"] and len(photo_file_ids) != result["photos_count"]:
             vk_result = {
                 "status": "error",
-                "text": "Объект сохранён в PostgreSQL, но VK не запускался: "
-                        + photo_error,
+                "text": "Объект сохранён в PostgreSQL, но очередь VK не создана: "
+                        "не все фотографии доступны для восстановления.",
             }
         else:
-            result["photos"] = photos
             try:
-                vk_result = send_catalog_listing_to_vk(result)
-            except Exception as exc:
+                delivery = enqueue_catalog_vk_delivery(
+                    source_listing_id=catalog["source_listing_id"],
+                    property_id=catalog["property_id"],
+                    user_id=actor["id"],
+                    telegram_chat_id=chat_id,
+                    draft_id=draft_id,
+                    listing=result,
+                    telegram_photo_file_ids=photo_file_ids,
+                )
                 vk_result = {
-                    "status": "unknown",
-                    "text": "Не удалось достоверно определить результат VK. "
-                            "Повторную отправку не запускай.",
-                    "vk_error": type(exc).__name__,
+                    "status": delivery["status"],
+                    "delivery_id": delivery["id"],
+                    "text": (
+                        "Отправка добавлена в очередь. Telegram уже подтвердил сохранение; "
+                        "фотографии и публикация в VK обрабатываются отдельно."
+                    ),
+                }
+            except Exception:
+                _logger.exception("CATALOG_VK_OUTBOX_ENQUEUE_FAILED")
+                vk_result = {
+                    "status": "error",
+                    "text": "Объект сохранён в PostgreSQL, но не удалось поставить VK-отправку в очередь.",
                 }
     update_listing_draft(
         draft_id, user_id=actor["id"],
-        changes={"vk_status": vk_result.get("status", "unknown")},
+        changes={\n            "vk_status": vk_result.get("status", "unknown"),\n            **({"vk_delivery_id": vk_result["delivery_id"]} if vk_result.get("delivery_id") else {}),\n        },
     )
     status_text = {
         "sent": "VK: объявление отправлено в «Домики 3.0».",
@@ -793,7 +807,7 @@ def _prepare_property_catalog_add(
         "error": "VK: API отклонил отправку. PostgreSQL объект сохранён.",
         "unknown": "VK: результат неизвестен. Повтор запрещён до ручной проверки.",
         "sending": "VK: отправка отмечена как выполняющаяся.",
-        "pending": "VK: отправка пока не подтверждена.",
+        "pending": "VK: отправка поставлена в очередь.",\n        "processing": "VK: задача передана обработчику.",
         "editing": "VK: отправка не выполнена.",
         "not_requested": "VK не запрашивалась (сохранение только в БД).",
     }.get(vk_result.get("status"), "VK: статус не определён.")
