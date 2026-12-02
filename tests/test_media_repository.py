@@ -195,6 +195,55 @@ def test_complete_media_job_rejects_expired_or_foreign_lease():
     )
 
 
+def test_direct_upload_completion_is_transactional_and_version_key_scoped():
+    cursor = Cursor([
+        ("avito", 1, "uploading", "image/jpeg", 123, "a" * 64,
+         None, None, None, None, 2),
+        (UUID(JOB_ID), "pending"),
+        (UUID(JOB_ID),),
+    ])
+    result = media.complete_direct_media_upload(
+        ASSET_ID, storage_provider="cloudru",
+        storage_key=f"media/{ASSET_ID}/v1/original.jpg",
+        size_bytes=123, checksum_sha256="a" * 64,
+        mime_type="image/jpeg", connection=Database(cursor),
+    )
+    assert result is True
+    assert "FOR UPDATE" in cursor.queries[0]
+    assert "operation = 'upload_object'" in cursor.queries[1]
+    assert "status = 'succeeded'" in cursor.queries[2]
+    assert "status = 'ready'" in cursor.queries[3]
+
+
+def test_direct_upload_completion_rejects_wrong_checksum_before_job_transition():
+    cursor = Cursor([
+        ("cian", 1, "upload_pending", "image/jpeg", 123, "a" * 64,
+         None, None, None, None, 0),
+    ])
+    result = media.complete_direct_media_upload(
+        ASSET_ID, storage_provider="cloudru",
+        storage_key=f"media/{ASSET_ID}/v1/original.jpg",
+        size_bytes=123, checksum_sha256="b" * 64,
+        mime_type="image/jpeg", connection=Database(cursor),
+    )
+    assert result is False
+    assert len(cursor.queries) == 1
+
+
+def test_direct_upload_completion_is_idempotent_for_same_ready_object():
+    key = f"media/{ASSET_ID}/v1/original.jpg"
+    cursor = Cursor([
+        ("avito", 1, "ready", "image/jpeg", 123, "a" * 64,
+         "cloudru", key, None, None, 0),
+    ])
+    assert media.complete_direct_media_upload(
+        ASSET_ID, storage_provider="cloudru", storage_key=key,
+        size_bytes=123, checksum_sha256="a" * 64,
+        mime_type="image/jpeg", connection=Database(cursor),
+    )
+    assert len(cursor.queries) == 1
+
+
 def test_retry_media_job_moves_to_retry_wait_or_dead_letter():
     cursor = Cursor([(UUID(ASSET_ID), 2, 8, "upload_object")])
     result = media.retry_media_sync_job(
