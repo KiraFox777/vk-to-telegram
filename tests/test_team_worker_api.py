@@ -856,7 +856,7 @@ def test_catalog_vk_scheduler_is_single_flight_and_does_not_run_inline(monkeypat
     monkeypatch.setattr(api.threading, "Thread", DeferredThread)
     monkeypatch.setattr(
         api, "_process_catalog_vk_delivery_one_step",
-        lambda worker: calls.append(worker) or True,
+        lambda worker: calls.append(worker) or False,
     )
 
     assert api.schedule_catalog_vk_delivery("worker-test") is True
