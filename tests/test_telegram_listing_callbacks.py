@@ -93,6 +93,7 @@ def test_listing_add_callback_routes_to_database_confirmation_workflow(monkeypat
     }
     calls = []
     catalog_calls = []
+    queue_calls = []
     draft_updates = []
     monkeypatch.setattr(callbacks, "get_listing_draft", lambda *a, **k: {"payload": payload})
     monkeypatch.setattr(callbacks, "claim_listing_callback_for_telegram", lambda *a, **k: {
@@ -112,19 +113,32 @@ def test_listing_add_callback_routes_to_database_confirmation_workflow(monkeypat
     )
     monkeypatch.setattr(callbacks, "vk_actions_enabled", lambda: True)
     monkeypatch.setattr(
-        callbacks, "send_catalog_listing_to_vk",
-        lambda result: calls.append(result) or {"status": "sent", "text": "VK ok"},
+        callbacks, "enqueue_catalog_vk_delivery",
+        lambda **kwargs: queue_calls.append(kwargs) or {
+            "id": "delivery-1", "status": "pending", "attempts": 0, "created": True,
+        },
+    )
+    monkeypatch.setattr(
+        callbacks, "_load_draft_photos",
+        lambda *a: pytest.fail("photos must be restored by the asynchronous worker"),
     )
     monkeypatch.setattr(callbacks, "_edit_control_message", lambda *a: None)
 
     assert callbacks.handle_listing_callback(
         _callback(action="add"), {"id": 7, "telegram_user_id": 123}, "bot-token"
-    ) == {"status": "sent", "text": "VK ok"}
+    ) == {
+        "status": "pending",
+        "delivery_id": "delivery-1",
+        "text": (
+            "Отправка добавлена в очередь. Telegram уже подтвердил сохранение; "
+            "фотографии и публикация в VK обрабатываются отдельно."
+        ),
+    }
     assert catalog_calls[0]["user_id"] == 7
     assert catalog_calls[0]["draft"]["title"] == "Дом"
     assert draft_updates[0][1]["changes"]["property_id"] == "property-1"
-    assert calls[0]["property_source_listing_id"] == "source-1"
-    assert calls[0]["catalog_user_id"] == 7
+    assert queue_calls[0]["source_listing_id"] == "source-1"
+    assert queue_calls[0]["listing"]["catalog_user_id"] == 7
 
 
 def test_listing_callback_duplicate_does_not_repeat_external_action(monkeypatch):
@@ -456,8 +470,10 @@ def test_duplicate_reject_immediately_continues_and_creates_new_when_no_candidat
         },
     )
     monkeypatch.setattr(
-        callbacks, "send_catalog_listing_to_vk",
-        lambda result: db_prompts.append(result) or {"status": "sent", "text": "sent"},
+        callbacks, "enqueue_catalog_vk_delivery",
+        lambda **kwargs: db_prompts.append(kwargs) or {
+            "id": "delivery-2", "status": "pending", "attempts": 0, "created": True,
+        },
     )
     monkeypatch.setattr(callbacks, "_edit_control_message", lambda *a: None)
 
@@ -465,10 +481,10 @@ def test_duplicate_reject_immediately_continues_and_creates_new_when_no_candidat
     callback["data"] += f"|{candidate_id.replace('-', '')[:12]}"
     result = callbacks.handle_listing_callback(callback, {"id": 7, "telegram_user_id": 123}, "bot-token")
 
-    assert result == {"status": "sent", "text": "sent"}
+    assert result["status"] == "pending"
     assert updates[0][1]["changes"]["rejected_duplicate_property_ids"] == [candidate_id]
     assert catalog_calls[0]["target_property_id"] is None
-    assert db_prompts
+    assert db_prompts[0]["source_listing_id"] == "33333333-3333-4333-8333-333333333333"
 
 
 def test_duplicate_update_links_new_source_to_selected_existing_property(monkeypatch):
@@ -495,12 +511,15 @@ def test_duplicate_update_links_new_source_to_selected_existing_property(monkeyp
         },
     )
     monkeypatch.setattr(callbacks, "update_listing_draft", lambda *a, **k: True)
-    monkeypatch.setattr(callbacks, "send_catalog_listing_to_vk", lambda result: {"status": "sent", "text": "sent"})
+    monkeypatch.setattr(
+        callbacks, "enqueue_catalog_vk_delivery",
+        lambda **kwargs: {"id": "delivery-3", "status": "pending", "attempts": 0, "created": True},
+    )
     monkeypatch.setattr(callbacks, "_edit_control_message", lambda *a: None)
 
     callback = _callback(action="du")
     callback["data"] += f"|{candidate_id.replace('-', '')[:12]}"
-    assert callbacks.handle_listing_callback(callback, {"id": 7, "telegram_user_id": 123}, "bot-token") == {"status": "sent", "text": "sent"}
+    assert callbacks.handle_listing_callback(callback, {"id": 7, "telegram_user_id": 123}, "bot-token")["status"] == "pending"
     assert calls[0]["target_property_id"] == candidate_id
 
 
