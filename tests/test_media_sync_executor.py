@@ -1,6 +1,4 @@
 import io
-import threading
-import time
 
 import pytest
 from PIL import Image
