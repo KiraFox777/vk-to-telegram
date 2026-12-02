@@ -1465,6 +1465,11 @@ git push origin main
 
 - **PR #147** — `docs: record Telegram diagnostic deploy and PR ledger`; merged squash, merge SHA `d522b8181f1ef0347543bf30bd12518357e16402`. Documentation only. CI passed: Python tests run #1734; Listing UI cache tests run #27. No deployment or runtime side effects.
 
+
+### PR ledger follow-up — PR #148 (02.12.2026)
+
+- **PR #148** — `docs: align Frankfurt staging Worker endpoint references`; merged squash, merge SHA `f3ca3cf95666dfc5eb7daffb31f3b8ca3276d646`. Documentation-only; updated `PROJECT_CONTEXT_V1.md`, `docs/STAGING_DIAGNOSTICS_REGISTER.md`, `docs/project-context/LOCAL_SETUP.md`, and `docs/project-context/SECOND_TELEGRAM_BOT_STAGING_WORKER_2026-11-30.md` to make Frankfurt the active staging endpoint and Oregon explicitly legacy. CI passed: Python tests run #1742; Listing UI cache tests run #28. No deploy or runtime side effects. The running local Worker endpoint remains unverified because the ignored `.env.staging` was not read.
+
 ## 49. STAGING → PRODUCTION: ОБЯЗАТЕЛЬНЫЙ ПЛАН ПЕРЕНОСА И ЗАЩИТНЫЕ ВОРОТА (02.12.2026)
 
 **Назначение:** Frankfurt — испытательный контур. Production — отдельная рабочая среда. Успех на staging не даёт разрешения автоматически переносить изменения или переключать production. Этот раздел обязателен для каждой будущей миграции и должен сохраняться при обновлении проекта.
