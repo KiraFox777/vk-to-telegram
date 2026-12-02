@@ -312,3 +312,20 @@ def test_download_object_bytes_rejects_wrong_checksum(s3):
             expected_size=len(BODY), expected_sha256="0" * 64,
         )
     assert body._raw_stream.closed
+
+
+
+def test_download_object_bytes_rejects_truncated_stream(s3):
+    from media_storage import download_object_bytes
+
+    truncated = BODY[:-3]
+    body = StreamingBody(io.BytesIO(truncated), len(truncated))
+    stubber = Stubber(s3)
+    stubber.add_response(
+        "get_object",
+        {"Body": body, "ContentLength": len(BODY)},
+        {"Bucket": BUCKET, "Key": KEY},
+    )
+    with stubber, pytest.raises(ValueError, match="incomplete"):
+        download_object_bytes(s3, bucket=BUCKET, key=KEY)
+    assert body._raw_stream.closed
