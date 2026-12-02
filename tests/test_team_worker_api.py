@@ -839,8 +839,6 @@ def test_catalog_vk_expired_sending_lease_updates_draft_and_notifies_owner(clien
 
 
 def test_catalog_vk_scheduler_is_single_flight_and_does_not_run_inline(monkeypatch):
-    import threading
-
     created = []
     calls = []
 
