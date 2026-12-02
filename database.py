@@ -5,6 +5,7 @@ separately tested integration step. Importing this module never connects to a DB
 """
 from __future__ import annotations
 
+import atexit
 import hashlib
 import logging
 import os
@@ -28,6 +29,29 @@ _logger.setLevel(logging.INFO)
 _pool_lock = threading.Lock()
 _connection_pool = None
 _connection_pool_url = None
+
+
+def close_connection_pool() -> None:
+    """Close the per-process PostgreSQL pool before interpreter shutdown."""
+    global _connection_pool, _connection_pool_url
+
+    with _pool_lock:
+        pool = _connection_pool
+        _connection_pool = None
+        _connection_pool_url = None
+
+    if pool is None:
+        return
+
+    try:
+        pool.close()
+        _logger.info("STAGING_DB_POOL_CLOSED")
+    except Exception:
+        # Shutdown must not leak connection details or mask process termination.
+        _logger.exception("STAGING_DB_POOL_CLOSE_FAILED")
+
+
+atexit.register(close_connection_pool)
 
 
 class _PooledConnection:

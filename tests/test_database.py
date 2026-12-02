@@ -322,3 +322,37 @@ def test_staging_pool_reuses_connections_and_returns_them(monkeypatch):
     assert len(calls["created"]) == 1
     assert len(calls["returned"]) == 2
 
+
+
+def test_staging_pool_can_be_closed_cleanly(monkeypatch):
+    class FakePool:
+        def __init__(self):
+            self.closed = 0
+
+        def close(self):
+            self.closed += 1
+
+    pool = FakePool()
+    monkeypatch.setattr(database, "_connection_pool", pool)
+    monkeypatch.setattr(database, "_connection_pool_url", STAGING_DATABASE_URL)
+
+    database.close_connection_pool()
+
+    assert pool.closed == 1
+    assert database._connection_pool is None
+    assert database._connection_pool_url is None
+
+
+def test_staging_pool_shutdown_failure_does_not_escape(monkeypatch, caplog):
+    class FakePool:
+        def close(self):
+            raise RuntimeError("fake close failure")
+
+    monkeypatch.setattr(database, "_connection_pool", FakePool())
+    monkeypatch.setattr(database, "_connection_pool_url", STAGING_DATABASE_URL)
+
+    database.close_connection_pool()
+
+    assert database._connection_pool is None
+    assert database._connection_pool_url is None
+    assert "STAGING_DB_POOL_CLOSE_FAILED" in caplog.text

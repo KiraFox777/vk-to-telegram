@@ -1503,3 +1503,12 @@ git push origin main
 - **Причина появления commit 38 как отдельного повторного изменения в ветке окончательно не установлена.** Не приписывать это Render и не делать reset/force-push. Перед следующими code PR проверить открытый PR #124, его head/base и точный diff; решить, должен ли этот helper оставаться в целевой staging ветке. Текущий helper имеет явный startup flag и hard guard на Frankfurt service ID; env flag ранее выключен, но не читать его значение.
 - PR #134 уже обновил документы на branch; следующий docs PR должен добавить собственную запись в PR ledger.
 
+
+
+## 53. STAGING POSTGRES POOL SHUTDOWN CLEANUP — CODE FIX IN REVIEW (02.12.2026)
+
+- Repeated Frankfurt deploy shutdown logs showed `PythonFinalizationError: cannot join thread at interpreter shutdown` from `psycopg_pool.ConnectionPool.__del__`.
+- Source inspection found a process-global staging `ConnectionPool` opened in `database.py` with no explicit process-exit close hook. This is the likely cause of the destructor warning; the deploys themselves still reached Live.
+- Code branch `fix/close-staging-db-pool-on-exit` adds `close_connection_pool()`, which detaches the global pool, closes it explicitly, logs a safe success/failure marker, and registers the cleanup with `atexit`. Added unit coverage for successful close and close failure containment.
+- Scope is limited to process cleanup. It does not change connection pooling size, database URL, production behavior, schema, query semantics, or external integrations.
+- PR/check/deploy status must be recorded after opening and CI. Do not deploy this code until CI passes and PR is reviewed. Production untouched.
