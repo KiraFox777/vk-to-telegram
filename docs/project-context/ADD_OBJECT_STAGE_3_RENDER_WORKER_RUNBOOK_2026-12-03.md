@@ -114,7 +114,7 @@ Draft PR #173 now contains a first implementation of the guarded local Avito/Cia
 
 Implemented in code, not deployed or runtime-tested:
 - routes under `/team-worker/media`: register, presign PUT, complete, safe asset status, worker-job recovery, permanent-failure report, and restore URL;
-- server registers local upload intents against the Telegram draft before the album is shown. The existing Base64 completion payload remains the user-visible delivery path;
+- server registers local upload intents against the Telegram draft before the album is shown. The existing Base64 completion payload remains the user-visible delivery path. The Worker recovery endpoint withholds asset IDs until the team job is `done`, so a background PUT cannot compete with the Telegram album send;
 - Telegram file-ID ingestion skips photo slots already covered by active local assets. A permanent local failure is marked in PostgreSQL and queues the Telegram fallback atomically; already-saved property links are preserved;
 - `local_media_spool.py`: atomic local photo/manifest writes, relative paths, SHA-256, restart discovery, serialized manifest mutation, retry metadata, and atomic restore;
 - `local_media_uploader.py`: one photo per cycle, short-lived presigned PUT/GET URLs, bounded network timeouts, persisted exponential upload retry, server job-link recovery after a lost response, retry-only HEAD reuse after an uncertain PUT, and checksum-verified atomic restore of missing/corrupt local originals;
