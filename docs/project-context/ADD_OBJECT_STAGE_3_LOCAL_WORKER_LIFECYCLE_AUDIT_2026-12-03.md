@@ -102,3 +102,14 @@ PR #173 remains Draft and unmerged. Migration 009 remains unapplied. No Frankfur
 - Commits: `d8a9c74fdc8faa5caf0573782d4cb0e97f195b99` (Worker fix), `e4150510dcc56d735004738c66fbbcb2a845c0fb` (tests).
 - Push-triggered Python workflow `47170361312` completed failure with job `steps: null`; no test-step evidence or downloadable logs are available. This is not a test assertion result. UI/cache and PostgreSQL workflows have not yet been observed for this exact head.
 - No local Worker, deployment, migration, database, Cloud.ru, Telegram/VK API, or secret was touched.
+
+
+### Integration-level flag routing regression — 2026-12-03
+
+- Added test_process_job_flag_matrix_routes_endpoint_and_manifest for all eight combinations of spool, upload, and PostgreSQL team-queue flags.
+- Unlike the existing predicate-only test, this drives process_job() with parser/network boundaries stubbed and asserts the actual completion endpoint, whether _local_media_manifest is attached, and whether local persistence is attempted.
+- Expected invariant: the endpoint is selected solely by TEAM_QUEUE_MODE; the manifest is attached only when all three flags are true; spool persistence occurs whenever spool is explicitly enabled, including spool-only mode.
+- Test commit: 9d0ff5a50d4872859696f1857662eb645daceb7f.
+- This is authored regression coverage only. No local pytest execution has been performed; CI must execute it before claiming validation.
+- Latest observed Actions runs for the prior head (0dc211c...) each ended with a failed job whose metadata had steps: null: Python 47170441221, UI/cache 47170441234, PostgreSQL 47170441293. No test-step execution is evidenced, and the root cause remains undetermined.
+- No workflow YAML, Render resource, database, migration, Cloud.ru bucket, Windows Worker, local file, Telegram/VK API, or secret was changed or accessed.
