@@ -32,6 +32,7 @@ from listing_drafts import (
 from vk_database import send_catalog_listing_to_vk
 from team_worker_api import _format_listing
 from vk_action_policy import vk_actions_enabled
+from media_repository import enqueue_media_assets, link_draft_media_to_property
 from vk_workflow import _publish_to_vk, render_vk_post
 from listing_ui_state import (
     claim_cached_navigation, refresh_listing_ui_session,
@@ -778,6 +779,25 @@ def _prepare_property_catalog_add(
                 "catalog_add_mode": None,
             },
         )
+        # The draft is now linked to a catalog object. Re-enqueueing is safe:
+        # media source keys are stable per draft and duplicate jobs are idempotent.
+        try:
+            file_ids = payload.get("telegram_photo_file_ids") or []
+            if file_ids:
+                enqueue_media_assets(
+                    [{"file_id": file_id, "sort_order": index}
+                     for index, file_id in enumerate(file_ids[:10])],
+                    draft_id=draft_id,
+                )
+            link_draft_media_to_property(
+                draft_id, catalog["property_id"],
+                source_listing_id=catalog["source_listing_id"],
+            )
+        except Exception as media_exc:
+            _logger.warning(
+                "DRAFT_MEDIA_LINK_FAILED draft_id=%s error_type=%s",
+                str(draft_id)[:64], type(media_exc).__name__,
+            )
         invalidate_listing_ui_session(draft_id, user_id=actor["id"])
     except Exception:
         # Keep this handler independent of callback-local variables: the catalog

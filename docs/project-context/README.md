@@ -1,3 +1,41 @@
+# Самая свежая контрольная точка — 2026-12-03
+
+Stage 3 Phase 0 + local Worker Phases 1–2 are implemented in code on Draft PR [#173](https://github.com/KiraFox777/vk-to-telegram/pull/173), base `feature/postgres-foundation`. PR remains open/Draft and is not merged.
+
+Implemented in this PR:
+- server-side media assets/queue, Cloud.ru S3 adapter, guarded local Worker API and Telegram ingestion executor;
+- local Windows spool primitives in `local_media_spool.py`, integrated into `avito_worker.py` behind default-off flags;
+- local background uploader in `local_media_uploader.py`: presigned PUT, HEAD-verified READY, retry-only HEAD reuse after uncertain PUT, persisted exponential retry, crash recovery of draft/asset IDs gated until the team job is `done`;
+- automatic atomic restore of missing/corrupt local originals from verified READY Cloud.ru objects;
+- local media intents registered against the Telegram draft before the album is shown. Telegram file-ID ingestion skips active local slots; permanent local upload failure is recorded and queues Telegram fallback atomically, preserving a saved property link;
+- user-visible Base64 delivery path remains unchanged. Cloud PUT/HEAD/GET runs in a separate daemon thread and does not block delivery. Local spool writes themselves are synchronous before Render completion and may add disk-write latency to T1; this must be measured on the Windows machine.
+
+All relevant feature flags remain disabled by default:
+- server: `MEDIA_LOCAL_UPLOAD_API_ENABLED=false`;
+- local Worker: `LOCAL_MEDIA_SPOOL_ENABLED=false`, `LOCAL_MEDIA_UPLOAD_ENABLED=false`.
+The uploader also requires team PostgreSQL queue mode. Cloud.ru credentials remain server-side; the local Worker receives only short-lived signed URLs.
+
+Code-review pass after the first uploader implementation found and fixed two high-impact repository defects: local media registration's result loop referenced an undefined variable, and partial Telegram fallback iterated slots already filtered out. Also fixed terminal-state restart handling, symlink-root validation and media-version recovery. Regression tests were added, but the new tests are still awaiting a functioning GitHub runner.
+
+Validation status:
+- The last confirmed green baseline is server-only code head `3148eb4bfff191364068a03d9b22c5df2313651b`: Python **683 passed, 1 skipped, 38 subtests**, PostgreSQL 16 integration **2 passed**, Listing UI/cache success.
+- Subsequent local spool/uploader commits have **no confirmed CI result yet**. GitHub Actions attempts ended before runner allocation (runner ID 0, zero steps); this is an infrastructure/startup failure, not a pass or test failure. Do not treat the new code as validated until runners execute.
+- No live Cloud.ru PUT/HEAD/GET compatibility test or Windows/VPN runtime test has been performed.
+
+Safety state:
+- Migration 009 authored only; not applied to Aiven.
+- No Cloud.ru bucket or credentials provisioned.
+- No Render service/config/secret/deploy changes; Frankfurt Auto Deploy remains OFF.
+- No Windows Worker process started and no local user files read or written.
+- No production/Oregon/Frankfurt service changes, VK publishing or Telegram live writes.
+- PR #173 and the separate architecture-doc Draft PR #172 must not be merged without explicit user approval.
+
+Next steps: obtain functioning CI runs; review/fix any failures; then, only after the user provisions a private Cloud.ru bucket and separately authorizes the guarded staging migration/configuration, perform Windows Worker acceptance with VPN enabled. Measure local spool T1 overhead and Worker→Cloud.ru p50/p95 before considering upload concurrency above one.
+
+Основной handoff и полный список контрактов, безопасности, deferred work и acceptance criteria: [предлокальный аудит Stage 3](ADD_OBJECT_STAGE_3_PRE_LOCAL_AUDIT_2026-12-03.md). Архитектурная основа: [Phase 0 contracts](ADD_OBJECT_STAGE_3_PHASE_0_CONTRACTS_2026-12-03.md); безопасный порядок будущего запуска Telegram media executor: [Frankfurt worker runbook](ADD_OBJECT_STAGE_3_RENDER_WORKER_RUNBOOK_2026-12-03.md); исходный unified media architecture: [Stage 3 technical spec](ADD_OBJECT_STAGE_3_TECHNICAL_SPEC_2026-12-03.md).
+
+---
+
 # Самая свежая контрольная точка — 2026-12-02
 
 Сначала читать [EDITOR_COMPLETION_AND_FRANKFURT_CHECKPOINT_2026-12-02.md](EDITOR_COMPLETION_AND_FRANKFURT_CHECKPOINT_2026-12-02.md): Telegram-редактор завершён и принят пользователем; Frankfurt staging deploy LIVE на `715f0bf...`; Auto Deploy OFF; Oregon cleanup только после проверки зависимостей. Следующий этап — staging acceptance единой кнопки «Добавить объект» (PostgreSQL catalog + VK «Домики 3.0»).

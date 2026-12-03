@@ -132,6 +132,32 @@ EXPECTED_COLUMNS = {
         "created_by": ("bigint", "YES"),
         "created_at": ("timestamp with time zone", "NO"),
     },
+    "media_assets": {
+        "id": ("uuid", "NO"), "source_platform": ("text", "NO"),
+        "source_ref_key": ("text", "NO"), "source_reference": ("jsonb", "NO"),
+        "source_listing_id": ("uuid", "YES"), "property_id": ("uuid", "YES"),
+        "draft_id": ("text", "YES"), "local_spool_ref": ("text", "YES"),
+        "sort_order": ("integer", "NO"), "media_version": ("integer", "NO"),
+        "original_filename": ("text", "YES"), "mime_type": ("text", "YES"),
+        "size_bytes": ("bigint", "YES"), "checksum_sha256": ("text", "YES"),
+        "storage_provider": ("text", "YES"), "storage_key": ("text", "YES"),
+        "status": ("text", "NO"), "last_error": ("text", "YES"),
+        "created_at": ("timestamp with time zone", "NO"),
+        "updated_at": ("timestamp with time zone", "NO"),
+        "ready_at": ("timestamp with time zone", "YES"),
+    },
+    "media_sync_jobs": {
+        "id": ("uuid", "NO"), "media_asset_id": ("uuid", "NO"),
+        "operation": ("text", "NO"), "idempotency_key": ("text", "NO"),
+        "status": ("text", "NO"), "attempts": ("integer", "NO"),
+        "max_attempts": ("integer", "NO"),
+        "next_attempt_at": ("timestamp with time zone", "NO"),
+        "lease_owner": ("text", "YES"), "lease_until": ("timestamp with time zone", "YES"),
+        "last_error": ("text", "YES"), "result": ("jsonb", "NO"),
+        "created_at": ("timestamp with time zone", "NO"),
+        "updated_at": ("timestamp with time zone", "NO"),
+        "completed_at": ("timestamp with time zone", "YES"),
+    },
 }
 
 EXPECTED_CONSTRAINTS = {
@@ -167,6 +193,17 @@ EXPECTED_CONSTRAINTS = {
     "source_listings_status_check", "source_listings_media_status_check",
     "source_listings_vk_status_check", "property_media_size_bytes_check",
     "property_media_status_check",
+    "media_assets_pkey", "media_sync_jobs_pkey",
+    "media_assets_source_listing_id_fkey", "media_assets_property_id_fkey",
+    "media_sync_jobs_media_asset_id_fkey",
+    "media_assets_source_platform_check", "media_assets_media_version_check",
+    "media_assets_sort_order_check", "media_assets_size_bytes_check",
+    "media_assets_status_check", "media_assets_check", "media_assets_check1",
+    "media_sync_jobs_operation_check", "media_sync_jobs_status_check",
+    "media_sync_jobs_attempts_check", "media_sync_jobs_max_attempts_check",
+    "media_sync_jobs_check",
+    "media_assets_source_platform_source_ref_key_media_version_key",
+    "media_sync_jobs_idempotency_key_key",
 }
 
 EXPECTED_INDEXES = {
@@ -184,6 +221,9 @@ EXPECTED_INDEXES = {
     "catalog_vk_outbox_source_listing_id_key",
     "idx_catalog_vk_outbox_claim", "idx_catalog_vk_outbox_retry",
     "idx_catalog_vk_outbox_expired_lease",
+    "idx_media_assets_property", "idx_media_assets_source_draft", "idx_media_assets_listing",
+    "idx_media_assets_status", "idx_media_sync_jobs_claim",
+    "idx_media_sync_jobs_expired_lease", "idx_media_sync_jobs_asset",
 }
 
 # Required semantic fragments from the migration contract. PostgreSQL may add
@@ -224,6 +264,18 @@ EXPECTED_CONSTRAINT_FRAGMENTS = {
     "property_media_source_listing_id_fkey": ("source_listing_id", "source_listings", "id", "set null"),
     "property_events_property_id_fkey": ("property_id", "properties", "id", "cascade"),
     "property_events_actor_user_id_fkey": ("actor_user_id", "users", "id", "set null"),
+    "media_assets_source_platform_check": ("source_platform", "'avito'", "'telegram'", "'manual'"),
+    "media_assets_sort_order_check": ("sort_order", "0"),
+    "media_assets_media_version_check": ("media_version", "0"),
+    "media_assets_size_bytes_check": ("size_bytes", "0"),
+    "media_assets_status_check": ("status", "'source_pending'", "'ready'", "'source_unavailable'"),
+    "media_assets_check": ("checksum_sha256", "^[0-9a-f]{64}$"),
+    "media_assets_check1": ("status", "storage_provider", "storage_key", "checksum_sha256"),
+    "media_sync_jobs_operation_check": ("operation", "'ingest_source'", "'upload_object'", "'restore_object'"),
+    "media_sync_jobs_status_check": ("status", "'pending'", "'leased'", "'succeeded'", "'dead_letter'"),
+    "media_sync_jobs_attempts_check": ("attempts", "0"),
+    "media_sync_jobs_max_attempts_check": ("max_attempts", "1", "20"),
+    "media_sync_jobs_check": ("status", "lease_owner", "lease_until"),
 }
 EXPECTED_INDEX_FRAGMENTS = {
     "idx_user_identities_user_id": ("user_identities", "user_id"),
@@ -248,6 +300,13 @@ EXPECTED_INDEX_FRAGMENTS = {
     "idx_catalog_vk_outbox_claim": ("catalog_vk_outbox", "created_at", "id", "where", "pending"),
     "idx_catalog_vk_outbox_retry": ("catalog_vk_outbox", "updated_at", "created_at", "id", "where", "error"),
     "idx_catalog_vk_outbox_expired_lease": ("catalog_vk_outbox", "lease_until", "where", "processing", "sending"),
+    "idx_media_assets_property": ("media_assets", "property_id", "created_at", "where", "property_id is not null"),
+    "idx_media_assets_source_draft": ("media_assets", "source_platform", "draft_id", "where", "draft_id is not null"),
+    "idx_media_assets_listing": ("media_assets", "source_listing_id", "created_at", "where", "source_listing_id is not null"),
+    "idx_media_assets_status": ("media_assets", "status", "updated_at", "where", "source_pending"),
+    "idx_media_sync_jobs_claim": ("media_sync_jobs", "next_attempt_at", "created_at", "where", "pending", "retry_wait"),
+    "idx_media_sync_jobs_expired_lease": ("media_sync_jobs", "lease_until", "created_at", "where", "leased"),
+    "idx_media_sync_jobs_asset": ("media_sync_jobs", "media_asset_id", "created_at"),
 }
 
 def normalized_definition(value: str) -> str:
@@ -390,6 +449,13 @@ def main() -> int:
                     "source_listings_platform_normalized_url_key": ("u", ["platform", "normalized_url"], None, None, None),
                     "property_media_storage_provider_storage_key_key": ("u", ["storage_provider", "storage_key"], None, None, None),
                     "property_media_property_id_checksum_sha256_key": ("u", ["property_id", "checksum_sha256"], None, None, None),
+                    "media_assets_pkey": ("p", ["id"], None, None, None),
+                    "media_sync_jobs_pkey": ("p", ["id"], None, None, None),
+                    "media_assets_source_platform_source_ref_key_media_version_key": ("u", ["source_platform", "source_ref_key", "media_version"], None, None, None),
+                    "media_sync_jobs_idempotency_key_key": ("u", ["idempotency_key"], None, None, None),
+                    "media_assets_source_listing_id_fkey": ("f", ["source_listing_id"], "source_listings", ["id"], "n"),
+                    "media_assets_property_id_fkey": ("f", ["property_id"], "properties", ["id"], "n"),
+                    "media_sync_jobs_media_asset_id_fkey": ("f", ["media_asset_id"], "media_assets", ["id"], "c"),
                 }
                 key_mismatches = []
                 for row in constraint_rows:
