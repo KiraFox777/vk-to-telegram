@@ -636,3 +636,13 @@
 - Fix commit: `1378ff0e73ff14aa2a0b602e6443e002558d54b9`.
 - GitHub Actions reran for that exact commit, but Python, PostgreSQL integration, and UI/cache jobs again terminated before runner execution (jobs expose no steps/logs). No pass or test-level failure is claimed; local spool/uploader code remains unvalidated by CI.
 - No runtime flags enabled, no local Worker run, no Cloud.ru calls, no migration, no Render changes, and no merge.
+
+
+## 2026-12-03 — Worker flag-routing integration coverage
+
+- Added an integration-level parametrized test for all eight combinations of LOCAL_MEDIA_SPOOL_ENABLED, LOCAL_MEDIA_UPLOAD_ENABLED, and TEAM_BOT_QUEUE_ENABLED.
+- The test exercises process_job() with parser and HTTP boundaries stubbed; it verifies the actual legacy vs team-queue completion endpoint, manifest attachment, and whether spool persistence is called.
+- The invariant is explicit: spool-only remains valid; a Cloud upload manifest is sent only when all three flags are enabled.
+- Test commit: 9d0ff5a50d4872859696f1857662eb645daceb7f. Lifecycle audit updated in the same PR branch.
+- Current CI remains inconclusive: Python, UI/cache and PostgreSQL jobs on the follow-up head again report failure with steps=null. No test execution or assertion failure is evidenced; root cause remains undetermined. Do not treat the new tests or current spool/uploader code as CI-validated.
+- All local-media flags remain default-off. No local Worker, Windows files, Cloud.ru resource, database/migration, Render service/configuration, Telegram/VK API, or secret was touched. PR #173 remains Draft and unmerged.
