@@ -97,6 +97,28 @@ def verify_head_object(
     )
 
 
+
+def head_object_matches_or_missing(
+    s3_client: Any,
+    *,
+    bucket: str,
+    key: str,
+    expected_size: int,
+    expected_sha256: str,
+) -> bool:
+    """Return false only for a missing object; propagate auth/bucket/network errors."""
+    try:
+        return verify_head_object(
+            s3_client, bucket=bucket, key=key,
+            expected_size=expected_size, expected_sha256=expected_sha256,
+        )
+    except Exception as exc:
+        if _head_is_missing_object(exc):
+            return False
+        raise
+
+
+
 def signed_headers_from_url(url: str) -> set[str]:
     """Expose the SigV4 signed-header list for deterministic SDK contract tests."""
     query = parse_qs(urlparse(url).query)
