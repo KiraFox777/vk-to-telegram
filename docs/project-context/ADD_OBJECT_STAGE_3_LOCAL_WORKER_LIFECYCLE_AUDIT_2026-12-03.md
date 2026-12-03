@@ -113,3 +113,14 @@ PR #173 remains Draft and unmerged. Migration 009 remains unapplied. No Frankfur
 - This is authored regression coverage only. No local pytest execution has been performed; CI must execute it before claiming validation.
 - Latest observed Actions runs for the prior head (0dc211c...) each ended with a failed job whose metadata had steps: null: Python 47170441221, UI/cache 47170441234, PostgreSQL 47170441293. No test-step execution is evidenced, and the root cause remains undetermined.
 - No workflow YAML, Render resource, database, migration, Cloud.ru bucket, Windows Worker, local file, Telegram/VK API, or secret was changed or accessed.
+
+
+### CI startup investigation — 2026-12-03
+- Compared the failed PR checks against the last known successful Python run `46995781370` (job `143874672197`). The successful run has 9 recorded steps and downloadable runner logs, beginning with runner version/image provisioning and checkout.
+- On the failing head `9d0ff5a50d4872859696f1857662eb645daceb7f`, Python `47171451035` (job `144485617488`), UI/cache `47171451036`, and PostgreSQL `47171451037` all failed within approximately 3–4 seconds, each with `steps: null`; Python retry attempt 2 (job `144487277463`) repeated the same pattern in approximately 3 seconds.
+- Job-log downloads for both Python attempts return `BlobNotFound`; no runner log stream is available. The GitHub check metadata contains one annotation per failed job but no output summary/text through the available check-run response.
+- Workflow YAML was inspected: all three jobs use `ubuntu-latest`; Python workflow is a simple checkout/setup-python/pip/pytest sequence, UI/cache similarly uses checkout/setup-python/pip/pytest, and PostgreSQL uses a standard postgres:16 service plus checkout/setup-python/pip/pytest. No custom self-hosted runner, environment approval, concurrency lock, or code-level preflight appears in these job definitions.
+- The evidence localizes failure before any workflow step executes, consistent with a GitHub Actions job scheduling/hosted-runner provisioning or job initialization failure. It does NOT identify which GitHub-side subsystem failed; do not state a confirmed root cause and do not attribute it to application code or a specific runner outage.
+- The retry was limited to the failed Python job; it reproduced the same no-steps/no-logs outcome. No workflow YAML was changed.
+- Next diagnostic gate: wait for a normal GitHub-hosted runner allocation and rerun the same Python job; if repeated, capture the check annotation through GitHub UI/support because the available API/log endpoint does not expose it. Do not modify test code or workflows based only on this infrastructure-level symptom.
+- No production/staging service, Render, database, migration, Cloud.ru, local Worker/files, Telegram/VK API, or secret was touched.
