@@ -496,9 +496,11 @@ def test_full_migration_chain_and_media_constraints_on_clean_postgres(monkeypatc
             assert media.get_media_asset(
                 failed_local["asset_id"], connection=connection,
             )["status"] == "failed_permanent"
+            # The fail transition already queued Telegram fallback atomically;
+            # the periodic reconciler therefore has nothing left to enqueue.
             assert media.reconcile_telegram_draft_media(
                 limit=10, connection=connection,
-            ) == 1
+            ) == 0
             cursor.execute(
                 """
                 SELECT count(*)
