@@ -307,6 +307,34 @@ def test_restore_checksum_mismatch_preserves_existing_local_file(tmp_path):
 
 
 
+
+def test_uploader_recovers_server_terminal_failure_without_repeated_presign(tmp_path):
+    _spool(tmp_path, "already-failed")
+    set_job_draft_id("already-failed", "draft-123", root=tmp_path)
+    from local_media_spool import update_photo_upload_state
+    update_photo_upload_state(
+        "already-failed", 0, "registered", root=tmp_path, asset_id=ASSET_ID,
+    )
+    session = FakeSession(post_responses=[Response(200, {
+        "status": "ok",
+        "asset_id": ASSET_ID,
+        "asset_status": "failed_permanent",
+        "queued": False,
+    })])
+
+    assert sync_spool_once(
+        api_base="https://frankfurt.example.test",
+        secret="test-secret",
+        worker_id="worker-test",
+        root=tmp_path,
+        session=session,
+    ) is True
+    photo = load_job_manifest("already-failed", root=tmp_path)["photos"][0]
+    assert photo["upload_state"] == "failed_permanent"
+    assert photo["last_error_category"] == "server_asset_failed_permanent"
+    assert len(session.posts) == 1
+    assert session.puts == []
+
 def test_untrusted_presigned_url_is_rejected():
     with pytest.raises(LocalMediaUploadError):
         _safe_presigned_url("https://attacker.example/upload?signature=secret")
