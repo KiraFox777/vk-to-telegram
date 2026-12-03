@@ -429,6 +429,7 @@ def _deliver(job: dict, result: dict):
                     local_manifest.get("worker_job_id") == str(job.get("id") or "")
                     and local_manifest.get("source_platform") == result.get("source")
                     and isinstance(local_manifest.get("photos"), list)
+                    and len(local_manifest["photos"]) == len(photos)
                 ):
                     local_assets = enqueue_local_media_assets(
                         worker_job_id=str(job["id"]),
@@ -724,7 +725,7 @@ def team_worker_media_register():
         return jsonify({"status": "error", "message": "Invalid image size"}), 400
     if not isinstance(checksum, str) or not re.fullmatch(r"[0-9a-f]{64}", checksum):
         return jsonify({"status": "error", "message": "Invalid image checksum"}), 400
-    if type(sort_order) is not int or not 0 <= sort_order <= 9:
+    if type(sort_order) is not int or sort_order != photo_index:
         return jsonify({"status": "error", "message": "Invalid photo order"}), 400
     if draft_id is not None and (
         not isinstance(draft_id, str) or not _LOCAL_MEDIA_KEY_RE.fullmatch(draft_id)
