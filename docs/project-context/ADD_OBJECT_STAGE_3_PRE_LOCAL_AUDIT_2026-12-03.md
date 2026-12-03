@@ -26,6 +26,29 @@ Still not implemented or operational:
 
 The existing /team-worker/complete/<job_id> path still accepts Base64 photo payloads and delivers them to Telegram. It must remain available until a separately tested feature-flagged cutover exists. Do not remove it as part of the API foundation.
 
+## Local spool foundation — Phase 1 started
+
+A new isolated module `local_media_spool.py` and tests `tests/test_local_media_spool.py` have been added to the PR branch. This is a local-filesystem foundation only; it is **not wired into `avito_worker.py` yet**, does not upload to Cloud.ru, and does not change the active Base64 delivery path.
+
+Implemented in this first slice:
+- per-user durable default spool directory, overridable with `LOCAL_MEDIA_SPOOL_DIR`; no dotenv files are read by the module;
+- opaque job directory names derived from SHA-256 of the queue job ID; manifests retain the job ID but contain only relative POSIX file paths;
+- strict image validation (JPEG/PNG/WebP, 20 MiB per photo, 40 MP), SHA-256 and byte-size metadata;
+- atomic photo writes and atomic JSON manifest replacement with file fsync and directory fsync where supported;
+- idempotent repeat persistence; changed photo bytes/count/source require a new media version rather than silently overwriting a previous asset;
+- restart discovery by scanning manifests; corrupt entries are left untouched for diagnosis;
+- manifest path checks reject traversal, absolute/drive paths, symlink escapes, and references into another job's directory;
+- atomic restore helper writes a temporary file, verifies exact size/SHA-256, then replaces the destination; failed restores preserve an existing destination;
+- no automatic cleanup/deletion is implemented.
+
+Not yet done:
+- connect the spool to Avito/Cian parse completion while preserving existing delivery behavior;
+- add the background upload client (register → presign → PUT → complete) and restart retry scheduling;
+- integrate verified restore into the Worker;
+- Windows-specific runtime tests and VPN-on throughput tests.
+
+The code is intentionally not activated by any environment flag and does not read or write the user's Windows machine. CI status for this first spool slice must be recorded only after a runner actually executes the jobs; GitHub Actions currently returned immediate runner-less failures (runner ID 0, no steps), so those failures are infrastructure/startup results, not test results.
+
 ## Code audit findings and constraints
 
 ### Existing worker authentication
