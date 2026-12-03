@@ -265,10 +265,20 @@ def _recover_job_link(
         set_job_draft_id(manifest["worker_job_id"], str(draft_id), root=root)
         for photo in manifest.get("photos") or []:
             remote = by_index[photo["photo_index"]]
+            remote_asset_id = remote.get("asset_id")
+            if not isinstance(remote_asset_id, str) or not re.fullmatch(
+                r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
+                remote_asset_id,
+            ):
+                logger.warning(
+                    "LOCAL_MEDIA_RECOVERY_ASSET_ID_INVALID job=%s index=%s",
+                    manifest.get("worker_job_id"), photo.get("photo_index"),
+                )
+                return None
             state = "ready" if remote.get("asset_status") == "ready" else "registered"
             update_photo_upload_state(
                 manifest["worker_job_id"], photo["photo_index"], state,
-                root=root, asset_id=str(remote.get("asset_id") or ""),
+                root=root, asset_id=remote_asset_id,
             )
         return load_job_manifest(manifest["worker_job_id"], root=root)
     except Exception as exc:
@@ -296,7 +306,11 @@ def sync_spool_once(
     spool_root = Path(root).expanduser() if root is not None else default_spool_root()
     if not spool_root.is_absolute():
         raise ValueError("local media spool root must be absolute")
+    if not spool_root.exists():
+        return False
     spool_root = spool_root.resolve(strict=True)
+    if not spool_root.is_dir():
+        raise ValueError("local media spool root must be a directory")
 
     for manifest in iter_job_manifests(root=spool_root):
         # The server creates the Telegram draft and registers upload intents
