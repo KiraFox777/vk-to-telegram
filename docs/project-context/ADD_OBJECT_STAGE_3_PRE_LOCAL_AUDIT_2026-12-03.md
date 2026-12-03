@@ -4,50 +4,55 @@ Status: **design/audit checkpoint only**. This document does not authorize apply
 
 ## Executive result
 
-The Phase 0 server-side media foundation and a guarded local Worker HTTP contract are now implemented in code, but local Worker upload is **not yet end-to-end operational**. The API is disabled by default and has not been deployed or tested against a live bucket.
+The Phase 0 server-side media foundation, guarded local Worker API, local spool, and a first background uploader are now implemented in code on Draft PR #173. They are **not deployed, enabled, or end-to-end operational**. No live Cloud.ru bucket test or Windows runtime test has been performed.
 
 Implemented:
 - media_assets / media_sync_jobs schema migration 009 (authored, not applied);
-- PostgreSQL asset registration, queue, lease, retry, completion, and Telegram-draft reconciliation helpers;
-- Cloud.ru S3-compatible private storage helpers, including short-lived presigned PUT/GET generation, SHA-256-bound PUT, HEAD verification, and bounded checksum-verified restore reads;
-- a Frankfurt-compatible background executor for Telegram-originated media only;
-- tests for repository state transitions, queue behavior, Cloud.ru SDK signing contracts, upload verification, and bounded restore reads.
+- PostgreSQL asset registration, queue, lease, retry, completion, Telegram-draft reconciliation and property linking;
+- Cloud.ru S3-compatible private storage helpers, short-lived presigned PUT/GET generation, SHA-256-bound PUT, HEAD verification and bounded restore reads;
+- Frankfurt executor for Telegram-originated media only;
+- authenticated local Worker register, presign, complete, status, restore-URL and worker-job recovery endpoints under /team-worker/media;
+- atomic direct-upload completion transaction, with source/version/size/SHA/key verification and property_media attachment;
+- local spool and one-at-a-time background uploader with persistent retry backoff and restart recovery;
+- local originals are registered against the Telegram draft before the album is shown; Telegram ingestion skips photo slots already covered by active local assets. Failed local slots remain eligible for Telegram fallback during reconciliation.
 
-Implemented in code after this audit:
-- authenticated local Worker register, presign, complete, status, and restore-URL endpoints under /team-worker/media;
-- a dedicated atomic repository transaction that verifies source/version/size/SHA/key, marks a direct upload READY, completes its upload_object job without fabricating a queue lease, and attaches property_media when linked;
-- the MEDIA_LOCAL_UPLOAD_API_ENABLED kill switch, default false;
-- route tests for authentication/feature gating, request validation, signed PUT headers, HEAD-before-commit, safe status output, and restore URL issuance.
+The API kill switch `MEDIA_LOCAL_UPLOAD_API_ENABLED`, Worker spool flag `LOCAL_MEDIA_SPOOL_ENABLED`, and Worker uploader flag `LOCAL_MEDIA_UPLOAD_ENABLED` all default to false. The uploader additionally requires PostgreSQL team queue mode. No Render or Worker flags have been enabled.
 
-Still not implemented or operational:
-- background local Worker uploader/retry loop (register → presign → PUT → complete);
-- integration of verified restore into the running Worker;
-- a live Cloud.ru bucket compatibility test;
-- Render media-worker configuration/deployment.
+Still not operational:
+- integration of verified restore-to-file into the running Worker;
+- a live Cloud.ru bucket compatibility test and VPN-on throughput benchmark;
+- Windows runtime/restart/long-offline acceptance;
+- Frankfurt Render media-worker configuration/deployment for the separate Telegram-originated queue.
 
-The existing /team-worker/complete/<job_id> path still accepts Base64 photo payloads and delivers them to Telegram. It must remain available until a separately tested feature-flagged cutover exists. Do not remove it as part of the API foundation.
+The existing /team-worker/complete/<job_id> Base64 photo delivery path remains unchanged and must remain available until a separately tested feature-flagged cutover exists. The local uploader runs in a separate daemon thread and never blocks the normal listing delivery request while Cloud.ru PUT/HEAD is in progress. If local spool persistence or local intent registration fails, the existing Telegram path remains the fallback.
 
-## Local spool foundation — Phase 1 started
+## Local spool and uploader — Phases 1–2 in code
 
-A new isolated module `local_media_spool.py` and tests `tests/test_local_media_spool.py` have been added to the PR branch. The primitives are now wired into `avito_worker.py` behind `LOCAL_MEDIA_SPOOL_ENABLED` (default false). When explicitly enabled, Worker persists local photo copies and the manifest before sending the unchanged Base64 payload to Render. It does not upload to Cloud.ru, and the active/default Base64 delivery path remains unchanged.
+The new modules are `local_media_spool.py` and `local_media_uploader.py`; Worker integration is behind explicit flags in `avito_worker.py`.
 
-Implemented in this first slice:
-- per-user durable default spool directory, overridable with an absolute `LOCAL_MEDIA_SPOOL_DIR`; no dotenv files are read by the module;
-- opaque job directory names derived from SHA-256 of the queue job ID; manifests retain the job ID but contain only relative POSIX file paths;
-- strict image validation (JPEG/PNG/WebP, 20 MiB per photo, 40 MP), SHA-256 and byte-size metadata;
-- atomic photo writes and atomic JSON manifest replacement with file fsync and directory fsync where supported;
-- idempotent repeat persistence; changed photo bytes/count/source require a new media version rather than silently overwriting a previous asset;
-- restart discovery by scanning manifests; corrupt entries are left untouched for diagnosis;
-- manifest path checks reject traversal, absolute/drive paths, symlink escapes, and references into another job's directory;
-- atomic restore helper writes a temporary file, verifies exact size/SHA-256, then replaces the destination; failed restores preserve an existing destination;
-- no automatic cleanup/deletion is implemented; retention policy and cleanup remain a separate guarded task.
+Implemented:
+- per-user durable default spool directory (`%LOCALAPPDATA%\\KiraF\\media-spool` on Windows), overridable with an absolute `LOCAL_MEDIA_SPOOL_DIR`; no dotenv files are read;
+- opaque job directory names derived from SHA-256 of the queue job ID; manifests contain relative POSIX file paths only;
+- JPEG/PNG/WebP validation, 20 MiB per-photo cap, 40 MP guard, SHA-256 and exact byte-size metadata;
+- atomic photo writes and atomic manifest replacement with file fsync and directory fsync where supported;
+- serialized in-process manifest mutations, idempotent repeat persistence, retry counters and persisted bounded exponential backoff;
+- path checks reject traversal, absolute/drive paths, symlink traversal, cross-job references and manifest-file restore targets;
+- restart discovery and atomic checksum-verified restore primitive; no automatic deletion/cleanup;
+- server creates the Telegram draft and registers local upload intents before the album is visible. Only metadata (not local paths or photo bytes) is added to the existing completion request;
+- local originals use stable worker-job/photo-index/version idempotency. The same source/version is immutable; changed photos require a new worker job ID;
+- uploader uses the existing worker secret only for Render API calls, then sends each photo directly to Cloud.ru with a 300-second signed URL. Cloud credentials never leave Render;
+- one photo is processed per uploader cycle (one in-flight PUT), with a separate daemon thread, 5–120 second poll interval, bounded network timeouts, persisted exponential retry, and no effect on the parser/browser concurrency;
+- after successful Cloud.ru PUT the server verifies HEAD size/SHA-256 before marking the asset READY;
+- if the Worker loses the completion response or restarts before saving the draft ID, the authenticated worker-job endpoint recovers the draft and asset IDs;
+- Telegram photo-file ingestion skips slots with a non-terminal local asset. If a local slot becomes permanently failed, reconciliation can enqueue the Telegram fallback for that slot.
 
-Not yet done:
-- add the background upload client (register → presign → PUT → complete) and restart retry scheduling;
-- integrate verified restore into the Worker;
-- Windows-specific runtime tests and VPN-on throughput tests.
+Operational requirements:
+- server: `TEAM_BOT_QUEUE_ENABLED=true` and `MEDIA_LOCAL_UPLOAD_API_ENABLED=true`;
+- local Worker: `TEAM_BOT_QUEUE_ENABLED=true`, `LOCAL_MEDIA_SPOOL_ENABLED=true`, `LOCAL_MEDIA_UPLOAD_ENABLED=true`, and the existing Worker URL/secret configuration;
+- optional `LOCAL_MEDIA_SPOOL_DIR` must be an absolute durable path; `LOCAL_MEDIA_UPLOAD_POLL_SECONDS` defaults to 15 and is bounded to 5–120;
+- provision the private Cloud.ru bucket and configure its credentials on the server before enabling the flow. Do not put Cloud.ru credentials on the Windows Worker.
 
-The code is intentionally not activated: `LOCAL_MEDIA_SPOOL_ENABLED` defaults to false. No local Windows files were read or written and the Worker was not run. CI status for this spool slice must be recorded only after a runner actually executes the jobs; GitHub Actions returned immediate runner-less failures (runner ID 0, no steps), so those failures are infrastructure/startup results, not test results.
+The flags remain disabled. No local Windows files were read or written and the Worker was not run. Restore-to-file, Windows runtime tests and VPN-on performance benchmarks remain deferred. Current GitHub Actions attempts ended before runner allocation (runner ID 0, zero steps); they are infrastructure/startup failures, not test results. The last confirmed green baseline is the earlier server-side code head `3148eb4...`; it does not validate the subsequent local spool/uploader changes.
 
 ## Code audit findings and constraints
 
