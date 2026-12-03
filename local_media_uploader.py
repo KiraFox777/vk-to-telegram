@@ -527,7 +527,19 @@ def sync_spool_once(
                         )
                         if remote_photo:
                             asset_id = remote_photo.get("asset_id") or asset_id
-                    if asset_id:
+                            if remote_photo.get("asset_status") == "ready":
+                                try:
+                                    _restore_ready_photo(
+                                        recovered, remote_photo, root=spool_root,
+                                        api_base=base, secret=secret,
+                                        worker_id=worker_id, session=session,
+                                    )
+                                    next_state = "ready"
+                                    next_error_category = None
+                                except LocalMediaUploadError:
+                                    next_state = "retry_wait"
+                                    next_error_category = "ready_object_restore_pending"
+                    if asset_id and next_state != "ready":
                         try:
                             _request_json(
                                 session, "post",
