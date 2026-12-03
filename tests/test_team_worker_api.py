@@ -925,6 +925,7 @@ def _local_media_payload(**overrides):
 
 def test_local_media_job_status_recovers_registered_asset_metadata(client, monkeypatch):
     _enable_local_media_api(monkeypatch)
+    monkeypatch.setattr(api, "get_job", lambda job_id: {"id": job_id, "status": "done"})
     monkeypatch.setattr(api, "get_local_media_assets_for_worker_job", lambda job_id: [{
         "id": "11111111-1111-4111-8111-111111111111",
         "source_platform": "avito",
@@ -944,6 +945,24 @@ def test_local_media_job_status_recovers_registered_asset_metadata(client, monke
     assert body["photos"][0]["asset_id"] == "11111111-1111-4111-8111-111111111111"
     assert body["photos"][0]["asset_status"] == "upload_pending"
     assert "storage_key" not in body["photos"][0]
+
+
+def test_local_media_job_status_hides_assets_until_delivery_is_done(client, monkeypatch):
+    _enable_local_media_api(monkeypatch)
+    monkeypatch.setattr(api, "get_job", lambda job_id: {"id": job_id, "status": "sending"})
+    monkeypatch.setattr(
+        api, "get_local_media_assets_for_worker_job",
+        lambda job_id: (_ for _ in ()).throw(AssertionError("assets must not be exposed early")),
+    )
+    response = client.get("/team-worker/media/job/worker-job-2")
+    assert response.status_code == 200
+    assert response.get_json() == {
+        "status": "ok",
+        "delivery_status": "sending",
+        "draft_id": None,
+        "photos": [],
+    }
+
 
 
 def test_telegram_delivery_registers_local_media_before_album_send(monkeypatch):
