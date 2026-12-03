@@ -30,7 +30,19 @@ This is not currently a data-integrity defect because the manifest is durably ma
 
 No lifecycle code change is made in this checkpoint because the current PR head has no functioning CI runner; changing thread lifecycle without executable regression coverage would reduce confidence.
 
-### 3. Spool capacity/retention is the main operational gap
+### 3. Worker flag combination can route a media manifest through the legacy endpoint
+
+`process_job()` attaches `_local_media_manifest` when local spool and local upload flags are enabled, but this condition does not also require `TEAM_QUEUE_MODE`. The same function selects `/worker/complete` when team queue mode is disabled. Meanwhile, `main()` starts the uploader only when all three conditions are met (upload enabled, spool enabled, PostgreSQL team queue enabled), and otherwise only logs a warning.
+
+Therefore, the combination `LOCAL_MEDIA_SPOOL_ENABLED=true`, `LOCAL_MEDIA_UPLOAD_ENABLED=true`, `TEAM_BOT_QUEUE_ENABLED=false` can persist local originals, attach the manifest to a legacy completion request, and leave the uploader stopped. The safe correction is to gate manifest attachment on all three flags (or reject this configuration at startup), while keeping local spool-only mode explicit if it is intended. Add a configuration matrix test covering all eight boolean combinations and assert both endpoint selection and whether a manifest is attached. Until that is fixed, keep the local media flags disabled.
+
+This is a static control-flow finding; the legacy endpoint's runtime handling was not exercised.
+
+### 4. Shutdown requires coordination at both Worker and uploader levels
+
+`main()` currently runs an unconditional `while True` loop and does not install a process-stop event/signal path. The uploader starter returns a `Thread`, but the stop event remains private inside `start_uploader_thread()`. A complete graceful-stop change must therefore: expose a bounded stop method/handle from the uploader, let the main loop stop claiming new jobs, finish or safely abandon the current leased job, stop its heartbeat, signal the uploader, and join it for a bounded grace period. Do not join indefinitely while a network request is blocked; existing spool state and server reconciliation remain the crash-recovery fallback.
+
+### 5. Spool capacity/retention is the main operational gap
 
 The spool intentionally performs no automatic deletion. That protects originals from premature removal, but manifests and source photos accumulate indefinitely. On a continuously running Windows machine, disk exhaustion is a realistic operational risk even if Cloud uploads succeed.
 
@@ -43,13 +55,13 @@ Before enabling `LOCAL_MEDIA_SPOOL_ENABLED` on a real Worker, add and test:
 
 Do not implement automatic deletion until the policy is agreed and tested. A permanent-failure Telegram fallback does not itself prove that the local original is safe to delete.
 
-### 4. T1 performance trade-off remains explicit
+### 6. T1 performance trade-off remains explicit
 
 Spool persistence happens synchronously before the Render completion request. This gives a durable local original before user-visible delivery but adds disk write + image validation + SHA-256 work to T1. Uploading to Cloud.ru is separate and does not block delivery.
 
 Do not move spool persistence into an untracked fire-and-forget thread: that would create a crash window where the listing is delivered but the source original was never durably spooled. Measure the synchronous cost on the actual Windows disk using representative 1/5/10-photo jobs before deciding whether a safer staged acquisition design is justified.
 
-### 5. Queue lease recovery is fenced and bounded
+### 7. Queue lease recovery is fenced and bounded
 
 The PostgreSQL claim transaction reclaims expired leases, moves exhausted jobs to dead-letter, makes retryable jobs eligible again, and claims one job with `FOR UPDATE SKIP LOCKED`. Completion and retry paths verify the lease owner and active lease before mutating the job. Direct local upload completion is a separate transaction and does not invent a background lease.
 
@@ -58,9 +70,10 @@ Static review did not identify a new queue correctness defect in the reviewed pa
 ## Next safe actions
 
 1. Restore functioning GitHub Actions runner allocation and obtain real Python, PostgreSQL and UI/cache results on the current PR head.
-2. Add bounded graceful shutdown for the local uploader with tests.
-3. Design spool capacity monitoring and retention rules; do not delete any data automatically until acceptance criteria are agreed.
-4. Only after CI and code review, plan Windows/VPN and T1/T2 acceptance. Keep all local flags disabled until then.
+2. Fix the local media flag matrix so a manifest can never be sent to the legacy `/worker/complete` path; add all-eight-combinations regression tests.
+3. Add coordinated, bounded shutdown for the main Worker, lease heartbeat and uploader with tests.
+4. Design spool capacity monitoring and retention rules; do not delete any data automatically until acceptance criteria are agreed.
+5. Only after CI and code review, plan Windows/VPN and T1/T2 acceptance. Keep all local flags disabled until then.
 
 ## Guardrails unchanged
 
