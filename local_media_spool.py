@@ -12,7 +12,7 @@ import json
 import os
 import re
 import tempfile
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path, PurePosixPath
 from typing import Iterable, Iterator
 
@@ -229,6 +229,11 @@ def _validate_manifest(root: Path, manifest: dict, expected_job_id: str | None =
     media_version = manifest.get("media_version")
     if type(media_version) is not int or media_version < 1:
         raise SpoolError("manifest media version is invalid")
+    draft_id = manifest.get("draft_id")
+    if draft_id is not None and (
+        not isinstance(draft_id, str) or not _JOB_ID_RE.fullmatch(draft_id)
+    ):
+        raise SpoolError("manifest draft ID is invalid")
     photos = manifest.get("photos")
     if not isinstance(photos, list) or len(photos) > MAX_PHOTOS_PER_JOB:
         raise SpoolError("manifest photo list is invalid")
@@ -262,6 +267,17 @@ def _validate_manifest(root: Path, manifest: dict, expected_job_id: str | None =
             raise SpoolError("manifest photo version is invalid")
         if photo.get("upload_state") not in _UPLOAD_STATES:
             raise SpoolError("manifest upload state is invalid")
+        retry_attempts = photo.get("retry_attempts", 0)
+        if type(retry_attempts) is not int or not 0 <= retry_attempts <= 10000:
+            raise SpoolError("manifest retry counter is invalid")
+        next_attempt_at = photo.get("next_attempt_at")
+        if next_attempt_at is not None:
+            if not isinstance(next_attempt_at, str):
+                raise SpoolError("manifest retry timestamp is invalid")
+            try:
+                datetime.fromisoformat(next_attempt_at)
+            except ValueError as exc:
+                raise SpoolError("manifest retry timestamp is invalid") from exc
         asset_id = photo.get("asset_id")
         if asset_id is not None and (not isinstance(asset_id, str) or len(asset_id) > 64):
             raise SpoolError("manifest asset ID is invalid")
@@ -350,6 +366,8 @@ def persist_job_photos(
             "upload_state": previous.get("upload_state", "pending") if previous else "pending",
             "asset_id": previous.get("asset_id") if previous else None,
             "last_error_category": previous.get("last_error_category") if previous else None,
+            "retry_attempts": previous.get("retry_attempts", 0) if previous else 0,
+            "next_attempt_at": previous.get("next_attempt_at") if previous else None,
         })
 
     manifest = {
@@ -359,6 +377,7 @@ def persist_job_photos(
         "media_version": media_version,
         "created_at": existing.get("created_at") if existing else _utc_now(),
         "updated_at": _utc_now(),
+        "draft_id": existing.get("draft_id") if existing else None,
         "photos": photos,
     }
     _atomic_write(
@@ -410,6 +429,31 @@ def iter_job_manifests(*, root: str | Path | None = None) -> Iterator[dict]:
             continue
 
 
+
+def set_job_draft_id(
+    worker_job_id: str, draft_id: str, *, root: str | Path | None = None,
+) -> dict:
+    """Attach the durable Telegram draft reference to a local spool job."""
+    job_id = _validate_job_id(worker_job_id)
+    draft = str(draft_id or "").strip()
+    if not _JOB_ID_RE.fullmatch(draft):
+        raise SpoolError("draft ID is invalid")
+    manifest = load_job_manifest(job_id, root=root)
+    existing = manifest.get("draft_id")
+    if existing is not None and existing != draft:
+        raise SpoolConflictError("worker job is already linked to a different draft")
+    manifest["draft_id"] = draft
+    manifest["updated_at"] = _utc_now()
+    spool_root = _root_path(root, create=False)
+    path = _read_manifest_path(spool_root, job_id)
+    _atomic_write(
+        path,
+        json.dumps(manifest, ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode("utf-8"),
+    )
+    return manifest
+
+
+
 def update_photo_upload_state(
     worker_job_id: str,
     photo_index: int,
@@ -438,6 +482,15 @@ def update_photo_upload_state(
     if asset_id is not None:
         target["asset_id"] = asset_id
     target["last_error_category"] = last_error_category
+    if upload_state == "retry_wait":
+        attempts = int(target.get("retry_attempts", 0)) + 1
+        target["retry_attempts"] = attempts
+        delay = min(900, 5 * (2 ** min(attempts - 1, 8)))
+        target["next_attempt_at"] = (
+            datetime.now(timezone.utc) + timedelta(seconds=delay)
+        ).isoformat()
+    else:
+        target["next_attempt_at"] = None
     manifest["updated_at"] = _utc_now()
     spool_root = _root_path(root, create=False)
     path = _read_manifest_path(spool_root, worker_job_id)
