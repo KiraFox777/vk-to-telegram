@@ -1,3 +1,16 @@
+## 2026-12-03 — Local media spool, uploader, restore and fallback foundation
+
+- Added `local_media_spool.py`: atomic local photo writes and manifest replacement, relative-only paths, image/MIME/size/pixel validation, SHA-256, restart discovery, symlink/path containment, serialized in-process manifest mutations, retry metadata and verified atomic restore.
+- Wired Avito/Cian `process_job` to persist local originals behind `LOCAL_MEDIA_SPOOL_ENABLED` (default false). A spool write error is logged by type and does not stop the existing Base64 delivery path. Spool writing is synchronous before Render completion and its T1 disk-write overhead still needs measurement.
+- Added `local_media_uploader.py`: separate daemon thread, one photo per cycle, Render register/presign/complete calls, direct Cloud.ru PUT with exact signed checksum headers, persistent exponential retry, safe signed-URL host/path checks, and recovery of server draft/asset IDs after a lost response.
+- Added automatic restore of missing/corrupt local originals from READY Cloud.ru objects: authenticated restore URL, private streamed GET, exact size/SHA-256 check, atomic local replace. No automatic cleanup/deletion is implemented.
+- Server registers local upload intents against the Telegram draft before the album is shown, using two SQL statements for up to ten photos. Telegram file-ID ingestion skips photo slots covered by active local assets. A permanent local failure is marked in PostgreSQL and queues Telegram fallback in the same transaction, including property linkage where already saved.
+- Added authenticated job recovery and permanent-failure endpoints. The API and Worker flags remain default-off; no Cloud.ru credentials are sent to the local Worker.
+- Review fixes: local spool failure is fail-open for delivery; symlink checks preserve lexical path identity; invalid poll interval no longer prevents Worker startup; Telegram fallback reconciliation handles partial local slots and interrupted property linking.
+- Added tests for local spool invariants, retry backoff, upload request contract, restart recovery, atomic restore, permanent-failure fallback, Worker integration order, and PostgreSQL local/Telegram slot deduplication.
+- Current code is in Draft PR #173 only. GitHub Actions attempts after the local spool/uploader additions ended before runner allocation (runner ID 0, zero steps). This is not a test result; no green status is claimed for these latest changes.
+- No migration was applied, no Cloud.ru bucket/resources were created, no Render configuration/deployment changed, and no Windows Worker/local user files were touched.
+
 ## 2026-12-03 — предлокальный resource audit и снижение idle polling
 
 - Добавлен PRE_LOCAL_RESOURCE_AUDIT_2026-12-03.md: официальные Cloud.ru Free Tier, актуальные тарифы, организационные квоты, bucket hard cap, versioning, retention, скрытые затраты, Render/Aiven polling, presigned API gaps, Telegram restore fallback, Base64 limits и VPN/Chrome ограничения.
