@@ -5,7 +5,7 @@ Stage 3 Phase 0 + local Worker Phases 1–2 are implemented in code on Draft PR 
 Implemented in this PR:
 - server-side media assets/queue, Cloud.ru S3 adapter, guarded local Worker API and Telegram ingestion executor;
 - local Windows spool primitives in `local_media_spool.py`, integrated into `avito_worker.py` behind default-off flags;
-- local background uploader in `local_media_uploader.py`: presigned PUT, HEAD-verified READY, retry-only HEAD reuse after uncertain PUT, persisted exponential retry, crash recovery of draft/asset IDs;
+- local background uploader in `local_media_uploader.py`: presigned PUT, HEAD-verified READY, retry-only HEAD reuse after uncertain PUT, persisted exponential retry, crash recovery of draft/asset IDs gated until the team job is `done`;
 - automatic atomic restore of missing/corrupt local originals from verified READY Cloud.ru objects;
 - local media intents registered against the Telegram draft before the album is shown. Telegram file-ID ingestion skips active local slots; permanent local upload failure is recorded and queues Telegram fallback atomically, preserving a saved property link;
 - user-visible Base64 delivery path remains unchanged. Cloud PUT/HEAD/GET runs in a separate daemon thread and does not block delivery. Local spool writes themselves are synchronous before Render completion and may add disk-write latency to T1; this must be measured on the Windows machine.
