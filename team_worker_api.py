@@ -422,6 +422,7 @@ def _deliver(job: dict, result: dict):
         # visible. The later editor callback can then avoid queuing duplicate
         # Telegram-file ingestion for these same photo slots.
         local_media_registered = False
+        local_media_assets = []
         local_manifest = result.get("_local_media_manifest")
         if media_local_upload_enabled() and isinstance(local_manifest, dict):
             try:
@@ -442,6 +443,15 @@ def _deliver(job: dict, result: dict):
                         len(local_assets) == len(local_manifest["photos"])
                         and all(item.get("queued") or item.get("status") == "ready" for item in local_assets)
                     )
+                    if local_media_registered:
+                        local_media_assets = [
+                            {
+                                "photo_index": index,
+                                "asset_id": item["asset_id"],
+                                "asset_status": item["status"],
+                            }
+                            for index, item in enumerate(local_assets)
+                        ]
             except Exception as exc:
                 logger.warning(
                     "LOCAL_MEDIA_INTENT_REGISTER_FAILED job=%s error_type=%s",
@@ -585,6 +595,7 @@ def _deliver(job: dict, result: dict):
                 "media_message_ids": [],
                 "control_message_id": control_message_id,
                 "local_media_registered": local_media_registered,
+                "local_media_assets": local_media_assets,
             }
 
         control_send_started = time.perf_counter()
@@ -635,6 +646,7 @@ def _deliver(job: dict, result: dict):
             "media_message_ids": media_ids if media_sent else [],
             "control_message_id": control_message_id,
             "local_media_registered": local_media_registered,
+            "local_media_assets": local_media_assets,
         }
 
     if destination == "vk":
@@ -1108,6 +1120,8 @@ def team_worker_complete(job_id):
         response_body["local_media_registered"] = bool(
             delivery_result.get("local_media_registered")
         )
+        if delivery_result.get("local_media_registered"):
+            response_body["local_media_assets"] = delivery_result.get("local_media_assets") or []
     return jsonify(response_body)
 
 
