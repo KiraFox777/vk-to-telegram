@@ -308,6 +308,52 @@ def test_opt_in_spool_failure_does_not_block_existing_delivery():
     )
 
 
+def test_local_upload_metadata_is_registered_before_delivery_and_draft_link_saved():
+    parsed = {"source": "avito", "title": "Local upload", "photos": ["base64-photo"]}
+    job = {"id": "spool-job-upload", "url": AVITO_URL}
+    persisted = {
+        "source_platform": "avito",
+        "media_version": 1,
+        "photos": [{
+            "photo_index": 0, "sort_order": 0, "mime_type": "image/jpeg",
+            "size_bytes": 1234, "checksum_sha256": "a" * 64,
+        }],
+    }
+    calls = []
+    def send(path, payload=None, log_response=False, timeout=180):
+        calls.append(payload["result"].get("_local_media_manifest"))
+        return {
+            "status": "ok",
+            "draft_id": "draft-upload-1",
+            "local_media_registered": True,
+        }
+
+    with (
+        patch.object(worker, "LOCAL_MEDIA_SPOOL_ENABLED", True),
+        patch.object(worker, "LOCAL_MEDIA_UPLOAD_ENABLED", True),
+        patch.object(worker, "parse_avito_listing", return_value=parsed),
+        patch.object(worker, "persist_job_photos", return_value=persisted),
+        patch.object(worker, "set_job_draft_id") as link_draft,
+        patch.object(worker, "get", return_value={"rules": []}),
+        patch.object(worker, "post", side_effect=send),
+    ):
+        worker.process_job(job)
+
+    assert calls == [{
+        "worker_job_id": "spool-job-upload",
+        "source_platform": "avito",
+        "media_version": 1,
+        "photos": [{
+            "photo_index": 0, "sort_order": 0, "mime_type": "image/jpeg",
+            "size_bytes": 1234, "checksum_sha256": "a" * 64,
+        }],
+    }]
+    link_draft.assert_called_once_with(
+        "spool-job-upload", "draft-upload-1", root=worker.LOCAL_MEDIA_SPOOL_DIR,
+    )
+
+
+
 def test_local_media_spool_is_disabled_by_default_for_legacy_delivery():
     parsed = {"source": "avito", "title": "Legacy", "photos": ["base64-photo"]}
     job = {"id": "spool-job-3", "url": AVITO_URL}
