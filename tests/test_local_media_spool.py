@@ -66,7 +66,7 @@ def test_persist_is_idempotent_and_preserves_upload_state(tmp_path):
         worker_job_id="job-1", source_platform="cian",
         photo_payloads=[_b64(raw)], root=tmp_path,
     )
-    assert second["photos"][0]["asset_id"] == "asset-123"
+    assert second["photos"][0]["asset_id"] == "11111111-1111-4111-8111-111111111111"
     assert second["photos"][0]["upload_state"] == "registered"
     assert load_job_manifest("job-1", root=tmp_path)["photos"][0]["checksum_sha256"] == first["photos"][0]["checksum_sha256"]
 
