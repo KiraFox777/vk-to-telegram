@@ -117,7 +117,7 @@ Implemented in code, not deployed or runtime-tested:
 - server registers local upload intents against the Telegram draft before the album is shown. The existing Base64 completion payload remains the user-visible delivery path;
 - Telegram file-ID ingestion skips photo slots already covered by active local assets. A permanent local failure is marked in PostgreSQL and queues the Telegram fallback atomically; already-saved property links are preserved;
 - `local_media_spool.py`: atomic local photo/manifest writes, relative paths, SHA-256, restart discovery, serialized manifest mutation, retry metadata, and atomic restore;
-- `local_media_uploader.py`: one photo per cycle, short-lived presigned PUT/GET URLs, bounded network timeouts, persisted exponential upload retry, server job-link recovery after a lost response, and checksum-verified atomic restore of missing/corrupt local originals;
+- `local_media_uploader.py`: one photo per cycle, short-lived presigned PUT/GET URLs, bounded network timeouts, persisted exponential upload retry, server job-link recovery after a lost response, retry-only HEAD reuse after an uncertain PUT, and checksum-verified atomic restore of missing/corrupt local originals;
 - the Worker uploader runs in a separate daemon thread and does not wait on Cloud.ru PUT/HEAD/GET before normal listing delivery. Local spool persistence itself is synchronous before the Render completion request and may add local disk-write latency to T1; benchmark it on the actual Windows machine;
 - the local Worker receives no Cloud.ru access key or secret. Only the Render service holds Cloud.ru credentials; the Worker receives short-lived signed URLs.
 
