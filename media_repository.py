@@ -691,7 +691,7 @@ def fail_direct_media_upload(
             with db.cursor() as cursor:
                 cursor.execute(
                     """
-                    SELECT source_platform, status
+                    SELECT source_platform, status, draft_id
                     FROM media_assets
                     WHERE id = %s
                     FOR UPDATE
@@ -703,6 +703,7 @@ def fail_direct_media_upload(
                     return False
                 if asset[1] == "ready":
                     return False
+                draft_id = str(asset[2]) if asset[2] else None
                 cursor.execute(
                     """
                     UPDATE media_sync_jobs
@@ -724,6 +725,29 @@ def fail_direct_media_upload(
                     """,
                     (normalized_asset,),
                 )
+                # Queue the Telegram file_id fallback in the same transaction
+                # as the terminal local failure. The draft already stores these
+                # IDs before the Worker begins background uploads.
+                if draft_id:
+                    cursor.execute(
+                        "SELECT payload->'telegram_photo_file_ids' FROM listing_drafts WHERE id = %s",
+                        (draft_id,),
+                    )
+                    draft_row = cursor.fetchone()
+                    file_ids = draft_row[0] if draft_row else None
+                    if isinstance(file_ids, str):
+                        try:
+                            file_ids = json.loads(file_ids)
+                        except (TypeError, ValueError):
+                            file_ids = None
+                    if isinstance(file_ids, list):
+                        items = [
+                            {"file_id": file_id, "sort_order": index}
+                            for index, file_id in enumerate(file_ids[:10])
+                            if isinstance(file_id, str) and file_id.strip()
+                        ]
+                        if items:
+                            enqueue_media_assets(items, draft_id=draft_id, connection=db)
                 return True
 
     return _with_connection(connection, run)
