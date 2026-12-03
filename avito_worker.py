@@ -56,6 +56,15 @@ except (TypeError, ValueError):
     _local_media_poll_seconds = 15
 LOCAL_MEDIA_UPLOAD_POLL_SECONDS = max(5, min(120, _local_media_poll_seconds))
 LOCAL_MEDIA_SPOOL_DIR = os.getenv("LOCAL_MEDIA_SPOOL_DIR", "").strip() or None
+
+
+def local_media_upload_mode_enabled(*, spool_enabled=None, upload_enabled=None, team_queue_enabled=None):
+    """Only enable the local-cloud contract when all required modes are active."""
+    return all((
+        LOCAL_MEDIA_SPOOL_ENABLED if spool_enabled is None else spool_enabled,
+        LOCAL_MEDIA_UPLOAD_ENABLED if upload_enabled is None else upload_enabled,
+        TEAM_QUEUE_MODE if team_queue_enabled is None else team_queue_enabled,
+    ))
 WORKER_INSTANCE_ID = f"{os.getenv('TEAM_BOT_WORKER_ID', 'local-listing-worker').strip() or 'local-listing-worker'}-{uuid4().hex[:12]}"
 
 LOG_DIR = Path(__file__).resolve().parent / "logs"
@@ -400,7 +409,7 @@ def process_job(job, lease_guard=None):
                 job_id,
                 len(manifest.get("photos") or []),
             )
-            if LOCAL_MEDIA_UPLOAD_ENABLED:
+            if local_media_upload_mode_enabled():
                 local_media_manifest = {
                     "worker_job_id": str(job_id),
                     "source_platform": manifest["source_platform"],
@@ -502,7 +511,7 @@ def main():
     print(f"Polling interval: {POLL_SECONDS}s")
     print(f"Queue mode: {'PostgreSQL team queue' if TEAM_QUEUE_MODE else 'legacy in-memory queue'}")
     if LOCAL_MEDIA_UPLOAD_ENABLED:
-        if LOCAL_MEDIA_SPOOL_ENABLED and TEAM_QUEUE_MODE:
+        if local_media_upload_mode_enabled():
             start_uploader_thread(
                 api_base=RENDER_URL,
                 secret=WORKER_SECRET,
@@ -514,7 +523,8 @@ def main():
             transfer_logger.info("LOCAL_MEDIA_UPLOADER_STARTED poll_seconds=%s", LOCAL_MEDIA_UPLOAD_POLL_SECONDS)
         else:
             transfer_logger.warning(
-                "LOCAL_MEDIA_UPLOADER_NOT_STARTED requires spool and PostgreSQL team queue"
+                "LOCAL_MEDIA_UPLOADER_NOT_STARTED requires spool + upload + PostgreSQL team queue; "
+                "local upload manifest will not be sent"
             )
 
     while True:
