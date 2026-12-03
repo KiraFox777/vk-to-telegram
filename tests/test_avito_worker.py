@@ -331,6 +331,7 @@ def test_local_upload_metadata_is_registered_before_delivery_and_draft_link_save
     with (
         patch.object(worker, "LOCAL_MEDIA_SPOOL_ENABLED", True),
         patch.object(worker, "LOCAL_MEDIA_UPLOAD_ENABLED", True),
+        patch.object(worker, "TEAM_QUEUE_MODE", True),
         patch.object(worker, "parse_avito_listing", return_value=parsed),
         patch.object(worker, "persist_job_photos", return_value=persisted),
         patch.object(worker, "set_job_draft_id") as link_draft,
@@ -368,3 +369,26 @@ def test_local_media_spool_is_disabled_by_default_for_legacy_delivery():
         worker.process_job(job)
 
     persist.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    "spool_enabled,upload_enabled,team_queue_enabled,expected",
+    [
+        (False, False, False, False),
+        (False, False, True, False),
+        (False, True, False, False),
+        (False, True, True, False),
+        (True, False, False, False),
+        (True, False, True, False),
+        (True, True, False, False),
+        (True, True, True, True),
+    ],
+)
+def test_local_media_upload_mode_requires_all_three_flags(
+    spool_enabled, upload_enabled, team_queue_enabled, expected,
+):
+    assert worker.local_media_upload_mode_enabled(
+        spool_enabled=spool_enabled,
+        upload_enabled=upload_enabled,
+        team_queue_enabled=team_queue_enabled,
+    ) is expected
