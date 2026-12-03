@@ -640,6 +640,11 @@ def get_local_media_assets_for_worker_job(
             results = []
             for row in rows:
                 source_reference = row[2] if isinstance(row[2], dict) else {}
+                if isinstance(row[2], str):
+                    try:
+                        source_reference = json.loads(row[2])
+                    except (TypeError, ValueError):
+                        source_reference = {}
                 results.append({
                     "id": str(row[0]),
                     "source_platform": row[1],
