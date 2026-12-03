@@ -203,10 +203,8 @@ def _upload_photo(
         permanent_statuses=(400, 413, 422),
     )
     if presigned.get("already_uploaded") is True:
-        _request_json(
-            session, "post", f"{api_base}/team-worker/media/{asset_id}/complete",
-            headers=headers, timeout=(5, 30), permanent_statuses=(400, 413, 422),
-        )
+        if presigned.get("asset_status") != "ready":
+            raise LocalMediaUploadError("existing_object_not_committed")
         update_photo_upload_state(
             manifest["worker_job_id"], index, "ready", root=root,
             asset_id=asset_id,
