@@ -19,7 +19,7 @@ from local_media_uploader import (
 
 
 ASSET_ID = "11111111-1111-4111-8111-111111111111"
-PUT_URL = "https://s3.cloud.ru/private-bucket/object?X-Amz-Signature=opaque"
+PUT_URL = f"https://s3.cloud.ru/private-bucket/media/{ASSET_ID}/v1/original.png?X-Amz-Signature=opaque"
 
 
 def _png():
@@ -218,6 +218,92 @@ def test_permanent_upload_failure_is_reported_to_server_for_telegram_fallback(tm
     assert photo["upload_state"] == "failed_permanent"
     assert session.posts[-1][0].endswith(f"/team-worker/media/{ASSET_ID}/fail")
     assert session.posts[-1][1]["json"] == {"error_category": "api_http_400"}
+
+
+
+class FakeDownloadResponse:
+    def __init__(self, data, status_code=200):
+        self.data = data
+        self.status_code = status_code
+        self.headers = {"Content-Length": str(len(data))}
+        self.closed = False
+
+    def iter_content(self, chunk_size):
+        for offset in range(0, len(self.data), chunk_size):
+            yield self.data[offset:offset + chunk_size]
+
+    def close(self):
+        self.closed = True
+
+
+def test_ready_cloud_media_restores_missing_local_original_atomically(tmp_path):
+    raw = _spool(tmp_path, "restore-job")
+    set_job_draft_id("restore-job", "draft-restore", root=tmp_path)
+    from local_media_spool import update_photo_upload_state
+    update_photo_upload_state(
+        "restore-job", 0, "ready", root=tmp_path, asset_id=ASSET_ID,
+    )
+    manifest = load_job_manifest("restore-job", root=tmp_path)
+    photo_path = tmp_path.joinpath(*manifest["photos"][0]["relative_path"].split("/"))
+    photo_path.unlink()
+    get_url = (
+        f"https://s3.cloud.ru/private-bucket/media/{ASSET_ID}/v1/original.png"
+        "?X-Amz-Signature=opaque"
+    )
+    download = FakeDownloadResponse(raw)
+    session = FakeSession(
+        post_responses=[Response(200, {
+            "status": "ok", "get_url": get_url,
+            "size_bytes": len(raw), "checksum_sha256": hashlib.sha256(raw).hexdigest(),
+            "expires_in": 300,
+        })],
+        get_response=download,
+    )
+
+    assert sync_spool_once(
+        api_base="https://frankfurt.example.test",
+        secret="test-secret",
+        worker_id="worker-test",
+        root=tmp_path,
+        session=session,
+    ) is True
+    assert photo_path.read_bytes() == raw
+    assert download.closed is True
+    assert "X-Local-Secret" not in session.gets[0][1]["headers"]
+
+
+def test_restore_checksum_mismatch_preserves_existing_local_file(tmp_path):
+    raw = _spool(tmp_path, "restore-corrupt")
+    set_job_draft_id("restore-corrupt", "draft-restore", root=tmp_path)
+    from local_media_spool import update_photo_upload_state
+    update_photo_upload_state(
+        "restore-corrupt", 0, "ready", root=tmp_path, asset_id=ASSET_ID,
+    )
+    manifest = load_job_manifest("restore-corrupt", root=tmp_path)
+    photo_path = tmp_path.joinpath(*manifest["photos"][0]["relative_path"].split("/"))
+    photo_path.write_bytes(b"corrupt")
+    before = photo_path.read_bytes()
+    get_url = (
+        f"https://s3.cloud.ru/private-bucket/media/{ASSET_ID}/v1/original.png"
+        "?X-Amz-Signature=opaque"
+    )
+    session = FakeSession(
+        post_responses=[Response(200, {
+            "status": "ok", "get_url": get_url,
+            "size_bytes": len(raw), "checksum_sha256": hashlib.sha256(raw).hexdigest(),
+            "expires_in": 300,
+        })],
+        get_response=FakeDownloadResponse(b"not-the-original"),
+    )
+
+    assert sync_spool_once(
+        api_base="https://frankfurt.example.test",
+        secret="test-secret",
+        worker_id="worker-test",
+        root=tmp_path,
+        session=session,
+    ) is False
+    assert photo_path.read_bytes() == before
 
 
 
