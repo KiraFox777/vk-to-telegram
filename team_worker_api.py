@@ -37,6 +37,7 @@ from worker_config import resolve_database_environment
 from vk_action_policy import vk_actions_enabled
 from media_repository import (
     enqueue_media_assets, enqueue_media_asset, get_media_asset,
+    enqueue_local_media_assets, get_local_media_assets_for_worker_job,
     complete_direct_media_upload, MediaRepositoryError,
 )
 
@@ -393,7 +394,10 @@ def _deliver(job: dict, result: dict):
             raise _DeliveryRejected("Telegram listing job has no authorized owner")
         draft_payload = {
             key: value for key, value in result.items()
-            if key not in {"photos", "photo_bytes", "photos_base64", "media_bytes"}
+            if key not in {
+                "photos", "photo_bytes", "photos_base64", "media_bytes",
+                "_local_media_manifest",
+            }
         }
         draft_payload["photos_count"] = len(photos)
         draft_payload.setdefault("source_url", job.get("source_url"))
@@ -410,6 +414,35 @@ def _deliver(job: dict, result: dict):
                 "Could not persist Telegram listing draft before delivery"
             ) from exc
         _log_telegram_delivery_stage("draft_create", draft_started)
+
+        # Register local originals transactionally before the Telegram album is
+        # visible. The later editor callback can then avoid queuing duplicate
+        # Telegram-file ingestion for these same photo slots.
+        local_media_registered = False
+        local_manifest = result.get("_local_media_manifest")
+        if media_local_upload_enabled() and isinstance(local_manifest, dict):
+            try:
+                if (
+                    local_manifest.get("worker_job_id") == str(job.get("id") or "")
+                    and local_manifest.get("source_platform") == result.get("source")
+                    and isinstance(local_manifest.get("photos"), list)
+                ):
+                    local_assets = enqueue_local_media_assets(
+                        worker_job_id=str(job["id"]),
+                        source_platform=str(result.get("source") or ""),
+                        media_version=local_manifest.get("media_version", 1),
+                        draft_id=draft_id,
+                        photos=local_manifest["photos"],
+                    )
+                    local_media_registered = (
+                        len(local_assets) == len(local_manifest["photos"])
+                        and all(item.get("queued") or item.get("status") == "ready" for item in local_assets)
+                    )
+            except Exception as exc:
+                logger.warning(
+                    "LOCAL_MEDIA_INTENT_REGISTER_FAILED job=%s error_type=%s",
+                    str(job.get("id") or "")[:64], type(exc).__name__,
+                )
 
         keyboard = {
             "inline_keyboard": [
@@ -547,6 +580,7 @@ def _deliver(job: dict, result: dict):
                 "draft_id": draft_id,
                 "media_message_ids": [],
                 "control_message_id": control_message_id,
+                "local_media_registered": local_media_registered,
             }
 
         control_send_started = time.perf_counter()
@@ -592,8 +626,12 @@ def _deliver(job: dict, result: dict):
             draft_id, user_id=job["user_id"], chat_id=peer_id,
             control_message_id=control_message_id, payload=draft_payload,
         )
-        return {"draft_id": draft_id, "media_message_ids": media_ids if media_sent else [],
-                "control_message_id": control_message_id}
+        return {
+            "draft_id": draft_id,
+            "media_message_ids": media_ids if media_sent else [],
+            "control_message_id": control_message_id,
+            "local_media_registered": local_media_registered,
+        }
 
     if destination == "vk":
         _require_production_vk_delivery()
@@ -723,6 +761,40 @@ def team_worker_media_register():
         "asset_id": registered["asset_id"],
         "asset_status": registered["status"],
         "queued": registered["queued"],
+    })
+
+
+@team_worker_api.get("/team-worker/media/job/<worker_job_id>")
+def team_worker_media_job_status(worker_job_id):
+    enabled, error = _media_api_enabled_and_authorized()
+    if not enabled:
+        return error
+    if not isinstance(worker_job_id, str) or not _LOCAL_MEDIA_KEY_RE.fullmatch(worker_job_id):
+        return jsonify({"status": "error", "message": "Invalid worker job reference"}), 400
+    try:
+        assets = get_local_media_assets_for_worker_job(worker_job_id)
+    except Exception as exc:
+        logger.warning("MEDIA_WORKER_API stage=job_status error_type=%s", type(exc).__name__)
+        return jsonify({"status": "error", "message": "Media registry unavailable"}), 503
+    drafts = {str(item["draft_id"]) for item in assets if item.get("draft_id")}
+    if len(drafts) > 1:
+        return jsonify({"status": "error", "message": "Worker job is linked to conflicting drafts"}), 409
+    return jsonify({
+        "status": "ok",
+        "draft_id": next(iter(drafts), None),
+        "photos": [
+            {
+                "asset_id": item["id"],
+                "photo_index": item["photo_index"],
+                "media_version": item["media_version"],
+                "mime_type": item["mime_type"],
+                "size_bytes": item["size_bytes"],
+                "checksum_sha256": item["checksum_sha256"],
+                "sort_order": item["sort_order"],
+                "asset_status": item["status"],
+            }
+            for item in assets
+        ],
     })
 
 
@@ -952,7 +1024,7 @@ def team_worker_complete(job_id):
             return jsonify({"status": "ok", "duplicate": True})
         return jsonify({"status": "error", "message": "Job is not owned by this worker"}), 409
     try:
-        _deliver(job, result)
+        delivery_result = _deliver(job, result)
     except _DeliveryBlocked as exc:
         failed = fail_job(
             job_id, str(exc), worker_id=worker, delivery_rejected=True,
@@ -1001,7 +1073,14 @@ def team_worker_complete(job_id):
             pass
     if not complete_job(job_id, worker_id=worker):
         return jsonify({"status": "error", "message": "Delivery accepted; completion state needs reconciliation"}), 503
-    return jsonify({"status": "ok"})
+    response_body = {"status": "ok"}
+    if isinstance(delivery_result, dict):
+        if delivery_result.get("draft_id"):
+            response_body["draft_id"] = delivery_result["draft_id"]
+        response_body["local_media_registered"] = bool(
+            delivery_result.get("local_media_registered")
+        )
+    return jsonify(response_body)
 
 
 @team_worker_api.post("/team-worker/fail/<job_id>")
