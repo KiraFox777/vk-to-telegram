@@ -257,3 +257,65 @@ def test_catalog_vk_outbox_poll_is_disabled_outside_team_queue_mode(monkeypatch)
 
     assert worker.poll_catalog_vk_delivery() is False
 
+
+
+def test_opt_in_spool_persists_photos_before_existing_render_delivery():
+    parsed = {"source": "avito", "title": "Spool order", "photos": ["base64-photo"]}
+    job = {"id": "spool-job-1", "url": AVITO_URL}
+    events = []
+
+    def persist(**kwargs):
+        events.append("spool")
+        assert kwargs["worker_job_id"] == "spool-job-1"
+        assert kwargs["source_platform"] == "avito"
+        assert kwargs["photo_payloads"] == ["base64-photo"]
+        return {"photos": [{"photo_index": 0}]}
+
+    def send(path, payload=None, log_response=False, timeout=180):
+        events.append("render")
+        assert payload == {"result": parsed}
+        return {"status": "ok"}
+
+    with (
+        patch.object(worker, "LOCAL_MEDIA_SPOOL_ENABLED", True),
+        patch.object(worker, "parse_avito_listing", return_value=parsed),
+        patch.object(worker, "persist_job_photos", side_effect=persist),
+        patch.object(worker, "get", return_value={"rules": []}),
+        patch.object(worker, "post", side_effect=send),
+    ):
+        worker.process_job(job)
+
+    assert events == ["spool", "render"]
+
+
+def test_opt_in_spool_failure_prevents_delivery_without_falling_back_silently():
+    parsed = {"source": "cian", "title": "Spool failure", "photos": ["base64-photo"]}
+    job = {"id": "spool-job-2", "url": CIAN_URL}
+
+    with (
+        patch.object(worker, "LOCAL_MEDIA_SPOOL_ENABLED", True),
+        patch.object(worker, "parse_cian_listing", return_value=parsed),
+        patch.object(worker, "persist_job_photos", side_effect=worker.RuntimeError("disk unavailable")),
+        patch.object(worker, "get", return_value={"rules": []}),
+        patch.object(worker, "post") as post_mock,
+    ):
+        with pytest.raises(worker.RuntimeError, match="disk unavailable"):
+            worker.process_job(job)
+
+    post_mock.assert_not_called()
+
+
+def test_local_media_spool_is_disabled_by_default_for_legacy_delivery():
+    parsed = {"source": "avito", "title": "Legacy", "photos": ["base64-photo"]}
+    job = {"id": "spool-job-3", "url": AVITO_URL}
+
+    with (
+        patch.object(worker, "LOCAL_MEDIA_SPOOL_ENABLED", False),
+        patch.object(worker, "parse_avito_listing", return_value=parsed),
+        patch.object(worker, "persist_job_photos") as persist,
+        patch.object(worker, "get", return_value={"rules": []}),
+        patch.object(worker, "post", return_value={"status": "ok"}),
+    ):
+        worker.process_job(job)
+
+    persist.assert_not_called()
