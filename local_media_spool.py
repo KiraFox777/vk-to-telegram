@@ -225,7 +225,9 @@ def _validate_manifest(root: Path, manifest: dict, expected_job_id: str | None =
         relative = photo.get("relative_path")
         path = _safe_relative_path(root, relative)
         expected_prefix = f"jobs/{_job_key(job_id)}/"
-        extension = {"image/jpeg": "jpg", "image/png": "png", "image/webp": "webp"}[photo.get("mime_type")]
+        extension = {"image/jpeg": "jpg", "image/png": "png", "image/webp": "webp"}.get(photo.get("mime_type"))
+        if extension is None:
+            raise SpoolError("manifest MIME type is invalid")
         if relative != f"{expected_prefix}photo-{index:02d}.{extension}":
             raise SpoolError("manifest photo path does not match its job and index")
         if type(photo.get("sort_order")) is not int or photo["sort_order"] != index:
