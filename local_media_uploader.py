@@ -330,7 +330,10 @@ def sync_spool_once(
         # The server creates the Telegram draft and registers upload intents
         # before showing the album. If the Worker crashed before persisting the
         # completion response, recover the link from the authenticated API.
-        if not manifest.get("draft_id"):
+        if (
+            not manifest.get("draft_id")
+            or any(not photo.get("asset_id") for photo in manifest.get("photos") or [])
+        ):
             manifest = _recover_job_link(
                 manifest, api_base=base, secret=secret, worker_id=worker_id,
                 session=session, root=spool_root, logger=log,
@@ -357,13 +360,46 @@ def sync_spool_once(
                     secret=secret, worker_id=worker_id, session=session,
                 )
             except LocalMediaUploadError as exc:
-                next_state = "failed_permanent" if exc.permanent else "retry_wait"
+                next_state = "retry_wait"
+                next_error_category = exc.category
+                asset_id = photo.get("asset_id")
+                if exc.permanent:
+                    # Recover the server-issued asset ID if the response to the
+                    # registration call was lost, then mark the DB intent
+                    # terminal so draft reconciliation can enqueue Telegram
+                    # file_id fallback for this exact photo slot.
+                    recovered = _recover_job_link(
+                        manifest, api_base=base, secret=secret,
+                        worker_id=worker_id, session=session,
+                        root=spool_root, logger=log,
+                    )
+                    if recovered:
+                        remote_photo = next(
+                            (item for item in recovered.get("photos", [])
+                             if item.get("photo_index") == photo.get("photo_index")),
+                            None,
+                        )
+                        if remote_photo:
+                            asset_id = remote_photo.get("asset_id") or asset_id
+                    if asset_id:
+                        try:
+                            _request_json(
+                                session, "post",
+                                f"{base}/team-worker/media/{asset_id}/fail",
+                                headers=_api_headers(secret, worker_id),
+                                timeout=(5, 20),
+                                json_body={"error_category": exc.category},
+                                permanent_statuses=(400, 413, 422),
+                            )
+                            next_state = "failed_permanent"
+                        except LocalMediaUploadError:
+                            next_error_category = "permanent_failure_report_pending"
                 try:
                     update_photo_upload_state(
                         manifest["worker_job_id"], photo["photo_index"],
                         next_state, root=spool_root,
-                        asset_id=photo.get("asset_id"),
-                        last_error_category=exc.category,
+                        asset_id=asset_id,
+                        last_error_category=next_error_category,
                     )
                 except Exception:
                     log.warning(
