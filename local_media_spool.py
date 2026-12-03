@@ -107,7 +107,20 @@ def _safe_relative_path(root: Path, relative_path: str) -> Path:
     ):
         raise SpoolError("manifest path must not be absolute or traverse directories")
     candidate = root.joinpath(*pure.parts)
-    return _assert_within_root(root, candidate)
+    # Inspect the lexical path before resolving it. Returning a resolved path
+    # here would erase the symlink identity and make a later is_symlink() check
+    # ineffective (including for links that still point inside the spool root).
+    current = root
+    for part in pure.parts:
+        current = current / part
+        if current.is_symlink():
+            raise SpoolError("manifest path must not traverse a symbolic link")
+        resolved = current.resolve(strict=False)
+        try:
+            resolved.relative_to(root)
+        except ValueError as exc:
+            raise SpoolError("spool path escapes configured root") from exc
+    return candidate
 
 
 def _job_directory(root: Path, job_id: str, *, create: bool = True) -> Path:
