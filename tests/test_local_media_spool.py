@@ -199,3 +199,11 @@ def test_manifest_update_rejects_unknown_photo_and_invalid_state(tmp_path):
         update_photo_upload_state("job-8", 4, "ready", root=tmp_path)
     with pytest.raises(SpoolError):
         update_photo_upload_state("job-8", 0, "unknown", root=tmp_path)
+
+
+def test_relative_spool_root_is_rejected():
+    with pytest.raises(SpoolError):
+        persist_job_photos(
+            worker_job_id="job-relative", source_platform="avito",
+            photo_payloads=[], root="relative-spool",
+        )
