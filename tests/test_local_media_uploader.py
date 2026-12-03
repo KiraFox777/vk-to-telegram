@@ -134,6 +134,17 @@ def test_sync_spool_recovers_draft_and_asset_after_lost_completion_response(tmp_
             "checksum_sha256": hashlib.sha256(_png()).hexdigest(),
             "sort_order": 0,
             "asset_status": "ready",
+        }, {
+            # Same Worker job and photo index, but a different immutable version.
+            # Recovery for this manifest must ignore it.
+            "asset_id": "22222222-2222-4222-8222-222222222222",
+            "photo_index": 0,
+            "media_version": 2,
+            "mime_type": "image/jpeg",
+            "size_bytes": 99,
+            "checksum_sha256": "f" * 64,
+            "sort_order": 0,
+            "asset_status": "upload_pending",
         }],
     }))
 
