@@ -922,6 +922,103 @@ def _local_media_payload(**overrides):
     return payload
 
 
+
+def test_local_media_job_status_recovers_registered_asset_metadata(client, monkeypatch):
+    _enable_local_media_api(monkeypatch)
+    monkeypatch.setattr(api, "get_local_media_assets_for_worker_job", lambda job_id: [{
+        "id": "11111111-1111-4111-8111-111111111111",
+        "source_platform": "avito",
+        "photo_index": 0,
+        "draft_id": "draft-123",
+        "media_version": 1,
+        "mime_type": "image/png",
+        "size_bytes": 1234,
+        "checksum_sha256": "a" * 64,
+        "sort_order": 0,
+        "status": "upload_pending",
+    }])
+    response = client.get("/team-worker/media/job/worker-job-1")
+    assert response.status_code == 200
+    body = response.get_json()
+    assert body["draft_id"] == "draft-123"
+    assert body["photos"][0]["asset_id"] == "11111111-1111-4111-8111-111111111111"
+    assert body["photos"][0]["asset_status"] == "upload_pending"
+    assert "storage_key" not in body["photos"][0]
+
+
+def test_telegram_delivery_registers_local_media_before_album_send(monkeypatch):
+    import base64
+
+    events = []
+    monkeypatch.setenv("TG_BOT_TOKEN", "test-token")
+    monkeypatch.setattr(api, "media_local_upload_enabled", lambda: True)
+    monkeypatch.setattr(
+        api, "create_or_update_listing_draft",
+        lambda **kwargs: events.append("draft") or "draft-local-1",
+    )
+    monkeypatch.setattr(
+        api, "enqueue_local_media_assets",
+        lambda **kwargs: events.append(("register", kwargs)) or [
+            {"asset_id": "11111111-1111-4111-8111-111111111111",
+             "status": "upload_pending", "queued": True},
+        ],
+    )
+    monkeypatch.setattr(api, "set_listing_draft_media_metadata", lambda *a, **k: True)
+    monkeypatch.setattr(api, "set_listing_draft_control_message", lambda *a, **k: True)
+    monkeypatch.setattr(api, "_warm_telegram_listing_ui_session", lambda *a, **k: None)
+
+    class TelegramResponse:
+        def __init__(self, body):
+            self._body = body
+        def json(self):
+            return self._body
+
+    album = TelegramResponse({"ok": True, "result": [{
+        "message_id": 100,
+        "photo": [{"file_id": "telegram-file-1"}],
+    }]})
+    control = TelegramResponse({"ok": True, "result": {"message_id": 101}})
+
+    def telegram_post(url, **kwargs):
+        events.append("send_album" if "sendMediaGroup" in url or "sendPhoto" in url else "send_control")
+        return True, album if "sendMediaGroup" in url or "sendPhoto" in url else control
+
+    monkeypatch.setattr(api, "_telegram_post_state", telegram_post)
+    monkeypatch.setattr(api, "_log_telegram_delivery_stage", lambda *a, **k: None)
+
+    result = {
+        "source": "avito",
+        "title": "Original listing",
+        "photos": [base64.b64encode(b"photo-bytes").decode("ascii")],
+        "_local_media_manifest": {
+            "worker_job_id": "worker-job-1",
+            "source_platform": "avito",
+            "media_version": 1,
+            "photos": [{
+                "photo_index": 0,
+                "sort_order": 0,
+                "mime_type": "image/jpeg",
+                "size_bytes": 1234,
+                "checksum_sha256": "a" * 64,
+            }],
+        },
+    }
+    job = {
+        "id": "worker-job-1",
+        "user_id": 7,
+        "destination_platform": "telegram",
+        "destination_peer_id": "123",
+        "source_url": "https://www.avito.ru/item/1",
+    }
+
+    delivered = api._deliver(job, result)
+
+    assert events[0] == "draft"
+    assert events[1][0] == "register"
+    assert events[2] == "send_album"
+    assert delivered["draft_id"] == "draft-local-1"
+    assert delivered["local_media_registered"] is True
+
 def test_local_media_register_is_disabled_by_default(client, monkeypatch):
     monkeypatch.setattr(api, "media_local_upload_enabled", lambda: False)
     response = client.post("/team-worker/media/register", json=_local_media_payload())
