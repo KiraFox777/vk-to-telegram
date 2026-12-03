@@ -395,6 +395,75 @@ def test_full_migration_chain_and_media_constraints_on_clean_postgres(monkeypatc
             reconciled = cursor.fetchone()
             assert reconciled == ("source_pending", property_id, 1)
 
+            # Local originals are registered against the durable draft before
+            # Telegram photo IDs are reconciled. The same slot must not enqueue a
+            # second Telegram-compressed copy; missing slots still use Telegram.
+            local_draft_id = uuid4()
+            cursor.execute(
+                """
+                INSERT INTO listing_drafts (id, user_id, platform, payload)
+                VALUES (%s, %s, 'telegram', %s::jsonb)
+                """,
+                (
+                    local_draft_id, reconcile_user_id,
+                    json.dumps({
+                        "telegram_photo_file_ids": ["local-slot-file", "fallback-slot-file"],
+                        "property_id": str(property_id),
+                        "source_listing_id": str(listing_id),
+                    }),
+                ),
+            )
+            connection.commit()
+            local_registered = media.enqueue_local_media_assets(
+                worker_job_id="pg-local-worker-job",
+                source_platform="avito",
+                media_version=1,
+                draft_id=str(local_draft_id),
+                photos=[{
+                    "photo_index": 0,
+                    "sort_order": 0,
+                    "mime_type": "image/jpeg",
+                    "size_bytes": 77,
+                    "checksum_sha256": "d" * 64,
+                }],
+                connection=connection,
+            )
+            assert len(local_registered) == 1
+            assert local_registered[0]["status"] == "upload_pending"
+            fallback_queued = media.enqueue_media_assets(
+                [
+                    {"file_id": "local-slot-file", "sort_order": 0},
+                    {"file_id": "fallback-slot-file", "sort_order": 1},
+                ],
+                draft_id=str(local_draft_id),
+                connection=connection,
+            )
+            assert len(fallback_queued) == 1
+            assert fallback_queued[0]["queued"] is True
+            recovered_local = media.get_local_media_assets_for_worker_job(
+                "pg-local-worker-job", connection=connection,
+            )
+            assert len(recovered_local) == 1
+            local_asset_id = recovered_local[0]["id"]
+            assert recovered_local[0]["draft_id"] == str(local_draft_id)
+            assert recovered_local[0]["photo_index"] == 0
+            assert media.link_draft_media_to_property(
+                str(local_draft_id), str(property_id),
+                source_listing_id=str(listing_id), connection=connection,
+            ) == 2
+            assert media.complete_direct_media_upload(
+                local_asset_id,
+                storage_provider="cloudru",
+                storage_key=f"media/{local_asset_id}/v1/original.jpg",
+                size_bytes=77,
+                checksum_sha256="d" * 64,
+                mime_type="image/jpeg",
+                connection=connection,
+            ) is True
+            assert media.get_media_asset(
+                local_asset_id, connection=connection,
+            )["status"] == "ready"
+
             with pytest.raises(psycopg.errors.CheckViolation):
                 with connection.transaction():
                     cursor.execute(
