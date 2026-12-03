@@ -288,7 +288,7 @@ def test_opt_in_spool_persists_photos_before_existing_render_delivery():
     assert events == ["spool", "render"]
 
 
-def test_opt_in_spool_failure_prevents_delivery_without_falling_back_silently():
+def test_opt_in_spool_failure_does_not_block_existing_delivery():
     parsed = {"source": "cian", "title": "Spool failure", "photos": ["base64-photo"]}
     job = {"id": "spool-job-2", "url": CIAN_URL}
 
@@ -297,12 +297,15 @@ def test_opt_in_spool_failure_prevents_delivery_without_falling_back_silently():
         patch.object(worker, "parse_cian_listing", return_value=parsed),
         patch.object(worker, "persist_job_photos", side_effect=RuntimeError("disk unavailable")),
         patch.object(worker, "get", return_value={"rules": []}),
-        patch.object(worker, "post") as post_mock,
+        patch.object(worker, "post", return_value={"status": "ok"}) as post_mock,
     ):
-        with pytest.raises(RuntimeError, match="disk unavailable"):
-            worker.process_job(job)
+        worker.process_job(job)
 
-    post_mock.assert_not_called()
+    post_mock.assert_called_once_with(
+        "/worker/complete/spool-job-2",
+        {"result": parsed},
+        log_response=True,
+    )
 
 
 def test_local_media_spool_is_disabled_by_default_for_legacy_delivery():
