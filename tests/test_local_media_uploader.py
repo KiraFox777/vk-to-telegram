@@ -155,6 +155,38 @@ def test_sync_spool_recovers_draft_and_asset_after_lost_completion_response(tmp_
     assert session.puts == []
 
 
+def test_retry_reuses_verified_cloud_object_without_second_put(tmp_path):
+    _spool(tmp_path, "reuse-job")
+    set_job_draft_id("reuse-job", "draft-123", root=tmp_path)
+    from local_media_spool import update_photo_upload_state
+    update_photo_upload_state(
+        "reuse-job", 0, "uploading", root=tmp_path, asset_id=ASSET_ID,
+    )
+    session = FakeSession(post_responses=[
+        Response(200, {
+            "status": "ok", "asset_id": ASSET_ID,
+            "asset_status": "upload_pending", "queued": True,
+        }),
+        Response(200, {
+            "status": "ok", "asset_id": ASSET_ID, "already_uploaded": True,
+        }),
+        Response(200, {"status": "ok", "asset_id": ASSET_ID, "asset_status": "ready"}),
+    ])
+
+    assert sync_spool_once(
+        api_base="https://frankfurt.example.test",
+        secret="test-secret",
+        worker_id="worker-test",
+        root=tmp_path,
+        session=session,
+    ) is True
+    assert len(session.posts) == 3
+    assert session.posts[1][1]["json"] == {"reuse_existing": True}
+    assert session.puts == []
+    assert load_job_manifest("reuse-job", root=tmp_path)["photos"][0]["upload_state"] == "ready"
+
+
+
 def test_transient_api_failure_is_persisted_with_backoff(tmp_path):
     _spool(tmp_path)
     set_job_draft_id("upload-job", "draft-123", root=tmp_path)
