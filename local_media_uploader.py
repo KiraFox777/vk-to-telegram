@@ -510,6 +510,7 @@ def sync_spool_once(
                 next_error_category = exc.category
                 asset_id = photo.get("asset_id")
                 if exc.permanent:
+                    server_asset_ready = False
                     # Recover the server-issued asset ID if the response to the
                     # registration call was lost, then mark the DB intent
                     # terminal so draft reconciliation can enqueue Telegram
@@ -528,6 +529,7 @@ def sync_spool_once(
                         if remote_photo:
                             asset_id = remote_photo.get("asset_id") or asset_id
                             if remote_photo.get("asset_status") == "ready":
+                                server_asset_ready = True
                                 try:
                                     _restore_ready_photo(
                                         recovered, remote_photo, root=spool_root,
@@ -539,7 +541,7 @@ def sync_spool_once(
                                 except LocalMediaUploadError:
                                     next_state = "retry_wait"
                                     next_error_category = "ready_object_restore_pending"
-                    if asset_id and next_state != "ready":
+                    if asset_id and not server_asset_ready:
                         try:
                             _request_json(
                                 session, "post",
