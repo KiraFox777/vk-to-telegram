@@ -802,6 +802,18 @@ def team_worker_media_job_status(worker_job_id):
     if not isinstance(worker_job_id, str) or not _LOCAL_MEDIA_KEY_RE.fullmatch(worker_job_id):
         return jsonify({"status": "error", "message": "Invalid worker job reference"}), 400
     try:
+        job = get_job(worker_job_id)
+        if not job:
+            return jsonify({"status": "error", "message": "Worker job not found"}), 404
+        # Do not let the background uploader compete with Telegram delivery.
+        # Assets are recoverable only after the user-visible send has committed.
+        if job.get("status") != "done":
+            return jsonify({
+                "status": "ok",
+                "delivery_status": job.get("status"),
+                "draft_id": None,
+                "photos": [],
+            })
         assets = get_local_media_assets_for_worker_job(worker_job_id)
     except Exception as exc:
         logger.warning("MEDIA_WORKER_API stage=job_status error_type=%s", type(exc).__name__)
@@ -811,6 +823,7 @@ def team_worker_media_job_status(worker_job_id):
         return jsonify({"status": "error", "message": "Worker job is linked to conflicting drafts"}), 409
     return jsonify({
         "status": "ok",
+        "delivery_status": "done",
         "draft_id": next(iter(drafts), None),
         "photos": [
             {
