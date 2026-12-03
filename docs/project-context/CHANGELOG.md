@@ -620,6 +620,9 @@
 
 ## 2026-12-03 — Local media spool Phase 1 foundation
 
+> Historical checkpoint: this describes the initial spool-only slice. The later Phase 1–2 uploader, restore, fallback, and follow-up review are documented in the newer entries at the top of this changelog.
+
+
 - Added `local_media_spool.py` with atomic photo writes, atomic manifest persistence, relative-only manifest paths, SHA-256/size/MIME validation, restart discovery, upload-state metadata and checksum-verified atomic restore.
 - Added tests for idempotent persistence, changed-payload/version conflicts, restart discovery, path traversal/other-job path rejection, restore integrity and failure preservation.
 - Wired into `avito_worker.py` behind `LOCAL_MEDIA_SPOOL_ENABLED` (default false): when explicitly enabled, local photo copies and manifest are persisted before the existing Base64 result is sent to Render. No Cloud.ru uploader/retry loop yet; the current user-visible delivery payload remains unchanged. No feature flag was enabled; no local Windows files or Worker processes were touched.
