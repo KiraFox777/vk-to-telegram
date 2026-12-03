@@ -1027,11 +1027,19 @@ def reconcile_telegram_draft_media(*, limit: int = 100, connection=None) -> int:
                       )
                       OR (
                           payload->>'property_id' IS NOT NULL
-                          AND EXISTS (
-                              SELECT 1 FROM media_assets AS unlinked_asset
-                              WHERE unlinked_asset.source_platform = 'telegram'
-                                AND unlinked_asset.draft_id = listing_drafts.id::text
-                                AND unlinked_asset.property_id IS NULL
+                          AND (
+                              EXISTS (
+                                  SELECT 1 FROM media_assets AS unlinked_asset
+                                  WHERE unlinked_asset.source_platform = 'telegram'
+                                    AND unlinked_asset.draft_id = listing_drafts.id::text
+                                    AND unlinked_asset.property_id IS NULL
+                              )
+                              OR EXISTS (
+                                  SELECT 1 FROM media_assets AS unlinked_local_asset
+                                  WHERE unlinked_local_asset.source_platform IN ('avito', 'cian')
+                                    AND unlinked_local_asset.draft_id = listing_drafts.id::text
+                                    AND unlinked_local_asset.property_id IS NULL
+                              )
                           )
                       )
                   )
