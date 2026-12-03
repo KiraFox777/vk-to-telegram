@@ -60,7 +60,7 @@ def test_persist_is_idempotent_and_preserves_upload_state(tmp_path):
         photo_payloads=[raw], root=tmp_path,
     )
     update_photo_upload_state(
-        "job-1", 0, "registered", root=tmp_path, asset_id="asset-123",
+        "job-1", 0, "registered", root=tmp_path, asset_id="11111111-1111-4111-8111-111111111111",
     )
     second = persist_job_photos(
         worker_job_id="job-1", source_platform="cian",
