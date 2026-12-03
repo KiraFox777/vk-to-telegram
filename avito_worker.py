@@ -20,7 +20,9 @@ from worker_config import (
     resolve_worker_env_file,
     validate_worker_environment,
 )
-from local_media_spool import persist_job_photos, set_job_draft_id
+from local_media_spool import (
+    persist_job_photos, set_job_draft_id, update_photo_upload_state,
+)
 from local_media_uploader import start_uploader_thread
 
 try:
@@ -454,6 +456,17 @@ def process_job(job, lease_guard=None):
                 str(job_id), str(completion["draft_id"]),
                 root=LOCAL_MEDIA_SPOOL_DIR,
             )
+            for asset in completion.get("local_media_assets") or []:
+                if not isinstance(asset, dict) or type(asset.get("photo_index")) is not int:
+                    continue
+                asset_id = asset.get("asset_id")
+                if not isinstance(asset_id, str):
+                    continue
+                asset_state = "ready" if asset.get("asset_status") == "ready" else "registered"
+                update_photo_upload_state(
+                    str(job_id), asset["photo_index"], asset_state,
+                    root=LOCAL_MEDIA_SPOOL_DIR, asset_id=asset_id,
+                )
             transfer_logger.info("LOCAL_MEDIA_DRAFT_LINKED id=%s", job_id)
         except Exception as exc:
             # The server-side job lookup endpoint can recover this link after
