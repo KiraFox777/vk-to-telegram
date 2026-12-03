@@ -20,7 +20,8 @@ Implemented in code after this audit:
 - route tests for authentication/feature gating, request validation, signed PUT headers, HEAD-before-commit, safe status output, and restore URL issuance.
 
 Still not implemented or operational:
-- local Worker manifest/spool integration or atomic local restore-to-file;
+- background local Worker uploader/retry loop (register → presign → PUT → complete);
+- integration of verified restore into the running Worker;
 - a live Cloud.ru bucket compatibility test;
 - Render media-worker configuration/deployment.
 
@@ -31,7 +32,7 @@ The existing /team-worker/complete/<job_id> path still accepts Base64 photo payl
 A new isolated module `local_media_spool.py` and tests `tests/test_local_media_spool.py` have been added to the PR branch. The primitives are now wired into `avito_worker.py` behind `LOCAL_MEDIA_SPOOL_ENABLED` (default false). When explicitly enabled, Worker persists local photo copies and the manifest before sending the unchanged Base64 payload to Render. It does not upload to Cloud.ru, and the active/default Base64 delivery path remains unchanged.
 
 Implemented in this first slice:
-- per-user durable default spool directory, overridable with `LOCAL_MEDIA_SPOOL_DIR`; no dotenv files are read by the module;
+- per-user durable default spool directory, overridable with an absolute `LOCAL_MEDIA_SPOOL_DIR`; no dotenv files are read by the module;
 - opaque job directory names derived from SHA-256 of the queue job ID; manifests retain the job ID but contain only relative POSIX file paths;
 - strict image validation (JPEG/PNG/WebP, 20 MiB per photo, 40 MP), SHA-256 and byte-size metadata;
 - atomic photo writes and atomic JSON manifest replacement with file fsync and directory fsync where supported;
@@ -39,7 +40,7 @@ Implemented in this first slice:
 - restart discovery by scanning manifests; corrupt entries are left untouched for diagnosis;
 - manifest path checks reject traversal, absolute/drive paths, symlink escapes, and references into another job's directory;
 - atomic restore helper writes a temporary file, verifies exact size/SHA-256, then replaces the destination; failed restores preserve an existing destination;
-- no automatic cleanup/deletion is implemented.
+- no automatic cleanup/deletion is implemented; retention policy and cleanup remain a separate guarded task.
 
 Not yet done:
 - add the background upload client (register → presign → PUT → complete) and restart retry scheduling;
