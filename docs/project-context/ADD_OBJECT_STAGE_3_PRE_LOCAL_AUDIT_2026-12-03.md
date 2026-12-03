@@ -148,7 +148,19 @@ Return only: asset ID, source platform, version, status, size, checksum, sort or
 
 POST /team-worker/media/<asset_id>/restore-url
 
-Issue a short-lived GET URL only for a READY asset after checking the caller is authorized and the object key/provider are server-owned. Prefer 300 seconds or less. The endpoint currently issues a short-lived GET URL after checking READY state and HEAD integrity. The future Worker must download to a temporary file in the spool directory, verify exact size and SHA-256, fsync, and atomically rename to the final relative path. The file is not considered restored before verification succeeds.
+Issue a short-lived GET URL only for a READY asset after checking the caller is authorized and the object key/provider are server-owned. Prefer 300 seconds or less. The endpoint issues a short-lived GET URL after checking READY state and HEAD integrity. The implemented local Worker uploader downloads to a temporary file in the spool directory, verifies exact size and SHA-256, fsyncs, and atomically renames to the final relative path. The file is not considered restored before verification succeeds.
+
+### 6. Recover a job after a lost Worker response
+
+GET /team-worker/media/job/<worker_job_id>
+
+Returns the draft ID and safe per-photo asset metadata (asset ID, index, version, MIME, size, SHA-256, order, and status). It never returns storage keys or source references. The Worker uses this endpoint after restart if it lost the successful /team-worker/complete response before persisting draft/asset IDs locally.
+
+### 7. Report a permanent local upload failure
+
+POST /team-worker/media/<asset_id>/fail
+
+Accepts only a bounded safe `error_category` slug. The server marks the local upload asset failed_permanent and its upload_object job dead_letter. In the same PostgreSQL transaction it enqueues Telegram file_id fallback for the failed draft photo slot and links the fallback asset to an already-saved property when applicable. Transient errors must not use this endpoint; they remain local retry_wait with persisted exponential backoff.
 
 ## Presigned URL threat model
 
