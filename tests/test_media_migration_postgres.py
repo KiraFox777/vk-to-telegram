@@ -474,7 +474,11 @@ def test_full_migration_chain_and_media_constraints_on_clean_postgres(monkeypatc
                 """,
                 (
                     failed_local_draft_id, reconcile_user_id,
-                    json.dumps({"telegram_photo_file_ids": ["failed-local-file"]}),
+                    json.dumps({
+                        "telegram_photo_file_ids": ["failed-local-file"],
+                        "property_id": str(property_id),
+                        "source_listing_id": str(listing_id),
+                    }),
                 ),
             )
             connection.commit()
