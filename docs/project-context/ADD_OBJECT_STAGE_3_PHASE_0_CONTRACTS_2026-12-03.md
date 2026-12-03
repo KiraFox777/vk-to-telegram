@@ -54,8 +54,8 @@ Implemented in code:
 - permanent upload failure is recorded in PostgreSQL and queues Telegram file_id fallback atomically; Telegram ingestion skips active local photo slots to avoid duplicate cloud objects.
 
 The required later Windows Worker acceptance remains:
-1. Persist Avito/Cian originals to a durable local spool before considering acquisition complete.
-2. Use atomic manifests (write temporary manifest, fsync where supported, then rename), stable relative spool references, original ordering, MIME, byte size and SHA-256.
+1. Verify on Windows that Avito/Cian originals are durably spooled before the Worker submits the normal completion request.
+2. Verify atomic manifests (temporary file, fsync where supported, then rename), stable relative spool references, original ordering, MIME, byte size and SHA-256 under real filesystem/antivirus behavior.
 3. Run restart/long-offline recovery tests with VPN enabled; verify persisted backoff and recovery of server draft/asset IDs.
 4. Validate the short-lived presigned PUT/GET contract against a real private Cloud.ru bucket; never distribute Cloud.ru secret credentials to the local PC.
 5. Confirm local originals are retained after Cloud.ru HEAD verification and PostgreSQL READY commit; no cleanup/deletion is implemented.
