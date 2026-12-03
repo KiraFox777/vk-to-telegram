@@ -110,6 +110,23 @@ def test_manifest_cannot_reference_another_job_directory(tmp_path):
     with pytest.raises(SpoolError):
         load_job_manifest("job-4b", root=tmp_path)
 
+def test_manifest_rejects_symlinked_photo_path_even_when_target_is_inside_root(tmp_path):
+    import hashlib
+    manifest = persist_job_photos(
+        worker_job_id="job-symlink", source_platform="avito",
+        photo_payloads=[_png_bytes()], root=tmp_path,
+    )
+    job_dir = tmp_path / "jobs" / hashlib.sha256(b"job-symlink").hexdigest()[:32]
+    other_dir = tmp_path / "jobs" / hashlib.sha256(b"job-target").hexdigest()[:32]
+    other_dir.mkdir(parents=True)
+    (other_dir / "photo-00.png").write_bytes(_png_bytes())
+    original = job_dir / "photo-00.png"
+    original.unlink()
+    original.symlink_to(other_dir / "photo-00.png")
+    with pytest.raises(SpoolError):
+        load_job_manifest("job-symlink", root=tmp_path)
+
+
 def test_manifest_discovery_recovers_after_restart(tmp_path):
     persist_job_photos(
         worker_job_id="job-4", source_platform="cian",
