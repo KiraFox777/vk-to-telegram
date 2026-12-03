@@ -184,7 +184,7 @@ def enqueue_local_media_assets(
     photos: list[dict],
     connection=None,
 ) -> list[dict]:
-    """Register local originals for one parsed listing before Telegram shows them."""
+    """Batch-register local originals in two SQL statements before Telegram shows them."""
     job_ref = str(worker_job_id or "").strip()
     draft_ref = str(draft_id or "").strip()
     if not _REF_KEY_RE.fullmatch(job_ref) or not _REF_KEY_RE.fullmatch(draft_ref):
@@ -196,36 +196,134 @@ def enqueue_local_media_assets(
     if not isinstance(photos, list) or len(photos) > 10:
         raise ValueError("photos must contain at most ten entries")
 
+    normalized = []
+    for index, photo in enumerate(photos):
+        if not isinstance(photo, dict) or photo.get("photo_index") != index:
+            raise ValueError("local media photo indexes must be contiguous and ordered")
+        sort_order = photo.get("sort_order", index)
+        mime_type = photo.get("mime_type")
+        size_bytes = photo.get("size_bytes")
+        checksum = photo.get("checksum_sha256")
+        if type(sort_order) is not int or not 0 <= sort_order <= 9:
+            raise ValueError("local media sort order is invalid")
+        if mime_type not in {"image/jpeg", "image/png", "image/webp"}:
+            raise ValueError("local media MIME type is unsupported")
+        if type(size_bytes) is not int or not 1 <= size_bytes <= 20 * 1024 * 1024:
+            raise ValueError("local media size is invalid")
+        if not isinstance(checksum, str) or not _SHA256_RE.fullmatch(checksum):
+            raise ValueError("local media checksum is invalid")
+        source_ref_key = hashlib.sha256(
+            f"kira-local-media-v1\\0{source_platform}\\0{job_ref}\\0{index}\\0{media_version}".encode("utf-8")
+        ).hexdigest()
+        normalized.append({
+            "id": str(uuid4()),
+            "source_ref_key": source_ref_key,
+            "source_reference": json.dumps({
+                "kind": "local_worker_upload",
+                "worker_job_id": job_ref,
+                "photo_index": index,
+            }, ensure_ascii=False),
+            "draft_id": draft_ref,
+            "media_version": media_version,
+            "mime_type": mime_type,
+            "size_bytes": size_bytes,
+            "checksum_sha256": checksum,
+            "sort_order": sort_order,
+        })
+    if not normalized:
+        return []
+
     def run(db):
         with db.transaction():
-            results = []
-            for index, photo in enumerate(photos):
-                if not isinstance(photo, dict) or photo.get("photo_index") != index:
-                    raise ValueError("local media photo indexes must be contiguous and ordered")
-                sort_order = photo.get("sort_order", index)
-                results.append(enqueue_media_asset(
-                    source_platform=source_platform,
-                    source_ref_key=hashlib.sha256(
-                        f"kira-local-media-v1\\0{source_platform}\\0{job_ref}\\0{index}\\0{media_version}".encode("utf-8")
-                    ).hexdigest(),
-                    source_reference={
-                        "kind": "local_worker_upload",
-                        "worker_job_id": job_ref,
-                        "photo_index": index,
-                    },
-                    operation="upload_object",
-                    draft_id=draft_ref,
-                    media_version=media_version,
-                    mime_type=photo.get("mime_type"),
-                    size_bytes=photo.get("size_bytes"),
-                    checksum_sha256=photo.get("checksum_sha256"),
-                    sort_order=sort_order,
-                    connection=db,
-                ))
-            return results
+            with db.cursor() as cursor:
+                asset_values = []
+                asset_params = []
+                for item in normalized:
+                    asset_values.append(
+                        "(%s, %s, %s, %s::jsonb, NULL, NULL, %s, %s, %s, %s, %s, %s, 'upload_pending')"
+                    )
+                    asset_params.extend([
+                        item["id"], source_platform, item["source_ref_key"],
+                        item["source_reference"], item["draft_id"],
+                        item["media_version"], item["mime_type"], item["size_bytes"],
+                        item["checksum_sha256"], item["sort_order"],
+                    ])
+                cursor.execute(
+                    f"""
+                    INSERT INTO media_assets (
+                        id, source_platform, source_ref_key, source_reference,
+                        source_listing_id, property_id, draft_id, media_version,
+                        mime_type, size_bytes, checksum_sha256, sort_order, status
+                    )
+                    VALUES {", ".join(asset_values)}
+                    ON CONFLICT (source_platform, source_ref_key, media_version)
+                    DO UPDATE SET
+                        mime_type = COALESCE(media_assets.mime_type, EXCLUDED.mime_type),
+                        size_bytes = COALESCE(media_assets.size_bytes, EXCLUDED.size_bytes),
+                        checksum_sha256 = COALESCE(media_assets.checksum_sha256, EXCLUDED.checksum_sha256),
+                        draft_id = COALESCE(media_assets.draft_id, EXCLUDED.draft_id),
+                        sort_order = EXCLUDED.sort_order,
+                        updated_at = media_assets.updated_at
+                    WHERE (
+                        media_assets.mime_type IS NULL OR EXCLUDED.mime_type IS NULL
+                        OR media_assets.mime_type = EXCLUDED.mime_type
+                    ) AND (
+                        media_assets.size_bytes IS NULL OR EXCLUDED.size_bytes IS NULL
+                        OR media_assets.size_bytes = EXCLUDED.size_bytes
+                    ) AND (
+                        media_assets.checksum_sha256 IS NULL OR EXCLUDED.checksum_sha256 IS NULL
+                        OR media_assets.checksum_sha256 = EXCLUDED.checksum_sha256
+                    ) AND (
+                        media_assets.draft_id IS NULL OR EXCLUDED.draft_id IS NULL
+                        OR media_assets.draft_id = EXCLUDED.draft_id
+                    )
+                    RETURNING id, source_ref_key, status
+                    """,
+                    tuple(asset_params),
+                )
+                returned = cursor.fetchall()
+                by_key = {
+                    str(source_key): {"asset_id": str(asset_id), "status": status}
+                    for asset_id, source_key, status in returned
+                }
+                if len(by_key) != len(normalized):
+                    raise MediaRepositoryError(
+                        "local media registration conflicts with an existing immutable intent"
+                    )
+
+                job_values = []
+                job_params = []
+                results = []
+                for item in normalized:
+                    row = by_key[item["source_ref_key"]]
+                    status = row["status"]
+                    results.append({
+                        "asset_id": row["asset_id"],
+                        "status": status,
+                        "queued": status != "ready",
+                    })
+                    if status != "ready":
+                        job_values.append("(%s, %s, 'upload_object', %s)")
+                        job_params.extend([
+                            str(uuid4()), row["asset_id"],
+                            media_idempotency_key(
+                                row["asset_id"], "upload_object", media_version,
+                            ),
+                        ])
+                if job_values:
+                    cursor.execute(
+                        f"""
+                        INSERT INTO media_sync_jobs (
+                            id, media_asset_id, operation, idempotency_key
+                        )
+                        VALUES {", ".join(job_values)}
+                        ON CONFLICT (idempotency_key) DO NOTHING
+                        """,
+                        tuple(job_params),
+                    )
+                return results
 
     return _with_connection(connection, run)
-
 
 
 def claim_next_media_sync_job(
