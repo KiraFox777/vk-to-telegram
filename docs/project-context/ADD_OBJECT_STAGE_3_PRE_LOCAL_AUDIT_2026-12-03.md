@@ -1,6 +1,6 @@
 # Add Object Stage 3 — pre-local integration audit (2026-12-03)
 
-Status: **design/audit checkpoint only**. This document does not authorize applying migration 009, configuring Render, provisioning Cloud.ru, changing the Windows Worker, or replacing the current Base64 delivery path.
+Status: **implementation and audit checkpoint**. Code remains Draft-PR-only, default-off, and not operational; this document does not authorize migration, resource provisioning, deployment, or local runtime changes. This document does not authorize applying migration 009, configuring Render, provisioning Cloud.ru, changing the Windows Worker, or replacing the current Base64 delivery path.
 
 ## Executive result
 
@@ -52,6 +52,19 @@ Operational requirements:
 - provision the private Cloud.ru bucket and configure its credentials on the server before enabling the flow. Do not put Cloud.ru credentials on the Windows Worker.
 
 The flags remain disabled. No local Windows files were read or written and the Worker was not run. Windows runtime/restart/long-offline tests and VPN-on performance benchmarks remain deferred. Current GitHub Actions attempts ended before runner allocation (runner ID 0, zero steps); they are infrastructure/startup failures, not test results. The last confirmed green baseline is the earlier server-side code head `3148eb4...`; it does not validate the subsequent local spool/uploader changes.
+
+## Follow-up code review — 2026-12-03
+
+A focused review of the newly connected local uploader and fallback paths found and fixed several defects before any live enablement:
+
+1. **Local intent registration had an unbound variable.** `enqueue_local_media_assets()` built its result list by iterating an undefined `selected` name. That would have raised `NameError` inside the transaction, causing the server to fall back to Telegram and never register local uploads. Fixed to iterate the normalized local asset set; the existing repository unit test exercises the batch path.
+2. **Partial Telegram fallback could raise `KeyError`.** `enqueue_media_assets()` correctly filtered Telegram file IDs for photo slots already covered by active local assets, but then built results using the unfiltered list. With mixed local-success/local-failure slots, it could look up filtered-out keys. Fixed to return and enqueue only the selected fallback slots; added a regression test for a partially covered album.
+3. **Restart after terminal failure could retry forever.** If PostgreSQL had already marked an asset `failed_permanent` but the Worker crashed before saving that state locally, the uploader would try to presign again on every cycle. It now mirrors the server terminal state immediately; added a restart regression test.
+4. **Uploader accepted a symlinked spool root.** The spool writer rejected a symlink root, but the uploader resolved it before checking. It now rejects the symlink before resolution; added a regression test.
+5. **Recovery could mix media versions.** The worker-job recovery endpoint can return several immutable versions for a job reference. Recovery now filters to the manifest's version before matching photo indexes; added a mixed-version fixture.
+6. **Retry metadata edge and Cloud HEAD contract.** Retry counters now saturate at the manifest validation limit. Clarified that HEAD helper returns false for missing *or mismatched* objects while propagating auth, missing-bucket, and network errors; added a mismatch test.
+
+These are code-level fixes only. GitHub Actions for the latest branch commits still terminate before runner allocation (runner ID 0, no steps), so none of these new regression tests can yet be claimed as executed. No database, Render, Cloud.ru, Telegram/VK, or Windows runtime operation was performed.
 
 ## Code audit findings and constraints
 
