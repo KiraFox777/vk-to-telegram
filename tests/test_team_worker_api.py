@@ -1121,6 +1121,33 @@ def test_local_media_complete_requires_head_verification_before_database_commit(
     assert commits[0][1]["storage_provider"] == "cloudru"
 
 
+def test_local_media_presign_reuses_matching_object_on_retry(client, monkeypatch):
+    _enable_local_media_api(monkeypatch)
+    import media_storage
+    monkeypatch.setattr(api, "get_media_asset", lambda asset_id: {
+        "id": asset_id,
+        "source_platform": "avito",
+        "media_version": 1,
+        "mime_type": "image/png",
+        "size_bytes": 1234,
+        "checksum_sha256": "a" * 64,
+        "status": "uploading",
+    })
+    monkeypatch.setattr(api, "_media_storage_config", lambda: (object(), "private-test-bucket"))
+    monkeypatch.setattr(media_storage, "head_object_matches_or_missing", lambda *a, **k: True)
+    monkeypatch.setattr(
+        media_storage, "presign_put",
+        lambda *a, **k: (_ for _ in ()).throw(AssertionError("PUT URL must not be issued")),
+    )
+    response = client.post(
+        "/team-worker/media/11111111-1111-4111-8111-111111111111/presign",
+        json={"reuse_existing": True},
+    )
+    assert response.status_code == 200
+    assert response.get_json()["already_uploaded"] is True
+
+
+
 def test_local_media_fail_marks_registered_asset_permanent(client, monkeypatch):
     _enable_local_media_api(monkeypatch)
     calls = []
