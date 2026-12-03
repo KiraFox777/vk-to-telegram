@@ -106,7 +106,10 @@ def head_object_matches_or_missing(
     expected_size: int,
     expected_sha256: str,
 ) -> bool:
-    """Return false only for a missing object; propagate auth/bucket/network errors."""
+    """Return true only for a matching object; missing/mismatched objects return false.
+
+    Authentication, missing-bucket, and network failures propagate to the caller.
+    """
     try:
         return verify_head_object(
             s3_client, bucket=bucket, key=key,
