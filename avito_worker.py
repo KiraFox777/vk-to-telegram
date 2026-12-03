@@ -378,18 +378,28 @@ def process_job(job, lease_guard=None):
         # Persist local originals before handing the listing to Render. The
         # existing Base64 delivery payload remains unchanged so this opt-in
         # foundation cannot alter Telegram/VK delivery semantics.
-        manifest = persist_job_photos(
-            worker_job_id=str(job_id),
-            source_platform=str(result.get("source") or ""),
-            photo_payloads=result.get("photos") or [],
-            root=LOCAL_MEDIA_SPOOL_DIR,
-            media_version=1,
-        )
-        transfer_logger.info(
-            "LOCAL_MEDIA_SPOOL_SAVED id=%s photos=%s",
-            job_id,
-            len(manifest.get("photos") or []),
-        )
+        try:
+            manifest = persist_job_photos(
+                worker_job_id=str(job_id),
+                source_platform=str(result.get("source") or ""),
+                photo_payloads=result.get("photos") or [],
+                root=LOCAL_MEDIA_SPOOL_DIR,
+                media_version=1,
+            )
+            transfer_logger.info(
+                "LOCAL_MEDIA_SPOOL_SAVED id=%s photos=%s",
+                job_id,
+                len(manifest.get("photos") or []),
+            )
+        except Exception as exc:
+            # Local durability is best-effort and must never block the existing
+            # user-visible delivery path. Telegram file_id ingestion remains
+            # the server-side fallback if the local disk is unavailable.
+            transfer_logger.warning(
+                "LOCAL_MEDIA_SPOOL_FAILED id=%s error_type=%s; continuing delivery",
+                job_id,
+                type(exc).__name__,
+            )
 
     complete_path = f"/team-worker/complete/{job_id}" if TEAM_QUEUE_MODE else f"/worker/complete/{job_id}"
     print(
