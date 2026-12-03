@@ -369,6 +369,20 @@ def test_enqueue_local_media_assets_batches_draft_scoped_originals():
     assert cursor.params[0][4] == "draft-local"
     assert cursor.params[0][14] == "draft-local"
 
+def test_fail_direct_media_upload_dead_letters_only_local_upload_intent():
+    cursor = Cursor([("avito", "upload_pending")])
+    result = media.fail_direct_media_upload(
+        ASSET_ID, error_category="put_http_400",
+        connection=Database(cursor),
+    )
+    assert result is True
+    assert len(cursor.queries) == 3
+    assert "FOR UPDATE" in cursor.queries[0]
+    assert "status = 'dead_letter'" in cursor.queries[1]
+    assert "status = 'failed_permanent'" in cursor.queries[2]
+
+
+
 def test_batch_enqueue_rejects_more_than_ten_photos():
     with pytest.raises(ValueError, match="10"):
         media.enqueue_media_assets(
