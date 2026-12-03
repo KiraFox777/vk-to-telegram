@@ -20,6 +20,7 @@ from worker_config import (
     resolve_worker_env_file,
     validate_worker_environment,
 )
+from local_media_spool import persist_job_photos
 
 try:
     selected_env_file = resolve_worker_env_file()
@@ -44,6 +45,8 @@ WORKER_SECRET = os.getenv("LOCAL_SERVER_SECRET", "").strip()
 POLL_SECONDS = max(1, min(3, int(os.getenv("AVITO_WORKER_POLL_SECONDS", "2"))))
 MAX_PHOTOS = 10
 TEAM_QUEUE_MODE = os.getenv("TEAM_BOT_QUEUE_ENABLED", "false").strip().lower() in {"1", "true", "yes", "on"}
+LOCAL_MEDIA_SPOOL_ENABLED = os.getenv("LOCAL_MEDIA_SPOOL_ENABLED", "false").strip().lower() in {"1", "true", "yes", "on"}
+LOCAL_MEDIA_SPOOL_DIR = os.getenv("LOCAL_MEDIA_SPOOL_DIR", "").strip() or None
 WORKER_INSTANCE_ID = f"{os.getenv('TEAM_BOT_WORKER_ID', 'local-listing-worker').strip() or 'local-listing-worker'}-{uuid4().hex[:12]}"
 
 LOG_DIR = Path(__file__).resolve().parent / "logs"
@@ -370,6 +373,23 @@ def process_job(job, lease_guard=None):
         len(result.get("photos") or []),
         result.get("diagnostic_only", False),
     )
+    if LOCAL_MEDIA_SPOOL_ENABLED and result.get("photos"):
+        # Persist local originals before handing the listing to Render. The
+        # existing Base64 delivery payload remains unchanged so this opt-in
+        # foundation cannot alter Telegram/VK delivery semantics.
+        manifest = persist_job_photos(
+            worker_job_id=str(job_id),
+            source_platform=str(result.get("source") or ""),
+            photo_payloads=result.get("photos") or [],
+            root=LOCAL_MEDIA_SPOOL_DIR,
+            media_version=1,
+        )
+        transfer_logger.info(
+            "LOCAL_MEDIA_SPOOL_SAVED id=%s photos=%s",
+            job_id,
+            len(manifest.get("photos") or []),
+        )
+
     complete_path = f"/team-worker/complete/{job_id}" if TEAM_QUEUE_MODE else f"/worker/complete/{job_id}"
     print(
         f"[Avito Worker] ОТПРАВКА НА RENDER: POST {complete_path} "
