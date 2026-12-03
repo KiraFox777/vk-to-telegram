@@ -184,6 +184,43 @@ def test_transient_api_failure_is_persisted_with_backoff(tmp_path):
     assert len(session.posts) == 1
 
 
+def test_permanent_upload_failure_is_reported_to_server_for_telegram_fallback(tmp_path):
+    _spool(tmp_path, "permanent-job")
+    set_job_draft_id("permanent-job", "draft-123", root=tmp_path)
+    from local_media_spool import update_photo_upload_state
+    update_photo_upload_state(
+        "permanent-job", 0, "registered", root=tmp_path, asset_id=ASSET_ID,
+    )
+    session = FakeSession(
+        post_responses=[
+            Response(400, {"status": "error"}),
+            Response(200, {"status": "ok", "asset_status": "failed_permanent"}),
+        ],
+        get_response=Response(200, {
+            "status": "ok",
+            "draft_id": "draft-123",
+            "photos": [{
+                "asset_id": ASSET_ID, "photo_index": 0, "media_version": 1,
+                "mime_type": "image/png", "size_bytes": len(_png()),
+                "checksum_sha256": hashlib.sha256(_png()).hexdigest(),
+                "sort_order": 0, "asset_status": "upload_pending",
+            }],
+        }),
+    )
+    assert sync_spool_once(
+        api_base="https://frankfurt.example.test",
+        secret="test-secret",
+        worker_id="worker-test",
+        root=tmp_path,
+        session=session,
+    ) is True
+    photo = load_job_manifest("permanent-job", root=tmp_path)["photos"][0]
+    assert photo["upload_state"] == "failed_permanent"
+    assert session.posts[-1][0].endswith(f"/team-worker/media/{ASSET_ID}/fail")
+    assert session.posts[-1][1]["json"] == {"error_category": "api_http_400"}
+
+
+
 def test_untrusted_presigned_url_is_rejected():
     with pytest.raises(LocalMediaUploadError):
         _safe_presigned_url("https://attacker.example/upload?signature=secret")
