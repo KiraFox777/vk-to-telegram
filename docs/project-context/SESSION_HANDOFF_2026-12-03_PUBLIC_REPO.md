@@ -86,3 +86,13 @@
 ## Статус документации
 
 Эта запись создана в отдельной ветке `docs/project-status-public-repo-20261203`. PR должен быть проверен; merge не выполнялся. Никакой код, deploy, DB, Render, Worker, parser или внешняя интеграция в рамках этой документальной работы не запускались.
+
+
+## First-pass parser dependency audit (read-only)
+
+- Результат: `youla_parser.py`, `avito_parser.py`, `avito_parser_playwright.py`, `cian_parser.py`, `avito_worker.py` и `worker_config.py` пока не публиковать.
+- Youla parser загружает `address_districts_streets.json` и `address_districts_final.json` прямо при импорте. Cian parser импортирует Youla resolver и транзитивно требует те же datasets.
+- Avito parser зависит от Playwright helper и Youla/address chain. Playwright helper содержит local Chrome/profile assumptions, env names `AVITO_CHROME_USER_DATA_DIR` и `CIAN_CDP_URL`, import-time log directory/FileHandler side effects и ручной CAPTCHA workflow.
+- Текущий Cian Worker flow использует `fetch_cian_page` + `parse_cian_html`/photo crop. Docstring `cian_parser.py` описывает только старый HTTP diagnostic path и требует отдельного документального исправления в code PR.
+- Подробная карта зависимостей, решений и безопасного плана: [PUBLIC_RELEASE_AUDIT_2026-12-03.md](PUBLIC_RELEASE_AUDIT_2026-12-03.md).
+- Аудит был read-only: parser/Chrome/Worker не запускались, внешние сервисы не вызывались, env values/secrets не читались.
