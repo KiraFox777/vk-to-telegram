@@ -1,3 +1,15 @@
+## 2026-12-03 — результат первого parser dependency audit
+
+- Парсеры Youla/Avito/Cian пока не публиковать: dependency graph связан с внутренними JSON datasets, Playwright, локальными Chrome profiles, CDP и worker configuration.
+- `youla_parser.py` загружает `address_districts_streets.json` и `address_districts_final.json` при импорте. `cian_parser.py` импортирует Youla resolver и зависит от этой же цепочки.
+- `avito_parser_playwright.py` содержит hardcoded local Chrome/profile defaults, читает `AVITO_CHROME_USER_DATA_DIR` и `CIAN_CDP_URL`, создаёт logs при импорте и включает ручной CAPTCHA workflow. Не автоматизировать обход CAPTCHA.
+- `avito_worker.py` и `worker_config.py` не публиковать: внутренние queue/auth/Render wiring, URLs и local profile/CDP settings.
+- В `cian_parser.py` docstring не отражает полностью текущий runtime usage через Playwright HTML flow; вынести в отдельную узкую code/documentation task.
+- Следующий безопасный engineering step: decouple address resolver from parser imports, затем добавить синтетические fixtures/tests; реальные address datasets и listing captures не использовать в public demo.
+- Подробности: [PUBLIC_RELEASE_AUDIT_2026-12-03.md](PUBLIC_RELEASE_AUDIT_2026-12-03.md).
+
+---
+
 ## 2026-12-03 — публичная витрина KiraF и следующий этап
 
 - Публичный репозиторий `KiraFox777/KiraF-public` создан и заполнен 9 отобранными файлами. Текущий подтверждённый commit: `c190dc7efdb65ec886a2897046bbb4f46bba39a0`.
