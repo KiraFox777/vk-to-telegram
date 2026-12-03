@@ -34,7 +34,7 @@ No lifecycle code change is made in this checkpoint because the latest workflow 
 
 `process_job()` attaches `_local_media_manifest` when local spool and local upload flags are enabled, but this condition does not also require `TEAM_QUEUE_MODE`. The same function selects `/worker/complete` when team queue mode is disabled. Meanwhile, `main()` starts the uploader only when all three conditions are met (upload enabled, spool enabled, PostgreSQL team queue enabled), and otherwise only logs a warning.
 
-Therefore, the combination `LOCAL_MEDIA_SPOOL_ENABLED=true`, `LOCAL_MEDIA_UPLOAD_ENABLED=true`, `TEAM_BOT_QUEUE_ENABLED=false` can persist local originals, attach the manifest to a legacy completion request, and leave the uploader stopped. The safe correction is to gate manifest attachment on all three flags (or reject this configuration at startup), while keeping local spool-only mode explicit if it is intended. Add a configuration matrix test covering all eight boolean combinations and assert both endpoint selection and whether a manifest is attached. Until that is fixed, keep the local media flags disabled.
+Therefore, the combination `LOCAL_MEDIA_SPOOL_ENABLED=true`, `LOCAL_MEDIA_UPLOAD_ENABLED=true`, `TEAM_BOT_QUEUE_ENABLED=false` can persist local originals, attach the manifest to a legacy completion request, and leave the uploader stopped. The correction now gates manifest attachment and uploader startup through `local_media_upload_mode_enabled()`, which requires all three flags. Spool-only mode remains possible and does not attach a manifest. A parametrized test covers all eight boolean combinations. The test is committed but not yet verified by a successful CI run. The local media flags remain disabled pending full validation.
 
 This is a static control-flow finding; the legacy endpoint's runtime handling was not exercised.
 
@@ -52,7 +52,7 @@ Expected configuration contract for regression coverage (S = spool, U = upload, 
 | 1 | 1 | 0 | Invalid combination; do not attach manifest to legacy endpoint; explicit startup warning |
 | 1 | 1 | 1 | Full local-media mode; save originals, attach manifest to team endpoint, start uploader |
 
-The invariant is that a local upload manifest is attached only when all three flags are enabled. Spool-only mode must never implicitly advertise cloud upload. The test should assert the selected completion endpoint, manifest presence, and uploader-start decision for every row.
+The invariant is that a local upload manifest is attached only when all three flags are enabled. Spool-only mode must never implicitly advertise cloud upload. The current regression test verifies the three-flag predicate for all eight combinations; endpoint/manifest integration behavior should remain part of the full Worker test suite.
 
 ### 4. Shutdown requires coordination at both Worker and uploader levels
 
@@ -85,8 +85,8 @@ Static review did not identify a new queue correctness defect in the reviewed pa
 
 ## Next safe actions
 
-1. Diagnose the GitHub Actions job-start failure from available workflow metadata/settings, then obtain real Python, PostgreSQL and UI/cache results on the current PR head. Do not label it a runner-allocation failure without evidence.
-2. Fix the local media flag matrix so a manifest can never be sent to the legacy `/worker/complete` path; add all-eight-combinations regression tests.
+1. Diagnose the GitHub Actions job-start failure from available workflow metadata/settings, then obtain real Python, PostgreSQL and UI/cache results on the current PR head. The latest push run still has `steps: null`; no test execution evidence is available.
+2. Extend the flag-matrix regression coverage to assert endpoint and manifest behavior at the `process_job()` integration boundary, not only the pure predicate.
 3. Add coordinated, bounded shutdown for the main Worker, lease heartbeat and uploader with tests.
 4. Design spool capacity monitoring and retention rules; do not delete any data automatically until acceptance criteria are agreed.
 5. Only after CI and code review, plan Windows/VPN and T1/T2 acceptance. Keep all local flags disabled until then.
@@ -94,3 +94,11 @@ Static review did not identify a new queue correctness defect in the reviewed pa
 ## Guardrails unchanged
 
 PR #173 remains Draft and unmerged. Migration 009 remains unapplied. No Frankfurt/Oregon/production Render service, Aiven database, Cloud.ru resource, local Windows Worker, Telegram/VK API, or secret was touched.
+
+
+### Flag-matrix code fix — 2026-12-03
+- Added `local_media_upload_mode_enabled()` and applied it both when attaching `_local_media_manifest` and when starting the uploader. The predicate requires spool + upload + PostgreSQL team queue; spool-only mode remains available without advertising an upload manifest.
+- Added parametrized regression coverage for all eight boolean combinations.
+- Commits: `d8a9c74fdc8faa5caf0573782d4cb0e97f195b99` (Worker fix), `e4150510dcc56d735004738c66fbbcb2a845c0fb` (tests).
+- Push-triggered Python workflow `47170361312` completed failure with job `steps: null`; no test-step evidence or downloadable logs are available. This is not a test assertion result. UI/cache and PostgreSQL workflows have not yet been observed for this exact head.
+- No local Worker, deployment, migration, database, Cloud.ru, Telegram/VK API, or secret was touched.
