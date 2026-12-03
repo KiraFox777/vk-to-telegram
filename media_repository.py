@@ -1004,6 +1004,7 @@ def enqueue_media_assets(
         return []
 
     def run(db):
+        selected = normalized
         with db.transaction():
             with db.cursor() as cursor:
                 if draft_scope:
@@ -1018,15 +1019,15 @@ def enqueue_media_assets(
                         (draft_scope,),
                     )
                     local_slots = {int(row[0]) for row in cursor.fetchall()}
-                    normalized = [
-                        item for item in normalized
+                    selected = [
+                        item for item in selected
                         if item["sort_order"] not in local_slots
                     ]
-                if not normalized:
+                if not selected:
                     return []
                 asset_values = []
                 asset_params = []
-                for item in normalized:
+                for item in selected:
                     asset_values.append("(%s, 'telegram', %s, %s::jsonb, %s, 1, %s, %s, %s, 'source_pending')")
                     asset_params.extend([
                         str(uuid4()), item["source_ref_key"], item["source_reference"],
