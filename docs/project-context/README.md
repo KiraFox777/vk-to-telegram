@@ -1,14 +1,36 @@
 # Самая свежая контрольная точка — 2026-12-03
 
-Stage 3 Phase 0 и guarded API для будущего локального Worker находятся в Draft PR [#173](https://github.com/KiraFox777/vk-to-telegram/pull/173), не объединённом. Серверная реализация до локального spool прошла CI на кодовом HEAD `3148eb4bfff191364068a03d9b22c5df2313651b`: Python **683 passed, 1 skipped, 38 subtests**, PostgreSQL 16 integration **2 passed**, Listing UI/cache success.
+Stage 3 Phase 0 + local Worker Phases 1–2 are implemented in code on Draft PR [#173](https://github.com/KiraFox777/vk-to-telegram/pull/173), base `feature/postgres-foundation`. PR remains open/Draft and is not merged.
 
-После этого начата Phase 1 локального spool: добавлен `local_media_spool.py` с атомарным сохранением фото и manifest, относительными путями, SHA-256, restart discovery, защитой от path traversal/symlink и atomic restore; `avito_worker.py` вызывает его только при `LOCAL_MEDIA_SPOOL_ENABLED=true`. По умолчанию флаг выключен. Текущий Base64 путь доставки не изменён: локальная копия записывается до отправки результата в Render, после чего прежний payload отправляется как раньше. Это пока не включает Cloud.ru uploader и не означает локальный Windows runtime test.
+Implemented in this PR:
+- server-side media assets/queue, Cloud.ru S3 adapter, guarded local Worker API and Telegram ingestion executor;
+- local Windows spool primitives in `local_media_spool.py`, integrated into `avito_worker.py` behind default-off flags;
+- local background uploader in `local_media_uploader.py`: presigned PUT, HEAD-verified READY, persisted exponential retry, crash recovery of draft/asset IDs;
+- automatic atomic restore of missing/corrupt local originals from verified READY Cloud.ru objects;
+- local media intents registered against the Telegram draft before the album is shown. Telegram file-ID ingestion skips active local slots; permanent local upload failure is recorded and queues Telegram fallback atomically, preserving a saved property link;
+- user-visible Base64 delivery path remains unchanged. Cloud PUT/HEAD/GET runs in a separate daemon thread and does not block delivery. Local spool writes themselves are synchronous before Render completion and may add disk-write latency to T1; this must be measured on the Windows machine.
 
-Последний кодовый HEAD на момент handoff: `a034da9259766ea488e638efb9eb24918f472e5e`; новые CI jobs завершились мгновенно без назначения runner (runner ID 0, steps отсутствуют). Поэтому для локального spool и Worker integration нет подтверждённого тестового результата; не считать их ни прошедшими, ни упавшими по тестам. Последний надёжный зелёный baseline остаётся `3148eb4...`.
+All relevant feature flags remain disabled by default:
+- server: `MEDIA_LOCAL_UPLOAD_API_ENABLED=false`;
+- local Worker: `LOCAL_MEDIA_SPOOL_ENABLED=false`, `LOCAL_MEDIA_UPLOAD_ENABLED=false`.
+The uploader also requires team PostgreSQL queue mode. Cloud.ru credentials remain server-side; the local Worker receives only short-lived signed URLs.
 
-Migration 009 только создана и проверялась на disposable PostgreSQL в CI; на Aiven не применялась. Cloud.ru bucket/credentials не созданы; Render resources/config/deploy не менялись; Frankfurt Auto Deploy OFF; Windows Worker не запускался и локальные файлы пользователя не трогались. Не выполнялись VK/Telegram live writes, production/Oregon/Frankfurt service changes. Локальный background uploader, restart retry/backoff, Cloud.ru live compatibility, VPN-on performance benchmark и Windows runtime acceptance остаются следующими задачами. Youla/Telegram ingestion остаются независимыми от Windows Worker.
+Validation status:
+- The last confirmed green baseline is server-only code head `3148eb4bfff191364068a03d9b22c5df2313651b`: Python **683 passed, 1 skipped, 38 subtests**, PostgreSQL 16 integration **2 passed**, Listing UI/cache success.
+- Subsequent local spool/uploader commits have **no confirmed CI result yet**. GitHub Actions attempts ended before runner allocation (runner ID 0, zero steps); this is an infrastructure/startup failure, not a pass or test failure. Do not treat the new code as validated until runners execute.
+- No live Cloud.ru PUT/HEAD/GET compatibility test or Windows/VPN runtime test has been performed.
 
-Основной handoff и полный список endpoint contracts, безопасности, deferred work и acceptance criteria: [предлокальный аудит Stage 3](ADD_OBJECT_STAGE_3_PRE_LOCAL_AUDIT_2026-12-03.md). Архитектурная основа: [Phase 0 contracts](ADD_OBJECT_STAGE_3_PHASE_0_CONTRACTS_2026-12-03.md); безопасный порядок будущего запуска Telegram media executor: [Frankfurt worker runbook](ADD_OBJECT_STAGE_3_RENDER_WORKER_RUNBOOK_2026-12-03.md); исходный unified media architecture: [Stage 3 technical spec](ADD_OBJECT_STAGE_3_TECHNICAL_SPEC_2026-12-03.md).
+Safety state:
+- Migration 009 authored only; not applied to Aiven.
+- No Cloud.ru bucket or credentials provisioned.
+- No Render service/config/secret/deploy changes; Frankfurt Auto Deploy remains OFF.
+- No Windows Worker process started and no local user files read or written.
+- No production/Oregon/Frankfurt service changes, VK publishing or Telegram live writes.
+- PR #173 and the separate architecture-doc Draft PR #172 must not be merged without explicit user approval.
+
+Next steps: obtain functioning CI runs; review/fix any failures; then, only after the user provisions a private Cloud.ru bucket and separately authorizes the guarded staging migration/configuration, perform Windows Worker acceptance with VPN enabled. Measure local spool T1 overhead and Worker→Cloud.ru p50/p95 before considering upload concurrency above one.
+
+Основной handoff и полный список контрактов, безопасности, deferred work и acceptance criteria: [предлокальный аудит Stage 3](ADD_OBJECT_STAGE_3_PRE_LOCAL_AUDIT_2026-12-03.md). Архитектурная основа: [Phase 0 contracts](ADD_OBJECT_STAGE_3_PHASE_0_CONTRACTS_2026-12-03.md); безопасный порядок будущего запуска Telegram media executor: [Frankfurt worker runbook](ADD_OBJECT_STAGE_3_RENDER_WORKER_RUNBOOK_2026-12-03.md); исходный unified media architecture: [Stage 3 technical spec](ADD_OBJECT_STAGE_3_TECHNICAL_SPEC_2026-12-03.md).
 
 ---
 
