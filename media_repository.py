@@ -734,7 +734,7 @@ def fail_direct_media_upload(
                         SELECT payload->'telegram_photo_file_ids',
                                payload->>'property_id', payload->>'source_listing_id'
                         FROM listing_drafts
-                        WHERE id = %s
+                        WHERE id::text = %s
                         """,
                         (draft_id,),
                     )
