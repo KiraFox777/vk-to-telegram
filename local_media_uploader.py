@@ -445,6 +445,8 @@ def sync_spool_once(
     spool_root = Path(root).expanduser() if root is not None else default_spool_root()
     if not spool_root.is_absolute():
         raise ValueError("local media spool root must be absolute")
+    if spool_root.is_symlink():
+        raise ValueError("local media spool root must not be a symlink")
     if not spool_root.exists():
         return False
     spool_root = spool_root.resolve(strict=True)
