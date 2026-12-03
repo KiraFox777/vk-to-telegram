@@ -19,6 +19,7 @@ import requests
 
 from local_media_spool import (
     SpoolError,
+    atomic_restore_file,
     default_spool_root,
     iter_job_manifests,
     load_job_manifest,
@@ -49,7 +50,7 @@ def _safe_api_base(value: str) -> str:
     return str(value).strip().rstrip("/")
 
 
-def _safe_presigned_url(value: str) -> str:
+def _safe_presigned_url(value: str, *, expected_suffix: str | None = None) -> str:
     parsed = urlparse(str(value or "").strip())
     if (
         parsed.scheme != "https"
@@ -58,6 +59,7 @@ def _safe_presigned_url(value: str) -> str:
         or parsed.username or parsed.password
         or not parsed.query
         or parsed.fragment
+        or (expected_suffix and not parsed.path.endswith(expected_suffix))
     ):
         raise LocalMediaUploadError("invalid_presigned_url", permanent=True)
     return value
@@ -177,7 +179,13 @@ def _upload_photo(
         session, "post", f"{api_base}/team-worker/media/{asset_id}/presign",
         headers=headers, timeout=(5, 20), permanent_statuses=(400, 413, 422),
     )
-    put_url = _safe_presigned_url(presigned.get("put_url"))
+    extension = {"image/jpeg": "jpg", "image/png": "png", "image/webp": "webp"}[photo["mime_type"]]
+    put_url = _safe_presigned_url(
+        presigned.get("put_url"),
+        expected_suffix=f"/media/{asset_id}/v{manifest['media_version']}/original.{extension}",
+    )
+    if type(presigned.get("expires_in")) is not int or not 1 <= presigned["expires_in"] <= 300:
+        raise LocalMediaUploadError("presign_expiry_invalid", permanent=True)
     required_headers = presigned.get("required_headers")
     expected_checksum_header = base64.b64encode(
         bytes.fromhex(photo["checksum_sha256"])
@@ -303,6 +311,87 @@ def _recover_job_link(
         return None
 
 
+
+def _restore_ready_photo(
+    manifest: dict,
+    photo: dict,
+    *,
+    root: Path,
+    api_base: str,
+    secret: str,
+    worker_id: str,
+    session,
+) -> bool:
+    """Restore a missing/corrupt local original from a verified private object."""
+    try:
+        _verify_local_photo(root, photo)
+        return False
+    except LocalMediaUploadError as exc:
+        if exc.category not in {"photo_missing_or_outside_spool", "photo_integrity_mismatch"}:
+            raise
+    asset_id = photo.get("asset_id")
+    if not isinstance(asset_id, str) or not re.fullmatch(
+        r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
+        asset_id,
+    ):
+        raise LocalMediaUploadError("restore_asset_id_missing", permanent=True)
+    headers = _api_headers(secret, worker_id)
+    body = _request_json(
+        session, "post",
+        f"{api_base}/team-worker/media/{asset_id}/restore-url",
+        headers=headers, timeout=(5, 20),
+    )
+    expected_size = photo["size_bytes"]
+    expected_digest = photo["checksum_sha256"]
+    if body.get("size_bytes") != expected_size or body.get("checksum_sha256") != expected_digest:
+        raise LocalMediaUploadError("restore_metadata_mismatch", permanent=True)
+    extension = {"image/jpeg": "jpg", "image/png": "png", "image/webp": "webp"}[photo["mime_type"]]
+    get_url = _safe_presigned_url(
+        body.get("get_url"),
+        expected_suffix=f"/media/{asset_id}/v{manifest['media_version']}/original.{extension}",
+    )
+    if type(body.get("expires_in")) is not int or not 1 <= body["expires_in"] <= 300:
+        raise LocalMediaUploadError("restore_expiry_invalid", permanent=True)
+    try:
+        response = session.get(
+            get_url, stream=True, timeout=(10, 120), allow_redirects=False,
+        )
+    except requests.RequestException as exc:
+        raise LocalMediaUploadError(f"restore_network_{type(exc).__name__.lower()}") from None
+    try:
+        status = int(getattr(response, "status_code", 0) or 0)
+        if status != 200:
+            raise LocalMediaUploadError(f"restore_http_{status}")
+        content_length = (getattr(response, "headers", {}) or {}).get("Content-Length")
+        if content_length is not None:
+            try:
+                if int(content_length) != expected_size:
+                    raise LocalMediaUploadError("restore_content_length_mismatch")
+            except ValueError:
+                raise LocalMediaUploadError("restore_content_length_invalid") from None
+
+        def chunks():
+            for chunk in response.iter_content(chunk_size=64 * 1024):
+                if chunk:
+                    yield chunk
+
+        atomic_restore_file(
+            relative_path=photo["relative_path"],
+            chunks=chunks(),
+            expected_size=expected_size,
+            expected_sha256=expected_digest,
+            root=root,
+        )
+        return True
+    except requests.RequestException as exc:
+        raise LocalMediaUploadError(f"restore_stream_{type(exc).__name__.lower()}") from None
+    finally:
+        close = getattr(response, "close", None)
+        if callable(close):
+            close()
+
+
+
 def sync_spool_once(
     *,
     api_base: str,
@@ -342,7 +431,20 @@ def sync_spool_once(
             continue
         for photo in manifest.get("photos") or []:
             state = photo.get("upload_state")
-            if state in {"ready", "failed_permanent"}:
+            if state == "ready":
+                try:
+                    if _restore_ready_photo(
+                        manifest, photo, root=spool_root, api_base=base,
+                        secret=secret, worker_id=worker_id, session=session,
+                    ):
+                        return True
+                except LocalMediaUploadError as exc:
+                    log.warning(
+                        "LOCAL_MEDIA_RESTORE_FAILED job=%s index=%s category=%s",
+                        manifest.get("worker_job_id"), photo.get("photo_index"), exc.category,
+                    )
+                continue
+            if state == "failed_permanent":
                 continue
             retry_at = photo.get("next_attempt_at")
             if state == "retry_wait" and retry_at:
