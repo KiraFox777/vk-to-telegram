@@ -453,6 +453,20 @@ def _deliver(job: dict, result: dict):
                             for index, item in enumerate(local_assets)
                         ]
             except Exception as exc:
+                if isinstance(exc, MediaRepositoryError):
+                    # An immutable idempotency collision means this worker job
+                    # reference was reused for different photo bytes. Retire
+                    # stale local intents so Telegram file IDs remain eligible.
+                    try:
+                        for stale_asset in get_local_media_assets_for_worker_job(str(job.get("id") or "")):
+                            fail_direct_media_upload(
+                                stale_asset["id"], error_category="local_metadata_conflict",
+                            )
+                    except Exception as fallback_exc:
+                        logger.warning(
+                            "LOCAL_MEDIA_CONFLICT_FALLBACK_FAILED job=%s error_type=%s",
+                            str(job.get("id") or "")[:64], type(fallback_exc).__name__,
+                        )
                 logger.warning(
                     "LOCAL_MEDIA_INTENT_REGISTER_FAILED job=%s error_type=%s",
                     str(job.get("id") or "")[:64], type(exc).__name__,
