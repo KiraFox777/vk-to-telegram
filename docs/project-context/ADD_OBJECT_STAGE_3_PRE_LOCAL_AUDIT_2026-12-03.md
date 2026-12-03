@@ -28,7 +28,7 @@ The existing /team-worker/complete/<job_id> path still accepts Base64 photo payl
 
 ## Local spool foundation — Phase 1 started
 
-A new isolated module `local_media_spool.py` and tests `tests/test_local_media_spool.py` have been added to the PR branch. This is a local-filesystem foundation only; it is **not wired into `avito_worker.py` yet**, does not upload to Cloud.ru, and does not change the active Base64 delivery path.
+A new isolated module `local_media_spool.py` and tests `tests/test_local_media_spool.py` have been added to the PR branch. The primitives are now wired into `avito_worker.py` behind `LOCAL_MEDIA_SPOOL_ENABLED` (default false). When explicitly enabled, Worker persists local photo copies and the manifest before sending the unchanged Base64 payload to Render. It does not upload to Cloud.ru, and the active/default Base64 delivery path remains unchanged.
 
 Implemented in this first slice:
 - per-user durable default spool directory, overridable with `LOCAL_MEDIA_SPOOL_DIR`; no dotenv files are read by the module;
@@ -42,12 +42,11 @@ Implemented in this first slice:
 - no automatic cleanup/deletion is implemented.
 
 Not yet done:
-- connect the spool to Avito/Cian parse completion while preserving existing delivery behavior;
 - add the background upload client (register → presign → PUT → complete) and restart retry scheduling;
 - integrate verified restore into the Worker;
 - Windows-specific runtime tests and VPN-on throughput tests.
 
-The code is intentionally not activated by any environment flag and does not read or write the user's Windows machine. CI status for this first spool slice must be recorded only after a runner actually executes the jobs; GitHub Actions currently returned immediate runner-less failures (runner ID 0, no steps), so those failures are infrastructure/startup results, not test results.
+The code is intentionally not activated: `LOCAL_MEDIA_SPOOL_ENABLED` defaults to false. No local Windows files were read or written and the Worker was not run. CI status for this spool slice must be recorded only after a runner actually executes the jobs; GitHub Actions returned immediate runner-less failures (runner ID 0, no steps), so those failures are infrastructure/startup results, not test results.
 
 ## Code audit findings and constraints
 
