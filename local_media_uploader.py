@@ -375,13 +375,16 @@ def _restore_ready_photo(
                 if chunk:
                     yield chunk
 
-        atomic_restore_file(
-            relative_path=photo["relative_path"],
-            chunks=chunks(),
-            expected_size=expected_size,
-            expected_sha256=expected_digest,
-            root=root,
-        )
+        try:
+            atomic_restore_file(
+                relative_path=photo["relative_path"],
+                chunks=chunks(),
+                expected_size=expected_size,
+                expected_sha256=expected_digest,
+                root=root,
+            )
+        except (SpoolError, OSError):
+            raise LocalMediaUploadError("restore_integrity_failed") from None
         return True
     except requests.RequestException as exc:
         raise LocalMediaUploadError(f"restore_stream_{type(exc).__name__.lower()}") from None
