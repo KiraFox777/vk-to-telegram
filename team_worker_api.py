@@ -38,7 +38,7 @@ from vk_action_policy import vk_actions_enabled
 from media_repository import (
     enqueue_media_assets, enqueue_media_asset, get_media_asset,
     enqueue_local_media_assets, get_local_media_assets_for_worker_job,
-    complete_direct_media_upload, MediaRepositoryError,
+    complete_direct_media_upload, fail_direct_media_upload, MediaRepositoryError,
 )
 
 team_worker_api = Blueprint("team_worker_api", __name__)
@@ -852,6 +852,30 @@ def team_worker_media_presign(asset_id):
         },
         "expires_in": 300,
     })
+
+
+@team_worker_api.post("/team-worker/media/<asset_id>/fail")
+def team_worker_media_fail(asset_id):
+    enabled, error = _media_api_enabled_and_authorized()
+    if not enabled:
+        return error
+    payload = _media_json_payload()
+    category = payload.get("error_category") if payload else None
+    if not isinstance(category, str) or not re.fullmatch(r"[a-z0-9_.-]{1,64}", category):
+        return jsonify({"status": "error", "message": "Invalid error category"}), 400
+    try:
+        failed = fail_direct_media_upload(asset_id, error_category=category)
+    except ValueError:
+        return jsonify({"status": "error", "message": "Invalid media asset"}), 400
+    except Exception as exc:
+        logger.warning("MEDIA_WORKER_API stage=fail error_type=%s", type(exc).__name__)
+        return jsonify({"status": "error", "message": "Media registry unavailable"}), 503
+    if not failed:
+        asset = get_media_asset(asset_id)
+        if not asset:
+            return jsonify({"status": "error", "message": "Media asset not found"}), 404
+        return jsonify({"status": "error", "message": "Media asset cannot be failed"}), 409
+    return jsonify({"status": "ok", "asset_id": asset_id, "asset_status": "failed_permanent"})
 
 
 @team_worker_api.post("/team-worker/media/<asset_id>/complete")
