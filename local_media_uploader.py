@@ -177,6 +177,16 @@ def _upload_photo(
             asset_id=asset_id,
         )
         return
+    if registered.get("asset_status") == "failed_permanent":
+        # A previous process may have committed the terminal server state but
+        # crashed before persisting it locally. Mirror that state; do not loop
+        # forever trying to presign an asset the API correctly refuses.
+        update_photo_upload_state(
+            manifest["worker_job_id"], index, "failed_permanent", root=root,
+            asset_id=asset_id,
+            last_error_category="server_asset_failed_permanent",
+        )
+        return
     update_photo_upload_state(
         manifest["worker_job_id"], index, "registered", root=root,
         asset_id=asset_id,
