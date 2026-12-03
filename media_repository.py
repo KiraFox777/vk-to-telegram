@@ -730,11 +730,18 @@ def fail_direct_media_upload(
                 # IDs before the Worker begins background uploads.
                 if draft_id:
                     cursor.execute(
-                        "SELECT payload->'telegram_photo_file_ids' FROM listing_drafts WHERE id = %s",
+                        """
+                        SELECT payload->'telegram_photo_file_ids',
+                               payload->>'property_id', payload->>'source_listing_id'
+                        FROM listing_drafts
+                        WHERE id = %s
+                        """,
                         (draft_id,),
                     )
                     draft_row = cursor.fetchone()
                     file_ids = draft_row[0] if draft_row else None
+                    property_id = draft_row[1] if draft_row else None
+                    source_listing_id = draft_row[2] if draft_row else None
                     if isinstance(file_ids, str):
                         try:
                             file_ids = json.loads(file_ids)
@@ -748,6 +755,12 @@ def fail_direct_media_upload(
                         ]
                         if items:
                             enqueue_media_assets(items, draft_id=draft_id, connection=db)
+                    if property_id:
+                        link_draft_media_to_property(
+                            draft_id, str(property_id),
+                            source_listing_id=str(source_listing_id) if source_listing_id else None,
+                            connection=db,
+                        )
                 return True
 
     return _with_connection(connection, run)
