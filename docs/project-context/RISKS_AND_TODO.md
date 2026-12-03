@@ -1,3 +1,27 @@
+## 2026-12-03 — результат первого parser dependency audit
+
+- Парсеры Youla/Avito/Cian пока не публиковать: dependency graph связан с внутренними JSON datasets, Playwright, локальными Chrome profiles, CDP и worker configuration.
+- `youla_parser.py` загружает `address_districts_streets.json` и `address_districts_final.json` при импорте. `cian_parser.py` импортирует Youla resolver и зависит от этой же цепочки.
+- `avito_parser_playwright.py` содержит hardcoded local Chrome/profile defaults, читает `AVITO_CHROME_USER_DATA_DIR` и `CIAN_CDP_URL`, создаёт logs при импорте и включает ручной CAPTCHA workflow. Не автоматизировать обход CAPTCHA.
+- `avito_worker.py` и `worker_config.py` не публиковать: внутренние queue/auth/Render wiring, URLs и local profile/CDP settings.
+- В `cian_parser.py` docstring не отражает полностью текущий runtime usage через Playwright HTML flow; вынести в отдельную узкую code/documentation task.
+- Следующий безопасный engineering step: decouple address resolver from parser imports, затем добавить синтетические fixtures/tests; реальные address datasets и listing captures не использовать в public demo.
+- Подробности: [PUBLIC_RELEASE_AUDIT_2026-12-03.md](PUBLIC_RELEASE_AUDIT_2026-12-03.md).
+
+---
+
+## 2026-12-03 — публичная витрина KiraF и следующий этап
+
+- Публичный репозиторий `KiraFox777/KiraF-public` создан и заполнен 9 отобранными файлами. Текущий подтверждённый commit: `c190dc7efdb65ec886a2897046bbb4f46bba39a0`.
+- Приватный `KiraFox777/vk-to-telegram` остаётся источником истины; подтверждённый main HEAD: `271b4f3574d385ac5ca120f55f72794f7716cb3e`.
+- Целевой скан 9 опубликованных файлов не обнаружил известных шаблонов секретов/токенов, приватных ключей, внутренних хостов и Windows-путей. Не трактовать это как полный исторический security audit.
+- Следующий приоритет: проверить полный dependency graph `youla_parser.py`, `avito_parser.py`, `avito_parser_playwright.py`, `cian_parser.py` и связанных helper/data modules. До анализа зависимостей не копировать parser modules в публичный репозиторий.
+- Не публиковать `address_districts_final.json` и другие внутренние datasets без отдельного review/approval. Не переносить `worker_config.py`, `.env.staging.example`, Render URLs/IDs, Windows browser paths и operational notes.
+- LICENSE в публичном repo proprietary. Владелец указан как `KiraFox777`; требуется подтвердить корректное имя правообладателя до дальнейшей юридической фиксации.
+- Все публичные добавления — только после dependency, privacy и security review; приватный репозиторий не синхронизировать автоматически.
+
+---
+
 ## 2026-11-30 — актуальное сетевое правило Avito/Cian
 
 VPN всегда должен оставаться включённым при проверках Avito и Cian. Это правило имеет приоритет над любыми более старыми историческими инструкциями ниже. Реальные E2E — только в отдельно согласованное окно; CAPTCHA решается вручную, обход антибот-защиты не автоматизируется.

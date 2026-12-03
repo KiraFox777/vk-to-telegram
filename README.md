@@ -1,3 +1,15 @@
+## Актуальная контрольная точка — 03.12.2026
+
+Приватный репозиторий `KiraFox777/vk-to-telegram` остаётся основной рабочей базой. Его подтверждённый HEAD на момент документирования: `271b4f3574d385ac5ca120f55f72794f7716cb3e`.
+
+Создан отдельный публичный репозиторий-витрина [`KiraFox777/KiraF-public`](https://github.com/KiraFox777/KiraF-public). Он содержит только 9 отобранных файлов и не является зеркалом приватного проекта. Секреты, значения env, внутренние service identifiers, browser profiles и рабочие datasets в публичную витрину не переносятся.
+
+Документация, результаты аудита и следующий этап: [актуальная проектная контрольная точка](docs/project-context/README.md) и [handoff 03.12.2026](docs/project-context/SESSION_HANDOFF_2026-12-03_PUBLIC_REPO.md).
+
+Все изменения приватного проекта — через отдельную feature/docs-ветку и PR. Не выполнять merge, deploy, migrations, live parsers, Worker loop или внешние Telegram/VK действия без отдельного разрешения.
+
+---
+
 # vk-to-telegram
 
 Автоматизация обработки объявлений недвижимости с Youla, Avito и Cian, Telegram и VK.
