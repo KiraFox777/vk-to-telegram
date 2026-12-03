@@ -275,7 +275,11 @@ def _recover_job_link(
                     manifest.get("worker_job_id"), photo.get("photo_index"),
                 )
                 return None
-            state = "ready" if remote.get("asset_status") == "ready" else "registered"
+            state = (
+                "ready" if remote.get("asset_status") == "ready"
+                else "failed_permanent" if remote.get("asset_status") == "failed_permanent"
+                else "registered"
+            )
             update_photo_upload_state(
                 manifest["worker_job_id"], photo["photo_index"], state,
                 root=root, asset_id=remote_asset_id,
