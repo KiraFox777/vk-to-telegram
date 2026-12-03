@@ -1135,6 +1135,7 @@ def test_local_media_presign_reuses_matching_object_on_retry(client, monkeypatch
     })
     monkeypatch.setattr(api, "_media_storage_config", lambda: (object(), "private-test-bucket"))
     monkeypatch.setattr(media_storage, "head_object_matches_or_missing", lambda *a, **k: True)
+    monkeypatch.setattr(api, "complete_direct_media_upload", lambda *a, **k: True)
     monkeypatch.setattr(
         media_storage, "presign_put",
         lambda *a, **k: (_ for _ in ()).throw(AssertionError("PUT URL must not be issued")),
@@ -1145,6 +1146,7 @@ def test_local_media_presign_reuses_matching_object_on_retry(client, monkeypatch
     )
     assert response.status_code == 200
     assert response.get_json()["already_uploaded"] is True
+    assert response.get_json()["asset_status"] == "ready"
 
 
 
