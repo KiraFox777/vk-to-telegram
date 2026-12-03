@@ -9,7 +9,10 @@ from botocore.exceptions import ClientError
 from botocore.stub import Stubber
 from botocore.response import StreamingBody
 
-from media_storage import presign_get, presign_put, signed_headers_from_url, verify_head_object
+from media_storage import (
+    head_object_matches_or_missing, presign_get, presign_put,
+    signed_headers_from_url, verify_head_object,
+)
 
 
 ENDPOINT = "https://s3.cloud.ru"
@@ -117,6 +120,43 @@ def test_head_verification_rejects_wrong_checksum_or_size(s3):
             s3, bucket=BUCKET, key=KEY,
             expected_size=len(BODY), expected_sha256=SHA256,
         )
+
+
+def test_head_object_matches_or_missing_only_swallows_missing_key(s3):
+    with Stubber(s3) as stubber:
+        stubber.add_client_error(
+            "head_object", service_error_code="NoSuchKey",
+            service_message="Not Found", http_status_code=404,
+            expected_params={"Bucket": BUCKET, "Key": KEY},
+        )
+        assert head_object_matches_or_missing(
+            s3, bucket=BUCKET, key=KEY,
+            expected_size=len(BODY), expected_sha256=SHA256,
+        ) is False
+
+    with Stubber(s3) as stubber:
+        stubber.add_response(
+            "head_object",
+            {"ContentLength": len(BODY), "Metadata": {"sha256": SHA256}},
+            {"Bucket": BUCKET, "Key": KEY},
+        )
+        assert head_object_matches_or_missing(
+            s3, bucket=BUCKET, key=KEY,
+            expected_size=len(BODY), expected_sha256=SHA256,
+        ) is True
+
+    with Stubber(s3) as stubber:
+        stubber.add_client_error(
+            "head_object", service_error_code="NoSuchBucket",
+            service_message="Bucket missing", http_status_code=404,
+            expected_params={"Bucket": BUCKET, "Key": KEY},
+        )
+        with pytest.raises(ClientError):
+            head_object_matches_or_missing(
+                s3, bucket=BUCKET, key=KEY,
+                expected_size=len(BODY), expected_sha256=SHA256,
+            )
+
 
 
 def test_create_cloudru_client_requires_https_and_complete_credentials():
