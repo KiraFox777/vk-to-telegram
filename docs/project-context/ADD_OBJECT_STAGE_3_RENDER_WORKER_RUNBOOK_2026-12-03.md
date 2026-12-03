@@ -99,20 +99,39 @@ Do not use a production Telegram chat, publish to VK, or use real customer listi
 
 - Applying migrations, creating the Cloud.ru bucket, creating a Render worker, configuring secrets, deploying, or running live Telegram/Cloud.ru tests.
 - Production, Oregon staging, and the existing Frankfurt web service.
-- Windows Worker, local filesystem/spool, Avito/Cian local ingestion and VPN benchmarking.
+- Running the Windows Worker, enabling local spool/uploader flags, live Avito/Cian upload/restore tests and VPN benchmarking. The code contract is described separately below.
 - Redis/Key Value, parallel worker instances, VK publishing, or changing the existing sequential VK photo-upload behavior.
 
 Current status is tracked in [ADD_OBJECT_STAGE_3_PHASE_0_CONTRACTS_2026-12-03.md](ADD_OBJECT_STAGE_3_PHASE_0_CONTRACTS_2026-12-03.md) and [PR #173](https://github.com/KiraFox777/vk-to-telegram/pull/173).
 
 
-## 8. Existing web API for future local Worker (separate from this background worker)
+## 8. Existing web API and local Worker uploader (separate from this background worker)
 
-Draft PR #173 also implements a guarded HTTP API on the existing team-worker web blueprint for future Avito/Cian local uploads. It is not part of the Telegram media background worker described in this runbook and is not yet deployed.
+Draft PR #173 now contains a first implementation of the guarded local Avito/Cian path. It is separate from the Frankfurt Render Background Worker described above:
+- the Frankfurt Background Worker processes Telegram-originated `ingest_source` jobs;
+- the Windows Worker stores Avito/Cian originals locally and, when explicitly enabled, uploads them in its own bounded background thread directly to Cloud.ru;
+- Youla/Telegram ingestion remains server-side and must not depend on the Windows machine.
 
-- Routes: register, presign PUT, complete, safe status, and restore URL under `/team-worker/media`.
-- Existing local-worker shared-secret auth is required. `MEDIA_LOCAL_UPLOAD_API_ENABLED` defaults to false; do not enable it until migration 009 is applied to the intended staging database, a private non-production Cloud.ru bucket is provisioned, and the local client contract is reviewed.
-- Worker uploads directly to Cloud.ru using a short-lived, checksum-bound presigned PUT URL. The server verifies object HEAD before committing READY in PostgreSQL.
-- The API does not expose Cloud credentials or storage keys in status responses. Restore URL issuance requires READY + verified HEAD.
-- The local client still needs atomic spool manifest, restart recovery, local checksum verification, atomic temp-file rename on restore, cleanup only after server READY confirmation, and VPN-on throughput/retry tests.
+Implemented in code, not deployed or runtime-tested:
+- routes under `/team-worker/media`: register, presign PUT, complete, safe asset status, worker-job recovery, permanent-failure report, and restore URL;
+- server registers local upload intents against the Telegram draft before the album is shown. The existing Base64 completion payload remains the user-visible delivery path;
+- Telegram file-ID ingestion skips photo slots already covered by active local assets. A permanent local failure is marked in PostgreSQL and queues the Telegram fallback atomically; already-saved property links are preserved;
+- `local_media_spool.py`: atomic local photo/manifest writes, relative paths, SHA-256, restart discovery, serialized manifest mutation, retry metadata, and atomic restore;
+- `local_media_uploader.py`: one photo per cycle, short-lived presigned PUT/GET URLs, bounded network timeouts, persisted exponential upload retry, server job-link recovery after a lost response, and checksum-verified atomic restore of missing/corrupt local originals;
+- the Worker uploader runs in a separate daemon thread and does not wait on Cloud.ru PUT/HEAD/GET before normal listing delivery. Local spool persistence itself is synchronous before the Render completion request and may add local disk-write latency to T1; benchmark it on the actual Windows machine;
+- the local Worker receives no Cloud.ru access key or secret. Only the Render service holds Cloud.ru credentials; the Worker receives short-lived signed URLs.
 
-This API must not be confused with the Telegram-originated background queue executor. Youla/Telegram remain server-side and must not become dependent on the Windows machine. See [pre-local audit](ADD_OBJECT_STAGE_3_PRE_LOCAL_AUDIT_2026-12-03.md) for full API semantics and acceptance criteria.
+Required flags remain disabled by default:
+- Frankfurt web service: `TEAM_BOT_QUEUE_ENABLED=true` and `MEDIA_LOCAL_UPLOAD_API_ENABLED=true`;
+- local Worker: `TEAM_BOT_QUEUE_ENABLED=true`, `LOCAL_MEDIA_SPOOL_ENABLED=true`, `LOCAL_MEDIA_UPLOAD_ENABLED=true`;
+- optional `LOCAL_MEDIA_SPOOL_DIR` must be an absolute durable path; `LOCAL_MEDIA_UPLOAD_POLL_SECONDS` defaults to 15 and is bounded to 5–120.
+
+Do not enable these flags until migration 009 is applied to the intended staging database in a separately authorized window, the private Cloud.ru bucket is provisioned/configured on the server, and the local contract has been reviewed. The flags have not been changed and no Render resources/configuration have been changed.
+
+Still required before activation:
+- live Cloud.ru PUT/HEAD/GET compatibility test with a private bucket;
+- Windows runtime test with VPN enabled, including restart after a partially completed upload, long-offline retry, missing/corrupt-file restore, and checksum verification;
+- T1/T2 benchmarks: local spool write overhead, Worker→Cloud.ru transfer p50/p95, and end-to-end READY latency;
+- acceptance that the initial uploader is sequential (one in-flight photo); concurrency 2/3 is considered only after measurement.
+
+This local uploader does not require a second Render Background Worker. It is not a replacement for the separate Frankfurt Telegram-originated executor. See [pre-local audit](ADD_OBJECT_STAGE_3_PRE_LOCAL_AUDIT_2026-12-03.md) for the detailed contract, security boundaries and recovery semantics.
