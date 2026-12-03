@@ -293,7 +293,7 @@ def test_restore_checksum_mismatch_preserves_existing_local_file(tmp_path):
             "size_bytes": len(raw), "checksum_sha256": hashlib.sha256(raw).hexdigest(),
             "expires_in": 300,
         })],
-        get_response=FakeDownloadResponse(b"not-the-original"),
+        get_response=FakeDownloadResponse(b"x" * len(raw)),
     )
 
     assert sync_spool_once(
