@@ -41,7 +41,7 @@ Implemented:
 - local originals use stable worker-job/photo-index/version idempotency. The same source/version is immutable; changed photos require a new worker job ID;
 - uploader uses the existing worker secret only for Render API calls, then sends each photo directly to Cloud.ru with a 300-second signed URL. Cloud credentials never leave Render;
 - one photo is processed per uploader cycle (one in-flight PUT or restore), with a separate daemon thread, 5–120 second poll interval, bounded network timeouts, persisted exponential upload retry, and no effect on parser/browser concurrency;
-- after successful Cloud.ru PUT the server verifies HEAD size/SHA-256 before marking the asset READY;
+- after successful Cloud.ru PUT the server verifies HEAD size/SHA-256 before marking the asset READY; on retries after an uncertain PUT, the server first HEAD-checks the deterministic object key and commits an already-matching object READY without a repeat PUT (no extra HEAD on the first attempt);
 - if the Worker loses the completion response or restarts before saving the draft ID/asset IDs, the authenticated worker-job endpoint recovers both;
 - Telegram photo-file ingestion skips slots with a non-terminal local asset. A permanent local failure is marked in PostgreSQL and the same transaction queues Telegram file_id fallback and links it to an already-saved property where applicable.
 
