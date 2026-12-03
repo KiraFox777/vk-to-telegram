@@ -20,6 +20,8 @@ from local_media_spool import (
     SpoolError,
     default_spool_root,
     iter_job_manifests,
+    load_job_manifest,
+    set_job_draft_id,
     update_photo_upload_state,
 )
 
@@ -211,6 +213,72 @@ def _upload_photo(
     )
 
 
+
+def _recover_job_link(
+    manifest: dict, *, api_base: str, secret: str, worker_id: str, session,
+    root: Path, logger: logging.Logger,
+) -> dict | None:
+    """Recover server-created draft/asset IDs if the Worker died after delivery."""
+    headers = _api_headers(secret, worker_id)
+    try:
+        body = _request_json(
+            session, "get",
+            f"{api_base}/team-worker/media/job/{manifest['worker_job_id']}",
+            headers=headers, timeout=(5, 20),
+        )
+    except LocalMediaUploadError as exc:
+        # A missing server-side registration is normal when upload mode was not
+        # enabled for this job. Other failures are retried on the next scan.
+        if exc.category == "api_http_404":
+            return None
+        logger.warning(
+            "LOCAL_MEDIA_RECOVERY_LOOKUP_FAILED job=%s category=%s",
+            manifest.get("worker_job_id"), exc.category,
+        )
+        return None
+    draft_id = body.get("draft_id")
+    server_photos = body.get("photos")
+    if not draft_id or not isinstance(server_photos, list):
+        return None
+    by_index = {
+        item.get("photo_index"): item for item in server_photos
+        if isinstance(item, dict) and type(item.get("photo_index")) is int
+    }
+    if len(by_index) != len(manifest.get("photos") or []):
+        logger.warning("LOCAL_MEDIA_RECOVERY_INCOMPLETE job=%s", manifest.get("worker_job_id"))
+        return None
+    for photo in manifest.get("photos") or []:
+        remote = by_index.get(photo["photo_index"])
+        if not remote or any((
+            remote.get("mime_type") != photo.get("mime_type"),
+            remote.get("size_bytes") != photo.get("size_bytes"),
+            remote.get("checksum_sha256") != photo.get("checksum_sha256"),
+            remote.get("sort_order") != photo.get("sort_order"),
+            remote.get("media_version") != photo.get("media_version"),
+        )):
+            logger.warning(
+                "LOCAL_MEDIA_RECOVERY_METADATA_CONFLICT job=%s index=%s",
+                manifest.get("worker_job_id"), photo.get("photo_index"),
+            )
+            return None
+    try:
+        set_job_draft_id(manifest["worker_job_id"], str(draft_id), root=root)
+        for photo in manifest.get("photos") or []:
+            remote = by_index[photo["photo_index"]]
+            state = "ready" if remote.get("asset_status") == "ready" else "registered"
+            update_photo_upload_state(
+                manifest["worker_job_id"], photo["photo_index"], state,
+                root=root, asset_id=str(remote.get("asset_id") or ""),
+            )
+        return load_job_manifest(manifest["worker_job_id"], root=root)
+    except Exception as exc:
+        logger.warning(
+            "LOCAL_MEDIA_RECOVERY_PERSIST_FAILED job=%s error_type=%s",
+            manifest.get("worker_job_id"), type(exc).__name__,
+        )
+        return None
+
+
 def sync_spool_once(
     *,
     api_base: str,
@@ -232,9 +300,14 @@ def sync_spool_once(
 
     for manifest in iter_job_manifests(root=spool_root):
         # The server creates the Telegram draft and registers upload intents
-        # before showing the album. This prevents a race with Telegram fallback
-        # ingestion and makes the draft ID part of the idempotent upload contract.
+        # before showing the album. If the Worker crashed before persisting the
+        # completion response, recover the link from the authenticated API.
         if not manifest.get("draft_id"):
+            manifest = _recover_job_link(
+                manifest, api_base=base, secret=secret, worker_id=worker_id,
+                session=session, root=spool_root, logger=log,
+            )
+        if not manifest or not manifest.get("draft_id"):
             continue
         for photo in manifest.get("photos") or []:
             state = photo.get("upload_state")
