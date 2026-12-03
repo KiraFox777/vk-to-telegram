@@ -204,8 +204,8 @@ def enqueue_local_media_assets(
         mime_type = photo.get("mime_type")
         size_bytes = photo.get("size_bytes")
         checksum = photo.get("checksum_sha256")
-        if type(sort_order) is not int or not 0 <= sort_order <= 9:
-            raise ValueError("local media sort order is invalid")
+        if type(sort_order) is not int or sort_order != index:
+            raise ValueError("local media sort order must match the photo index")
         if mime_type not in {"image/jpeg", "image/png", "image/webp"}:
             raise ValueError("local media MIME type is unsupported")
         if type(size_bytes) is not int or not 1 <= size_bytes <= 20 * 1024 * 1024:
