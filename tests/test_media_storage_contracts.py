@@ -159,6 +159,19 @@ def test_head_object_matches_or_missing_only_swallows_missing_key(s3):
 
 
 
+
+def test_head_object_matches_or_missing_returns_false_for_mismatched_metadata(s3):
+    with Stubber(s3) as stubber:
+        stubber.add_response(
+            "head_object",
+            {"ContentLength": len(BODY) + 1, "Metadata": {"sha256": SHA256}},
+            {"Bucket": BUCKET, "Key": KEY},
+        )
+        assert head_object_matches_or_missing(
+            s3, bucket=BUCKET, key=KEY,
+            expected_size=len(BODY), expected_sha256=SHA256,
+        ) is False
+
 def test_create_cloudru_client_requires_https_and_complete_credentials():
     from media_storage import create_cloudru_s3_client
 
