@@ -294,7 +294,7 @@ def enqueue_local_media_assets(
                 job_values = []
                 job_params = []
                 results = []
-                for item in normalized:
+                for item in selected:
                     row = by_key[item["source_ref_key"]]
                     status = row["status"]
                     results.append({
