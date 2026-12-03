@@ -256,9 +256,8 @@ def test_restore_cannot_replace_spool_manifest(tmp_path):
     )
     with pytest.raises(SpoolError):
         atomic_restore_file(
-            worker_job_id="job-restore-manifest",
             relative_path=f"jobs/{hashlib.sha256(b'job-restore-manifest').hexdigest()[:32]}/manifest.json",
-            data=_png_bytes(),
+            chunks=[_png_bytes()],
             expected_size=len(_png_bytes()),
             expected_sha256=hashlib.sha256(_png_bytes()).hexdigest(),
             root=tmp_path,
