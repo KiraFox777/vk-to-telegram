@@ -883,7 +883,11 @@ def team_worker_media_fail(asset_id):
         logger.warning("MEDIA_WORKER_API stage=fail error_type=%s", type(exc).__name__)
         return jsonify({"status": "error", "message": "Media registry unavailable"}), 503
     if not failed:
-        asset = get_media_asset(asset_id)
+        try:
+            asset = get_media_asset(asset_id)
+        except Exception as exc:
+            logger.warning("MEDIA_WORKER_API stage=fail_lookup error_type=%s", type(exc).__name__)
+            return jsonify({"status": "error", "message": "Media registry unavailable"}), 503
         if not asset:
             return jsonify({"status": "error", "message": "Media asset not found"}), 404
         return jsonify({"status": "error", "message": "Media asset cannot be failed"}), 409
