@@ -514,6 +514,15 @@ def test_full_migration_chain_and_media_constraints_on_clean_postgres(monkeypatc
                 (str(failed_local_draft_id),),
             )
             assert cursor.fetchone()[0] == 1
+            cursor.execute(
+                """
+                SELECT property_id
+                FROM media_assets
+                WHERE draft_id = %s AND source_platform = 'telegram'
+                """,
+                (str(failed_local_draft_id),),
+            )
+            assert cursor.fetchone()[0] == property_id
 
             with pytest.raises(psycopg.errors.CheckViolation):
                 with connection.transaction():
