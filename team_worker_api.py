@@ -222,7 +222,10 @@ def send_listing_control_card(job: dict, result: dict, delivery_response):
     photos_count = min(len(result.get("photos") or []), 10)
     draft_payload = {
         key: value for key, value in result.items()
-        if key not in {"photos", "photo_bytes", "photos_base64", "media_bytes"}
+        if key not in {
+            "photos", "photo_bytes", "photos_base64", "media_bytes",
+            "_local_media_manifest",
+        }
     }
     draft_payload["photos_count"] = photos_count
     draft_payload.setdefault("source_url", job.get("source_url"))
