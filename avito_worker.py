@@ -373,6 +373,7 @@ def process_job(job, lease_guard=None):
         len(result.get("photos") or []),
         result.get("diagnostic_only", False),
     )
+
     if LOCAL_MEDIA_SPOOL_ENABLED and result.get("photos"):
         # Persist local originals before handing the listing to Render. The
         # existing Base64 delivery payload remains unchanged so this opt-in
