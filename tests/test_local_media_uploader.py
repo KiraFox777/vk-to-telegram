@@ -372,6 +372,21 @@ def test_untrusted_presigned_url_is_rejected():
         _safe_presigned_url("https://attacker.example/upload?signature=secret")
 
 
+
+def test_uploader_rejects_symlinked_spool_root(tmp_path):
+    target = tmp_path / "real-spool"
+    target.mkdir()
+    link = tmp_path / "spool-link"
+    link.symlink_to(target, target_is_directory=True)
+    with pytest.raises(ValueError, match="symlink"):
+        sync_spool_once(
+            api_base="https://frankfurt.example.test",
+            secret="test-secret",
+            worker_id="worker-test",
+            root=link,
+            session=FakeSession(),
+        )
+
 def test_empty_spool_is_a_quiet_noop(tmp_path):
     assert sync_spool_once(
         api_base="https://frankfurt.example.test",
