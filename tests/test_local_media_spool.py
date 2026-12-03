@@ -66,7 +66,7 @@ def test_persist_is_idempotent_and_preserves_upload_state(tmp_path):
         photo_payloads=[_b64(raw)], root=tmp_path,
     )
     assert second["photos"][0]["asset_id"] == "asset-123"
-    assert second["photos"][0]["upload_state"] == "pending" or second["photos"][0]["upload_state"] == "registered"
+    assert second["photos"][0]["upload_state"] == "registered"
     assert load_job_manifest("job-1", root=tmp_path)["photos"][0]["checksum_sha256"] == first["photos"][0]["checksum_sha256"]
 
 
@@ -93,6 +93,22 @@ def test_changed_photo_count_requires_new_media_version(tmp_path):
             photo_payloads=[], root=tmp_path,
         )
 
+
+
+def test_manifest_cannot_reference_another_job_directory(tmp_path):
+    manifest = persist_job_photos(
+        worker_job_id="job-4b", source_platform="cian",
+        photo_payloads=[_png_bytes()], root=tmp_path,
+    )
+    import hashlib
+    job_dir = tmp_path / "jobs" / hashlib.sha256(b"job-4b").hexdigest()[:32]
+    other_dir = tmp_path / "jobs" / hashlib.sha256(b"other-job").hexdigest()[:32]
+    other_dir.mkdir(parents=True)
+    (other_dir / "photo-00.png").write_bytes(_png_bytes())
+    manifest["photos"][0]["relative_path"] = f"{other_dir.relative_to(tmp_path).as_posix()}/photo-00.png"
+    (job_dir / "manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
+    with pytest.raises(SpoolError):
+        load_job_manifest("job-4b", root=tmp_path)
 
 def test_manifest_discovery_recovers_after_restart(tmp_path):
     persist_job_photos(
