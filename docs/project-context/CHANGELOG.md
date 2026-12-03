@@ -1,3 +1,12 @@
+## 2026-12-03 — Follow-up media pipeline code review
+
+- Fixed an unbound `selected` reference in `enqueue_local_media_assets`, which prevented local media intent registration from completing.
+- Fixed partial Telegram fallback selection so only uncovered/failed photo slots are returned and queued; covered local slots no longer cause a missing-key lookup.
+- Fixed uploader restart handling for assets already marked `failed_permanent`, symlinked spool-root acceptance, and mixed-version worker-job recovery.
+- Saturated retry counters at the manifest validation limit and clarified Cloud.ru HEAD match/missing/mismatch semantics.
+- Added regression coverage for local intent batch registration, partial fallback, terminal-state restart, symlink spool root, mixed media versions, out-of-order SQL RETURNING rows and mismatched HEAD metadata.
+- CI remains unavailable for the newest changes: GitHub Actions exits before runner allocation (runner ID 0, zero steps). No green result is claimed.
+
 ## 2026-12-03 — Local media spool, uploader, restore and fallback foundation
 
 - Added `local_media_spool.py`: atomic local photo writes and manifest replacement, relative-only paths, image/MIME/size/pixel validation, SHA-256, restart discovery, symlink/path containment, serialized in-process manifest mutations, retry metadata and verified atomic restore.
