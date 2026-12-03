@@ -369,9 +369,11 @@ def test_enqueue_local_media_assets_batches_draft_scoped_originals():
     second_ref = hashlib.sha256(
         b"kira-local-media-v1\\0avito\\0worker-job-1\\01\\01"
     ).hexdigest()
+    # PostgreSQL RETURNING order is not a contract; repository output must
+    # still follow the source photo order via source_ref_key mapping.
     cursor.fetchall = lambda: [
-        (UUID(ASSET_ID), first_ref, "upload_pending"),
         (UUID(JOB_ID), second_ref, "upload_pending"),
+        (UUID(ASSET_ID), first_ref, "upload_pending"),
     ]
     result = media.enqueue_local_media_assets(
         worker_job_id="worker-job-1",
@@ -391,6 +393,7 @@ def test_enqueue_local_media_assets_batches_draft_scoped_originals():
         connection=Database(cursor),
     )
     assert len(result) == 2
+    assert [item["asset_id"] for item in result] == [ASSET_ID, JOB_ID]
     assert all(item["status"] == "upload_pending" and item["queued"] for item in result)
     assert len(cursor.queries) == 2
     assert "upload_object" in cursor.queries[1]
