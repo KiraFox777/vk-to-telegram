@@ -249,6 +249,22 @@ def test_manifest_update_rejects_unknown_photo_and_invalid_state(tmp_path):
         update_photo_upload_state("job-8", 0, "unknown", root=tmp_path)
 
 
+def test_restore_cannot_replace_spool_manifest(tmp_path):
+    persist_job_photos(
+        worker_job_id="job-restore-manifest", source_platform="avito",
+        photo_payloads=[_png_bytes()], root=tmp_path,
+    )
+    with pytest.raises(SpoolError):
+        atomic_restore_file(
+            worker_job_id="job-restore-manifest",
+            relative_path=f"jobs/{hashlib.sha256(b'job-restore-manifest').hexdigest()[:32]}/manifest.json",
+            data=_png_bytes(),
+            expected_size=len(_png_bytes()),
+            expected_sha256=hashlib.sha256(_png_bytes()).hexdigest(),
+            root=tmp_path,
+        )
+
+
 def test_relative_spool_root_is_rejected():
     with pytest.raises(SpoolError):
         persist_job_photos(
