@@ -174,6 +174,60 @@ def enqueue_media_asset(
     return _with_connection(connection, run)
 
 
+
+def enqueue_local_media_assets(
+    *,
+    worker_job_id: str,
+    source_platform: str,
+    media_version: int,
+    draft_id: str,
+    photos: list[dict],
+    connection=None,
+) -> list[dict]:
+    """Register local originals for one parsed listing before Telegram shows them."""
+    job_ref = str(worker_job_id or "").strip()
+    draft_ref = str(draft_id or "").strip()
+    if not _REF_KEY_RE.fullmatch(job_ref) or not _REF_KEY_RE.fullmatch(draft_ref):
+        raise ValueError("worker_job_id and draft_id must be safe references")
+    if source_platform not in {"avito", "cian"}:
+        raise ValueError("local media source must be avito or cian")
+    if type(media_version) is not int or media_version < 1:
+        raise ValueError("media_version must be positive")
+    if not isinstance(photos, list) or len(photos) > 10:
+        raise ValueError("photos must contain at most ten entries")
+
+    def run(db):
+        with db.transaction():
+            results = []
+            for index, photo in enumerate(photos):
+                if not isinstance(photo, dict) or photo.get("photo_index") != index:
+                    raise ValueError("local media photo indexes must be contiguous and ordered")
+                sort_order = photo.get("sort_order", index)
+                results.append(enqueue_media_asset(
+                    source_platform=source_platform,
+                    source_ref_key=hashlib.sha256(
+                        f"kira-local-media-v1\\0{source_platform}\\0{job_ref}\\0{index}\\0{media_version}".encode("utf-8")
+                    ).hexdigest(),
+                    source_reference={
+                        "kind": "local_worker_upload",
+                        "worker_job_id": job_ref,
+                        "photo_index": index,
+                    },
+                    operation="upload_object",
+                    draft_id=draft_ref,
+                    media_version=media_version,
+                    mime_type=photo.get("mime_type"),
+                    size_bytes=photo.get("size_bytes"),
+                    checksum_sha256=photo.get("checksum_sha256"),
+                    sort_order=sort_order,
+                    connection=db,
+                ))
+            return results
+
+    return _with_connection(connection, run)
+
+
+
 def claim_next_media_sync_job(
     *, worker_id: str, lease_seconds: int = 180,
     source_platforms: tuple[str, ...] | None = None,
@@ -558,6 +612,52 @@ def get_media_asset(asset_id: str, *, connection=None) -> dict | None:
     return _with_connection(connection, run)
 
 
+
+def get_local_media_assets_for_worker_job(
+    worker_job_id: str, *, connection=None,
+) -> list[dict]:
+    """Recover registered local upload intents after a Worker response was lost."""
+    job_ref = str(worker_job_id or "").strip()
+    if not _REF_KEY_RE.fullmatch(job_ref):
+        raise ValueError("worker_job_id is invalid")
+
+    def run(db):
+        with db.cursor() as cursor:
+            cursor.execute(
+                """
+                SELECT id, source_platform, source_reference, draft_id,
+                       media_version, mime_type, size_bytes, checksum_sha256,
+                       sort_order, status
+                FROM media_assets
+                WHERE source_platform IN ('avito', 'cian')
+                  AND source_reference->>'kind' = 'local_worker_upload'
+                  AND source_reference->>'worker_job_id' = %s
+                ORDER BY sort_order, id
+                """,
+                (job_ref,),
+            )
+            rows = cursor.fetchall()
+            results = []
+            for row in rows:
+                source_reference = row[2] if isinstance(row[2], dict) else {}
+                results.append({
+                    "id": str(row[0]),
+                    "source_platform": row[1],
+                    "photo_index": source_reference.get("photo_index"),
+                    "draft_id": row[3],
+                    "media_version": row[4],
+                    "mime_type": row[5],
+                    "size_bytes": row[6],
+                    "checksum_sha256": row[7],
+                    "sort_order": row[8],
+                    "status": row[9],
+                })
+            return results
+
+    return _with_connection(connection, run)
+
+
+
 def complete_direct_media_upload(
     asset_id: str, *, storage_provider: str, storage_key: str,
     size_bytes: int, checksum_sha256: str, mime_type: str, connection=None,
@@ -749,6 +849,24 @@ def enqueue_media_assets(
     def run(db):
         with db.transaction():
             with db.cursor() as cursor:
+                if draft_scope:
+                    cursor.execute(
+                        """
+                        SELECT DISTINCT sort_order
+                        FROM media_assets
+                        WHERE draft_id = %s
+                          AND source_platform IN ('avito', 'cian')
+                          AND status <> 'failed_permanent'
+                        """,
+                        (draft_scope,),
+                    )
+                    local_slots = {int(row[0]) for row in cursor.fetchall()}
+                    normalized = [
+                        item for item in normalized
+                        if item["sort_order"] not in local_slots
+                    ]
+                if not normalized:
+                    return []
                 asset_values = []
                 asset_params = []
                 for item in normalized:
@@ -885,10 +1003,22 @@ def reconcile_telegram_draft_media(*, limit: int = 100, connection=None) -> int:
                   AND jsonb_typeof(payload->'telegram_photo_file_ids') = 'array'
                   AND jsonb_array_length(payload->'telegram_photo_file_ids') > 0
                   AND (
-                      NOT EXISTS (
-                          SELECT 1 FROM media_assets AS existing_asset
-                          WHERE existing_asset.source_platform = 'telegram'
-                            AND existing_asset.draft_id = listing_drafts.id::text
+                      (
+                          NOT EXISTS (
+                              SELECT 1 FROM media_assets AS existing_asset
+                              WHERE existing_asset.source_platform = 'telegram'
+                                AND existing_asset.draft_id = listing_drafts.id::text
+                          )
+                          AND NOT EXISTS (
+                              SELECT 1
+                              FROM media_assets AS local_asset
+                              WHERE local_asset.draft_id = listing_drafts.id::text
+                                AND local_asset.source_platform IN ('avito', 'cian')
+                                AND local_asset.status <> 'failed_permanent'
+                              GROUP BY local_asset.draft_id
+                              HAVING COUNT(DISTINCT local_asset.sort_order)
+                                  >= jsonb_array_length(listing_drafts.payload->'telegram_photo_file_ids')
+                          )
                       )
                       OR (
                           payload->>'property_id' IS NOT NULL
