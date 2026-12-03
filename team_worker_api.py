@@ -865,9 +865,20 @@ def team_worker_media_presign(asset_id):
             expected_size=asset["size_bytes"],
             expected_sha256=asset["checksum_sha256"],
         ):
+            completed = complete_direct_media_upload(
+                asset_id,
+                storage_provider="cloudru",
+                storage_key=key,
+                size_bytes=asset["size_bytes"],
+                checksum_sha256=asset["checksum_sha256"],
+                mime_type=asset["mime_type"],
+            )
+            if not completed:
+                return jsonify({"status": "error", "message": "Existing object could not be committed"}), 409
             return jsonify({
                 "status": "ok",
                 "asset_id": asset_id,
+                "asset_status": "ready",
                 "already_uploaded": True,
             })
         url = presign_put(
