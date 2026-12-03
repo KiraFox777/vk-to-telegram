@@ -15,7 +15,6 @@ import tempfile
 from datetime import datetime, timezone
 from pathlib import Path, PurePosixPath
 from typing import Iterable, Iterator
-from uuid import uuid4
 
 from PIL import Image
 
@@ -24,6 +23,7 @@ MANIFEST_VERSION = 1
 MAX_PHOTOS_PER_JOB = 10
 MAX_PHOTO_BYTES = 20 * 1024 * 1024
 MAX_IMAGE_PIXELS = 40_000_000
+MAX_MANIFEST_BYTES = 128 * 1024
 _JOB_ID_RE = re.compile(r"^[A-Za-z0-9_.:-]{1,200}$")
 _SHA256_RE = re.compile(r"^[0-9a-f]{64}$")
 _WINDOWS_DRIVE_RE = re.compile(r"^[A-Za-z]:")
@@ -165,6 +165,9 @@ def _decode_photo(value: str | bytes) -> bytes:
     if isinstance(value, bytes):
         raw = value
     elif isinstance(value, str):
+        max_encoded_length = ((MAX_PHOTO_BYTES + 2) // 3) * 4
+        if len(value) > max_encoded_length:
+            raise SpoolError("photo payload is too large")
         try:
             raw = base64.b64decode(value, validate=True)
         except (ValueError, base64.binascii.Error) as exc:
@@ -270,9 +273,11 @@ def persist_job_photos(
         raise SpoolError("source platform must be avito or cian")
     if type(media_version) is not int or media_version < 1:
         raise SpoolError("media version must be positive")
-    payloads = list(photo_payloads)
-    if len(payloads) > MAX_PHOTOS_PER_JOB:
-        raise SpoolError("too many photos for one listing")
+    payloads = []
+    for payload in photo_payloads:
+        if len(payloads) >= MAX_PHOTOS_PER_JOB:
+            raise SpoolError("too many photos for one listing")
+        payloads.append(payload)
 
     spool_root = _root_path(root)
     job_dir = _job_directory(spool_root, job_id)
@@ -355,6 +360,8 @@ def load_job_manifest(worker_job_id: str, *, root: str | Path | None = None) -> 
     if not path.is_file():
         raise FileNotFoundError("spool manifest not found")
     try:
+        if path.stat().st_size > MAX_MANIFEST_BYTES:
+            raise SpoolError("spool manifest is too large")
         manifest = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, UnicodeError, json.JSONDecodeError) as exc:
         raise SpoolError("spool manifest cannot be read") from exc
@@ -376,8 +383,13 @@ def iter_job_manifests(*, root: str | Path | None = None) -> Iterator[dict]:
         if manifest_path.is_symlink() or not manifest_path.is_file():
             continue
         try:
+            if manifest_path.stat().st_size > MAX_MANIFEST_BYTES:
+                continue
             manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
-            yield _validate_manifest(spool_root, manifest)
+            validated = _validate_manifest(spool_root, manifest)
+            if directory.name != _job_key(validated["worker_job_id"]):
+                continue
+            yield validated
         except (OSError, UnicodeError, json.JSONDecodeError, SpoolError):
             # A corrupt entry is left untouched for diagnosis; never auto-delete it.
             continue
