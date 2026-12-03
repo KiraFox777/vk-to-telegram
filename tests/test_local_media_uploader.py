@@ -269,7 +269,7 @@ def test_ready_cloud_media_restores_missing_local_original_atomically(tmp_path):
     ) is True
     assert photo_path.read_bytes() == raw
     assert download.closed is True
-    assert "X-Local-Secret" not in session.gets[0][1]["headers"]
+    assert "X-Local-Secret" not in session.gets[0][1].get("headers", {})
 
 
 def test_restore_checksum_mismatch_preserves_existing_local_file(tmp_path):
