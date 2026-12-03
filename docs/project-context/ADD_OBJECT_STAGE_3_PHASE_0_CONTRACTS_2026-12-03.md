@@ -39,20 +39,28 @@ Image bytes are not stored in PostgreSQL. `property_media` remains the catalog-f
 - Default maximum restored object size is 50 MiB; callers may set a stricter per-flow cap.
 - If the provider returns `ContentLength`, the helper checks it against the configured cap and verifies the actual number of bytes read, rejecting truncated responses.
 - Callers can pass the expected size and SHA-256 from `media_assets`; both are checked against the actual restored bytes. The response stream is closed on success and on every failure path.
-- This is a safe low-level primitive only: no restore endpoint or Windows Worker/local file write is implemented yet. When local restore is wired, it must still write to a temporary file and atomically promote only after the checksum passes.
+- This primitive is now used by the local Worker uploader in Draft PR #173: it requests a restore URL only for a READY asset, streams the private object to a temporary file, verifies exact size/SHA-256, then atomically replaces the local photo. This code has not been run on the Windows machine or against a live Cloud.ru bucket.
 
-## Local storage boundary — explicitly deferred
+## Local storage boundary — implemented in code, operational test deferred
 
-This work does **not** implement local filesystem/spool operations. That is intentionally deferred until the server contracts are stable.
+The original Phase 0 implementation deferred local filesystem operations. Subsequent Phase 1/2 commits in Draft PR #173 now implement the local spool and uploader described below. The implementation is default-off and has not been run on the user's Windows machine.
 
-The required later Windows Worker integration remains:
+Implemented in code:
+- atomic local photo/manifest writes, relative paths, SHA-256, size/MIME/pixel validation and restart discovery;
+- local Worker spool integration behind `LOCAL_MEDIA_SPOOL_ENABLED`, with fail-open behavior so disk errors do not stop the existing delivery path;
+- server-side registration of upload intents against the Telegram draft before the album is shown; the normal Base64 completion path remains unchanged;
+- separate one-at-a-time local uploader thread behind `LOCAL_MEDIA_UPLOAD_ENABLED`, presigned PUT/complete/HEAD verification, persistent exponential retry and recovery of draft/asset IDs after a lost response;
+- automatic restore of missing/corrupt local originals from READY objects through the verified restore URL and atomic local replace;
+- permanent upload failure is recorded in PostgreSQL and queues Telegram file_id fallback atomically; Telegram ingestion skips active local photo slots to avoid duplicate cloud objects.
+
+The required later Windows Worker acceptance remains:
 1. Persist Avito/Cian originals to a durable local spool before considering acquisition complete.
 2. Use atomic manifests (write temporary manifest, fsync where supported, then rename), stable relative spool references, original ordering, MIME, byte size and SHA-256.
-3. Resume upload after Worker/process restart and VPN/Cloud.ru outage.
-4. Ask the server for short-lived presigned upload/download URLs; never distribute Cloud.ru secret credentials to the local PC.
-5. Keep local originals until Cloud.ru HEAD verification and PostgreSQL metadata commit both succeed.
-6. Restore from Cloud.ru into a temporary local file, verify SHA-256, then atomically promote it.
-7. Handle disk-full, partial writes, checksum mismatch, duplicate events and cleanup safely.
+3. Run restart/long-offline recovery tests with VPN enabled; verify persisted backoff and recovery of server draft/asset IDs.
+4. Validate the short-lived presigned PUT/GET contract against a real private Cloud.ru bucket; never distribute Cloud.ru secret credentials to the local PC.
+5. Confirm local originals are retained after Cloud.ru HEAD verification and PostgreSQL READY commit; no cleanup/deletion is implemented.
+6. Run missing/corrupt local-file restore tests and verify atomic replacement and SHA-256.
+7. Measure local spool write overhead and Worker→Cloud.ru throughput before considering concurrency above one in-flight photo.
 
 Youla and Telegram remain server-side and must continue to work when the Windows PC is off. The local spool must not become a dependency for them. Render ephemeral disk is not durable storage.
 
@@ -105,9 +113,9 @@ Youla and Telegram remain server-side and must continue to work when the Windows
 
 ## 8. Guarded local Worker HTTP API (implemented, disabled by default)
 
-The implementation is part of Draft PR #173. This is a server-side contract only; it does not mean the Windows Worker has been integrated or that the endpoints are deployed.
+The implementation is part of Draft PR #173. Server and Worker code are integrated behind default-off flags; this does not mean the endpoints are deployed or that the Windows Worker has been run.
 
-- Blueprint routes: `POST /team-worker/media/register`, `POST /team-worker/media/{asset_id}/presign`, `POST /team-worker/media/{asset_id}/complete`, `GET /team-worker/media/{asset_id}`, and `POST /team-worker/media/{asset_id}/restore-url`.
+- Blueprint routes: `POST /team-worker/media/register`, `POST /team-worker/media/{asset_id}/presign`, `POST /team-worker/media/{asset_id}/complete`, `POST /team-worker/media/{asset_id}/fail`, `GET /team-worker/media/{asset_id}`, `GET /team-worker/media/job/{worker_job_id}`, and `POST /team-worker/media/{asset_id}/restore-url`.
 - Routes use the existing `X-Local-Secret` authentication and are guarded by `MEDIA_LOCAL_UPLOAD_API_ENABLED`, default false, as well as the existing team-worker enablement guard.
 - Registration accepts source platform, opaque Worker job ID, photo index/version, MIME, byte size and SHA-256. The server derives the source idempotency key; the Worker cannot choose a database namespace or storage key.
 - Presigned PUT is short-lived (300 seconds) and scoped to the deterministic asset/version key. The required content type and SHA-256 metadata headers are returned to the Worker. Cloud credentials remain server-side.
@@ -115,4 +123,4 @@ The implementation is part of Draft PR #173. This is a server-side contract only
 - Status responses omit internal storage keys and source-reference payloads. Restore URL issuance requires READY state and successful HEAD verification, and returns a short-lived GET URL.
 - API tests cover disabled-by-default behavior, authentication, validation, idempotency inputs, signed PUT headers, HEAD-before-commit, safe status projection and restore URL issuance. Disposable PostgreSQL integration covers direct completion, READY, property_media linkage/order and idempotent repeat completion.
 
-Not yet implemented: Worker-side manifest/spool, atomic local file restore, resumable local retry/restart loop, VPN-aware benchmark, and live Cloud.ru compatibility. No Render environment values were read or changed; no live feature flag was enabled. See [pre-local audit](ADD_OBJECT_STAGE_3_PRE_LOCAL_AUDIT_2026-12-03.md) for the canonical endpoint request/response contract and acceptance checklist.
+Not yet completed: Windows runtime/restart/long-offline acceptance, VPN-on performance benchmark, live Cloud.ru PUT/HEAD/GET compatibility, and any guarded staging rollout. The local flags and server API flag remain false; no Render environment values were read or changed, no migration was applied, and no live feature flag was enabled. See [pre-local audit](ADD_OBJECT_STAGE_3_PRE_LOCAL_AUDIT_2026-12-03.md) for the canonical endpoint contract and acceptance checklist.
