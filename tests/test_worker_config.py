@@ -169,6 +169,26 @@ class WorkerConfigTests(unittest.TestCase):
     def test_staging_configuration_accepts_only_the_isolated_contour(self):
         self.assertEqual(validate_worker_environment(self.staging_environment()), "staging")
 
+    def test_local_media_uploader_requires_spool_and_team_queue(self):
+        env = self.staging_environment()
+        env["LOCAL_MEDIA_UPLOAD_ENABLED"] = "true"
+        with self.assertRaisesRegex(ValueError, "requires LOCAL_MEDIA_SPOOL_ENABLED"):
+            validate_worker_environment(env)
+
+        env["LOCAL_MEDIA_SPOOL_ENABLED"] = "true"
+        env["TEAM_BOT_QUEUE_ENABLED"] = "false"
+        with self.assertRaisesRegex(ValueError, "requires TEAM_BOT_QUEUE_ENABLED"):
+            validate_worker_environment(env)
+
+    def test_local_media_spool_directory_must_be_absolute(self):
+        env = self.staging_environment()
+        env["LOCAL_MEDIA_SPOOL_DIR"] = "relative-spool"
+        with self.assertRaisesRegex(ValueError, "absolute path"):
+            validate_worker_environment(env)
+
+        env["LOCAL_MEDIA_SPOOL_DIR"] = r"D:\\KiraF-Staging\\MediaSpool"
+        self.assertEqual(validate_worker_environment(env), "staging")
+
     def test_staging_accepts_frankfurt_and_legacy_oregon_endpoints(self):
         for endpoint in (STAGING_RENDER_URL, STAGING_OREGON_RENDER_URL):
             env = self.staging_environment()
