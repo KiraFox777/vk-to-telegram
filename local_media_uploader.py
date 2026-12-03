@@ -289,9 +289,17 @@ def _recover_job_link(
     server_photos = body.get("photos")
     if not draft_id or not isinstance(server_photos, list):
         return None
+    # A worker job may have multiple immutable media versions in the
+    # registry after an explicitly versioned re-ingestion. Never mix their
+    # photo slots when recovering this manifest.
+    server_photos = [
+        item for item in server_photos
+        if isinstance(item, dict)
+        and item.get("media_version") == manifest.get("media_version")
+    ]
     by_index = {
         item.get("photo_index"): item for item in server_photos
-        if isinstance(item, dict) and type(item.get("photo_index")) is int
+        if type(item.get("photo_index")) is int
     }
     if len(by_index) != len(manifest.get("photos") or []):
         logger.warning("LOCAL_MEDIA_RECOVERY_INCOMPLETE job=%s", manifest.get("worker_job_id"))
