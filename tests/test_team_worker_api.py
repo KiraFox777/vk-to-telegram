@@ -1121,6 +1121,35 @@ def test_local_media_complete_requires_head_verification_before_database_commit(
     assert commits[0][1]["storage_provider"] == "cloudru"
 
 
+def test_local_media_fail_marks_registered_asset_permanent(client, monkeypatch):
+    _enable_local_media_api(monkeypatch)
+    calls = []
+    monkeypatch.setattr(
+        api, "fail_direct_media_upload",
+        lambda asset_id, **kwargs: calls.append((asset_id, kwargs)) or True,
+    )
+    response = client.post(
+        "/team-worker/media/11111111-1111-4111-8111-111111111111/fail",
+        json={"error_category": "put_http_400"},
+    )
+    assert response.status_code == 200
+    assert response.get_json()["asset_status"] == "failed_permanent"
+    assert calls == [(
+        "11111111-1111-4111-8111-111111111111",
+        {"error_category": "put_http_400"},
+    )]
+
+
+def test_local_media_fail_rejects_unsanitized_error_category(client, monkeypatch):
+    _enable_local_media_api(monkeypatch)
+    response = client.post(
+        "/team-worker/media/11111111-1111-4111-8111-111111111111/fail",
+        json={"error_category": "secret token and url"},
+    )
+    assert response.status_code == 400
+
+
+
 def test_local_media_status_does_not_expose_storage_key_or_source_reference(client, monkeypatch):
     _enable_local_media_api(monkeypatch)
     asset_id = "11111111-1111-4111-8111-111111111111"
