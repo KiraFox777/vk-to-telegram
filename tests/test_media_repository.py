@@ -333,27 +333,41 @@ def test_batch_enqueue_skips_telegram_copy_when_local_original_covers_slot():
     assert "source_platform IN ('avito', 'cian')" in cursor.queries[0]
 
 
-def test_enqueue_local_media_assets_registers_draft_scoped_original():
-    cursor = Cursor([(UUID(ASSET_ID), "upload_pending", None, None)])
+def test_enqueue_local_media_assets_batches_draft_scoped_originals():
+    cursor = Cursor()
+    first_ref = hashlib.sha256(
+        b"kira-local-media-v1\\\\0avito\\\\0worker-job-1\\\\00\\\\01"
+    ).hexdigest()
+    second_ref = hashlib.sha256(
+        b"kira-local-media-v1\\\\0avito\\\\0worker-job-1\\\\01\\\\01"
+    ).hexdigest()
+    cursor.fetchall = lambda: [
+        (UUID(ASSET_ID), first_ref, "upload_pending"),
+        (UUID(JOB_ID), second_ref, "upload_pending"),
+    ]
     result = media.enqueue_local_media_assets(
         worker_job_id="worker-job-1",
         source_platform="avito",
         media_version=1,
         draft_id="draft-local",
-        photos=[{
-            "photo_index": 0,
-            "sort_order": 0,
-            "mime_type": "image/png",
-            "size_bytes": 1234,
-            "checksum_sha256": "a" * 64,
-        }],
+        photos=[
+            {
+                "photo_index": 0, "sort_order": 0, "mime_type": "image/png",
+                "size_bytes": 1234, "checksum_sha256": "a" * 64,
+            },
+            {
+                "photo_index": 1, "sort_order": 1, "mime_type": "image/jpeg",
+                "size_bytes": 2345, "checksum_sha256": "b" * 64,
+            },
+        ],
         connection=Database(cursor),
     )
-    assert result[0]["status"] == "upload_pending"
-    assert result[0]["queued"] is True
+    assert len(result) == 2
+    assert all(item["status"] == "upload_pending" and item["queued"] for item in result)
     assert len(cursor.queries) == 2
     assert "upload_object" in cursor.queries[1]
-    assert cursor.params[0][3] == "draft-local"
+    assert cursor.params[0][4] == "draft-local"
+    assert cursor.params[0][14] == "draft-local"
 
 def test_batch_enqueue_rejects_more_than_ten_photos():
     with pytest.raises(ValueError, match="10"):
