@@ -337,7 +337,8 @@ def test_batch_enqueue_skips_telegram_copy_when_local_original_covers_slot():
 def test_enqueue_media_assets_only_returns_uncovered_telegram_fallback_slots():
     cursor = Cursor()
     local_slots = [(0,)]
-    inserted_rows = [(UUID(JOB_ID), "telegram-fallback-key", "source_pending")]
+    fallback_key = hashlib.sha256(b"draft-partial\\0file-fallback").hexdigest()
+    inserted_rows = [(UUID(JOB_ID), fallback_key, "source_pending")]
     fetch_results = [local_slots, inserted_rows]
     cursor.fetchall = lambda: fetch_results.pop(0)
     result = media.enqueue_media_assets(
@@ -357,7 +358,7 @@ def test_enqueue_media_assets_only_returns_uncovered_telegram_fallback_slots():
     assert "INSERT INTO media_assets" in cursor.queries[1]
     assert "INSERT INTO media_sync_jobs" in cursor.queries[2]
     # The returned and queued source key belongs only to the uncovered slot.
-    assert cursor.params[1][1] == "telegram-fallback-key"
+    assert cursor.params[1][1] == fallback_key
     assert cursor.params[2][1] == JOB_ID
 
 def test_enqueue_local_media_assets_batches_draft_scoped_originals():
