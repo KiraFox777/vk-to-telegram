@@ -629,3 +629,10 @@
 - GitHub Actions on the new commits failed before runner allocation (runner ID 0, zero steps). This is not counted as a test failure or a pass; validation remains pending a functioning runner.
 - Next: wire local spool into the existing Worker with a default-off flag, preserve current user-visible delivery, then add a separate bounded background uploader and restart recovery.
 
+## 2026-12-03 — Follow-up audit and test correction
+
+- Re-audited the current local spool/uploader implementation and the latest GitHub Actions attempts.
+- Found and corrected a deterministic test-fixture mismatch in `tests/test_local_media_spool.py`: the test persisted a UUID asset ID but asserted the unrelated literal `asset-123`.
+- Fix commit: `1378ff0e73ff14aa2a0b602e6443e002558d54b9`.
+- GitHub Actions reran for that exact commit, but Python, PostgreSQL integration, and UI/cache jobs again terminated before runner execution (jobs expose no steps/logs). No pass or test-level failure is claimed; local spool/uploader code remains unvalidated by CI.
+- No runtime flags enabled, no local Worker run, no Cloud.ru calls, no migration, no Render changes, and no merge.
