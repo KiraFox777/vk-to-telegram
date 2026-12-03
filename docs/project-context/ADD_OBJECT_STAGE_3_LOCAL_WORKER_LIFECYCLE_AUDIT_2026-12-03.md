@@ -28,7 +28,7 @@ The uploader thread is marked daemon and its stop event is private to the thread
 
 This is not currently a data-integrity defect because the manifest is durably marked before PUT, the PUT uses a deterministic key and the next process can reconcile with HEAD. It can, however, create an avoidable interrupted transfer and delay the next retry. Before enabling the uploader on the Windows machine, add a small lifecycle improvement: retain the thread/stop handle, signal it on Worker shutdown, and join for a bounded grace period. Do not block indefinitely on network I/O; after the grace period, process exit remains safe through the existing restart protocol.
 
-No lifecycle code change is made in this checkpoint because the current PR head has no functioning CI runner; changing thread lifecycle without executable regression coverage would reduce confidence.
+No lifecycle code change is made in this checkpoint because the latest workflow jobs report `steps: null`, and the corresponding downloadable job-log blobs are unavailable. This proves that no test-step evidence is available, but it does not prove whether the underlying cause is runner allocation, workflow setup, or another GitHub Actions failure. Changing thread lifecycle without executable regression coverage would reduce confidence.
 
 ### 3. Worker flag combination can route a media manifest through the legacy endpoint
 
@@ -69,7 +69,7 @@ Static review did not identify a new queue correctness defect in the reviewed pa
 
 ## Next safe actions
 
-1. Restore functioning GitHub Actions runner allocation and obtain real Python, PostgreSQL and UI/cache results on the current PR head.
+1. Diagnose the GitHub Actions job-start failure from available workflow metadata/settings, then obtain real Python, PostgreSQL and UI/cache results on the current PR head. Do not label it a runner-allocation failure without evidence.
 2. Fix the local media flag matrix so a manifest can never be sent to the legacy `/worker/complete` path; add all-eight-combinations regression tests.
 3. Add coordinated, bounded shutdown for the main Worker, lease heartbeat and uploader with tests.
 4. Design spool capacity monitoring and retention rules; do not delete any data automatically until acceptance criteria are agreed.
