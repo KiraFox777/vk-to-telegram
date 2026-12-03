@@ -336,10 +336,10 @@ def test_batch_enqueue_skips_telegram_copy_when_local_original_covers_slot():
 def test_enqueue_local_media_assets_batches_draft_scoped_originals():
     cursor = Cursor()
     first_ref = hashlib.sha256(
-        b"kira-local-media-v1\\\\0avito\\\\0worker-job-1\\\\00\\\\01"
+        b"kira-local-media-v1\\0avito\\0worker-job-1\\00\\01"
     ).hexdigest()
     second_ref = hashlib.sha256(
-        b"kira-local-media-v1\\\\0avito\\\\0worker-job-1\\\\01\\\\01"
+        b"kira-local-media-v1\\0avito\\0worker-job-1\\01\\01"
     ).hexdigest()
     cursor.fetchall = lambda: [
         (UUID(ASSET_ID), first_ref, "upload_pending"),
