@@ -192,10 +192,26 @@ def _upload_photo(
         asset_id=asset_id,
     )
 
+    retry_head_check = (
+        int(photo.get("retry_attempts", 0)) > 0
+        or photo.get("upload_state") in {"uploading", "uploaded", "retry_wait"}
+    )
     presigned = _request_json(
         session, "post", f"{api_base}/team-worker/media/{asset_id}/presign",
-        headers=headers, timeout=(5, 20), permanent_statuses=(400, 413, 422),
+        headers=headers, timeout=(5, 20),
+        json_body={"reuse_existing": retry_head_check},
+        permanent_statuses=(400, 413, 422),
     )
+    if presigned.get("already_uploaded") is True:
+        _request_json(
+            session, "post", f"{api_base}/team-worker/media/{asset_id}/complete",
+            headers=headers, timeout=(5, 30), permanent_statuses=(400, 413, 422),
+        )
+        update_photo_upload_state(
+            manifest["worker_job_id"], index, "ready", root=root,
+            asset_id=asset_id,
+        )
+        return
     extension = {"image/jpeg": "jpg", "image/png": "png", "image/webp": "webp"}[photo["mime_type"]]
     put_url = _safe_presigned_url(
         presigned.get("put_url"),
