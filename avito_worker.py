@@ -20,7 +20,8 @@ from worker_config import (
     resolve_worker_env_file,
     validate_worker_environment,
 )
-from local_media_spool import persist_job_photos
+from local_media_spool import persist_job_photos, set_job_draft_id
+from local_media_uploader import start_uploader_thread
 
 try:
     selected_env_file = resolve_worker_env_file()
@@ -46,6 +47,8 @@ POLL_SECONDS = max(1, min(3, int(os.getenv("AVITO_WORKER_POLL_SECONDS", "2"))))
 MAX_PHOTOS = 10
 TEAM_QUEUE_MODE = os.getenv("TEAM_BOT_QUEUE_ENABLED", "false").strip().lower() in {"1", "true", "yes", "on"}
 LOCAL_MEDIA_SPOOL_ENABLED = os.getenv("LOCAL_MEDIA_SPOOL_ENABLED", "false").strip().lower() in {"1", "true", "yes", "on"}
+LOCAL_MEDIA_UPLOAD_ENABLED = os.getenv("LOCAL_MEDIA_UPLOAD_ENABLED", "false").strip().lower() in {"1", "true", "yes", "on"}
+LOCAL_MEDIA_UPLOAD_POLL_SECONDS = max(5, min(120, int(os.getenv("LOCAL_MEDIA_UPLOAD_POLL_SECONDS", "15"))))
 LOCAL_MEDIA_SPOOL_DIR = os.getenv("LOCAL_MEDIA_SPOOL_DIR", "").strip() or None
 WORKER_INSTANCE_ID = f"{os.getenv('TEAM_BOT_WORKER_ID', 'local-listing-worker').strip() or 'local-listing-worker'}-{uuid4().hex[:12]}"
 
@@ -374,10 +377,10 @@ def process_job(job, lease_guard=None):
         result.get("diagnostic_only", False),
     )
 
+    local_media_manifest = None
     if LOCAL_MEDIA_SPOOL_ENABLED and result.get("photos"):
         # Persist local originals before handing the listing to Render. The
-        # existing Base64 delivery payload remains unchanged so this opt-in
-        # foundation cannot alter Telegram/VK delivery semantics.
+        # existing Base64 delivery payload remains unchanged.
         try:
             manifest = persist_job_photos(
                 worker_job_id=str(job_id),
@@ -391,6 +394,25 @@ def process_job(job, lease_guard=None):
                 job_id,
                 len(manifest.get("photos") or []),
             )
+            if LOCAL_MEDIA_UPLOAD_ENABLED:
+                local_media_manifest = {
+                    "worker_job_id": str(job_id),
+                    "source_platform": manifest["source_platform"],
+                    "media_version": manifest["media_version"],
+                    "photos": [
+                        {
+                            "photo_index": photo["photo_index"],
+                            "sort_order": photo["sort_order"],
+                            "mime_type": photo["mime_type"],
+                            "size_bytes": photo["size_bytes"],
+                            "checksum_sha256": photo["checksum_sha256"],
+                        }
+                        for photo in manifest["photos"]
+                    ],
+                }
+                # Only metadata crosses the Render boundary; local paths and
+                # photo bytes remain in the Worker spool / existing result.
+                result["_local_media_manifest"] = local_media_manifest
         except Exception as exc:
             # Local durability is best-effort and must never block the existing
             # user-visible delivery path. Telegram file_id ingestion remains
@@ -417,6 +439,25 @@ def process_job(job, lease_guard=None):
     # Keep the heartbeat alive while Render delivers the result. The lease
     # remains renewable in both processing and sending states.
     completion = post(complete_path, {"result": result}, log_response=True)
+    if (
+        local_media_manifest
+        and isinstance(completion, dict)
+        and completion.get("local_media_registered")
+        and completion.get("draft_id")
+    ):
+        try:
+            set_job_draft_id(
+                str(job_id), str(completion["draft_id"]),
+                root=LOCAL_MEDIA_SPOOL_DIR,
+            )
+            transfer_logger.info("LOCAL_MEDIA_DRAFT_LINKED id=%s", job_id)
+        except Exception as exc:
+            # The server-side job lookup endpoint can recover this link after
+            # a crash or a lost completion response.
+            transfer_logger.warning(
+                "LOCAL_MEDIA_DRAFT_LINK_WRITE_FAILED id=%s error_type=%s",
+                job_id, type(exc).__name__,
+            )
     if isinstance(completion, dict) and completion.get("status") == "unknown":
         transfer_logger.warning(
             "RENDER_DELIVERY_OUTCOME_UNKNOWN id=%s; automatic resend suppressed",
@@ -439,6 +480,21 @@ def main():
     print(f"Local listing worker started. Render: {RENDER_URL}")
     print(f"Polling interval: {POLL_SECONDS}s")
     print(f"Queue mode: {'PostgreSQL team queue' if TEAM_QUEUE_MODE else 'legacy in-memory queue'}")
+    if LOCAL_MEDIA_UPLOAD_ENABLED:
+        if LOCAL_MEDIA_SPOOL_ENABLED and TEAM_QUEUE_MODE:
+            start_uploader_thread(
+                api_base=RENDER_URL,
+                secret=WORKER_SECRET,
+                worker_id=WORKER_INSTANCE_ID,
+                root=LOCAL_MEDIA_SPOOL_DIR,
+                poll_seconds=LOCAL_MEDIA_UPLOAD_POLL_SECONDS,
+                logger=transfer_logger,
+            )
+            transfer_logger.info("LOCAL_MEDIA_UPLOADER_STARTED poll_seconds=%s", LOCAL_MEDIA_UPLOAD_POLL_SECONDS)
+        else:
+            transfer_logger.warning(
+                "LOCAL_MEDIA_UPLOADER_NOT_STARTED requires spool and PostgreSQL team queue"
+            )
 
     while True:
         try:
