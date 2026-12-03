@@ -12,6 +12,8 @@ import json
 import os
 import re
 import tempfile
+import threading
+from functools import wraps
 from datetime import datetime, timedelta, timezone
 from pathlib import Path, PurePosixPath
 from typing import Iterable, Iterator
@@ -36,6 +38,15 @@ _UPLOAD_STATES = {
     "pending", "registered", "uploading", "uploaded",
     "ready", "retry_wait", "failed_permanent",
 }
+_SPOOL_LOCK = threading.RLock()
+
+
+def _spool_locked(function):
+    @wraps(function)
+    def wrapped(*args, **kwargs):
+        with _SPOOL_LOCK:
+            return function(*args, **kwargs)
+    return wrapped
 
 
 class SpoolError(ValueError):
@@ -290,6 +301,7 @@ def _validate_manifest(root: Path, manifest: dict, expected_job_id: str | None =
     return manifest
 
 
+@_spool_locked
 def persist_job_photos(
     *,
     worker_job_id: str,
@@ -318,9 +330,9 @@ def persist_job_photos(
         existing["source_platform"] != source_platform
         or existing["media_version"] != media_version
     ):
-        raise SpoolConflictError("job ID already belongs to a different source or media version")
+        raise SpoolConflictError("job ID is immutable across source and media versions; use a new worker job ID")
     if existing and len(existing["photos"]) != len(payloads):
-        raise SpoolConflictError("photo count changed for an existing job; use a new media version")
+        raise SpoolConflictError("photo count changed for an existing job; use a new worker job ID")
 
     photos = []
     for index, payload in enumerate(payloads):
@@ -338,7 +350,7 @@ def persist_job_photos(
             or previous["size_bytes"] != len(raw)
             or previous["mime_type"] != mime_type
         ):
-            raise SpoolConflictError("photo bytes changed; increment media_version")
+            raise SpoolConflictError("photo bytes changed for an existing job; use a new worker job ID")
         if destination.exists():
             if destination.is_symlink():
                 raise SpoolError("photo destination must not be a symlink")
@@ -430,6 +442,7 @@ def iter_job_manifests(*, root: str | Path | None = None) -> Iterator[dict]:
 
 
 
+@_spool_locked
 def set_job_draft_id(
     worker_job_id: str, draft_id: str, *, root: str | Path | None = None,
 ) -> dict:
@@ -454,6 +467,7 @@ def set_job_draft_id(
 
 
 
+@_spool_locked
 def update_photo_upload_state(
     worker_job_id: str,
     photo_index: int,
@@ -501,6 +515,7 @@ def update_photo_upload_state(
     return manifest
 
 
+@_spool_locked
 def atomic_restore_file(
     *,
     relative_path: str,
@@ -516,6 +531,8 @@ def atomic_restore_file(
         raise SpoolError("expected restore checksum is invalid")
     spool_root = _root_path(root)
     destination = _safe_relative_path(spool_root, relative_path)
+    if PurePosixPath(relative_path).name == "manifest.json":
+        raise SpoolError("restore destination cannot be a spool manifest")
     if destination.is_symlink():
         raise SpoolError("restore destination must not be a symlink")
     destination.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
