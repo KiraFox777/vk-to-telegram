@@ -96,8 +96,12 @@ def _safe_relative_path(root: Path, relative_path: str) -> Path:
     if not isinstance(relative_path, str) or not relative_path or "\\" in relative_path:
         raise SpoolError("manifest path must be a non-empty POSIX relative path")
     pure = PurePosixPath(relative_path)
-    if pure.is_absolute() or _WINDOWS_DRIVE_RE.match(relative_path) or any(
-        part in {"", ".", ".."} for part in pure.parts
+    if (
+        pure.is_absolute()
+        or pure.as_posix() != relative_path
+        or "//" in relative_path
+        or _WINDOWS_DRIVE_RE.match(relative_path)
+        or any(part in {"", ".", ".."} for part in pure.parts)
     ):
         raise SpoolError("manifest path must not be absolute or traverse directories")
     candidate = root.joinpath(*pure.parts)
@@ -220,6 +224,12 @@ def _validate_manifest(root: Path, manifest: dict, expected_job_id: str | None =
         seen_indexes.add(index)
         relative = photo.get("relative_path")
         path = _safe_relative_path(root, relative)
+        expected_prefix = f"jobs/{_job_key(job_id)}/"
+        extension = {"image/jpeg": "jpg", "image/png": "png", "image/webp": "webp"}[photo.get("mime_type")]
+        if relative != f"{expected_prefix}photo-{index:02d}.{extension}":
+            raise SpoolError("manifest photo path does not match its job and index")
+        if type(photo.get("sort_order")) is not int or photo["sort_order"] != index:
+            raise SpoolError("manifest photo order is invalid")
         if path.is_symlink():
             raise SpoolError("manifest photo must not be a symlink")
         if photo.get("mime_type") not in {"image/jpeg", "image/png", "image/webp"}:
@@ -235,6 +245,12 @@ def _validate_manifest(root: Path, manifest: dict, expected_job_id: str | None =
         asset_id = photo.get("asset_id")
         if asset_id is not None and (not isinstance(asset_id, str) or len(asset_id) > 64):
             raise SpoolError("manifest asset ID is invalid")
+        error_category = photo.get("last_error_category")
+        if error_category is not None and (
+            not isinstance(error_category, str) or len(error_category) > 64
+            or not re.fullmatch(r"[a-z0-9_.-]+", error_category)
+        ):
+            raise SpoolError("manifest error category is invalid")
     return manifest
 
 
@@ -265,6 +281,8 @@ def persist_job_photos(
         or existing["media_version"] != media_version
     ):
         raise SpoolConflictError("job ID already belongs to a different source or media version")
+    if existing and len(existing["photos"]) != len(payloads):
+        raise SpoolConflictError("photo count changed for an existing job; use a new media version")
 
     photos = []
     for index, payload in enumerate(payloads):
@@ -287,8 +305,13 @@ def persist_job_photos(
             if destination.is_symlink():
                 raise SpoolError("photo destination must not be a symlink")
             if previous:
-                current_digest = hashlib.sha256(destination.read_bytes()).hexdigest()
-                if current_digest != digest:
+                if destination.stat().st_size != len(raw):
+                    raise SpoolConflictError("spooled photo size differs from its manifest")
+                current_hash = hashlib.sha256()
+                with destination.open("rb") as current_file:
+                    for chunk in iter(lambda: current_file.read(64 * 1024), b""):
+                        current_hash.update(chunk)
+                if current_hash.hexdigest() != digest:
                     raise SpoolConflictError("spooled photo differs from its manifest")
             else:
                 _atomic_write(destination, raw)
@@ -306,9 +329,6 @@ def persist_job_photos(
             "asset_id": previous.get("asset_id") if previous else None,
             "last_error_category": previous.get("last_error_category") if previous else None,
         })
-
-    if existing and len(existing["photos"]) != len(photos):
-        raise SpoolConflictError("photo count changed for an existing job; use a new media version")
 
     manifest = {
         "manifest_version": MANIFEST_VERSION,
