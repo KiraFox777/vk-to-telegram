@@ -48,7 +48,11 @@ MAX_PHOTOS = 10
 TEAM_QUEUE_MODE = os.getenv("TEAM_BOT_QUEUE_ENABLED", "false").strip().lower() in {"1", "true", "yes", "on"}
 LOCAL_MEDIA_SPOOL_ENABLED = os.getenv("LOCAL_MEDIA_SPOOL_ENABLED", "false").strip().lower() in {"1", "true", "yes", "on"}
 LOCAL_MEDIA_UPLOAD_ENABLED = os.getenv("LOCAL_MEDIA_UPLOAD_ENABLED", "false").strip().lower() in {"1", "true", "yes", "on"}
-LOCAL_MEDIA_UPLOAD_POLL_SECONDS = max(5, min(120, int(os.getenv("LOCAL_MEDIA_UPLOAD_POLL_SECONDS", "15"))))
+try:
+    _local_media_poll_seconds = int(os.getenv("LOCAL_MEDIA_UPLOAD_POLL_SECONDS", "15"))
+except (TypeError, ValueError):
+    _local_media_poll_seconds = 15
+LOCAL_MEDIA_UPLOAD_POLL_SECONDS = max(5, min(120, _local_media_poll_seconds))
 LOCAL_MEDIA_SPOOL_DIR = os.getenv("LOCAL_MEDIA_SPOOL_DIR", "").strip() or None
 WORKER_INSTANCE_ID = f"{os.getenv('TEAM_BOT_WORKER_ID', 'local-listing-worker').strip() or 'local-listing-worker'}-{uuid4().hex[:12]}"
 
