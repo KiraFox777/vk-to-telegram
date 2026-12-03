@@ -168,9 +168,9 @@ def test_retry_reuses_verified_cloud_object_without_second_put(tmp_path):
             "asset_status": "upload_pending", "queued": True,
         }),
         Response(200, {
-            "status": "ok", "asset_id": ASSET_ID, "already_uploaded": True,
+            "status": "ok", "asset_id": ASSET_ID,
+            "asset_status": "ready", "already_uploaded": True,
         }),
-        Response(200, {"status": "ok", "asset_id": ASSET_ID, "asset_status": "ready"}),
     ])
 
     assert sync_spool_once(
@@ -180,7 +180,7 @@ def test_retry_reuses_verified_cloud_object_without_second_put(tmp_path):
         root=tmp_path,
         session=session,
     ) is True
-    assert len(session.posts) == 3
+    assert len(session.posts) == 2
     assert session.posts[1][1]["json"] == {"reuse_existing": True}
     assert session.puts == []
     assert load_job_manifest("reuse-job", root=tmp_path)["photos"][0]["upload_state"] == "ready"
