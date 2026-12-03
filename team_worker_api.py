@@ -833,6 +833,10 @@ def team_worker_media_presign(asset_id):
     enabled, error = _media_api_enabled_and_authorized()
     if not enabled:
         return error
+    payload = _media_json_payload()
+    reuse_existing = payload.get("reuse_existing", False) if payload else False
+    if type(reuse_existing) is not bool:
+        return jsonify({"status": "error", "message": "Invalid reuse-existing flag"}), 400
     try:
         asset = get_media_asset(asset_id)
     except ValueError:
@@ -854,8 +858,18 @@ def team_worker_media_presign(asset_id):
     ):
         return jsonify({"status": "error", "message": "Media asset is not ready for upload"}), 409
     try:
-        from media_storage import presign_put
+        from media_storage import head_object_matches_or_missing, presign_put
         client, bucket = _media_storage_config()
+        if reuse_existing and head_object_matches_or_missing(
+            client, bucket=bucket, key=key,
+            expected_size=asset["size_bytes"],
+            expected_sha256=asset["checksum_sha256"],
+        ):
+            return jsonify({
+                "status": "ok",
+                "asset_id": asset_id,
+                "already_uploaded": True,
+            })
         url = presign_put(
             client, bucket=bucket, key=key,
             content_type=asset["mime_type"],
