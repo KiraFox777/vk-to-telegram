@@ -14,6 +14,7 @@ from local_media_spool import (
     load_job_manifest,
     persist_job_photos,
     update_photo_upload_state,
+    set_job_draft_id,
 )
 
 
@@ -68,6 +69,36 @@ def test_persist_is_idempotent_and_preserves_upload_state(tmp_path):
     assert second["photos"][0]["asset_id"] == "asset-123"
     assert second["photos"][0]["upload_state"] == "registered"
     assert load_job_manifest("job-1", root=tmp_path)["photos"][0]["checksum_sha256"] == first["photos"][0]["checksum_sha256"]
+
+
+def test_job_draft_link_is_persisted_and_immutable(tmp_path):
+    persist_job_photos(
+        worker_job_id="job-draft-link", source_platform="avito",
+        photo_payloads=[_png_bytes()], root=tmp_path,
+    )
+    linked = set_job_draft_id("job-draft-link", "draft-123", root=tmp_path)
+    assert linked["draft_id"] == "draft-123"
+    with pytest.raises(SpoolConflictError):
+        set_job_draft_id("job-draft-link", "draft-456", root=tmp_path)
+
+
+def test_retry_state_persists_bounded_backoff_metadata(tmp_path):
+    persist_job_photos(
+        worker_job_id="job-retry", source_platform="cian",
+        photo_payloads=[_png_bytes()], root=tmp_path,
+    )
+    updated = update_photo_upload_state(
+        "job-retry", 0, "retry_wait", root=tmp_path,
+        last_error_category="storage_unavailable",
+    )
+    photo = updated["photos"][0]
+    assert photo["retry_attempts"] == 1
+    assert photo["next_attempt_at"] is not None
+    recovered = persist_job_photos(
+        worker_job_id="job-retry", source_platform="cian",
+        photo_payloads=[_png_bytes()], root=tmp_path,
+    )
+    assert recovered["photos"][0]["retry_attempts"] == 1
 
 
 def test_changed_photo_requires_new_media_version(tmp_path):
