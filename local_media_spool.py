@@ -290,7 +290,13 @@ def _validate_manifest(root: Path, manifest: dict, expected_job_id: str | None =
             except ValueError as exc:
                 raise SpoolError("manifest retry timestamp is invalid") from exc
         asset_id = photo.get("asset_id")
-        if asset_id is not None and (not isinstance(asset_id, str) or len(asset_id) > 64):
+        if asset_id is not None and (
+            not isinstance(asset_id, str)
+            or not re.fullmatch(
+                r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
+                asset_id,
+            )
+        ):
             raise SpoolError("manifest asset ID is invalid")
         error_category = photo.get("last_error_category")
         if error_category is not None and (
@@ -485,7 +491,13 @@ def update_photo_upload_state(
     target = next((p for p in manifest["photos"] if p["photo_index"] == photo_index), None)
     if target is None:
         raise SpoolError("photo index is not present in the manifest")
-    if asset_id is not None and (not isinstance(asset_id, str) or len(asset_id) > 64):
+    if asset_id is not None and (
+        not isinstance(asset_id, str)
+        or not re.fullmatch(
+            r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
+            asset_id,
+        )
+    ):
         raise SpoolError("asset ID is invalid")
     if last_error_category is not None and (
         not isinstance(last_error_category, str) or len(last_error_category) > 64
