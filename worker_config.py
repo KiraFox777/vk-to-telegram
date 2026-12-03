@@ -182,6 +182,15 @@ def validate_worker_environment(environ=None) -> str:
     if environment not in {"production", "staging"}:
         raise ValueError("WORKER_ENVIRONMENT must be production or staging")
     resolve_render_url(env)
+    spool_enabled = _enabled(env, "LOCAL_MEDIA_SPOOL_ENABLED")
+    upload_enabled = _enabled(env, "LOCAL_MEDIA_UPLOAD_ENABLED")
+    if upload_enabled and not spool_enabled:
+        raise ValueError("LOCAL_MEDIA_UPLOAD_ENABLED requires LOCAL_MEDIA_SPOOL_ENABLED=true")
+    if upload_enabled and not _enabled(env, "TEAM_BOT_QUEUE_ENABLED"):
+        raise ValueError("Local media uploader requires TEAM_BOT_QUEUE_ENABLED=true")
+    spool_dir = str(env.get("LOCAL_MEDIA_SPOOL_DIR", "")).strip()
+    if spool_dir and not (Path(spool_dir).expanduser().is_absolute() or ntpath.isabs(spool_dir)):
+        raise ValueError("LOCAL_MEDIA_SPOOL_DIR must be an absolute path")
     if environment != "staging":
         return environment
     validate_staging_database_url(env.get("DATABASE_URL"))
