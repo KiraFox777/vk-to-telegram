@@ -497,7 +497,7 @@ def update_photo_upload_state(
         target["asset_id"] = asset_id
     target["last_error_category"] = last_error_category
     if upload_state == "retry_wait":
-        attempts = int(target.get("retry_attempts", 0)) + 1
+        attempts = min(10000, int(target.get("retry_attempts", 0)) + 1)
         target["retry_attempts"] = attempts
         delay = min(900, 5 * (2 ** min(attempts - 1, 8)))
         target["next_attempt_at"] = (
