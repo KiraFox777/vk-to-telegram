@@ -5,6 +5,7 @@ credentials and never logs signed URLs or request headers.
 """
 from __future__ import annotations
 
+import base64
 import hashlib
 import logging
 import re
@@ -62,7 +63,10 @@ def _safe_presigned_url(value: str) -> str:
     return value
 
 
-def _request_json(session, method: str, url: str, *, headers: dict, timeout, json_body=None):
+def _request_json(
+    session, method: str, url: str, *, headers: dict, timeout,
+    json_body=None, permanent_statuses=(400, 409, 413, 422),
+):
     try:
         response = getattr(session, method)(
             url, headers=headers, json=json_body, timeout=timeout,
@@ -71,7 +75,7 @@ def _request_json(session, method: str, url: str, *, headers: dict, timeout, jso
         raise LocalMediaUploadError(f"api_network_{type(exc).__name__.lower()}") from None
     status = int(getattr(response, "status_code", 0) or 0)
     if status < 200 or status >= 300:
-        permanent = status in {400, 409, 413, 422}
+        permanent = status in set(permanent_statuses)
         raise LocalMediaUploadError(f"api_http_{status}", permanent=permanent)
     try:
         body = response.json()
@@ -171,13 +175,19 @@ def _upload_photo(
 
     presigned = _request_json(
         session, "post", f"{api_base}/team-worker/media/{asset_id}/presign",
-        headers=headers, timeout=(5, 20),
+        headers=headers, timeout=(5, 20), permanent_statuses=(400, 413, 422),
     )
     put_url = _safe_presigned_url(presigned.get("put_url"))
     required_headers = presigned.get("required_headers")
-    if not isinstance(required_headers, dict) or not {
-        "Content-Type", "x-amz-checksum-sha256", "x-amz-meta-sha256"
-    }.issubset(required_headers):
+    expected_checksum_header = base64.b64encode(
+        bytes.fromhex(photo["checksum_sha256"])
+    ).decode("ascii")
+    expected_headers = {
+        "Content-Type": photo["mime_type"],
+        "x-amz-checksum-sha256": expected_checksum_header,
+        "x-amz-meta-sha256": photo["checksum_sha256"],
+    }
+    if required_headers != expected_headers:
         raise LocalMediaUploadError("presign_headers_invalid", permanent=True)
 
     update_photo_upload_state(
@@ -205,7 +215,7 @@ def _upload_photo(
     )
     _request_json(
         session, "post", f"{api_base}/team-worker/media/{asset_id}/complete",
-        headers=headers, timeout=(5, 30),
+        headers=headers, timeout=(5, 30), permanent_statuses=(400, 413, 422),
     )
     update_photo_upload_state(
         manifest["worker_job_id"], index, "ready", root=root,
