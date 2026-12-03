@@ -262,3 +262,9 @@ Benchmark Worker→Cloud.ru with VPN enabled on the actual local machine, using 
 - Frankfurt staging Auto Deploy remains OFF.
 - Production and Oregon staging remain untouched.
 - PR #173 remains Draft and unmerged; PR #172 remains separate and unmerged.
+
+## 2026-12-03 follow-up audit after local uploader implementation
+
+- Review found one deterministic test defect: `tests/test_local_media_spool.py` wrote the UUID `11111111-1111-4111-8111-111111111111` into the manifest but asserted `asset-123`. Corrected in commit `1378ff0e73ff14aa2a0b602e6443e002558d54b9`.
+- Actions were triggered for the fix commit. Python, PostgreSQL integration and UI/cache jobs all terminated before any runner steps were exposed; treat validation as blocked, not passed and not a test-level failure.
+- The current implementation remains default-off. No local Worker was run, no local files were accessed, no live Cloud.ru call was made, no migration was applied, and no Render service/config was changed.
