@@ -464,6 +464,51 @@ def test_full_migration_chain_and_media_constraints_on_clean_postgres(monkeypatc
                 local_asset_id, connection=connection,
             )["status"] == "ready"
 
+            # A permanent direct-upload failure becomes terminal in PostgreSQL;
+            # the existing Telegram file_id is then eligible as a safe fallback.
+            failed_local_draft_id = uuid4()
+            cursor.execute(
+                """
+                INSERT INTO listing_drafts (id, user_id, platform, payload)
+                VALUES (%s, %s, 'telegram', %s::jsonb)
+                """,
+                (
+                    failed_local_draft_id, reconcile_user_id,
+                    json.dumps({"telegram_photo_file_ids": ["failed-local-file"]}),
+                ),
+            )
+            connection.commit()
+            failed_local = media.enqueue_local_media_assets(
+                worker_job_id="pg-local-failed-job",
+                source_platform="cian",
+                media_version=1,
+                draft_id=str(failed_local_draft_id),
+                photos=[{
+                    "photo_index": 0, "sort_order": 0, "mime_type": "image/png",
+                    "size_bytes": 77, "checksum_sha256": "e" * 64,
+                }],
+                connection=connection,
+            )[0]
+            assert media.fail_direct_media_upload(
+                failed_local["asset_id"], error_category="put_http_400",
+                connection=connection,
+            ) is True
+            assert media.get_media_asset(
+                failed_local["asset_id"], connection=connection,
+            )["status"] == "failed_permanent"
+            assert media.reconcile_telegram_draft_media(
+                limit=10, connection=connection,
+            ) == 1
+            cursor.execute(
+                """
+                SELECT count(*)
+                FROM media_assets
+                WHERE draft_id = %s AND source_platform = 'telegram'
+                """,
+                (str(failed_local_draft_id),),
+            )
+            assert cursor.fetchone()[0] == 1
+
             with pytest.raises(psycopg.errors.CheckViolation):
                 with connection.transaction():
                     cursor.execute(
