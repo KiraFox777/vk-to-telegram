@@ -74,6 +74,8 @@ def _job_key(job_id: str) -> str:
 
 def _root_path(root: str | Path | None = None, *, create: bool = True) -> Path:
     candidate = Path(root).expanduser() if root is not None else default_spool_root()
+    if not candidate.is_absolute():
+        raise SpoolError("spool root must be an absolute path")
     if candidate.exists() and candidate.is_symlink():
         raise SpoolError("spool root must not be a symlink")
     if create:
