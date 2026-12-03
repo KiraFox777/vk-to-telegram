@@ -676,6 +676,60 @@ def defer_media_sync_job(
     return _with_connection(connection, run)
 
 
+
+def fail_direct_media_upload(
+    asset_id: str, *, error_category: str, connection=None,
+) -> bool:
+    """Terminally fail a local upload intent so draft reconciliation can use Telegram fallback."""
+    normalized_asset = _uuid(asset_id, "asset_id")
+    category = str(error_category or "").strip()
+    if not re.fullmatch(r"[a-z0-9_.-]{1,64}", category):
+        raise ValueError("error_category is invalid")
+
+    def run(db):
+        with db.transaction():
+            with db.cursor() as cursor:
+                cursor.execute(
+                    """
+                    SELECT source_platform, status
+                    FROM media_assets
+                    WHERE id = %s
+                    FOR UPDATE
+                    """,
+                    (normalized_asset,),
+                )
+                asset = cursor.fetchone()
+                if asset is None or asset[0] not in {"avito", "cian"}:
+                    return False
+                if asset[1] == "ready":
+                    return False
+                cursor.execute(
+                    """
+                    UPDATE media_sync_jobs
+                    SET status = 'dead_letter',
+                        lease_owner = NULL, lease_until = NULL,
+                        completed_at = NOW(), updated_at = NOW(),
+                        last_error = %s
+                    WHERE media_asset_id = %s
+                      AND operation = 'upload_object'
+                      AND status <> 'succeeded'
+                    """,
+                    (category, normalized_asset),
+                )
+                cursor.execute(
+                    """
+                    UPDATE media_assets
+                    SET status = 'failed_permanent', updated_at = NOW()
+                    WHERE id = %s AND status <> 'ready'
+                    """,
+                    (normalized_asset,),
+                )
+                return True
+
+    return _with_connection(connection, run)
+
+
+
 def get_media_asset(asset_id: str, *, connection=None) -> dict | None:
     normalized_id = _uuid(asset_id, "asset_id")
 
