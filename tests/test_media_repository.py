@@ -337,7 +337,7 @@ def test_batch_enqueue_skips_telegram_copy_when_local_original_covers_slot():
 def test_enqueue_media_assets_only_returns_uncovered_telegram_fallback_slots():
     cursor = Cursor()
     local_slots = [(0,)]
-    fallback_key = hashlib.sha256(b"draft-partial\\0file-fallback").hexdigest()
+    fallback_key = hashlib.sha256(b"draft-partial\0file-fallback").hexdigest()
     inserted_rows = [(UUID(JOB_ID), fallback_key, "source_pending")]
     fetch_results = [local_slots, inserted_rows]
     cursor.fetchall = lambda: fetch_results.pop(0)
