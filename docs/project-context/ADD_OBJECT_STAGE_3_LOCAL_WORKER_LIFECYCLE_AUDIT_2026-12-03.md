@@ -38,6 +38,22 @@ Therefore, the combination `LOCAL_MEDIA_SPOOL_ENABLED=true`, `LOCAL_MEDIA_UPLOAD
 
 This is a static control-flow finding; the legacy endpoint's runtime handling was not exercised.
 
+
+Expected configuration contract for regression coverage (S = spool, U = upload, T = PostgreSQL team queue):
+
+| S | U | T | Expected behavior |
+|---:|---:|---:|---|
+| 0 | 0 | 0 | Legacy queue; no spool, no manifest, no uploader |
+| 0 | 0 | 1 | PostgreSQL queue; no spool, no manifest, no uploader |
+| 0 | 1 | 0 | Invalid upload configuration; no manifest, no uploader, explicit warning |
+| 0 | 1 | 1 | Invalid upload configuration; no manifest, no uploader, explicit warning |
+| 1 | 0 | 0 | Explicit spool-only mode; save local originals, no manifest, no uploader |
+| 1 | 0 | 1 | Explicit spool-only mode; save local originals, no manifest, no uploader |
+| 1 | 1 | 0 | Invalid combination; do not attach manifest to legacy endpoint; explicit startup warning |
+| 1 | 1 | 1 | Full local-media mode; save originals, attach manifest to team endpoint, start uploader |
+
+The invariant is that a local upload manifest is attached only when all three flags are enabled. Spool-only mode must never implicitly advertise cloud upload. The test should assert the selected completion endpoint, manifest presence, and uploader-start decision for every row.
+
 ### 4. Shutdown requires coordination at both Worker and uploader levels
 
 `main()` currently runs an unconditional `while True` loop and does not install a process-stop event/signal path. The uploader starter returns a `Thread`, but the stop event remains private inside `start_uploader_thread()`. A complete graceful-stop change must therefore: expose a bounded stop method/handle from the uploader, let the main loop stop claiming new jobs, finish or safely abandon the current leased job, stop its heartbeat, signal the uploader, and join it for a bounded grace period. Do not join indefinitely while a network request is blocked; existing spool state and server reconciliation remain the crash-recovery fallback.
