@@ -462,7 +462,11 @@ def process_job(job, lease_guard=None):
                 asset_id = asset.get("asset_id")
                 if not isinstance(asset_id, str):
                     continue
-                asset_state = "ready" if asset.get("asset_status") == "ready" else "registered"
+                asset_state = (
+                    "ready" if asset.get("asset_status") == "ready"
+                    else "failed_permanent" if asset.get("asset_status") == "failed_permanent"
+                    else "registered"
+                )
                 update_photo_upload_state(
                     str(job_id), asset["photo_index"], asset_state,
                     root=LOCAL_MEDIA_SPOOL_DIR, asset_id=asset_id,
