@@ -401,7 +401,7 @@ def test_enqueue_local_media_assets_batches_draft_scoped_originals():
     assert cursor.params[0][14] == "draft-local"
 
 def test_fail_direct_media_upload_dead_letters_only_local_upload_intent():
-    cursor = Cursor([("avito", "upload_pending")])
+    cursor = Cursor([("avito", "upload_pending", None)])
     result = media.fail_direct_media_upload(
         ASSET_ID, error_category="put_http_400",
         connection=Database(cursor),
