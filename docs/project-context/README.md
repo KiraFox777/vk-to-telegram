@@ -15,6 +15,8 @@ All relevant feature flags remain disabled by default:
 - local Worker: `LOCAL_MEDIA_SPOOL_ENABLED=false`, `LOCAL_MEDIA_UPLOAD_ENABLED=false`.
 The uploader also requires team PostgreSQL queue mode. Cloud.ru credentials remain server-side; the local Worker receives only short-lived signed URLs.
 
+Code-review pass after the first uploader implementation found and fixed two high-impact repository defects: local media registration's result loop referenced an undefined variable, and partial Telegram fallback iterated slots already filtered out. Also fixed terminal-state restart handling, symlink-root validation and media-version recovery. Regression tests were added, but the new tests are still awaiting a functioning GitHub runner.
+
 Validation status:
 - The last confirmed green baseline is server-only code head `3148eb4bfff191364068a03d9b22c5df2313651b`: Python **683 passed, 1 skipped, 38 subtests**, PostgreSQL 16 integration **2 passed**, Listing UI/cache success.
 - Subsequent local spool/uploader commits have **no confirmed CI result yet**. GitHub Actions attempts ended before runner allocation (runner ID 0, zero steps); this is an infrastructure/startup failure, not a pass or test failure. Do not treat the new code as validated until runners execute.
