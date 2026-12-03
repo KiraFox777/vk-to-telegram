@@ -646,3 +646,13 @@
 - Test commit: 9d0ff5a50d4872859696f1857662eb645daceb7f. Lifecycle audit updated in the same PR branch.
 - Current CI remains inconclusive: Python, UI/cache and PostgreSQL jobs on the follow-up head again report failure with steps=null. No test execution or assertion failure is evidenced; root cause remains undetermined. Do not treat the new tests or current spool/uploader code as CI-validated.
 - All local-media flags remain default-off. No local Worker, Windows files, Cloud.ru resource, database/migration, Render service/configuration, Telegram/VK API, or secret was touched. PR #173 remains Draft and unmerged.
+
+
+## 2026-12-03 — GitHub Actions startup investigation
+
+- Compared a known-good Python run (46995781370; 9 recorded steps and downloadable runner logs) with the latest failing PR jobs.
+- Python (47171451035), UI/cache (47171451036), and PostgreSQL (47171451037) failed in about 3–4 seconds with `steps: null`. A manual retry of only the failed Python job (attempt 2, job 144487277463) reproduced the same behavior.
+- Job log downloads for both Python attempts return `BlobNotFound`. Check metadata has one annotation per failed job, but the available response exposes no annotation text.
+- Reviewed all three workflow definitions: they use standard `ubuntu-latest` jobs and ordinary checkout/setup/pip/test steps. No self-hosted runner or special gate is configured.
+- Current conclusion: failure occurs before any workflow step executes, consistent with GitHub Actions scheduling/hosted-runner provisioning or job initialization. Exact GitHub-side cause is not established. This is not a test failure and not evidence of a defect in the new code.
+- No workflow YAML changes, application changes, deployment, migration, Cloud.ru, local Worker, or external API writes were performed during this investigation. Retry did not touch application environments.
