@@ -39,7 +39,10 @@ class LocalMediaUploadError(RuntimeError):
 
 
 def _safe_api_base(value: str) -> str:
-    parsed = urlparse(str(value or "").strip())
+    try:
+        parsed = urlparse(str(value or "").strip())
+    except ValueError:
+        raise ValueError("Render API URL is invalid") from None
     if not parsed.hostname or parsed.username or parsed.password:
         raise ValueError("Render API URL is invalid")
     local_http = parsed.scheme == "http" and parsed.hostname in {"127.0.0.1", "localhost"}
@@ -51,11 +54,15 @@ def _safe_api_base(value: str) -> str:
 
 
 def _safe_presigned_url(value: str, *, expected_suffix: str | None = None) -> str:
-    parsed = urlparse(str(value or "").strip())
+    try:
+        parsed = urlparse(str(value or "").strip())
+        port = parsed.port
+    except ValueError:
+        raise LocalMediaUploadError("invalid_presigned_url", permanent=True) from None
     if (
         parsed.scheme != "https"
         or parsed.hostname != "s3.cloud.ru"
-        or parsed.port not in (None, 443)
+        or port not in (None, 443)
         or parsed.username or parsed.password
         or not parsed.query
         or parsed.fragment
