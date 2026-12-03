@@ -295,11 +295,11 @@ def test_opt_in_spool_failure_prevents_delivery_without_falling_back_silently():
     with (
         patch.object(worker, "LOCAL_MEDIA_SPOOL_ENABLED", True),
         patch.object(worker, "parse_cian_listing", return_value=parsed),
-        patch.object(worker, "persist_job_photos", side_effect=worker.RuntimeError("disk unavailable")),
+        patch.object(worker, "persist_job_photos", side_effect=RuntimeError("disk unavailable")),
         patch.object(worker, "get", return_value={"rules": []}),
         patch.object(worker, "post") as post_mock,
     ):
-        with pytest.raises(worker.RuntimeError, match="disk unavailable"):
+        with pytest.raises(RuntimeError, match="disk unavailable"):
             worker.process_job(job)
 
     post_mock.assert_not_called()
