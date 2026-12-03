@@ -1,0 +1,324 @@
+"""Restart-safe background uploader for the local Avito/Cian media spool.
+
+The uploader uses short-lived presigned PUT URLs. It never receives Cloud.ru
+credentials and never logs signed URLs or request headers.
+"""
+from __future__ import annotations
+
+import hashlib
+import logging
+import re
+import threading
+import time
+from datetime import datetime, timezone
+from pathlib import Path
+from urllib.parse import urlparse
+
+import requests
+
+from local_media_spool import (
+    SpoolError,
+    default_spool_root,
+    iter_job_manifests,
+    update_photo_upload_state,
+)
+
+_MAX_PHOTO_BYTES = 20 * 1024 * 1024
+_WORKER_ID_RE = re.compile(r"^[A-Za-z0-9_.-]{1,128}$")
+
+
+class LocalMediaUploadError(RuntimeError):
+    def __init__(self, category: str, *, permanent: bool = False):
+        super().__init__(category)
+        self.category = category
+        self.permanent = permanent
+
+
+def _safe_api_base(value: str) -> str:
+    parsed = urlparse(str(value or "").strip())
+    if not parsed.hostname or parsed.username or parsed.password:
+        raise ValueError("Render API URL is invalid")
+    local_http = parsed.scheme == "http" and parsed.hostname in {"127.0.0.1", "localhost"}
+    if parsed.scheme != "https" and not local_http:
+        raise ValueError("Render API must use HTTPS")
+    if parsed.query or parsed.fragment:
+        raise ValueError("Render API URL must not contain query or fragment")
+    return str(value).strip().rstrip("/")
+
+
+def _safe_presigned_url(value: str) -> str:
+    parsed = urlparse(str(value or "").strip())
+    if (
+        parsed.scheme != "https"
+        or parsed.hostname != "s3.cloud.ru"
+        or parsed.port not in (None, 443)
+        or parsed.username or parsed.password
+        or not parsed.query
+        or parsed.fragment
+    ):
+        raise LocalMediaUploadError("invalid_presigned_url", permanent=True)
+    return value
+
+
+def _request_json(session, method: str, url: str, *, headers: dict, timeout, json_body=None):
+    try:
+        response = getattr(session, method)(
+            url, headers=headers, json=json_body, timeout=timeout,
+        )
+    except requests.RequestException as exc:
+        raise LocalMediaUploadError(f"api_network_{type(exc).__name__.lower()}") from None
+    status = int(getattr(response, "status_code", 0) or 0)
+    if status < 200 or status >= 300:
+        permanent = status in {400, 409, 413, 422}
+        raise LocalMediaUploadError(f"api_http_{status}", permanent=permanent)
+    try:
+        body = response.json()
+    except (ValueError, AttributeError):
+        raise LocalMediaUploadError("api_invalid_json") from None
+    if not isinstance(body, dict) or body.get("status") != "ok":
+        raise LocalMediaUploadError("api_rejected_response")
+    return body
+
+
+def _verify_local_photo(root: Path, photo: dict) -> Path:
+    relative = photo.get("relative_path")
+    if not isinstance(relative, str) or not relative or "\\" in relative:
+        raise LocalMediaUploadError("manifest_path_invalid", permanent=True)
+    path = root.joinpath(*relative.split("/"))
+    if path.is_symlink():
+        raise LocalMediaUploadError("photo_symlink", permanent=True)
+    try:
+        resolved = path.resolve(strict=True)
+        resolved.relative_to(root)
+    except (OSError, ValueError):
+        raise LocalMediaUploadError("photo_missing_or_outside_spool", permanent=True) from None
+    if not resolved.is_file():
+        raise LocalMediaUploadError("photo_not_regular_file", permanent=True)
+    expected_size = photo.get("size_bytes")
+    expected_digest = photo.get("checksum_sha256")
+    if type(expected_size) is not int or not 1 <= expected_size <= _MAX_PHOTO_BYTES:
+        raise LocalMediaUploadError("photo_size_invalid", permanent=True)
+    digest = hashlib.sha256()
+    total = 0
+    try:
+        with resolved.open("rb") as stream:
+            for chunk in iter(lambda: stream.read(64 * 1024), b""):
+                total += len(chunk)
+                if total > _MAX_PHOTO_BYTES:
+                    raise LocalMediaUploadError("photo_too_large", permanent=True)
+                digest.update(chunk)
+    except OSError:
+        raise LocalMediaUploadError("photo_read_failed") from None
+    if total != expected_size or digest.hexdigest() != expected_digest:
+        raise LocalMediaUploadError("photo_integrity_mismatch", permanent=True)
+    return resolved
+
+
+def _api_headers(secret: str, worker_id: str) -> dict:
+    return {"X-Local-Secret": secret, "X-Worker-ID": worker_id}
+
+
+def _upload_photo(
+    manifest: dict,
+    photo: dict,
+    *,
+    root: Path,
+    api_base: str,
+    secret: str,
+    worker_id: str,
+    session,
+) -> None:
+    draft_id = manifest.get("draft_id")
+    if not draft_id:
+        raise LocalMediaUploadError("draft_not_linked")
+    photo_path = _verify_local_photo(root, photo)
+    index = photo["photo_index"]
+    asset_id = photo.get("asset_id")
+    headers = _api_headers(secret, worker_id)
+    register_body = {
+        "source_platform": manifest["source_platform"],
+        "worker_job_id": manifest["worker_job_id"],
+        "photo_index": index,
+        "media_version": manifest["media_version"],
+        "mime_type": photo["mime_type"],
+        "size_bytes": photo["size_bytes"],
+        "checksum_sha256": photo["checksum_sha256"],
+        "sort_order": photo["sort_order"],
+        "draft_id": draft_id,
+    }
+    registered = _request_json(
+        session, "post", f"{api_base}/team-worker/media/register",
+        headers=headers, timeout=(5, 20), json_body=register_body,
+    )
+    asset_id = str(registered.get("asset_id") or asset_id or "")
+    if not re.fullmatch(
+        r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
+        asset_id,
+    ):
+        raise LocalMediaUploadError("register_missing_asset_id", permanent=True)
+    if registered.get("asset_status") == "ready":
+        update_photo_upload_state(
+            manifest["worker_job_id"], index, "ready", root=root,
+            asset_id=asset_id,
+        )
+        return
+    update_photo_upload_state(
+        manifest["worker_job_id"], index, "registered", root=root,
+        asset_id=asset_id,
+    )
+
+    presigned = _request_json(
+        session, "post", f"{api_base}/team-worker/media/{asset_id}/presign",
+        headers=headers, timeout=(5, 20),
+    )
+    put_url = _safe_presigned_url(presigned.get("put_url"))
+    required_headers = presigned.get("required_headers")
+    if not isinstance(required_headers, dict) or not {
+        "Content-Type", "x-amz-checksum-sha256", "x-amz-meta-sha256"
+    }.issubset(required_headers):
+        raise LocalMediaUploadError("presign_headers_invalid", permanent=True)
+
+    update_photo_upload_state(
+        manifest["worker_job_id"], index, "uploading", root=root,
+        asset_id=asset_id,
+    )
+    try:
+        with photo_path.open("rb") as stream:
+            response = session.put(
+                put_url,
+                data=stream,
+                headers=required_headers,
+                timeout=(10, 120),
+                allow_redirects=False,
+            )
+    except requests.RequestException as exc:
+        raise LocalMediaUploadError(f"put_network_{type(exc).__name__.lower()}") from None
+    put_status = int(getattr(response, "status_code", 0) or 0)
+    if put_status not in {200, 201, 204}:
+        raise LocalMediaUploadError(f"put_http_{put_status}")
+
+    update_photo_upload_state(
+        manifest["worker_job_id"], index, "uploaded", root=root,
+        asset_id=asset_id,
+    )
+    _request_json(
+        session, "post", f"{api_base}/team-worker/media/{asset_id}/complete",
+        headers=headers, timeout=(5, 30),
+    )
+    update_photo_upload_state(
+        manifest["worker_job_id"], index, "ready", root=root,
+        asset_id=asset_id,
+    )
+
+
+def sync_spool_once(
+    *,
+    api_base: str,
+    secret: str,
+    worker_id: str,
+    root: str | Path | None = None,
+    session=requests,
+    logger: logging.Logger | None = None,
+) -> bool:
+    """Upload at most one eligible photo; safe to call again after any crash."""
+    log = logger or logging.getLogger(__name__)
+    if not secret or not _WORKER_ID_RE.fullmatch(str(worker_id or "")):
+        raise ValueError("local media uploader authentication is not configured")
+    base = _safe_api_base(api_base)
+    spool_root = Path(root).expanduser() if root is not None else default_spool_root()
+    if not spool_root.is_absolute():
+        raise ValueError("local media spool root must be absolute")
+    spool_root = spool_root.resolve(strict=True)
+
+    for manifest in iter_job_manifests(root=spool_root):
+        # The server creates the Telegram draft and registers upload intents
+        # before showing the album. This prevents a race with Telegram fallback
+        # ingestion and makes the draft ID part of the idempotent upload contract.
+        if not manifest.get("draft_id"):
+            continue
+        for photo in manifest.get("photos") or []:
+            state = photo.get("upload_state")
+            if state in {"ready", "failed_permanent"}:
+                continue
+            retry_at = photo.get("next_attempt_at")
+            if state == "retry_wait" and retry_at:
+                try:
+                    due = datetime.fromisoformat(retry_at)
+                    if due.tzinfo is None:
+                        due = due.replace(tzinfo=timezone.utc)
+                    if due > datetime.now(timezone.utc):
+                        continue
+                except ValueError:
+                    pass
+            try:
+                _upload_photo(
+                    manifest, photo, root=spool_root, api_base=base,
+                    secret=secret, worker_id=worker_id, session=session,
+                )
+            except LocalMediaUploadError as exc:
+                next_state = "failed_permanent" if exc.permanent else "retry_wait"
+                try:
+                    update_photo_upload_state(
+                        manifest["worker_job_id"], photo["photo_index"],
+                        next_state, root=spool_root,
+                        asset_id=photo.get("asset_id"),
+                        last_error_category=exc.category,
+                    )
+                except Exception:
+                    log.warning(
+                        "LOCAL_MEDIA_STATE_WRITE_FAILED job=%s index=%s",
+                        manifest.get("worker_job_id"), photo.get("photo_index"),
+                    )
+                log.warning(
+                    "LOCAL_MEDIA_UPLOAD_FAILED job=%s index=%s category=%s",
+                    manifest.get("worker_job_id"), photo.get("photo_index"), exc.category,
+                )
+            except (OSError, SpoolError):
+                log.warning(
+                    "LOCAL_MEDIA_UPLOAD_LOCAL_ERROR job=%s index=%s",
+                    manifest.get("worker_job_id"), photo.get("photo_index"),
+                )
+                try:
+                    update_photo_upload_state(
+                        manifest["worker_job_id"], photo["photo_index"],
+                        "retry_wait", root=spool_root,
+                        asset_id=photo.get("asset_id"),
+                        last_error_category="local_spool_unavailable",
+                    )
+                except Exception:
+                    pass
+            return True
+    return False
+
+
+def start_uploader_thread(
+    *,
+    api_base: str,
+    secret: str,
+    worker_id: str,
+    root: str | Path | None = None,
+    poll_seconds: int = 15,
+    logger: logging.Logger | None = None,
+) -> threading.Thread:
+    """Start a single bounded daemon uploader; never starts a parser/browser job."""
+    log = logger or logging.getLogger(__name__)
+    interval = max(5, min(int(poll_seconds), 120))
+    stop_event = threading.Event()
+
+    def run():
+        while not stop_event.is_set():
+            try:
+                did_work = sync_spool_once(
+                    api_base=api_base, secret=secret, worker_id=worker_id,
+                    root=root, logger=log,
+                )
+            except Exception as exc:
+                log.warning("LOCAL_MEDIA_UPLOADER_LOOP_ERROR type=%s", type(exc).__name__)
+                did_work = False
+            stop_event.wait(1 if did_work else interval)
+
+    thread = threading.Thread(
+        target=run, name="local-media-uploader", daemon=True,
+    )
+    thread.start()
+    return thread
