@@ -593,3 +593,11 @@
 - Redis UI cache отключён на Frankfurt; PostgreSQL fallback и connection pooling остаются активными. Callback telemetry показывает быстрый ACK и значительно более короткий UI roundtrip, с отдельными медленными выбросами.
 - Обновлены контрольные точки архитектуры, очереди, плана и рисков. Полный итог: [EDITOR_COMPLETION_AND_FRANKFURT_CHECKPOINT_2026-12-02.md](EDITOR_COMPLETION_AND_FRANKFURT_CHECKPOINT_2026-12-02.md).
 - Oregon Render resources не удалялись: требуется отдельная проверка зависимостей.
+
+## 2026-12-04 — Avito synthetic HTML fixtures (rebased)
+
+- Перенесены две синтетические HTML fixtures и 11 regression tests на актуальную ветку diagnostics opt-in, основанную на `feature/postgres-foundation`.
+- Проверяется извлечение цены, описания, адреса, координат, характеристик и photo URL, включая дедупликацию и сохранение порядка.
+- Production `avito_parser.py` не менялся; тесты не запускают Chrome/Playwright, сеть, Worker или внешние API.
+- На исходной stacked-ветке локальная combined-проверка дала **22 passed in 1.04s** (результат пользователя). GitHub Actions для rebased HEAD `0f35a0802aaba7a16a38fa5dd531cd885bbcf2dc`: обе проверки `tests` завершились успешно.
+
