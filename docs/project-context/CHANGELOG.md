@@ -1,3 +1,13 @@
+## 2026-12-04 — Avito page diagnostics теперь opt-in
+
+- Убрано безусловное сохранение `avito_page.html` и `avito_page.png` в рабочую директорию после загрузки объявления.
+- Сохранение разрешено только при одновременном явном включении `AVITO_SAVE_PAGE_DIAGNOSTICS=1` (также принимаются true/yes/on) и заданной `AVITO_DIAGNOSTICS_DIR`; файлы создаются только в этой директории.
+- Добавлены mock-based regression tests для выключенного режима, неполной конфигурации и сохранения в заданный каталог.
+- Обновлены инструкции Avito/Cian и локальной настройки. CAPTCHA flow, navigation, Chrome launch options и `resolve_avito_chrome_profile()` не менялись.
+- Chrome/Playwright, Avito/Cian, Worker, Render, DB и внешние API не запускались; runtime/E2E не проверялись.
+
+---
+
 ## 2026-12-04 — переносимая конфигурация Chrome для Avito
 
 - Убран жёсткий Windows executable path из `avito_parser_playwright.py`. По умолчанию Playwright использует установленный Google Chrome через `channel="chrome"`, сохраняя видимый браузер и существующий persistent profile.
