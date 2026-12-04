@@ -147,3 +147,18 @@ Head commit PR #176: `9db1b73b2608c7f1ffb96e2877c25e49de039d2b`.
 В обоих Python test runs подтверждено: **584 passed, 38 subtests passed**. Шаг `py_compile` также завершился успешно. Listing UI/cache tests завершились успешно.
 
 **CI status на head `9db1b73`: PASS для всех трёх указанных workflow.** Это подтверждает только GitHub Actions test suites на указанном commit. Live/E2E readiness по-прежнему **BLOCKED / NOT TESTED**; merge и deployment не выполнялись.
+
+
+## 10. Повторная проверка GitHub Actions на документальном head
+
+После коммита с CI-уточнениями `4412effbe4aff195350a0e3aa0366645f5d98b82` выполнены новые push и pull_request workflow. GitHub Actions checkout подтвердил точный head SHA `4412eff` для push job; pull_request workflows также завершились успешно.
+
+| Event | Workflow | Run | Результат |
+|---|---|---:|---|
+| push | Python tests | #2989 | **success** |
+| pull_request | Python tests | #2990 | **success** |
+| pull_request | Listing UI cache tests | #505 | **success** |
+
+В обоих Python runs по логам подтверждено: **584 passed, 38 subtests passed**; шаг компиляции application/database modules завершился успешно. Listing UI/cache run: **91 passed**.
+
+**CI status на head `4412eff`: PASS для всех трёх workflow.** Ветка не отстаёт от base (`behind_by=0`), содержит 9 коммитов сверх base; GitHub сообщает `mergeable=true`. PR #176 остаётся open/draft/unmerged. Это техническая сверка GitHub, а не разрешение на merge или запуск runtime. E2E readiness остаётся **BLOCKED / NOT TESTED**.
