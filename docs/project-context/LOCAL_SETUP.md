@@ -83,7 +83,7 @@ BAT проверяет наличие .venv\Scripts\python.exe и .env, зате
 ## Chrome и профиль
 
 Проверенная конфигурация avito_parser_playwright.py:
-- Chrome executable: C:\Program Files\Google\Chrome\Application\chrome.exe.
+- По умолчанию Playwright выбирает установленный Google Chrome через `channel="chrome"`; overrides: `AVITO_CHROME_EXECUTABLE_PATH` или `AVITO_CHROME_CHANNEL`.
 - Общий persistent profile: D:\БОТ\AvitoParserProfile.
 - headless=False, браузер видимый, locale ru-RU.
 - CAPTCHA/anti-bot challenge разрешается только вручную в этом окне.
