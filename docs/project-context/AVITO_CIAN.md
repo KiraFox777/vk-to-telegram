@@ -27,7 +27,8 @@ Worker кодирует не более 10 фото в Base64 при перед�
 - Добавлены только синтетические HTML fixtures в `tests/fixtures/avito/`; в них нет реальных объявлений, контактов или пользовательских данных.
 - `tests/test_avito_parser_fixtures.py` фиксирует приоритет DOM/meta источников, JSON fallback для цены и адреса, отсутствие координат, фильтрацию характеристик, дедупликацию фото и сохранение порядка URL.
 - В PR #185 исправлено декодирование JSON fallback-строк: обычная кириллица больше не проходит через `unicode_escape` и не превращается в mojibake; экранированные `\\uXXXX` остаются поддержаны. Добавлен отдельный regression test.
-- Production parser changes после фикса ограничены `decode_avito_string()`; остальная логика извлечения полей не менялась. Загрузка изображений, Chrome/Playwright, сеть, Worker и внешние API тестами не вызываются.
+- В PR #187 извлечение `product:price:amount` переведено с regex на BeautifulSoup, поэтому порядок атрибутов `property` и `content` больше не влияет на результат; добавлен regression test.
+- Production parser changes ограничены этими двумя локальными extraction helpers; browser/Worker/navigation flow не менялся. Загрузка изображений, Chrome/Playwright, сеть, Worker и внешние API тестами не вызываются.
 - Fixtures покрывают текущие helper functions, но не гарантируют, что будущая реальная разметка Avito будет идентична синтетическим примерам.
 
 ## Cian

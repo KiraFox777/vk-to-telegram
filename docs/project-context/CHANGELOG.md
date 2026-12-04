@@ -1,3 +1,12 @@
+## 2026-12-04 — Avito price meta attribute-order fix (PR #187)
+
+- PR [#187](https://github.com/KiraFox777/vk-to-telegram/pull/187) merged в `feature/postgres-foundation`; merge commit `4bc6fbd22884eb4ef5440df6bbec6eb9e99680e0`.
+- Извлечение `product:price:amount` теперь использует BeautifulSoup и не зависит от порядка `property` / `content` атрибутов в HTML.
+- Добавлен regression test, где `content` указан раньше `property`.
+- Все 3 pre-merge CI checks прошли. Post-merge CI выполняется отдельно; runtime/E2E не запускался.
+
+---
+
 ## 2026-12-04 — Avito JSON fallback Unicode fix (PR #185)
 
 - PR [#185](https://github.com/KiraFox777/vk-to-telegram/pull/185) merged в `feature/postgres-foundation`; merge commit `460c1cbed373d39b01441cb536b789ebcff4ab12`.

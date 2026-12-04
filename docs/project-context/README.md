@@ -3,7 +3,7 @@
 Репозиторий: [KiraFox777/vk-to-telegram](https://github.com/KiraFox777/vk-to-telegram).
 
 - Рабочая интеграционная база: `feature/postgres-foundation`.
-- Последний функциональный merge: PR #185, commit `460c1cbed373d39b01441cb536b789ebcff4ab12` — исправлено декодирование JSON fallback с сохранением обычной кириллицы. PR #184 обновил проектную документацию.
+- Последний функциональный merge: PR #187, commit `4bc6fbd22884eb4ef5440df6bbec6eb9e99680e0` — извлечение Avito price meta больше не зависит от порядка HTML-атрибутов. PR #185 ранее исправил Unicode decoding JSON fallback; PR #184/#186 синхронизировали документацию.
 - Последние Avito этапы в базе: PR #177 — переносимая конфигурация Chrome; PR #180 — сохранение HTML/screenshot диагностики только по явному opt-in; PR #183 — две синтетические HTML fixtures и 11 регрессионных тестов.
 - PR #183 затронул только fixtures, tests и документацию; production `avito_parser.py` не менялся.
 - Три проверки CI на PR #183 завершились успешно до merge. Post-merge workflow на merge commit запускался отдельно и на момент этой записи ещё был в очереди; это не меняет успешный pre-merge gate.

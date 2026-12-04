@@ -1,3 +1,16 @@
+# Текущее состояние GitHub — 2026-12-04 (после PR #187)
+
+- Интеграционная ветка: `feature/postgres-foundation`.
+- Последний функциональный merge: PR [#187](https://github.com/KiraFox777/vk-to-telegram/pull/187), commit `4bc6fbd22884eb4ef5440df6bbec6eb9e99680e0`.
+- PR #187 исправляет извлечение Avito meta price независимо от порядка HTML-атрибутов; все 3 pre-merge CI checks прошли.
+- PR #185 исправляет Unicode decoding JSON fallback; все 3 pre-merge CI checks прошли.
+- PR #183, #180 и #177 — предыдущие Avito этапы; PR #184 и #186 — документационные синхронизации.
+- Post-merge CI PR #187 выполняется отдельно; runtime/E2E не запускался.
+- PR #124 остаётся отдельным promotion PR в `main`; этот документ не означает согласие на его merge.
+- Локальная Windows-копия, stash, backups, Render, DB, Worker, production и внешние интеграции не менялись.
+
+---
+
 # Текущее состояние GitHub — 2026-12-04 (дополнение после PR #185)
 
 - Интеграционная ветка: `feature/postgres-foundation`.
