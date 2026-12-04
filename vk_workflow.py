@@ -512,17 +512,26 @@ def _publish_to_vk(draft):
     response.raise_for_status()
     logger.debug("VK WALL: HTTP %s", response.status_code)
     payload = response.json()
+    if not isinstance(payload, dict):
+        raise requests.RequestException("VK wall.post returned an invalid response shape")
 
     if "error" in payload:
         error = payload["error"]
+        if not isinstance(error, dict) or not error.get("error_msg"):
+            raise requests.RequestException("VK wall.post returned an incomplete error response")
         code = error.get("error_code", "unknown")
-        message = error.get("error_msg", "Неизвестная ошибка VK API")
+        message = error["error_msg"]
         print(f"VK WALL: VK ERROR code={code} message={message}")
         return None, f"VK API ({code}): {message}"
 
-    post_id = payload.get("response", {}).get("post_id")
+    response_data = payload.get("response")
+    if not isinstance(response_data, dict):
+        raise requests.RequestException("VK wall.post response did not confirm publication")
+    post_id = response_data.get("post_id")
     if not post_id:
-        return None, "VK API не вернул ID опубликованного поста."
+        # VK may have accepted the post even when its response is incomplete.
+        # Treat this as ambiguous so the editor cannot publish a duplicate.
+        raise requests.RequestException("VK wall.post did not return a post ID.")
 
     return (
         f"https://vk.ru/wall-{int(group_id)}_{post_id}",
