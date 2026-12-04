@@ -141,6 +141,17 @@ def detect_captcha(page):
     ]
 
 
+def _avito_chrome_launch_options(environ=None):
+    """Build portable Playwright launch options for the installed Chrome browser."""
+    env = os.environ if environ is None else environ
+    executable_path = str(env.get("AVITO_CHROME_EXECUTABLE_PATH", "")).strip()
+    if executable_path:
+        return {"executable_path": executable_path}
+
+    channel = str(env.get("AVITO_CHROME_CHANNEL", "chrome")).strip()
+    return {"channel": channel or "chrome"}
+
+
 def fetch_avito_page(url):
     print("=" * 60)
     print("AVITO PLAYWRIGHT")
@@ -152,7 +163,7 @@ def fetch_avito_page(url):
     with sync_playwright() as p:
         context = p.chromium.launch_persistent_context(
             user_data_dir=resolve_avito_chrome_profile(),
-            executable_path=r"C:\Program Files\Google\Chrome\Application\chrome.exe",
+            **_avito_chrome_launch_options(),
             headless=False,
             locale="ru-RU",
         )
