@@ -1,3 +1,26 @@
+## 2026-12-04 — Avito HTML fixtures merged (PR #183)
+
+- PR [#183](https://github.com/KiraFox777/vk-to-telegram/pull/183) merged в `feature/postgres-foundation` методом squash; merge commit `7da81cf4da57128a9abb2b94d2ebffe6b6e95d4e`.
+- Добавлены две синтетические HTML fixtures и 11 regression tests для извлечения цены, описания, адреса, координат, характеристик и photo URL; проверяются дедупликация и порядок фотографий.
+- Изменены только fixtures, tests и документация; production `avito_parser.py` не менялся.
+- Все 3 GitHub Actions checks на PR HEAD `ac1e5bb9bc351d4ee36316ec2d8b7eaf6d72cac3` прошли до merge. Post-merge check на merge commit был поставлен в очередь.
+- Runtime/E2E не выполнялись; Chrome/Playwright, Worker, Render, DB и внешние API не запускались.
+
+## 2026-12-04 — Avito diagnostics opt-in merged (PR #180)
+
+- PR [#180](https://github.com/KiraFox777/vk-to-telegram/pull/180) merged в `feature/postgres-foundation`; merge commit `73ea883e0b2c96f453ab3b1988d49736f28da482`.
+- HTML и screenshot страницы Avito больше не сохраняются без явного opt-in. Требуются одновременно `AVITO_SAVE_PAGE_DIAGNOSTICS=1` (или true/yes/on) и непустой `AVITO_DIAGNOSTICS_DIR`.
+- Диагностическая запись best-effort: ошибка логируется и не должна ломать parsing path.
+- CI прошёл; локальный целевой тест, сообщённый пользователем, — 11 passed. Runtime/E2E не выполнялись.
+
+## 2026-12-04 — portable Avito Chrome launch merged (PR #177)
+
+- PR [#177](https://github.com/KiraFox777/vk-to-telegram/pull/177) merged в `feature/postgres-foundation`; merge commit `531eb4773ee30764233a34589eb8765701679361`.
+- Убран machine-specific Windows Chrome executable path. Default — Playwright channel `chrome`; optional overrides: `AVITO_CHROME_EXECUTABLE_PATH` и `AVITO_CHROME_CHANNEL`.
+- Persistent profile resolver и CAPTCHA/navigation flow не менялись. CI и целевые локальные тесты прошли; browser runtime после изменения не запускался.
+
+---
+
 ## 2026-12-04 — Avito page diagnostics теперь opt-in
 
 - Убрано безусловное сохранение `avito_page.html` и `avito_page.png` в рабочую директорию после загрузки объявления.

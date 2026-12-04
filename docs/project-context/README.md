@@ -1,3 +1,20 @@
+# Актуальная контрольная точка — 2026-12-04
+
+Репозиторий: [KiraFox777/vk-to-telegram](https://github.com/KiraFox777/vk-to-telegram).
+
+- Рабочая интеграционная база: `feature/postgres-foundation`.
+- Текущий GitHub HEAD: `7da81cf4da57128a9abb2b94d2ebffe6b6e95d4e` — PR #183 (Avito synthetic HTML fixtures) объединён после успешных проверок CI.
+- Последние Avito этапы в базе: PR #177 — переносимая конфигурация Chrome; PR #180 — сохранение HTML/screenshot диагностики только по явному opt-in; PR #183 — две синтетические HTML fixtures и 11 регрессионных тестов.
+- PR #183 затронул только fixtures, tests и документацию; production `avito_parser.py` не менялся.
+- Три проверки CI на PR #183 завершились успешно до merge. Post-merge workflow на merge commit запускался отдельно и на момент этой записи ещё был в очереди; это не меняет успешный pre-merge gate.
+- Runtime/E2E Avito/Cian после этих изменений не выполнялся. Chrome/Playwright, Worker, Render, БД и внешние API в рамках этих этапов не запускались.
+- Локальная Windows-копия и её stash не изменялись через GitHub. Не выполнять reset/clean/stash drop и не перезаписывать локальные файлы.
+- Реальные проверки Avito/Cian — только в отдельно согласованное окно, с включённым VPN; CAPTCHA/challenge решается вручную в видимом Chrome.
+
+Сначала читать [AVITO_CIAN.md](AVITO_CIAN.md) и [AVITO_DIAGNOSTICS_OPT_IN_2026-12-04.md](AVITO_DIAGNOSTICS_OPT_IN_2026-12-04.md). Для полного статуса интеграционной ветки и старых этапов см. [GIT_STATE.md](GIT_STATE.md), [CHANGELOG.md](CHANGELOG.md) и [RISKS_AND_TODO.md](RISKS_AND_TODO.md).
+
+---
+
 # Самая свежая контрольная точка — 2026-12-02
 
 Сначала читать [EDITOR_COMPLETION_AND_FRANKFURT_CHECKPOINT_2026-12-02.md](EDITOR_COMPLETION_AND_FRANKFURT_CHECKPOINT_2026-12-02.md): Telegram-редактор завершён и принят пользователем; Frankfurt staging deploy LIVE на `715f0bf...`; Auto Deploy OFF; Oregon cleanup только после проверки зависимостей. Следующий этап — staging acceptance единой кнопки «Добавить объект» (PostgreSQL catalog + VK «Домики 3.0»).

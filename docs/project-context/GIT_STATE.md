@@ -1,3 +1,17 @@
+# Текущее состояние GitHub — 2026-12-04
+
+- Репозиторий: [KiraFox777/vk-to-telegram](https://github.com/KiraFox777/vk-to-telegram).
+- Интеграционная ветка: `feature/postgres-foundation`.
+- HEAD после merge PR #183: `7da81cf4da57128a9abb2b94d2ebffe6b6e95d4e`.
+- PR #177, #180 и #183 объединены в интеграционную ветку; последний merge — Avito synthetic HTML fixtures.
+- PR #124 по-прежнему открыт как отдельный кандидат интеграции `feature/postgres-foundation` в `main`. Его нельзя автоматически считать одобренным к merge: это отдельное продвижение staging foundation в main.
+- PR #172/#173 относятся к Add Object Stage 3 и остаются отдельной последовательностью работ; не менять их базу/порядок без отдельной проверки.
+- GitHub-изменения не обновляют автоматически локальную Windows-копию. Перед локальным переключением проверить `git status --short --branch`, сделать fetch и сохранить все пользовательские изменения/stash.
+- Никаких локальных веток, stash, backups или файлов пользователя в рамках этих GitHub операций не удалялось и не изменялось.
+- Render deploy, env, DB, Telegram/VK integrations, Worker и production не изменялись.
+
+---
+
 # Git: главная ветка, локальная папка и порядок изменений
 
 Дата актуализации: **2026-11-12**.

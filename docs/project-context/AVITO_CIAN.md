@@ -1,6 +1,6 @@
 # Avito и Cian: парсинг, Chrome, Playwright, фотографии
 
-Дата актуализации: **2026-11-19**. Описан код GitHub main после PR #30.
+Дата актуализации: **2026-12-04**. Описан текущий код GitHub `feature/postgres-foundation`; исторические runtime checkpoints ниже не означают, что браузер или Worker сейчас запущены.
 
 ## Общий путь
 
