@@ -389,3 +389,41 @@ def test_uncertain_vk_response_stays_unknown_and_cannot_be_retried(
 
     assert _draft_snapshot(draft_id)["status"] == "publish_unknown"
     assert len(publish_calls) == 1
+
+def test_missing_vk_post_id_is_unknown_and_cannot_be_retried(
+    sent_messages, monkeypatch
+):
+    draft_id = _new_draft()
+    vk_workflow._DRAFTS[draft_id]["photos"] = []
+    token = _preview(vk_workflow, sent_messages, draft_id)
+    wall_post_calls = []
+
+    class ApiResponse:
+        status_code = 200
+
+        def __init__(self, payload):
+            self.payload = payload
+
+        def raise_for_status(self):
+            return None
+
+        def json(self):
+            return self.payload
+
+    def fake_post(url, **_kwargs):
+        if url.endswith("/wall.post"):
+            wall_post_calls.append(url)
+            return ApiResponse({"response": {}})
+        return ApiResponse({"ok": True})
+
+    monkeypatch.setenv("VK_TOKEN", "test-token")
+    monkeypatch.setenv("VK_GROUP_ID", "19729510")
+    monkeypatch.setattr(vk_workflow.requests, "post", fake_post)
+
+    confirmation = _callback(f"vk|publish|{draft_id}|{token}")
+    vk_workflow.handle_vk_callback(confirmation, "test-token")
+    vk_workflow.handle_vk_callback(confirmation, "test-token")
+
+    assert _draft_snapshot(draft_id)["status"] == "publish_unknown"
+    assert len(wall_post_calls) == 1
+
