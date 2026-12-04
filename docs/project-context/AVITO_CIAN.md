@@ -43,7 +43,7 @@ Worker нормализует source=cian, total_floors из floors, финан�
 ## Chrome / Playwright
 
 Текущая конфигурация Avito browser loader:
-- Chrome executable: C:\Program Files\Google\Chrome\Application\chrome.exe;
+- Playwright использует установленный Google Chrome через `channel="chrome"` по умолчанию; необязательные overrides: `AVITO_CHROME_EXECUTABLE_PATH` или `AVITO_CHROME_CHANNEL`;
 - Avito persistent profile: D:\БОТ\AvitoParserProfile;
 - headless=False, видимое окно Chrome;
 - locale ru-RU;
