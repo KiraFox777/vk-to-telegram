@@ -93,11 +93,11 @@ def extract_price(html):
     Цена из meta product:price:amount.
     """
 
-    price = extract_first(
-        r'<meta[^>]+property="product:price:amount"[^>]+content="([^"]+)"',
-        html,
-        re.IGNORECASE
+    meta = BeautifulSoup(html, "html.parser").find(
+        "meta",
+        attrs={"property": "product:price:amount"},
     )
+    price = meta.get("content", "") if meta else ""
 
     if not price:
         price = extract_first(
