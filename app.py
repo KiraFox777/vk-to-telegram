@@ -10,6 +10,7 @@ import os
 import json
 import re
 import html
+import hmac
 from urllib.parse import urljoin, urlparse
 
 from youla_parser import parse_youla, format_youla_text, set_learned_district_rules
@@ -2018,7 +2019,9 @@ def health():
 
 def worker_authorized():
     supplied = request.headers.get("X-Local-Secret", "")
-    return bool(WORKER_SECRET) and supplied == WORKER_SECRET
+    return bool(WORKER_SECRET and supplied) and hmac.compare_digest(
+        WORKER_SECRET.encode("utf-8"), supplied.encode("utf-8")
+    )
 
 @app.get("/worker/district-rules")
 def worker_district_rules():

@@ -45,6 +45,20 @@ class WorkerApiTests(unittest.TestCase):
                     )
                     self.assertEqual(response.status_code, 401)
 
+    def test_worker_authorization_uses_constant_time_comparison(self):
+        with (
+            patch.object(server.hmac, "compare_digest", return_value=True) as compare,
+            server.app.test_request_context(
+                headers={"X-Local-Secret": "test-local-secret"}
+            ),
+        ):
+            self.assertTrue(server.worker_authorized())
+
+        compare.assert_called_once_with(
+            b"test-local-secret",
+            b"test-local-secret",
+        )
+
     def test_claim_accepts_correct_secret(self):
         with patch.object(server, "claim", return_value=None):
             response = self.client.post(
