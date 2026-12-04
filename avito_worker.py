@@ -13,7 +13,11 @@ from dotenv import load_dotenv
 
 from avito_parser import parse_avito
 from youla_parser import set_learned_district_rules
-from avito_parser_playwright import CianPageNotReadyError, fetch_cian_page
+from avito_parser_playwright import (
+    CianPageNotReadyError,
+    fetch_cian_page,
+    setup_logging as setup_playwright_logging,
+)
 from cian_parser import crop_cian_photo, parse_cian_html
 from worker_config import (
     resolve_render_url,
@@ -21,40 +25,191 @@ from worker_config import (
     validate_worker_environment,
 )
 
-try:
-    selected_env_file = resolve_worker_env_file()
-    if selected_env_file is None:
-        load_dotenv()
-    else:
-        # An explicitly selected staging file is authoritative; never load .env as fallback.
-        load_dotenv(dotenv_path=selected_env_file, override=True)
-    validate_worker_environment()
-    RENDER_URL = resolve_render_url()
-except ValueError as exc:
-    raise SystemExit(str(exc)) from exc
-
-for stream in (sys.stdout, sys.stderr):
-    reconfigure = getattr(stream, "reconfigure", None)
-    if callable(reconfigure):
-        reconfigure(encoding="utf-8", errors="backslashreplace")
-
-WORKER_SECRET = os.getenv("LOCAL_SERVER_SECRET", "").strip()
-# Poll quickly while idle so new links do not wait up to ten seconds before the local parser starts.
-# Keep an upper bound even if an old env file sets 10+.
-POLL_SECONDS = max(1, min(3, int(os.getenv("AVITO_WORKER_POLL_SECONDS", "2"))))
+RENDER_URL = None
+WORKER_SECRET = ""
+POLL_SECONDS = 2
 MAX_PHOTOS = 10
-TEAM_QUEUE_MODE = os.getenv("TEAM_BOT_QUEUE_ENABLED", "false").strip().lower() in {"1", "true", "yes", "on"}
-WORKER_INSTANCE_ID = f"{os.getenv('TEAM_BOT_WORKER_ID', 'local-listing-worker').strip() or 'local-listing-worker'}-{uuid4().hex[:12]}"
+TEAM_QUEUE_MODE = False
+WORKER_INSTANCE_ID = None
+_WORKER_INITIALIZED = False
 
 LOG_DIR = Path(__file__).resolve().parent / "logs"
-LOG_DIR.mkdir(parents=True, exist_ok=True)
 transfer_logger = logging.getLogger("render_transfer")
-transfer_logger.setLevel(logging.INFO)
-transfer_logger.propagate = False
-if not transfer_logger.handlers:
-    handler = logging.FileHandler(LOG_DIR / "render_transfer.log", encoding="utf-8")
-    handler.setFormatter(logging.Formatter("%(asctime)s | %(levelname)s | %(message)s"))
-    transfer_logger.addHandler(handler)
+
+
+def setup_worker_logging():
+    transfer_logger.setLevel(logging.INFO)
+    transfer_logger.propagate = False
+    if not transfer_logger.handlers:
+        transfer_logger.addHandler(logging.NullHandler())
+
+    LOG_DIR.mkdir(parents=True, exist_ok=True)
+    expected_log_path = os.path.normcase(
+        os.path.abspath(os.fspath(LOG_DIR / "render_transfer.log"))
+    )
+    file_handlers_for_path = tuple(
+        handler
+        for handler in transfer_logger.handlers
+        if isinstance(handler, logging.FileHandler)
+        and os.path.normcase(os.path.abspath(handler.baseFilename))
+        == expected_log_path
+    )
+    has_worker_file_handler = any(
+        getattr(handler, "_avito_worker_file_handler", False)
+        for handler in file_handlers_for_path
+    )
+    has_file_handler_for_path = bool(file_handlers_for_path)
+    if not has_worker_file_handler and not has_file_handler_for_path:
+        handler = None
+        try:
+            handler = logging.FileHandler(
+                LOG_DIR / "render_transfer.log", encoding="utf-8"
+            )
+            handler.setFormatter(
+                logging.Formatter("%(asctime)s | %(levelname)s | %(message)s")
+            )
+            handler._avito_worker_file_handler = True
+            transfer_logger.addHandler(handler)
+        except BaseException:
+            if handler is not None:
+                _discard_pending_file_handler(transfer_logger, handler)
+            raise
+
+
+def _discard_pending_file_handler(logger, handler):
+    try:
+        logger.removeHandler(handler)
+    except BaseException:
+        pass
+    if handler not in logger.handlers:
+        try:
+            handler.close()
+        except BaseException:
+            pass
+
+
+def _rollback_logger_setup(logger_states):
+    protected_handler_ids = {
+        id(handler)
+        for _, handlers, _, _ in logger_states
+        for handler in handlers
+    }
+    closed_handler_ids = set()
+
+    for logger, handlers, level, propagate in logger_states:
+        original_handler_ids = {id(handler) for handler in handlers}
+        for handler in tuple(logger.handlers):
+            if id(handler) in original_handler_ids:
+                continue
+            try:
+                logger.removeHandler(handler)
+            except BaseException:
+                pass
+            handler_id = id(handler)
+            if (
+                handler_id not in protected_handler_ids
+                and handler_id not in closed_handler_ids
+            ):
+                closed_handler_ids.add(handler_id)
+                try:
+                    handler.close()
+                except BaseException:
+                    pass
+
+        lock_acquired = False
+        try:
+            logging._acquireLock()
+            lock_acquired = True
+            logger.handlers[:] = handlers
+            logger.setLevel(level)
+            logger.propagate = propagate
+        except BaseException:
+            pass
+        finally:
+            if lock_acquired:
+                try:
+                    logging._releaseLock()
+                except BaseException:
+                    pass
+
+
+def initialize_worker():
+    """Load and validate runtime configuration before enabling worker side effects."""
+    global RENDER_URL, WORKER_SECRET, POLL_SECONDS
+    global TEAM_QUEUE_MODE, WORKER_INSTANCE_ID, _WORKER_INITIALIZED
+
+    _WORKER_INITIALIZED = False
+
+    try:
+        selected_env_file = resolve_worker_env_file()
+        if selected_env_file is None:
+            load_dotenv()
+        else:
+            # An explicitly selected staging file is authoritative; never load .env as fallback.
+            load_dotenv(dotenv_path=selected_env_file, override=True)
+        validate_worker_environment()
+        render_url = resolve_render_url()
+    except ValueError as exc:
+        raise SystemExit(str(exc)) from exc
+
+    worker_secret = os.getenv("LOCAL_SERVER_SECRET", "").strip()
+    if not worker_secret:
+        raise SystemExit("Не задан LOCAL_SERVER_SECRET")
+    try:
+        poll_seconds = max(
+            1, min(3, int(os.getenv("AVITO_WORKER_POLL_SECONDS", "2")))
+        )
+    except ValueError as exc:
+        raise SystemExit(
+            "AVITO_WORKER_POLL_SECONDS must be an integer"
+        ) from exc
+    team_queue_mode = os.getenv(
+        "TEAM_BOT_QUEUE_ENABLED", "false"
+    ).strip().lower() in {"1", "true", "yes", "on"}
+    worker_id = (
+        os.getenv("TEAM_BOT_WORKER_ID", "local-listing-worker").strip()
+        or "local-listing-worker"
+    )
+    worker_instance_id = f"{worker_id}-{uuid4().hex[:12]}"
+
+    for stream in (sys.stdout, sys.stderr):
+        reconfigure = getattr(stream, "reconfigure", None)
+        if callable(reconfigure):
+            reconfigure(encoding="utf-8", errors="backslashreplace")
+
+    diagnostics_logger = logging.getLogger("avito_diagnostics")
+    logger_states = (
+        (
+            transfer_logger,
+            tuple(transfer_logger.handlers),
+            transfer_logger.level,
+            transfer_logger.propagate,
+        ),
+        (
+            diagnostics_logger,
+            tuple(diagnostics_logger.handlers),
+            diagnostics_logger.level,
+            diagnostics_logger.propagate,
+        ),
+    )
+    try:
+        setup_worker_logging()
+        setup_playwright_logging()
+    except BaseException:
+        _rollback_logger_setup(logger_states)
+        raise
+
+    RENDER_URL = render_url
+    WORKER_SECRET = worker_secret
+    POLL_SECONDS = poll_seconds
+    TEAM_QUEUE_MODE = team_queue_mode
+    WORKER_INSTANCE_ID = worker_instance_id
+    _WORKER_INITIALIZED = True
+
+
+def _require_worker_initialized():
+    if not _WORKER_INITIALIZED or not RENDER_URL or not WORKER_SECRET:
+        raise RuntimeError("Avito Worker is not initialized; refusing network request")
 
 
 def _host(url):
@@ -73,6 +228,7 @@ def _is_avito_host(host):
 
 
 def get(path):
+    _require_worker_initialized()
     response = requests.get(
         f"{RENDER_URL}{path}",
         headers={
@@ -92,6 +248,7 @@ def get(path):
 
 
 def post(path, payload=None, log_response=False, timeout=180):
+    _require_worker_initialized()
     response = requests.post(
         f"{RENDER_URL}{path}",
         headers={
@@ -402,6 +559,7 @@ def process_job(job, lease_guard=None):
 
 
 def main():
+    initialize_worker()
     if not WORKER_SECRET:
         raise SystemExit("Не задан LOCAL_SERVER_SECRET")
 
