@@ -74,6 +74,8 @@ BAT проверяет наличие .venv\Scripts\python.exe и .env, зате
 - LOCAL_SERVER_SECRET — общий секрет для worker API, передаётся заголовком X-Local-Secret.
 - ALLOW_PRODUCTION_WORKER — явное разрешение на production URL; без opt-in worker блокирует подключение к production.
 - AVITO_WORKER_POLL_SECONDS — интервал опроса, по умолчанию 10 секунд.
+- `AVITO_SAVE_PAGE_DIAGNOSTICS` — явное включение сохранения HTML/screenshot Avito; по умолчанию выключено.
+- `AVITO_DIAGNOSTICS_DIR` — обязательная локальная директория для диагностических файлов; без неё сохранение не выполняется.
 - WORKER_VK_ACTIONS_ENABLED — включает/отключает вызов VK-панелей при завершении worker job (серверная настройка Render).
 
 Не печатать содержимое .env, не вставлять токены и секреты в логи/документы. При диагностике показывать только наличие переменной или факт корректной настройки, не её значение.
@@ -81,7 +83,7 @@ BAT проверяет наличие .venv\Scripts\python.exe и .env, зате
 ## Chrome и профиль
 
 Проверенная конфигурация avito_parser_playwright.py:
-- Chrome executable: C:\Program Files\Google\Chrome\Application\chrome.exe.
+- По умолчанию Playwright выбирает установленный Google Chrome через `channel="chrome"`; overrides: `AVITO_CHROME_EXECUTABLE_PATH` или `AVITO_CHROME_CHANNEL`.
 - Общий persistent profile: D:\БОТ\AvitoParserProfile.
 - headless=False, браузер видимый, locale ru-RU.
 - CAPTCHA/anti-bot challenge разрешается только вручную в этом окне.
@@ -92,7 +94,7 @@ BAT проверяет наличие .venv\Scripts\python.exe и .env, зате
 Worker создаёт:
 - logs\render_transfer.log — polling/передача, обработка задач, ошибки и фото Cian;
 - logs\avito_diagnostics.log — диагностика Playwright loader;
-- avito_page.html и avito_page.png — диагностические артефакты Avito в рабочей директории при успешной загрузке.
+- `avito_page.html` и `avito_page.png` — только при одновременном opt-in `AVITO_SAVE_PAGE_DIAGNOSTICS=1` и заданном `AVITO_DIAGNOSTICS_DIR`; по умолчанию не создаются.
 
 Эти логи и HTML могут содержать URL объявлений и личные данные. Не публиковать их без очистки. Не удалять диагностические файлы и backups без согласования.
 

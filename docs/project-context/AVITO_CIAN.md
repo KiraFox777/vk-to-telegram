@@ -43,7 +43,7 @@ Worker нормализует source=cian, total_floors из floors, финан�
 ## Chrome / Playwright
 
 Текущая конфигурация Avito browser loader:
-- Chrome executable: C:\Program Files\Google\Chrome\Application\chrome.exe;
+- Playwright использует установленный Google Chrome через `channel="chrome"` по умолчанию; необязательные overrides: `AVITO_CHROME_EXECUTABLE_PATH` или `AVITO_CHROME_CHANNEL`;
 - Avito persistent profile: D:\БОТ\AvitoParserProfile;
 - headless=False, видимое окно Chrome;
 - locale ru-RU;
@@ -56,7 +56,7 @@ Cian использует `fetch_cian_page(url, timeout_seconds=300)` и под�
 
 Challenge handling — **только ручной**: пользователь проходит проверку в видимом Chrome. Loader не использует solver, автоматически не получает и не внедряет challenge cookies, не подменяет fingerprint и не маскирует автоматизацию.
 
-Avito loader ожидает заголовок страницы объявления и признаки готовности. HTML и screenshot сохраняются для диагностики.
+Avito loader ожидает заголовок страницы объявления и признаки готовности. HTML и screenshot по умолчанию не сохраняются. Для разовой диагностики нужно одновременно задать `AVITO_SAVE_PAGE_DIAGNOSTICS=1` и непустой `AVITO_DIAGNOSTICS_DIR`; файлы `avito_page.html` и `avito_page.png` создаются только внутри указанной директории. Одной переменной с директорией недостаточно — требуется явный opt-in.
 
 Для запуска отдельного видимого Cian Chrome используйте `start_cian_chrome.bat`. Он задаёт профиль `D:\БОТ\CianParserProfile` и CDP `127.0.0.1:9223`; Avito продолжает использовать `D:\БОТ\AvitoParserProfile`. Перед запуском нужно штатно закрыть Chrome, если он уже использует Cian profile. Наличие launcher в репозитории не подтверждает, что браузер запущен или endpoint доступен.
 
@@ -78,9 +78,9 @@ Avito loader ожидает заголовок страницы объявлен
 
 - logs/render_transfer.log — worker job events, parsing, ошибки фото, связь с Render.
 - logs/avito_diagnostics.log — browser loader диагностика.
-- avito_page.html / avito_page.png — диагностические артефакты Avito в рабочей директории.
+- `avito_page.html` / `avito_page.png` — создаются только при явном opt-in через `AVITO_SAVE_PAGE_DIAGNOSTICS=1` и заданный `AVITO_DIAGNOSTICS_DIR`; автоматического сохранения в рабочую директорию нет.
 
-Логи/HTML могут содержать URL, телефоны и другие данные объявлений; перед публикацией очищать их.
+Логи/HTML могут содержать URL, телефоны и другие данные объявлений; перед публикацией очищать их. Диагностическую директорию хранить локально и не добавлять в Git.
 
 ## Production test checkpoint — 2026-11-12
 

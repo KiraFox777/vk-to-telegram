@@ -152,6 +152,44 @@ def _avito_chrome_launch_options(environ=None):
     return {"channel": channel or "chrome"}
 
 
+def _avito_page_diagnostics_dir(environ=None):
+    """Return the explicitly configured directory for private page dumps."""
+    env = os.environ if environ is None else environ
+    enabled = str(env.get("AVITO_SAVE_PAGE_DIAGNOSTICS", "")).strip().lower()
+    if enabled not in {"1", "true", "yes", "on"}:
+        return None
+
+    configured_dir = str(env.get("AVITO_DIAGNOSTICS_DIR", "")).strip()
+    if not configured_dir:
+        logger.warning(
+            "PAGE_DIAGNOSTICS_SKIPPED reason=missing_diagnostics_directory"
+        )
+        return None
+
+    return Path(configured_dir).expanduser()
+
+
+def _save_avito_page_diagnostics(page, html, environ=None):
+    """Save HTML and screenshot only when explicitly enabled with a target dir."""
+    output_dir = _avito_page_diagnostics_dir(environ)
+    if output_dir is None:
+        return None
+
+    html_path = output_dir / "avito_page.html"
+    screenshot_path = output_dir / "avito_page.png"
+
+    try:
+        output_dir.mkdir(parents=True, exist_ok=True)
+        html_path.write_text(html, encoding="utf-8")
+        page.screenshot(path=str(screenshot_path), full_page=True)
+    except Exception:
+        logger.exception("PAGE_DIAGNOSTICS_SAVE_FAILED directory=%s", output_dir)
+        return None
+
+    logger.info("PAGE_DIAGNOSTICS_SAVED directory=%s", output_dir)
+    return html_path, screenshot_path
+
+
 def fetch_avito_page(url):
     print("=" * 60)
     print("AVITO PLAYWRIGHT")
@@ -275,10 +313,7 @@ def fetch_avito_page(url):
             print("TITLE:", final_title)
             print("HTML:", len(html))
 
-            with open("avito_page.html", "w", encoding="utf-8") as f:
-                f.write(html)
-
-            page.screenshot(path="avito_page.png", full_page=True)
+            _save_avito_page_diagnostics(page, html)
             return html, final_title, final_url
 
         except Exception:
