@@ -17,7 +17,7 @@ from urllib.parse import urljoin, urlparse
 
 import requests
 from bs4 import BeautifulSoup
-from youla_parser import get_district_by_address
+from district_resolver import get_district_by_address
 from address_utils import normalize_street_name
 
 

@@ -8,7 +8,7 @@ from html import unescape
 from bs4 import BeautifulSoup
 
 from avito_parser_playwright import fetch_avito_page
-from youla_parser import get_district_by_address
+from district_resolver import get_district_by_address
 from address_utils import normalize_street_name
 from listing_format import filter_characteristics
 
