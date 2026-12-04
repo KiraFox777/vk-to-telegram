@@ -1,5 +1,18 @@
 # KiraF Staging — инвентаризация накопленных изменений
 
+## Актуализация 2026-12-04 — сверка исторической инвентаризации
+
+Этот inventory фиксирует рабочее дерево на 2026-12-01 и не должен читаться как описание текущей ветки без повторной сверки. Отмеченные здесь документы действительно содержат исторические статусы, которые позднее изменились.
+
+В базовой ревизии `feature/postgres-foundation` (`b517c7ab6125019396d9981fff62f799af0d1ead`) текущий код уже содержит staging `DATABASE_URL` guard в `database.connect()` и terminalization исчерпавших попытки jobs в `team_jobs.claim_next_job()`. Это подтверждено чтением исходников и fake-driver/SQL-contract тестов. Поэтому прежние рекомендации о том, что эти два изменения ещё не внесены, относятся только к снимку на дату исходного отчёта.
+
+`STAGING_DATABASE_URL_GUARD_2026-11-30.md` и `STAGING_E2E_BLOCKERS_REMEDIATION_2026-11-30.md` получили отдельные датированные уточнения. Исторические результаты тестов в них не переобъявляются результатами текущего прогона.
+
+Текущий review Avito Worker import/logging safety — отдельная задача и отдельная ветка `review/avito-import-safety-20261204`; он не проверял Render, PostgreSQL, webhook, Chrome или внешние API. E2E readiness остаётся BLOCKED до отдельной разрешённой проверки инфраструктуры.
+
+---
+
+
 Дата: 2026-12-01  
 Workspace: `D:\БОТ\GITgabClone\KiraF-Staging\vk-to-telegram-staging`  
 Branch: `feature/postgres-foundation`  
