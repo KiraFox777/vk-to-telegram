@@ -105,3 +105,15 @@ Base commit: `b517c7ab6125019396d9981fff62f799af0d1ead`
 - Изменения опубликованы только в `review/avito-import-safety-20261204`.
 - Следующий шаг — draft PR в `feature/postgres-foundation` для review.
 - Merge, deploy, изменение Render, webhook, БД или секретов не выполнялись и не подразумеваются.
+
+
+## 8. GitHub Actions status — 2026-12-04
+
+После открытия draft PR #176 GitHub Actions показал два failed pull_request runs для review head:
+
+- `Python tests`, run #2984 (`47233924136`);
+- `Listing UI cache tests`, run #502 (`47233924171`).
+
+GitHub API вернул для обоих jobs статус `failure`, но список шагов пуст; получение job logs завершилось HTTP 404 `BlobNotFound`. Поэтому по доступным данным **нельзя утверждать, что упали сами pytest assertions**, и нельзя установить первопричину. Отдельный push run `Python tests` #2983 также завершился failure без доступных step logs.
+
+Для обоих pull_request runs запрошен повтор failed jobs; GitHub подтвердил запрос, после чего оба run перешли в `queued`. Результат повторного запуска ещё не подтверждён. До появления доступных логов и завершённого успешного run CI считается **UNRESOLVED / NOT PASS**.
