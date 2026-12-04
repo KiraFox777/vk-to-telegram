@@ -3,7 +3,7 @@
 - Добавлены два искусственных HTML-примера без реальных объявлений или персональных данных: основной DOM layout и fallback JSON/meta layout.
 - Добавлен `tests/test_avito_parser_fixtures.py`: проверки цены, описания, адреса, координат, характеристик и фото URL (включая deduplication и порядок).
 - Production parser не менялся. Тесты вызывают только функции извлечения из `avito_parser.py`; они не запускают Chrome/Playwright, загрузку фотографий, сеть, Worker или внешние API.
-- Изменения подготовлены в отдельной ветке `feature/avito-html-fixtures-20261204`, основанной на diagnostics opt-in checkpoint `ab717911...`. CI и локальная Windows-проверка ожидают выполнения.
+- Изменения подготовлены в отдельной ветке `feature/avito-html-fixtures-20261204`, основанной на diagnostics opt-in checkpoint `ab717911...`. GitHub Actions run [#47345859418](https://github.com/KiraFox777/vk-to-telegram/actions/runs/47345859418) — success: **606 passed, 38 subtests passed**, compile step passed. Локальная Windows-проверка пользователем ещё не выполнялась.
 
 ---
 
