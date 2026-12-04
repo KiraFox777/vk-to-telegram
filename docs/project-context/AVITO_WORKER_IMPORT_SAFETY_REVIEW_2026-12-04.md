@@ -162,3 +162,48 @@ Head commit PR #176: `9db1b73b2608c7f1ffb96e2877c25e49de039d2b`.
 В обоих Python runs по логам подтверждено: **584 passed, 38 subtests passed**; шаг компиляции application/database modules завершился успешно. Listing UI/cache run: **91 passed**.
 
 **CI status на head `4412eff`: PASS для всех трёх workflow.** Ветка не отстаёт от base (`behind_by=0`), содержит 9 коммитов сверх base; GitHub сообщает `mergeable=true`. PR #176 остаётся open/draft/unmerged. Это техническая сверка GitHub, а не разрешение на merge или запуск runtime. E2E readiness остаётся **BLOCKED / NOT TESTED**.
+
+
+## 11. PR #176 — снятие Draft и успешное слияние
+
+Обновлено: 2026-12-04.
+
+По явному указанию пользователя PR #176 переведён из Draft в Ready for review, после чего успешно слит в базовую ветку.
+
+- Repository: `KiraFox777/vk-to-telegram`
+- PR: [#176 — Refactor Avito Worker initialization and logging safety](https://github.com/KiraFox777/vk-to-telegram/pull/176)
+- Head branch: `review/avito-import-safety-20261204`
+- Base branch: `feature/postgres-foundation`
+- Head SHA перед merge: `2c25fa1aa55061edb85ad2a3617f55e4546c2f06`
+- Draft: `false` (Ready for review)
+- Merge method: GitHub merge commit
+- GitHub merge result: `merged=true`
+- Merge commit: `f31ed4619cf5f318e76eee1b8a2337dadcfd8370`
+- Merged at: `2026-12-04T00:24:27Z`
+- Final PR state: `closed / merged`
+
+### CI evidence на head перед слиянием
+
+Все три workflow завершились успешно на точном head SHA `2c25fa1`:
+
+| Event | Workflow | Run | Результат |
+|---|---|---:|---|
+| push | Python tests | #2991 | **success** — 584 passed, 38 subtests passed; compile step successful |
+| pull_request | Python tests | #2992 | **success** — 584 passed, 38 subtests passed; compile step successful |
+| pull_request | Listing UI cache tests | #506 | **success** — 91 passed |
+
+### Что означает это слияние
+
+Изменения PR #176 теперь находятся в `feature/postgres-foundation` через merge commit `f31ed46`. Это **не** означает слияние в `main`, production release или deployment.
+
+### Safety boundary после merge
+
+В рамках снятия Draft и merge не выполнялись и не разрешались автоматически:
+
+- Render deployment или изменение Render services/configuration;
+- запуск Worker loop, браузера/Playwright или Avito/Cian live parsing;
+- PostgreSQL connection, schema changes или migrations;
+- webhook, VK/Telegram API или delivery operations;
+- любые staging/production runtime действия.
+
+E2E readiness остаётся **BLOCKED / NOT TESTED**. Предыдущие формулировки в разделах 7–10 о том, что PR остаётся Draft/open/unmerged и merge ещё впереди, являются историческим состоянием на момент тех проверок и superseded этим разделом 11.
