@@ -1,6 +1,6 @@
 # Avito и Cian: парсинг, Chrome, Playwright, фотографии
 
-Дата актуализации: **2026-12-04**. Архитектурные сведения ниже сохраняют исторические ограничения; новые изменения и проверки отмечены отдельно.
+Дата актуализации: **2026-12-04**. Описан код и проверки соответствующих feature branches; исторические runtime checkpoints сохранены отдельно.
 
 ## Общий путь
 
@@ -26,8 +26,8 @@ Worker кодирует не более 10 фото в Base64 при перед�
 - Фактический слой извлечения полей находится в `avito_parser.py`: `extract_price()`, `extract_description()`, `extract_address()`, `extract_coordinates()`, `extract_avito_characteristics()` и `extract_avito_photos()`.
 - Добавлены только синтетические HTML fixtures в `tests/fixtures/avito/`; в них нет реальных объявлений, контактов или пользовательских данных.
 - `tests/test_avito_parser_fixtures.py` фиксирует приоритет DOM/meta источников, JSON fallback для цены и адреса, отсутствие координат, фильтрацию характеристик, дедупликацию фото и сохранение порядка URL.
-- На этом этапе production parser не менялся: цель — зафиксировать текущее поведение до отдельного решения о возможных исправлениях. Загрузка изображений, Chrome/Playwright, сеть, Worker и внешние API тестами не вызываются.
-- Эти fixtures покрывают текущие helper functions, но не гарантируют, что будущая реальная разметка Avito будет идентична синтетическим примерам.
+- Production parser не менялся: цель — зафиксировать текущее поведение до отдельного решения о возможных исправлениях. Загрузка изображений, Chrome/Playwright, сеть, Worker и внешние API тестами не вызываются.
+- Fixtures покрывают текущие helper functions, но не гарантируют, что будущая реальная разметка Avito будет идентична синтетическим примерам.
 
 ## Cian
 
@@ -117,12 +117,12 @@ Cian проверен после deploy на двух реальных объя�
 ## Cian Tasks 006–009 — состояние на 2026-11-19
 
 - Task 006 интегрирован в `feature/postgres-foundation` через PR #95: Cian challenge обрабатывается вручную; Cian-specific solver, cookie injection и fingerprint masking удалены. Автоматическое прохождение CAPTCHA не используется.
-- Task 008 интегрирован через PR #95: `start_cian_chrome.bat` запускает видимый Chrome с отдельным профилем `D:\БОТ\CianParserProfile` и CDP, ограниченным `127.0.0.1:9223`. Профиль Avito остаётся отдельным.
+- Task 008 интегрирован через PR #95: `start_cian_chrome.bat` запускает видимый Chrome с отдельным профилем `D:\БОТ\CianChromeProfile` и CDP, ограниченным `127.0.0.1:9223`. Профиль Avito остаётся отдельным.
 - Task 009: целевые тесты `tests/test_cian_chrome_launcher.py` и `tests/test_cian_page_ready.py` — **7 passed**; `py_compile avito_parser_playwright.py` — успешно.
 - Локальная проверка процессов Chrome завершилась отказом Windows в доступе к CIM/tasklist; безопасно подтвердить, свободен ли профиль, не удалось. Поэтому Chrome не запускался, launcher не исполнялся, listener 9223 и `/json/version` не проверялись.
 - В `fetch_cian_page()` Playwright подключается к уже запущенному Chrome по CDP, создаёт отдельную страницу и закрывает её в обычном `finally`; при challenge/неготовой карточке выставляется `keep_page=True`. Сохранение Chrome и ручных вкладок после завершения Playwright client не доказано локальным экспериментом.
 
-**Текущий вывод:** код, launcher и mock/static tests перенесены в feature branch, но browser lifecycle runtime verification остаётся открытой задачей.
+**Текущий вывод:** код, launcher и mock/static tests перенесены в feature branch, но browser lifecycle runtime verification остаётся открытой задачей. Не считать Task 009 подтверждением работающего CDP listener или безопасного detach.
 
 ## Cian launcher — Windows runtime verification (2026-11-19)
 
