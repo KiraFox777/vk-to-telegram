@@ -46,3 +46,35 @@ def test_parser_uses_environment_selected_avito_profile_and_cian_cdp_url():
     contents = parser.read_text(encoding="utf-8")
     assert "user_data_dir=resolve_avito_chrome_profile()" in contents
     assert 'os.getenv("CIAN_CDP_URL", "http://127.0.0.1:9223")' in contents
+
+
+
+def test_avito_parser_uses_portable_chrome_launch_configuration():
+    parser = Path(__file__).resolve().parents[1] / "avito_parser_playwright.py"
+    contents = parser.read_text(encoding="utf-8")
+    assert "**_avito_chrome_launch_options()" in contents
+    assert "AVITO_CHROME_EXECUTABLE_PATH" in contents
+    assert 'AVITO_CHROME_CHANNEL", "chrome"' in contents
+    assert r"C:\Program Files\Google\Chrome\Application\chrome.exe" not in contents
+
+
+def test_avito_chrome_launch_options_defaults_to_installed_google_chrome():
+    from avito_parser_playwright import _avito_chrome_launch_options
+
+    assert _avito_chrome_launch_options({}) == {"channel": "chrome"}
+
+
+def test_avito_chrome_launch_options_accepts_explicit_executable_path():
+    from avito_parser_playwright import _avito_chrome_launch_options
+
+    assert _avito_chrome_launch_options(
+        {"AVITO_CHROME_EXECUTABLE_PATH": "/opt/google/chrome/chrome"}
+    ) == {"executable_path": "/opt/google/chrome/chrome"}
+
+
+def test_avito_chrome_launch_options_supports_another_playwright_channel():
+    from avito_parser_playwright import _avito_chrome_launch_options
+
+    assert _avito_chrome_launch_options(
+        {"AVITO_CHROME_CHANNEL": "msedge"}
+    ) == {"channel": "msedge"}
