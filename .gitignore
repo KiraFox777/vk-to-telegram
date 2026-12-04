@@ -1,0 +1,28 @@
+﻿__pycache__/
+*.pyc
+*.pyo
+*.backup
+*.bak
+*.bak-*
+.env
+.venv/
+venv/
+*.log
+
+.pytest_cache/
+
+# PyInstaller build artifacts
+/build/
+/dist/
+/build_migration/
+/dist_migration/
+
+# Local-only folders
+/i-am-not-a-robot/
+
+# Local parser artifacts
+avito_page.html
+avito_page.png
+
+# Staging-only local secrets (example file is tracked)
+.env.staging

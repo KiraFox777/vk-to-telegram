@@ -1,0 +1,112 @@
+name: Staging PostgreSQL integration tests
+
+on:
+  workflow_dispatch:
+    inputs:
+      confirmation:
+        description: "Type RUN_STAGING_POSTGRES_INTEGRATION_TESTS to authorize staging test transactions"
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: staging-postgres-integration-tests
+  cancel-in-progress: false
+
+jobs:
+  dispatch_diagnostics:
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - name: Diagnose workflow dispatch inputs (no secrets or database access)
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          REF_NAME: ${{ github.ref }}
+          INPUTS_CONTEXT_MATCH: ${{ inputs.confirmation == 'RUN_STAGING_POSTGRES_INTEGRATION_TESTS' }}
+          EVENT_INPUTS_MATCH: ${{ github.event.inputs.confirmation == 'RUN_STAGING_POSTGRES_INTEGRATION_TESTS' }}
+          INPUT_PRESENT: ${{ inputs.confirmation != '' }}
+        run: |
+          echo "event_name=$EVENT_NAME"
+          echo "ref=$REF_NAME"
+          echo "input_present=$INPUT_PRESENT"
+          echo "inputs_context_exact_match=$INPUTS_CONTEXT_MATCH"
+          echo "event_inputs_exact_match=$EVENT_INPUTS_MATCH"
+
+  integration:
+    if: github.ref == 'refs/heads/main' && inputs.confirmation == 'RUN_STAGING_POSTGRES_INTEGRATION_TESTS'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout current main for staging integration tests
+        uses: actions/checkout@v4
+        with:
+          ref: main
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+          pip install pytest
+
+      - name: Verify target is the staging Aiven database
+        env:
+          DATABASE_URL: ${{ secrets.STAGING_DATABASE_URL }}
+        run: |
+          python - <<'PY'
+          import os
+          from urllib.parse import parse_qs, urlparse
+
+          value = os.environ.get("DATABASE_URL", "")
+          if not value:
+              raise SystemExit("STAGING_DATABASE_URL repository secret is missing")
+
+          parsed = urlparse(value)
+          params = parse_qs(parsed.query)
+          valid = (
+              parsed.scheme in ("postgres", "postgresql")
+              and parsed.hostname == "proba-postgres-test-proba-project.g.aivencloud.com"
+              and parsed.port == 27922
+              and parsed.path == "/defaultdb"
+              and params.get("sslmode") == ["require"]
+          )
+          if not valid:
+              raise SystemExit("Refusing to run: DATABASE_URL does not match the approved staging Aiven target")
+          print("Target verified: staging Aiven defaultdb (credentials hidden)")
+          PY
+
+      - name: Check staging database connectivity
+        env:
+          DATABASE_URL: ${{ secrets.STAGING_DATABASE_URL }}
+          DATABASE_CONNECT_TIMEOUT: "10"
+        run: python database.py check
+
+      - name: Run PostgreSQL job integration tests (transaction rollback)
+        env:
+          DATABASE_URL: ${{ secrets.STAGING_DATABASE_URL }}
+          DATABASE_CONNECT_TIMEOUT: "10"
+        run: python -m pytest -q tests/staging_postgres_integration.py
+
+      - name: Run incoming-event fencing integration tests (transaction rollback)
+        env:
+          DATABASE_URL: ${{ secrets.STAGING_DATABASE_URL }}
+          DATABASE_CONNECT_TIMEOUT: "10"
+        run: python -m pytest -q tests/staging_incoming_event_fencing.py
+
+      - name: Run Python heartbeat PostgreSQL integration test (explicit cleanup)
+        env:
+          DATABASE_URL: ${{ secrets.STAGING_DATABASE_URL }}
+          DATABASE_CONNECT_TIMEOUT: "10"
+        run: python -m pytest -q tests/staging_incoming_event_heartbeat.py
+
+      - name: Run Flask webhook integration against staging PostgreSQL (external effects stubbed)
+        env:
+          DATABASE_URL: ${{ secrets.STAGING_DATABASE_URL }}
+          DATABASE_CONNECT_TIMEOUT: "10"
+        run: python -m pytest -q tests/staging_app_event_integration.py

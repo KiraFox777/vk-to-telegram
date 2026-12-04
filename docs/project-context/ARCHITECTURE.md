@@ -1,0 +1,95 @@
+# Архитектура проекта
+
+Дата актуализации: **2026-11-12**. Описание относится к GitHub main после merge PR #30 (commit 59df5d5).
+
+## Назначение
+
+Проект принимает ссылки на объявления недвижимости, обрабатывает их и передаёт результат в Telegram, после чего предлагает пользователю отдельные действия через две независимые VK-панели. Для Avito и Cian используется общий локальный worker. Youla остаётся отдельной существующей функциональностью.
+
+## Основные компоненты
+
+| Компонент | Файл | Роль |
+|---|---|---|
+| Telegram webhook / Flask API | app.py | Принимает ссылки, управляет заданиями, отправляет Telegram-результаты, вызывает VK workflows |
+| Очередь | avito_queue.py | In-memory очередь заданий и guarded state transitions |
+| Локальный worker | avito_worker.py | Забирает задания с Render, выбирает парсер, возвращает результат |
+| Avito parser | avito_parser.py | Извлекает поля Avito и фотографии |
+| Browser loader | avito_parser_playwright.py | Открывает Avito/Cian в установленном Chrome через Playwright |
+| Cian parser | cian_parser.py | Разбирает HTML/ответ Cian и нормализует поля |
+| Worker configuration | worker_config.py | Проверяет адрес Render и блокирует неявное подключение к production |
+| VK wall workflow | vk_workflow.py | Черновик, редактирование, preview и явная публикация на стену VK |
+| VK database workflow | vk_database.py | Отдельный черновик и добавление в базу VK |
+| GitHub Actions | .github/workflows/tests.yml | Запускает pytest и компиляцию worker-модулей |
+
+## Полный путь Avito/Cian
+
+1. Пользователь присылает ссылку в Telegram.
+2. app.py определяет допустимый hostname и нормализует прямую ссылку на Avito/Cian к HTTPS.
+3. Render webhook ставит задание в avito_queue.py; Cian больше не загружается и не парсится непосредственно в Render handler.
+4. Локальный Windows worker циклически вызывает Render endpoint POST /worker/claim.
+5. Worker определяет hostname: cian.ru/поддомены → Cian; avito.ru/поддомены → Avito.
+6. Avito проходит через parse_avito(); Cian открывается локальным Chrome функцией fetch_cian_page(), затем HTML разбирается parse_cian_html().
+7. Worker скачивает фотографии, преобразует их в Base64 (до 10 изображений) и формирует единый объект результата.
+8. Worker отправляет результат на POST /worker/complete/<job_id>.
+9. Render проверяет возможность перехода задания к отправке, отправляет текст/фото в исходный Telegram chat и фиксирует результат.
+10. После успешного основного Telegram-этапа вызываются независимые VK-панели: подготовка поста на стену и добавление в базу. В зависимости от настройки VK actions могут быть отключены.
+11. Пользователь отдельно принимает решение о публикации на стене или добавлении в базу. Подготовка черновика не равна публикации поста на стене.
+
+## Безопасность и переходы
+
+- Worker API защищён заголовком X-Local-Secret; секрет берётся из LOCAL_SERVER_SECRET.
+- Render принимает только поддерживаемые Avito/Cian hostnames с HTTPS; проверка использует parsed hostname, а не простое совпадение подстроки.
+- Worker не выбирает production URL по умолчанию: требуется явно заданный RENDER_SERVICE_URL; для production требуется явный ALLOW_PRODUCTION_WORKER=true.
+- avito_queue.py защищает изменения статусов lock-ом.
+- begin_send() атомарно резервирует задание для внешней отправки; повторный/параллельный вызов не должен повторно начать доставку.
+- release_send() используется только при подтверждённом отказе внешнего API.
+- Неизвестный исход сетевого timeout не следует автоматически повторять: внешний сервис мог принять сообщение, даже если ответ потерялся.
+
+## Две VK-панели
+
+Потоки не объединять:
+- vk_workflow.py — подготовка поста на стену VK.
+- vk_database.py — добавление карточки в базу VK.
+
+Общие поля результата могут использоваться обеими панелями, но draft state и callbacks независимы. Не заменять одну панель другой и не публиковать автоматически.
+
+## Youla
+
+Youla обрабатывается существующим отдельным handler/parser. PR #30 не ставил целью переписывать Youla. Любое изменение Youla требует отдельной задачи и проверки регрессий.
+
+## Что хранится где
+
+- Render queue находится в памяти Flask-процесса Render; это не Redis/Postgres и не постоянная очередь.
+- Локальный worker, Chrome, Playwright и persistent browser profile работают на Windows-компьютере.
+- Render хранит серверную часть приложения и обрабатывает webhook/API; браузерный парсинг Avito/Cian выполняется локально.
+- Worker создаёт локальные диагностические логи в logs/.
+
+## Важное ограничение
+
+Успешное завершение основного Telegram-этапа и статус job не гарантируют, что каждая последующая VK-панель доставила своё сообщение без ошибки. Проверять отдельно Telegram, wall workflow и database workflow. Полная production проверка Cian на двух карточках подтверждена 2026-11-12; Avito E2E после merge ещё ожидает отдельного теста.
+
+
+## Актуализация 2026-11-19 — безопасная доставка Telegram и два worker-контура
+
+Tasks 010–013 и интеграция PR #80 добавили общую модель результата внешней Telegram-отправки:
+
+- Успех подтверждается только HTTP success вместе с JSON `ok: true`.
+- Подтверждённый отказ (`ok: false`) и `ConnectTimeout` позволяют одну текстовую fallback-попытку после отказа медиа.
+- Неоднозначный исход (например, `ReadTimeout`, общий `ConnectionError`, нечитаемый/противоречивый ответ) не запускает fallback или автоматическую повторную отправку; результат фиксируется как `unknown`.
+- Youla остаётся отдельным серверным путём Render. Avito/Cian используют локальный Worker; PostgreSQL team Worker работает через отдельный `/team-worker/*` API и включается независимо от legacy `/worker/*`.
+- Legacy VK callback protection `UNCERTAIN_POSTS` находится в памяти процесса и теряется при рестарте. PostgreSQL team queue сохраняет `unknown` в БД и требует ручной административной сверки; ни один путь не обещает exactly-once для внешнего API.
+
+Подробности Tasks 010–013, PR #80, fallback и ограничений — в [TELEGRAM_DELIVERY_RELIABILITY.md](TELEGRAM_DELIVERY_RELIABILITY.md). Интеграция PR #80 не означает, что team queue/auth включены в production или что Render был развёрнут.
+
+
+---
+
+## Актуализация 2026-12-02 — текущий staging и Telegram editor
+
+Старое описание in-memory queue выше относится к legacy `/worker/*`. Для второго бота актуальный путь — PostgreSQL team queue через `/team-worker/*`, Aiven staging `proba-postgres-test/defaultdb`, отдельный Frankfurt Render service и локальный staging Worker для Avito/Cian. Youla остаётся синхронным server-side Render path.
+
+Активный staging service: `vk-to-telegram-test-fra` (`srv-dc7loojm8hqs738499bg`), URL https://vk-to-telegram-test-fra.onrender.com, branch `feature/postgres-foundation`, Auto Deploy OFF. Последний проверенный deploy `dep-dc85bfuk1f9s73anh55g` LIVE на `715f0bf8357a3bff0c3633c1a0560cd047a25d6f`. Production `vk-to-telegram-1` не менялся.
+
+Telegram result delivery использует альбом фото и отдельное control message. Управляющее сообщение связано с persistent listing draft; callbacks проверяют owner/context и атомарно claim-ят действие. Итоговая структура и логика редактора описаны в [EDITOR_COMPLETION_AND_FRANKFURT_CHECKPOINT_2026-12-02.md](EDITOR_COMPLETION_AND_FRANKFURT_CHECKPOINT_2026-12-02.md).
+
+Важное уточнение по производительности: экспериментальный Redis UI cache отключён в Frankfurt (`LISTING_UI_REDIS_ENABLED=false`), PostgreSQL остаётся source of truth и используется fallback. Не трактовать исторические разделы с Redis/in-memory как описание активного callback path.
