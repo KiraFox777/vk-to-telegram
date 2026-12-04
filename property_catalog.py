@@ -904,13 +904,22 @@ def claim_next_catalog_vk_delivery(
                 cursor.execute(
                     """
                     UPDATE catalog_vk_outbox
-                    SET status = 'pending', lease_until = NULL, lease_owner = NULL,
+                    SET status = CASE
+                            WHEN attempts + 1 >= %s THEN 'error'
+                            ELSE 'pending'
+                        END,
+                        attempts = attempts + 1,
+                        lease_until = NULL, lease_owner = NULL,
                         error = COALESCE(error, 'Worker lease expired before VK sending began'),
+                        completed_at = CASE
+                            WHEN attempts + 1 >= %s THEN NOW()
+                            ELSE NULL
+                        END,
                         updated_at = NOW()
                     WHERE status = 'processing' AND lease_until <= NOW()
                       AND attempts < %s
                     """,
-                    (attempts_limit,),
+                    (attempts_limit, attempts_limit, attempts_limit),
                 )
                 cursor.execute(
                     """
