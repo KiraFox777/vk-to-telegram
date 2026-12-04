@@ -21,6 +21,14 @@ Parser result включает:
 
 Worker кодирует не более 10 фото в Base64 при передаче на Render. Не переносить лимит 10 внутрь парсера без отдельного решения.
 
+### Synthetic HTML regression fixtures — 2026-12-04
+
+- Фактический слой извлечения полей находится в `avito_parser.py`: `extract_price()`, `extract_description()`, `extract_address()`, `extract_coordinates()`, `extract_avito_characteristics()` и `extract_avito_photos()`.
+- Добавлены только синтетические HTML fixtures в `tests/fixtures/avito/`; в них нет реальных объявлений, контактов или пользовательских данных.
+- `tests/test_avito_parser_fixtures.py` фиксирует приоритет DOM/meta источников, JSON fallback для цены и адреса, отсутствие координат, фильтрацию характеристик, дедупликацию фото и сохранение порядка URL.
+- Production parser не менялся: цель — зафиксировать текущее поведение до отдельного решения о возможных исправлениях. Загрузка изображений, Chrome/Playwright, сеть, Worker и внешние API тестами не вызываются.
+- Fixtures покрывают текущие helper functions, но не гарантируют, что будущая реальная разметка Avito будет идентична синтетическим примерам.
+
 ## Cian
 
 Путь вызовов:
