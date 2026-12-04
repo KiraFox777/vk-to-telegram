@@ -92,3 +92,10 @@ def test_extract_address_preserves_unescaped_unicode_in_json():
 
     assert extract_address(html) == "Обычная кириллица, улица Тестовая, 56"
 
+def test_extract_price_reads_meta_when_content_attribute_precedes_property():
+    html = '''
+    <meta content="99000" property="product:price:amount">
+    '''
+
+    assert extract_price(html) == "99000"
+
