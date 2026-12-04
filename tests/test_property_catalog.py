@@ -465,6 +465,10 @@ def test_claim_next_catalog_vk_delivery_uses_skip_locked_and_returns_payload():
     assert result["result"]["photo_count"] == 0
     assert any("FOR UPDATE SKIP LOCKED" in query for query in cursor.queries)
     assert any("next_photo_index" in query and "attempts = CASE" in query for query in cursor.queries)
+    expired_processing_recovery = cursor.queries[0]
+    assert "attempts = attempts + 1" in expired_processing_recovery
+    assert "WHEN attempts + 1 >= %s THEN 'error'" in expired_processing_recovery
+    assert cursor.params[0] == (3, 3, 3)
     assert any("status = 'pending'" in query for query in cursor.queries)
     assert any("status = 'processing'" in query for query in cursor.queries)
 
