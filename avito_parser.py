@@ -1,3 +1,4 @@
+import json
 import re
 import requests
 from PIL import Image
@@ -44,14 +45,12 @@ def decode_avito_string(text):
         return ""
 
     try:
-        text = bytes(
-            text,
-            "utf-8"
-        ).decode(
-            "unicode_escape",
-            errors="ignore"
-        )
-    except Exception:
+        # JSON strings may contain either literal Unicode characters or
+        # escaped sequences (for example, Cyrillic as \\u0422...). json.loads
+        # handles both without corrupting already-decoded UTF-8 text.
+        text = json.loads(f'"{text}"')
+    except (json.JSONDecodeError, TypeError):
+        # Keep the original value if the captured text is not valid JSON.
         pass
 
     return clean_text(text)

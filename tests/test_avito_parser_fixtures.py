@@ -82,3 +82,13 @@ def test_extract_avito_photos_deduplicates_urls_and_preserves_order(primary_html
 
 def test_extract_avito_photos_returns_empty_list_without_matching_payload(fallback_html):
     assert extract_avito_photos(fallback_html) == []
+
+def test_extract_address_preserves_unescaped_unicode_in_json():
+    html = '''
+    <script type="application/json">
+      {"item": {"address": "Обычная кириллица, улица Тестовая, 56"}}
+    </script>
+    '''
+
+    assert extract_address(html) == "Обычная кириллица, улица Тестовая, 56"
+
