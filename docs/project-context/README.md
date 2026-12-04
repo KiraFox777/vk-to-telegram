@@ -76,6 +76,7 @@
 |---|---|
 | Общая архитектура и маршрут объявления | [ARCHITECTURE.md](ARCHITECTURE.md) |
 | Парсеры Avito/Cian, Chrome, Playwright, фото, CAPTCHA | [AVITO_CIAN.md](AVITO_CIAN.md) |
+| Opt-in HTML/screenshot диагностика Avito | [AVITO_DIAGNOSTICS_OPT_IN_2026-12-04.md](AVITO_DIAGNOSTICS_OPT_IN_2026-12-04.md) |
 | **План постоянного Chrome Cian через CDP (следующая задача)** | [CIAN_CDP_ARCHITECTURE.md](CIAN_CDP_ARCHITECTURE.md) |
 | **Свежая диагностика Cian / ServicePipe, 14–17 ноября** | [CIAN_SERVICEPIPE_DIAGNOSTICS_2026-11-17.md](CIAN_SERVICEPIPE_DIAGNOSTICS_2026-11-17.md) |
 | Как устроена интеграция shared worker | [LOCAL_WORKER_INTEGRATION.md](LOCAL_WORKER_INTEGRATION.md) |
