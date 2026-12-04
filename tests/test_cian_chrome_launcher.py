@@ -80,7 +80,7 @@ def test_avito_chrome_launch_options_supports_another_playwright_channel():
     ) == {"channel": "msedge"}
 
 
-def test_avito_page_diagnostics_are_disabled_by_default(tmp_path):
+def test_avito_page_diagnostics_are_disabled_by_default():
     from avito_parser_playwright import _save_avito_page_diagnostics
 
     class UnexpectedScreenshot:
@@ -90,7 +90,6 @@ def test_avito_page_diagnostics_are_disabled_by_default(tmp_path):
     assert _save_avito_page_diagnostics(
         UnexpectedScreenshot(), "<html>private</html>", environ={}
     ) is None
-    assert list(tmp_path.iterdir()) == []
 
 
 def test_avito_page_diagnostics_require_both_opt_in_and_directory(tmp_path):
