@@ -1,3 +1,13 @@
+## 2026-12-04 — переносимая конфигурация Chrome для Avito
+
+- Убран жёсткий Windows executable path из `avito_parser_playwright.py`. По умолчанию Playwright использует установленный Google Chrome через `channel="chrome"`, сохраняя видимый браузер и существующий persistent profile.
+- Добавлена необязательная переменная `AVITO_CHROME_EXECUTABLE_PATH` для явного пути к браузеру; она имеет приоритет над channel. `AVITO_CHROME_CHANNEL` позволяет выбрать другой установленный Playwright browser channel.
+- Добавлены regression tests для default channel, explicit executable, alternate channel и отсутствия machine-specific Windows path.
+- Подробности: [AVITO_CHROME_PORTABLE_LAUNCH_2026-12-04.md](AVITO_CHROME_PORTABLE_LAUNCH_2026-12-04.md).
+- Chrome/Playwright, Avito/Cian, Worker, Render, DB и внешние API не запускались. Runtime/E2E не подтверждены.
+
+---
+
 ## 2026-12-04 — Avito/Cian отвязаны от district resolver в Youla
 
 - Добавлен общий `district_resolver.py`: алгоритм извлечения улицы и приоритеты районных правил перенесены из `youla_parser.py` без намеренного изменения поведения; JSON-справочники загружаются при первом непустом запросе.
