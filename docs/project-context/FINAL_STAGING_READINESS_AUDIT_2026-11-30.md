@@ -1,5 +1,16 @@
 # KiraF — финальный Staging Readiness Audit
 
+## Уточнение 2026-12-04 — границы статуса PASS
+
+Строка `Staging DATABASE_URL | PASS` выше означает наличие проверки в коде и локального unit-test coverage на fake driver. Она **не означает**, что был проверен live Render service identity, фактический staging `DATABASE_URL`, реальная PostgreSQL-схема или соединение.
+
+В коде базовой ревизии `b517c7ab6125019396d9981fff62f799af0d1ead` `database.connect()` вызывает `resolve_database_environment()` и, для staging, `validate_staging_database_url()` до импорта `psycopg`/соединения. Непосредственные проверки находятся в `tests/test_database.py`; они не подключаются к реальной БД.
+
+Поэтому общий вердикт этого аудита остаётся **BLOCKED — NOT READY FOR CONTROLLED STAGING E2E**. Этот документ не является подтверждением live-конфигурации или разрешением запускать E2E.
+
+---
+
+
 Дата: 2026-11-30  
 Контур: `D:\БОТ\GITgabClone\KiraF-Staging\vk-to-telegram-staging`  
 Ветка: `feature/postgres-foundation`  
