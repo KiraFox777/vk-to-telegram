@@ -1,3 +1,18 @@
+## 2026-12-04 — Avito JSON fallback Unicode fix (PR #185)
+
+- PR [#185](https://github.com/KiraFox777/vk-to-telegram/pull/185) merged в `feature/postgres-foundation`; merge commit `460c1cbed373d39b01441cb536b789ebcff4ab12`.
+- `decode_avito_string()` теперь использует JSON string decoding вместо безусловного UTF-8 → `unicode_escape`, сохраняя обычную кириллицу и поддерживая JSON escape sequences.
+- Добавлен regression test для адреса с literal Cyrillic; существующая fixture продолжает проверять `\\uXXXX` fallback.
+- Все 3 pre-merge CI checks прошли. Post-merge CI проверяется отдельно.
+- Browser/runtime/E2E, Worker, Render, DB и внешние API не запускались.
+
+## 2026-12-04 — project-context checkpoint refreshed (PR #184)
+
+- PR [#184](https://github.com/KiraFox777/vk-to-telegram/pull/184) merged в `feature/postgres-foundation`; merge commit `e4897660fd7a983d97852e7b7894ff64a850f2a7`.
+- Обновлены project-context README, Avito/Cian overview, Git state и changelog. Production code не менялся.
+
+---
+
 ## 2026-12-04 — Avito HTML fixtures merged (PR #183)
 
 - PR [#183](https://github.com/KiraFox777/vk-to-telegram/pull/183) merged в `feature/postgres-foundation` методом squash; merge commit `7da81cf4da57128a9abb2b94d2ebffe6b6e95d4e`.

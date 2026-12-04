@@ -1,3 +1,15 @@
+# Текущее состояние GitHub — 2026-12-04 (дополнение после PR #185)
+
+- Интеграционная ветка: `feature/postgres-foundation`.
+- Последний функциональный merge: PR [#185](https://github.com/KiraFox777/vk-to-telegram/pull/185), commit `460c1cbed373d39b01441cb536b789ebcff4ab12`.
+- PR #185 исправляет Unicode decoding в Avito JSON fallbacks; pre-merge CI: 3 checks success. Post-merge checks выполняются отдельно.
+- PR #184 (документационная синхронизация) также merged, commit `e4897660fd7a983d97852e7b7894ff64a850f2a7`.
+- Предыдущие Avito этапы: PR #177, #180 и #183 merged; детали в `AVITO_CIAN.md` и `CHANGELOG.md`.
+- PR #124 — отдельный promotion PR в `main`; этот документ не означает согласие на его merge.
+- Локальная Windows-копия, stash, backups, Render, DB, Worker, production и внешние интеграции не менялись.
+
+---
+
 # Текущее состояние GitHub — 2026-12-04
 
 - Репозиторий: [KiraFox777/vk-to-telegram](https://github.com/KiraFox777/vk-to-telegram).
