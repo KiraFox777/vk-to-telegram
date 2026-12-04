@@ -175,12 +175,17 @@ def _save_avito_page_diagnostics(page, html, environ=None):
     if output_dir is None:
         return None
 
-    output_dir.mkdir(parents=True, exist_ok=True)
     html_path = output_dir / "avito_page.html"
     screenshot_path = output_dir / "avito_page.png"
 
-    html_path.write_text(html, encoding="utf-8")
-    page.screenshot(path=str(screenshot_path), full_page=True)
+    try:
+        output_dir.mkdir(parents=True, exist_ok=True)
+        html_path.write_text(html, encoding="utf-8")
+        page.screenshot(path=str(screenshot_path), full_page=True)
+    except Exception:
+        logger.exception("PAGE_DIAGNOSTICS_SAVE_FAILED directory=%s", output_dir)
+        return None
+
     logger.info("PAGE_DIAGNOSTICS_SAVED directory=%s", output_dir)
     return html_path, screenshot_path
 
