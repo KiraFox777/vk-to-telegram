@@ -1,5 +1,20 @@
 # Staging PostgreSQL URL guard
 
+## Актуализация 2026-12-04 — статус server-side guard
+
+Этот файл сохраняет состояние на 2026-11-30. Его первоначальный вывод о том, что проверка непосредственно в `database.connect()` не установлена, **устарел и superseded последующим кодом**.
+
+В проверенном коде базовой ветки `feature/postgres-foundation` (`b517c7ab6125019396d9981fff62f799af0d1ead`):
+- `database.connect()` сначала вызывает `resolve_database_environment()` и отказывает при отсутствующем/неизвестном режиме или конфликте Render service ID;
+- для `staging` вызывает `validate_staging_database_url()` до импорта `psycopg` и до открытия соединения;
+- validator проверяет PostgreSQL scheme, точный host, port, database path и единственный ожидаемый параметр `sslmode=require`;
+- `tests/test_database.py` содержит fake-driver проверки, подтверждающие отказ до вызова драйвера для неверной среды и неверного staging target.
+
+Это подтверждает **кодовый guard и его unit-test coverage**, но не доказывает текущую конфигурацию Render, реальный service ID, фактическое значение `DATABASE_URL`, доступность БД или успешность live-соединения. Эти проверки не выполнялись и не подразумеваются.
+
+---
+
+
 Дата: 2026-11-30
 Статус: **BLOCKED — частичная защита staging Worker; server-side connection guard не установлен.**
 
