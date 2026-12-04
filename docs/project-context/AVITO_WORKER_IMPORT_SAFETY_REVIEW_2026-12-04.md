@@ -117,3 +117,33 @@ Base commit: `b517c7ab6125019396d9981fff62f799af0d1ead`
 GitHub API вернул для обоих jobs статус `failure`, но список шагов пуст; получение job logs завершилось HTTP 404 `BlobNotFound`. Поэтому по доступным данным **нельзя утверждать, что упали сами pytest assertions**, и нельзя установить первопричину. Отдельный push run `Python tests` #2983 также завершился failure без доступных step logs.
 
 Для обоих pull_request runs запрошен повтор failed jobs; GitHub подтвердил запрос, после чего оба run перешли в `queued`. Результат повторного запуска ещё не подтверждён. До появления доступных логов и завершённого успешного run CI считается **UNRESOLVED / NOT PASS**.
+
+
+
+## 9. GitHub Actions — итог повторного запуска на 2026-12-04
+
+После перевода репозитория в public failed jobs были повторно запущены. На прежнем commit `e6107ac213aa7f49f3e50593b50b59764c2dbeca` Runner стартовал, шаги выполнились и обнаружили один реальный regression в полном наборе тестов:
+
+- `tests/test_avito_worker_delivery.py::test_post_preserves_unknown_delivery_state`
+- Причина: тест напрямую вызывал `worker.post()`, не выставляя test-only initialized state и обязательные runtime values. Новый guard корректно блокировал запрос до HTTP mock.
+- В том запуске: **583 passed, 1 failed, 38 subtests passed**; `py_compile` завершился успешно.
+- Отдельный `Listing UI cache tests` run завершился успешно.
+
+Исправление внесено отдельным тестовым коммитом `9db1b73b2608c7f1ffb96e2877c25e49de039d2b`:
+- Удалена устаревшая подмена `RENDER_SERVICE_URL` при импорте модуля.
+- В тесте `test_post_preserves_unknown_delivery_state` runtime guard state, loopback URL и фиктивный test-only secret задаются через локальный `patch.multiple`.
+- `requests.post` остаётся замоканным; реальный сетевой вызов, `initialize_worker()`, Render, БД и внешние API не запускаются.
+
+### Проверенные GitHub Actions на новом head
+
+Head commit PR #176: `9db1b73b2608c7f1ffb96e2877c25e49de039d2b`.
+
+| Event | Workflow | Run | Результат |
+|---|---|---:|---|
+| push | Python tests | #2987 | **success** |
+| pull_request | Python tests | #2988 | **success** |
+| pull_request | Listing UI cache tests | #504 | **success** |
+
+В обоих Python test runs подтверждено: **584 passed, 38 subtests passed**. Шаг `py_compile` также завершился успешно. Listing UI/cache tests завершились успешно.
+
+**CI status на head `9db1b73`: PASS для всех трёх указанных workflow.** Это подтверждает только GitHub Actions test suites на указанном commit. Live/E2E readiness по-прежнему **BLOCKED / NOT TESTED**; merge и deployment не выполнялись.
