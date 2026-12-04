@@ -10,24 +10,103 @@ from worker_config import resolve_avito_chrome_profile
 
 
 LOG_DIR = Path("logs")
-LOG_DIR.mkdir(parents=True, exist_ok=True)
-
 logger = logging.getLogger("avito_diagnostics")
-logger.setLevel(logging.INFO)
-logger.propagate = False
 
-if not logger.handlers:
-    handler = logging.FileHandler(
-        LOG_DIR / "avito_diagnostics.log",
-        encoding="utf-8",
-    )
-    handler.setFormatter(
-        logging.Formatter(
-            "%(asctime)s | %(levelname)s | %(message)s",
-            datefmt="%Y-%m-%d %H:%M:%S",
+
+def setup_logging():
+    original_handlers = tuple(logger.handlers)
+    original_level = logger.level
+    original_propagate = logger.propagate
+    pending_handler = None
+
+    try:
+        logger.setLevel(logging.INFO)
+        logger.propagate = False
+        if not logger.handlers:
+            logger.addHandler(logging.NullHandler())
+
+        LOG_DIR.mkdir(parents=True, exist_ok=True)
+        expected_log_path = os.path.normcase(
+            os.path.abspath(os.fspath(LOG_DIR / "avito_diagnostics.log"))
         )
-    )
-    logger.addHandler(handler)
+        file_handlers_for_path = tuple(
+            handler
+            for handler in logger.handlers
+            if isinstance(handler, logging.FileHandler)
+            and os.path.normcase(os.path.abspath(handler.baseFilename))
+            == expected_log_path
+        )
+        has_parser_file_handler = any(
+            getattr(handler, "_avito_parser_file_handler", False)
+            for handler in file_handlers_for_path
+        )
+        has_file_handler_for_path = bool(file_handlers_for_path)
+        if not has_parser_file_handler and not has_file_handler_for_path:
+            pending_handler = logging.FileHandler(
+                LOG_DIR / "avito_diagnostics.log",
+                encoding="utf-8",
+            )
+            pending_handler.setFormatter(
+                logging.Formatter(
+                    "%(asctime)s | %(levelname)s | %(message)s",
+                    datefmt="%Y-%m-%d %H:%M:%S",
+                )
+            )
+            pending_handler._avito_parser_file_handler = True
+            logger.addHandler(pending_handler)
+            pending_handler = None
+    except BaseException:
+        try:
+            if pending_handler is not None and pending_handler not in logger.handlers:
+                _discard_pending_file_handler(logger, pending_handler)
+            _restore_logging_state(
+                logger, original_handlers, original_level, original_propagate
+            )
+        except BaseException:
+            pass
+        raise
+
+
+def _discard_pending_file_handler(target_logger, handler):
+    try:
+        target_logger.removeHandler(handler)
+    except BaseException:
+        pass
+    try:
+        handler.close()
+    except BaseException:
+        pass
+
+
+def _restore_logging_state(target_logger, handlers, level, propagate):
+    original_handler_ids = {id(handler) for handler in handlers}
+    for handler in tuple(target_logger.handlers):
+        if id(handler) in original_handler_ids:
+            continue
+        try:
+            target_logger.removeHandler(handler)
+        except BaseException:
+            pass
+        try:
+            handler.close()
+        except BaseException:
+            pass
+
+    lock_acquired = False
+    try:
+        logging._acquireLock()
+        lock_acquired = True
+        target_logger.handlers[:] = handlers
+        target_logger.setLevel(level)
+        target_logger.propagate = propagate
+    except BaseException:
+        pass
+    finally:
+        if lock_acquired:
+            try:
+                logging._releaseLock()
+            except BaseException:
+                pass
 
 
 def detect_captcha(page):
@@ -359,6 +438,7 @@ def extract_data(html, page_title):
 
 
 def main():
+    setup_logging()
     print()
     print("=" * 60)
     print("AVITO PARSER")
