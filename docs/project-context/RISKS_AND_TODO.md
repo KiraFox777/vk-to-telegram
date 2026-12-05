@@ -270,3 +270,24 @@ VPN всегда должен оставаться включённым при �
 - Последний live deploy остаётся d06ef5e822c1b8a4b915c64fde4c42b93812cd17 от 2026-11-19. Сервис не перезапускался и всё ещё работает на прежнем артефакте.
 - Открытые PR #98, #64, #63, #62, #60, #59 и #58, использующие feature/postgres-foundation как base, сохранены; часть теперь имеет mergeable=false. Их head branches и commits не удалялись. PR #98 не сливать вслепую: в нём устаревшие утверждения о Cian launcher; полезные Task 014 runtime findings уже отражены в main docs.
 - Следующий gate: безопасно подтвердить Render DATABASE_URL target (Aiven staging defaultdb) и отсутствие production Telegram credentials на test service; настроить только staging flags/secrets, затем создать/подключить второй Telegram-бот. До этого не запускать deploy, webhook mutation, migrations, Worker или реальные парсеры.
+
+
+## Контрольная точка 2026-11-30 — второй бот создан, staging branch синхронизирована
+
+- Пользователь создал второго Telegram-бота через BotFather: @KiraF_StagingBot. Токен сохранён пользователем вне чата; значение не запрашивалось и не раскрывалось.
+- PR #122 синхронизации main → feature/postgres-foundation слит, merge commit 8baa99e7517790e6010f196e4a90abe54018c14b. Сравнение main → feature после merge: ahead 2 / behind 0 / changed files 0; два дополнительных commit в feature сохраняют историю merge и staging checkpoint. Дерево файлов совпадает с main.
+- Render vk-to-telegram-test по-прежнему отслеживает feature/postgres-foundation, Auto Deploy OFF. Последний live deploy остаётся d06ef5e822c1b8a4b915c64fde4c42b93812cd17 от 2026-11-19; PR #122 не запускал deploy.
+- Пользователь подтвердил, что в staging Render Environment есть только DATABASE_URL. Значение не читалось; соответствие staging Aiven defaultdb не подтверждено. Также не проводилась проверка наличия/отсутствия иных credentials средствами Render API.
+- TG_BOT_TOKEN, TELEGRAM_WEBHOOK_SECRET, LOCAL_SERVER_SECRET и flags в Render не добавлялись; webhook не устанавливался; Aiven и production не менялись; Worker, Chrome и парсеры не запускались.
+- Кодовые требования: staging Render должен иметь отдельный TG_BOT_TOKEN и TELEGRAM_WEBHOOK_SECRET; WORKER_VK_ACTIONS_ENABLED=false; TEAM_BOT_AUTH_ENABLED и TEAM_BOT_QUEUE_ENABLED включать только после подтверждения DB target и полного preflight. Локальный .env.staging требует отдельный LOCAL_SERVER_SECRET, TEAM_BOT_QUEUE_ENABLED=true, WORKER_ENVIRONMENT=staging и отдельные Chrome profiles; TG_BOT_TOKEN локальному Worker не нужен.
+- Следующий стоп-гейт: безопасно подтвердить DATABASE_URL target и отсутствие production credentials на test service, затем настроить только staging secrets, установить webhook только второго бота и выполнить read-only smoke test. Если для секретов нужен пользовательский ввод, просить только одно минимальное действие в Render Dashboard; никогда не просить присылать токен в чат.
+
+
+---
+
+## Контрольная точка 2026-12-02 — редактор и Render cleanup
+
+- Telegram editor milestone is complete and user-accepted; final UI/logic and staging runtime are recorded in [EDITOR_COMPLETION_AND_FRANKFURT_CHECKPOINT_2026-12-02.md](EDITOR_COMPLETION_AND_FRANKFURT_CHECKPOINT_2026-12-02.md).
+- Frankfurt staging is LIVE at commit `715f0bf8357a3bff0c3633c1a0560cd047a25d6f`; Auto Deploy remains OFF.
+- Oregon test service, Oregon Key Value and Oregon Render Postgres are not approved for deletion yet. Verify webhook/Worker/env dependencies and export any needed data first. No resources were deleted.
+- Next priority: staging acceptance of the unified PostgreSQL catalog + VK «Домики 3.0» Add Object action; then Cloud.ru Evolution Object Storage/local media sync. Keep production untouched.

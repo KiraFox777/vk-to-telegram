@@ -1,3 +1,103 @@
+## 2026-12-05 — Youla Telegram photo fetch failure regression
+
+- Зафиксирован production-инцидент: Youla page parse завершился успешно, но Telegram отклонил `sendMediaGroup` с HTTP 400 `WEBPAGE_CURL_FAILED` (`failed to send message #2`), поскольку Telegram не смог скачать один из внешних photo URL.
+- В тестовой ветке добавлен точный regression case: при подтверждённом отказе альбома выполняется ровно одна текстовая fallback-отправка; последующие VK controls разрешены только после подтверждённой доставки.
+- Существующая политика неоднозначных исходов сохранена: `ReadTimeout` / общий `ConnectionError` не вызывают fallback или автоматический resend, чтобы не создавать дубли.
+- Обновлены `ARCHITECTURE.md` и отдельный incident note `YOULA_TELEGRAM_PHOTO_DELIVERY_2026-12-05.md`.
+- Только mocks/unit tests; live Telegram/Youla/VK API, Render, production и deploy не затрагивались. Production оставлен без изменений.
+
+## 2026-12-04 — Avito price meta attribute-order fix (PR #187)
+
+- PR [#187](https://github.com/KiraFox777/vk-to-telegram/pull/187) merged в `feature/postgres-foundation`; merge commit `4bc6fbd22884eb4ef5440df6bbec6eb9e99680e0`.
+- Извлечение `product:price:amount` теперь использует BeautifulSoup и не зависит от порядка `property` / `content` атрибутов в HTML.
+- Добавлен regression test, где `content` указан раньше `property`.
+- Все 3 pre-merge CI checks прошли. Post-merge CI выполняется отдельно; runtime/E2E не запускался.
+
+---
+
+## 2026-12-04 — Avito JSON fallback Unicode fix (PR #185)
+
+- PR [#185](https://github.com/KiraFox777/vk-to-telegram/pull/185) merged в `feature/postgres-foundation`; merge commit `460c1cbed373d39b01441cb536b789ebcff4ab12`.
+- `decode_avito_string()` теперь использует JSON string decoding вместо безусловного UTF-8 → `unicode_escape`, сохраняя обычную кириллицу и поддерживая JSON escape sequences.
+- Добавлен regression test для адреса с literal Cyrillic; существующая fixture продолжает проверять `\\uXXXX` fallback.
+- Все 3 pre-merge CI checks прошли. Post-merge CI проверяется отдельно.
+- Browser/runtime/E2E, Worker, Render, DB и внешние API не запускались.
+
+## 2026-12-04 — project-context checkpoint refreshed (PR #184)
+
+- PR [#184](https://github.com/KiraFox777/vk-to-telegram/pull/184) merged в `feature/postgres-foundation`; merge commit `e4897660fd7a983d97852e7b7894ff64a850f2a7`.
+- Обновлены project-context README, Avito/Cian overview, Git state и changelog. Production code не менялся.
+
+---
+
+## 2026-12-04 — Avito HTML fixtures merged (PR #183)
+
+- PR [#183](https://github.com/KiraFox777/vk-to-telegram/pull/183) merged в `feature/postgres-foundation` методом squash; merge commit `7da81cf4da57128a9abb2b94d2ebffe6b6e95d4e`.
+- Добавлены две синтетические HTML fixtures и 11 regression tests для извлечения цены, описания, адреса, координат, характеристик и photo URL; проверяются дедупликация и порядок фотографий.
+- Изменены только fixtures, tests и документация; production `avito_parser.py` не менялся.
+- Все 3 GitHub Actions checks на PR HEAD `ac1e5bb9bc351d4ee36316ec2d8b7eaf6d72cac3` прошли до merge. Post-merge check на merge commit был поставлен в очередь.
+- Runtime/E2E не выполнялись; Chrome/Playwright, Worker, Render, DB и внешние API не запускались.
+
+## 2026-12-04 — Avito diagnostics opt-in merged (PR #180)
+
+- PR [#180](https://github.com/KiraFox777/vk-to-telegram/pull/180) merged в `feature/postgres-foundation`; merge commit `73ea883e0b2c96f453ab3b1988d49736f28da482`.
+- HTML и screenshot страницы Avito больше не сохраняются без явного opt-in. Требуются одновременно `AVITO_SAVE_PAGE_DIAGNOSTICS=1` (или true/yes/on) и непустой `AVITO_DIAGNOSTICS_DIR`.
+- Диагностическая запись best-effort: ошибка логируется и не должна ломать parsing path.
+- CI прошёл; локальный целевой тест, сообщённый пользователем, — 11 passed. Runtime/E2E не выполнялись.
+
+## 2026-12-04 — portable Avito Chrome launch merged (PR #177)
+
+- PR [#177](https://github.com/KiraFox777/vk-to-telegram/pull/177) merged в `feature/postgres-foundation`; merge commit `531eb4773ee30764233a34589eb8765701679361`.
+- Убран machine-specific Windows Chrome executable path. Default — Playwright channel `chrome`; optional overrides: `AVITO_CHROME_EXECUTABLE_PATH` и `AVITO_CHROME_CHANNEL`.
+- Persistent profile resolver и CAPTCHA/navigation flow не менялись. CI и целевые локальные тесты прошли; browser runtime после изменения не запускался.
+
+---
+
+## 2026-12-04 — Avito page diagnostics теперь opt-in
+
+- Убрано безусловное сохранение `avito_page.html` и `avito_page.png` в рабочую директорию после загрузки объявления.
+- Сохранение разрешено только при одновременном явном включении `AVITO_SAVE_PAGE_DIAGNOSTICS=1` (также принимаются true/yes/on) и заданной `AVITO_DIAGNOSTICS_DIR`; файлы создаются только в этой директории.
+- Добавлены mock-based regression tests для выключенного режима, неполной конфигурации и сохранения в заданный каталог.
+- Обновлены инструкции Avito/Cian и локальной настройки. CAPTCHA flow, navigation, Chrome launch options и `resolve_avito_chrome_profile()` не менялись.
+- Chrome/Playwright, Avito/Cian, Worker, Render, DB и внешние API не запускались; runtime/E2E не проверялись.
+
+---
+
+## 2026-12-04 — переносимая конфигурация Chrome для Avito
+
+- Убран жёсткий Windows executable path из `avito_parser_playwright.py`. По умолчанию Playwright использует установленный Google Chrome через `channel="chrome"`, сохраняя видимый браузер и существующий persistent profile.
+- Добавлена необязательная переменная `AVITO_CHROME_EXECUTABLE_PATH` для явного пути к браузеру; она имеет приоритет над channel. `AVITO_CHROME_CHANNEL` позволяет выбрать другой установленный Playwright browser channel.
+- Добавлены regression tests для default channel, explicit executable, alternate channel и отсутствия machine-specific Windows path.
+- Подробности: [AVITO_CHROME_PORTABLE_LAUNCH_2026-12-04.md](AVITO_CHROME_PORTABLE_LAUNCH_2026-12-04.md).
+- Chrome/Playwright, Avito/Cian, Worker, Render, DB и внешние API не запускались. Runtime/E2E не подтверждены.
+
+---
+
+## 2026-12-04 — Avito/Cian отвязаны от district resolver в Youla
+
+- Добавлен общий `district_resolver.py`: алгоритм извлечения улицы и приоритеты районных правил перенесены из `youla_parser.py` без намеренного изменения поведения; JSON-справочники загружаются при первом непустом запросе.
+- Вынесена чистая нормализация ключей обученных правил в `district_rule_keys.py`; `district_learning.py` использует её без зависимости resolver от DB-модуля.
+- Avito и Cian импортируют общий resolver напрямую. В Youla оставлены совместимые `get_district_by_address` и `set_learned_district_rules`; setter синхронизирует обученный snapshot с общим resolver. Поддержана прежняя подмена `youla_parser._LEARNED_DISTRICT_RULES` в тестах.
+- Добавлены regression tests для curated exact rule, special house rule, learned exact fallback и отсутствия импорта районной логики из Youla в Avito/Cian.
+- Код: commit [1866be9](https://github.com/KiraFox777/vk-to-telegram/commit/1866be99a13d8d826cd200579cde30a2c8c29255), branch `feature/avito-parser-decoupling-20261204-clean`. GitHub Actions [Python tests #47338917703](https://github.com/KiraFox777/vk-to-telegram/actions/runs/47338917703) — success, включая шаг компиляции.
+- Локальные Windows-тесты пользователем ещё не запускались; Render, Worker, Chrome/Playwright, Avito и Cian не запускались. Это code/CI validation, не E2E.
+- Следующие отдельные этапы: убрать жёсткий Windows Chrome path в `avito_parser_playwright.py`; сделать Avito page dumps opt-in; добавить synthetic HTML fixtures для Avito.
+
+---
+
+## 2026-12-01 — staging E2E Avito → PostgreSQL queue → local Worker → Telegram пройден
+
+- На staging Render `vk-to-telegram-test` подключён второй Telegram-бот `@KiraF_StagingBot`, а локальный Worker запущен из отдельной clone `D:\БОТ\GITgabClone\KiraF-Staging\vk-to-telegram-staging` через `start_worker_staging.bat`.
+- Пользователь отправил один и тот же Avito URL дважды. Сервер создал два самостоятельных queue jobs; локальный Worker забрал и завершил оба. Render logs подтвердили два `AVITO QUEUED`, два успешных claim и два completion HTTP 200; затем очередь стала пустой.
+- Пользователь предоставил Telegram export: два ack о принятии и два результата объявления с 10 фотографиями. E2E считается успешно пройденным.
+- Staging DB — Aiven `proba-postgres-test/defaultdb`; Render PostgreSQL connector к этой БД неприменим. Прямой SQL-аудит статусов именно этих двух job после E2E не выполнялся — не утверждать обратное.
+- PR #124 фиксирует 362 tests + 33 subtests и compile checks. PR #124 на контрольной точке остаётся открытым; его код не считать слитым в production main.
+- Copilot участвовал в coding workflow; GitHub PR/commit metadata не содержит достоверной построчной атрибуции agent vs ручных изменений. В handoff зафиксированы проверяемый scope PR и CI, без выдуманного авторства.
+- Уточнено продуктовое решение: одна кнопка «Добавить объект» должна запускать сохранение и в общей PostgreSQL базе недвижимости, и в VK «Домики 3.0». Нужны независимые статусы, идемпотентность и обработка частичного/неизвестного результата.
+- Полный handoff: [STAGING_E2E_AND_HANDOFF_2026-12-01.md](STAGING_E2E_AND_HANDOFF_2026-12-01.md). Production bot, Render, DB и local clone не изменялись.
+
+---
+
 ## 2026-11-20 — зафиксировано решение об изоляции staging Telegram
 
 - Пользователь уточнил: фактически сейчас один Telegram-бот; он обслуживает прежнюю функциональность через `vk-to-telegram-1`. Прежнее предположение, что тестовый бот уже существует, было ошибочным.
@@ -537,3 +637,22 @@
 - После merge сравнение main vs feature: ahead 1 / behind 0, changed files 0; исходное дерево feature совпадает с main.
 - Render vk-to-telegram-test уже отслеживает эту ветку, Auto Deploy OFF; live deploy остался на старом commit d06ef5e822c1b8a4b915c64fde4c42b93812cd17. Deploy не запускался.
 - Старые Draft PR, использующие feature branch как base, сохранены и требуют отдельной reconciliation; никакие PR/ветки не удалялись.
+
+
+---
+
+## 2026-12-02 — завершение Telegram editor и Frankfurt staging
+
+- PR #150–#163 довели Telegram listing editor до согласованного пользователем интерфейса и логики: фотоальбом/control message, текстовые режимы, quick choices, district picker/learning, мгновенный ввод цены/залога, телефон change/keep, foreigners opt-in + remove, финальный layout.
+- Последний PR #163 merged; Frankfurt deploy `dep-dc85bfuk1f9s73anh55g` LIVE на `715f0bf8357a3bff0c3633c1a0560cd047a25d6f`.
+- Redis UI cache отключён на Frankfurt; PostgreSQL fallback и connection pooling остаются активными. Callback telemetry показывает быстрый ACK и значительно более короткий UI roundtrip, с отдельными медленными выбросами.
+- Обновлены контрольные точки архитектуры, очереди, плана и рисков. Полный итог: [EDITOR_COMPLETION_AND_FRANKFURT_CHECKPOINT_2026-12-02.md](EDITOR_COMPLETION_AND_FRANKFURT_CHECKPOINT_2026-12-02.md).
+- Oregon Render resources не удалялись: требуется отдельная проверка зависимостей.
+
+## 2026-12-04 — Avito synthetic HTML fixtures (rebased)
+
+- Перенесены две синтетические HTML fixtures и 11 regression tests на актуальную ветку diagnostics opt-in, основанную на `feature/postgres-foundation`.
+- Проверяется извлечение цены, описания, адреса, координат, характеристик и photo URL, включая дедупликацию и сохранение порядка.
+- Production `avito_parser.py` не менялся; тесты не запускают Chrome/Playwright, сеть, Worker или внешние API.
+- На исходной stacked-ветке локальная combined-проверка дала **22 passed in 1.04s** (результат пользователя). GitHub Actions для rebased HEAD `0f35a0802aaba7a16a38fa5dd531cd885bbcf2dc`: обе проверки `tests` завершились успешно.
+

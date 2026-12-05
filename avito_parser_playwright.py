@@ -6,27 +6,107 @@ import os
 from pathlib import Path
 from bs4 import BeautifulSoup
 from playwright.sync_api import sync_playwright
+from worker_config import resolve_avito_chrome_profile
 
 
 LOG_DIR = Path("logs")
-LOG_DIR.mkdir(parents=True, exist_ok=True)
-
 logger = logging.getLogger("avito_diagnostics")
-logger.setLevel(logging.INFO)
-logger.propagate = False
 
-if not logger.handlers:
-    handler = logging.FileHandler(
-        LOG_DIR / "avito_diagnostics.log",
-        encoding="utf-8",
-    )
-    handler.setFormatter(
-        logging.Formatter(
-            "%(asctime)s | %(levelname)s | %(message)s",
-            datefmt="%Y-%m-%d %H:%M:%S",
+
+def setup_logging():
+    original_handlers = tuple(logger.handlers)
+    original_level = logger.level
+    original_propagate = logger.propagate
+    pending_handler = None
+
+    try:
+        logger.setLevel(logging.INFO)
+        logger.propagate = False
+        if not logger.handlers:
+            logger.addHandler(logging.NullHandler())
+
+        LOG_DIR.mkdir(parents=True, exist_ok=True)
+        expected_log_path = os.path.normcase(
+            os.path.abspath(os.fspath(LOG_DIR / "avito_diagnostics.log"))
         )
-    )
-    logger.addHandler(handler)
+        file_handlers_for_path = tuple(
+            handler
+            for handler in logger.handlers
+            if isinstance(handler, logging.FileHandler)
+            and os.path.normcase(os.path.abspath(handler.baseFilename))
+            == expected_log_path
+        )
+        has_parser_file_handler = any(
+            getattr(handler, "_avito_parser_file_handler", False)
+            for handler in file_handlers_for_path
+        )
+        has_file_handler_for_path = bool(file_handlers_for_path)
+        if not has_parser_file_handler and not has_file_handler_for_path:
+            pending_handler = logging.FileHandler(
+                LOG_DIR / "avito_diagnostics.log",
+                encoding="utf-8",
+            )
+            pending_handler.setFormatter(
+                logging.Formatter(
+                    "%(asctime)s | %(levelname)s | %(message)s",
+                    datefmt="%Y-%m-%d %H:%M:%S",
+                )
+            )
+            pending_handler._avito_parser_file_handler = True
+            logger.addHandler(pending_handler)
+            pending_handler = None
+    except BaseException:
+        try:
+            if pending_handler is not None and pending_handler not in logger.handlers:
+                _discard_pending_file_handler(logger, pending_handler)
+            _restore_logging_state(
+                logger, original_handlers, original_level, original_propagate
+            )
+        except BaseException:
+            pass
+        raise
+
+
+def _discard_pending_file_handler(target_logger, handler):
+    try:
+        target_logger.removeHandler(handler)
+    except BaseException:
+        pass
+    try:
+        handler.close()
+    except BaseException:
+        pass
+
+
+def _restore_logging_state(target_logger, handlers, level, propagate):
+    original_handler_ids = {id(handler) for handler in handlers}
+    for handler in tuple(target_logger.handlers):
+        if id(handler) in original_handler_ids:
+            continue
+        try:
+            target_logger.removeHandler(handler)
+        except BaseException:
+            pass
+        try:
+            handler.close()
+        except BaseException:
+            pass
+
+    lock_acquired = False
+    try:
+        logging._acquireLock()
+        lock_acquired = True
+        target_logger.handlers[:] = handlers
+        target_logger.setLevel(level)
+        target_logger.propagate = propagate
+    except BaseException:
+        pass
+    finally:
+        if lock_acquired:
+            try:
+                logging._releaseLock()
+            except BaseException:
+                pass
 
 
 def detect_captcha(page):
@@ -61,6 +141,55 @@ def detect_captcha(page):
     ]
 
 
+def _avito_chrome_launch_options(environ=None):
+    """Build portable Playwright launch options for the installed Chrome browser."""
+    env = os.environ if environ is None else environ
+    executable_path = str(env.get("AVITO_CHROME_EXECUTABLE_PATH", "")).strip()
+    if executable_path:
+        return {"executable_path": executable_path}
+
+    channel = str(env.get("AVITO_CHROME_CHANNEL", "chrome")).strip()
+    return {"channel": channel or "chrome"}
+
+
+def _avito_page_diagnostics_dir(environ=None):
+    """Return the explicitly configured directory for private page dumps."""
+    env = os.environ if environ is None else environ
+    enabled = str(env.get("AVITO_SAVE_PAGE_DIAGNOSTICS", "")).strip().lower()
+    if enabled not in {"1", "true", "yes", "on"}:
+        return None
+
+    configured_dir = str(env.get("AVITO_DIAGNOSTICS_DIR", "")).strip()
+    if not configured_dir:
+        logger.warning(
+            "PAGE_DIAGNOSTICS_SKIPPED reason=missing_diagnostics_directory"
+        )
+        return None
+
+    return Path(configured_dir).expanduser()
+
+
+def _save_avito_page_diagnostics(page, html, environ=None):
+    """Save HTML and screenshot only when explicitly enabled with a target dir."""
+    output_dir = _avito_page_diagnostics_dir(environ)
+    if output_dir is None:
+        return None
+
+    html_path = output_dir / "avito_page.html"
+    screenshot_path = output_dir / "avito_page.png"
+
+    try:
+        output_dir.mkdir(parents=True, exist_ok=True)
+        html_path.write_text(html, encoding="utf-8")
+        page.screenshot(path=str(screenshot_path), full_page=True)
+    except Exception:
+        logger.exception("PAGE_DIAGNOSTICS_SAVE_FAILED directory=%s", output_dir)
+        return None
+
+    logger.info("PAGE_DIAGNOSTICS_SAVED directory=%s", output_dir)
+    return html_path, screenshot_path
+
+
 def fetch_avito_page(url):
     print("=" * 60)
     print("AVITO PLAYWRIGHT")
@@ -71,8 +200,8 @@ def fetch_avito_page(url):
 
     with sync_playwright() as p:
         context = p.chromium.launch_persistent_context(
-            user_data_dir=os.getenv("AVITO_CHROME_USER_DATA_DIR", r"D:\БОТ\AvitoParserProfile").strip() or r"D:\БОТ\AvitoParserProfile",
-            executable_path=r"C:\Program Files\Google\Chrome\Application\chrome.exe",
+            user_data_dir=resolve_avito_chrome_profile(),
+            **_avito_chrome_launch_options(),
             headless=False,
             locale="ru-RU",
         )
@@ -184,10 +313,7 @@ def fetch_avito_page(url):
             print("TITLE:", final_title)
             print("HTML:", len(html))
 
-            with open("avito_page.html", "w", encoding="utf-8") as f:
-                f.write(html)
-
-            page.screenshot(path="avito_page.png", full_page=True)
+            _save_avito_page_diagnostics(page, html)
             return html, final_title, final_url
 
         except Exception:
@@ -358,6 +484,7 @@ def extract_data(html, page_title):
 
 
 def main():
+    setup_logging()
     print()
     print("=" * 60)
     print("AVITO PARSER")

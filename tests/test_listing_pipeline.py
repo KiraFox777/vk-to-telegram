@@ -5,6 +5,12 @@ import pytest
 import app as server
 
 
+@pytest.fixture(autouse=True)
+def _stub_early_youla_ack_for_delivery_tests(monkeypatch):
+    # These tests target listing delivery outcomes, not the receipt notice.
+    monkeypatch.setattr(server, "_send_youla_acceptance_ack", lambda chat_id: True)
+
+
 YOULA_URL = "https://www.youla.ru/moskva/realty/123"
 
 
@@ -139,6 +145,60 @@ def test_telegram_youla_album_rejection_falls_back_to_text():
     assert send.call_args_list[1].args[0].endswith("/sendMessage")
     assert send.call_args_list[1].kwargs["json"]["chat_id"] == 655
     assert send.call_args_list[1].kwargs["json"]["text"] == "<b>Объявление</b>"
+
+
+def test_telegram_youla_webpage_curl_failed_album_falls_back_to_text():
+    message = {"chat": {"id": 656}, "text": YOULA_URL}
+    album_rejected = Mock(
+        ok=False,
+        status_code=400,
+        text="Bad Request: WEBPAGE_CURL_FAILED: failed to send message #2",
+    )
+    album_rejected.json.return_value = {
+        "ok": False,
+        "description": "Bad Request: WEBPAGE_CURL_FAILED: failed to send message #2",
+    }
+    text_accepted = _telegram_response()
+    prepare_result = Mock(ok=True)
+    database_result = Mock(ok=True)
+
+    with (
+        patch.object(server, "handle_vkdb_message", return_value=None),
+        patch.object(server, "handle_vk_message", return_value=None),
+        patch.object(server, "resolve_url", return_value=YOULA_URL),
+        patch.object(
+            server,
+            "parse_youla",
+            return_value={
+                "photos": [
+                    "https://cdn.example/1.jpg",
+                    "https://cdn.example/2.jpg",
+                    "https://cdn.example/3.jpg",
+                    "https://cdn.example/4.jpg",
+                ],
+                "state": {},
+            },
+        ),
+        patch.object(server, "find_phone_number", return_value=None),
+        patch.object(server, "format_youla_text", return_value="<b>Объявление</b>"),
+        patch.object(
+            server.requests, "post", side_effect=[album_rejected, text_accepted]
+        ) as send,
+        patch.object(server, "send_prepare_message", return_value=prepare_result) as prepare,
+        patch.object(
+            server, "send_database_prepare_message", return_value=database_result
+        ) as database,
+    ):
+        response = server.app.test_client().post("/telegram", json={"message": message})
+
+    assert response.status_code == 200
+    assert send.call_count == 2
+    assert send.call_args_list[0].args[0].endswith("/sendMediaGroup")
+    assert send.call_args_list[1].args[0].endswith("/sendMessage")
+    assert send.call_args_list[1].kwargs["json"]["chat_id"] == 656
+    assert send.call_args_list[1].kwargs["json"]["text"] == "<b>Объявление</b>"
+    prepare.assert_called_once()
+    database.assert_called_once()
 
 
 def test_vk_wall_post_is_not_marked_processed_when_telegram_rejects_it(monkeypatch):

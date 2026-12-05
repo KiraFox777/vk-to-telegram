@@ -72,6 +72,7 @@ def test_telegram_webhook_uses_real_staging_claim_and_ignores_duplicate(monkeypa
     )
     monkeypatch.setattr(app_module, "send_prepare_message", lambda *args: _TelegramResponse())
     monkeypatch.setattr(app_module, "send_database_prepare_message", lambda *args: _TelegramResponse())
+    monkeypatch.setattr(app_module, "send_listing_control_card", lambda *args: {"draft_id": "draft"})
 
     update = {
         "update_id": event_key,

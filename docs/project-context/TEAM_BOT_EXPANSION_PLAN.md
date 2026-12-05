@@ -1,3 +1,13 @@
+## Актуальная контрольная точка 2026-12-02 — Telegram editor завершён
+
+Пользователь подтвердил завершение и визуальное принятие Telegram-редактора. Активный тестовый контур — Frankfurt Render `vk-to-telegram-test-fra`; deploy `dep-dc85bfuk1f9s73anh55g` LIVE на commit `715f0bf8357a3bff0c3633c1a0560cd047a25d6f`; Auto Deploy OFF. Production service не затрагивался.
+
+Финальная логика редактора, все изменения PR #150–#163, layout, быстрые поля, районы, залог, телефон, foreigners opt-in, PostgreSQL fallback и Render inventory описаны в [EDITOR_COMPLETION_AND_FRANKFURT_CHECKPOINT_2026-12-02.md](EDITOR_COMPLETION_AND_FRANKFURT_CHECKPOINT_2026-12-02.md). Старые записи ниже являются историей и не должны переопределять этот актуальный статус.
+
+Следующий этап: staging acceptance одной команды «Добавить объект» — идемпотентное сохранение/обновление PostgreSQL property catalog плюс VK «Домики 3.0», с раздельными статусами, partial success и ручной сверкой unknown. Не начинать с production rollout или повторной косметической переделки редактора.
+
+---
+
 > **Ключевое решение о staging-контуре — 2026-11-20 (приоритетно, исправляет прежнее предположение о наличии тестового бота):** Фактически сейчас существует **один Telegram-бот**. Он обслуживает прежнюю функциональность через действующий Render service `vk-to-telegram-1`; этот сервис и его текущий бот/webhook/секреты не трогать. Для безопасной проверки новой функциональности согласован отдельный **второй Telegram-бот** (итого два, не третий) и использование уже существующего Render service `vk-to-telegram-test` плюс уже существующей staging Aiven `defaultdb`. Новый Render service и новая БД не создаются. Тестовый бот получает отдельные bot token и webhook secret; пользовательский Telegram ID администратора остаётся тем же — менять его из-за второго бота не требуется. До любых изменений сначала read-only проверить конфигурацию `vk-to-telegram-test`, наличие env names без чтения значений, точные точки привязки Telegram token/webhook, DB target и конфигурацию локального Windows Worker. Для Worker спроектировать отдельный staging launcher/config (например, отдельный env-файл и отдельный secret/URL), сохранив существующий production launcher и его настройки; точные переменные и фактические зависимости сначала подтвердить по коду и документации, не предполагать. Avito/Cian staging Worker должен использовать отдельный Chrome profile, не защищённый production/local profile; Youla остаётся server-side Render path. Не включать `TEAM_BOT_AUTH_ENABLED` / `TEAM_BOT_QUEUE_ENABLED`, не менять Render env/webhook, не деплоить и не запускать Worker/парсеры до отдельного пошагового согласования. План работ после возвращения: (1) сверить архитектуру, все env/config references и docs; (2) read-only проверить оба Render service и staging Aiven target; (3) подготовить тестовую конфигурацию Worker без изменения production; (4) пользователь создаёт второго бота через BotFather; (5) подключить только тестовый бот к `vk-to-telegram-test` отдельными credentials/secret; (6) провести mock/readiness, затем согласованные staging DM/queue/Worker E2E; (7) только после успешного тестирования подготовить отдельный план переноса на `vk-to-telegram-1` с rollback. На контрольной точке 2026-11-20 создана только документационная задача; второй бот ещё не создан, Render/Aiven/local config не менялись. Не отклоняться от этой схемы без нового явного решения пользователя.
 
 > **Rollout security gate — 2026-11-20:** A read-only readiness review found a missing Telegram webhook-origin check: `/telegram` previously trusted `from.id` from JSON without verifying Telegram's `X-Telegram-Bot-Api-Secret-Token`. Fix prepared in PR [#115](https://github.com/KiraFox777/vk-to-telegram/pull/115), final tested HEAD `b5aa42a02aeec74c8c310d7b5342191d75b3472f`; CI [#44653076054](https://github.com/KiraFox777/vk-to-telegram/actions/runs/44653076054) and [#44653080023](https://github.com/KiraFox777/vk-to-telegram/actions/runs/44653080023) passed (291 tests + 20 subtests, py_compile). The fix validates `TELEGRAM_WEBHOOK_SECRET`, uses constant-time comparison, rejects missing/wrong headers, and fails closed if team auth/queue is enabled without a valid secret. Official Telegram Bot API reference: https://core.telegram.org/bots/api#setwebhook. Before real verification, confirm a dedicated staging Render service and separate staging Telegram bot; never repoint the production bot to staging. Do not enable `TEAM_BOT_AUTH_ENABLED` or `TEAM_BOT_QUEUE_ENABLED` until the fix is merged, staging webhook secret is configured on both sides, and an approved staging webhook-origin check passes. No secret, Render config, DB, external API, parser or Worker was changed in this review. Details: [TEAM_BOT_STAGING_READINESS_REVIEW_2026-11-20.md](TEAM_BOT_STAGING_READINESS_REVIEW_2026-11-20.md).
@@ -626,3 +636,69 @@ PR #117 успешно слит в main (merge SHA 257fe128673ebaf2630f15360bd47
 - Последний live deploy остаётся d06ef5e822c1b8a4b915c64fde4c42b93812cd17 от 2026-11-19. Сервис не перезапускался и всё ещё работает на прежнем артефакте.
 - Открытые PR #98, #64, #63, #62, #60, #59 и #58, использующие feature/postgres-foundation как base, сохранены; часть теперь имеет mergeable=false. Их head branches и commits не удалялись. PR #98 не сливать вслепую: в нём устаревшие утверждения о Cian launcher; полезные Task 014 runtime findings уже отражены в main docs.
 - Следующий gate: безопасно подтвердить Render DATABASE_URL target (Aiven staging defaultdb) и отсутствие production Telegram credentials на test service; настроить только staging flags/secrets, затем создать/подключить второй Telegram-бот. До этого не запускать deploy, webhook mutation, migrations, Worker или реальные парсеры.
+
+
+## Контрольная точка 2026-11-30 — второй бот создан, staging branch синхронизирована
+
+- Пользователь создал второго Telegram-бота через BotFather: @KiraF_StagingBot. Токен сохранён пользователем вне чата; значение не запрашивалось и не раскрывалось.
+- PR #122 синхронизации main → feature/postgres-foundation слит, merge commit 8baa99e7517790e6010f196e4a90abe54018c14b. Сравнение main → feature после merge: ahead 2 / behind 0 / changed files 0; два дополнительных commit в feature сохраняют историю merge и staging checkpoint. Дерево файлов совпадает с main.
+- Render vk-to-telegram-test по-прежнему отслеживает feature/postgres-foundation, Auto Deploy OFF. Последний live deploy остаётся d06ef5e822c1b8a4b915c64fde4c42b93812cd17 от 2026-11-19; PR #122 не запускал deploy.
+- Пользователь подтвердил, что в staging Render Environment есть только DATABASE_URL. Значение не читалось; соответствие staging Aiven defaultdb не подтверждено. Также не проводилась проверка наличия/отсутствия иных credentials средствами Render API.
+- TG_BOT_TOKEN, TELEGRAM_WEBHOOK_SECRET, LOCAL_SERVER_SECRET и flags в Render не добавлялись; webhook не устанавливался; Aiven и production не менялись; Worker, Chrome и парсеры не запускались.
+- Кодовые требования: staging Render должен иметь отдельный TG_BOT_TOKEN и TELEGRAM_WEBHOOK_SECRET; WORKER_VK_ACTIONS_ENABLED=false; TEAM_BOT_AUTH_ENABLED и TEAM_BOT_QUEUE_ENABLED включать только после подтверждения DB target и полного preflight. Локальный .env.staging требует отдельный LOCAL_SERVER_SECRET, TEAM_BOT_QUEUE_ENABLED=true, WORKER_ENVIRONMENT=staging и отдельные Chrome profiles; TG_BOT_TOKEN локальному Worker не нужен.
+- Следующий стоп-гейт: безопасно подтвердить DATABASE_URL target и отсутствие production credentials на test service, затем настроить только staging secrets, установить webhook только второго бота и выполнить read-only smoke test. Если для секретов нужен пользовательский ввод, просить только одно минимальное действие в Render Dashboard; никогда не просить присылать токен в чат.
+
+
+---
+
+## Контрольная точка 2026-12-01 — staging E2E пройден; следующий этап — единая кнопка сохранения
+
+Первый реальный staging E2E второго Telegram-бота успешно пройден: пользователь отправил две Avito-ссылки (один и тот же URL два раза); сервер создал два отдельных PostgreSQL queue jobs, локальный staging Worker забрал и завершил оба задания, Telegram получил два результата с карточкой и 10 фотографиями. В Render logs подтверждены два `AVITO QUEUED`, два успешных `/team-worker/claim`, два `/team-worker/complete/<job_id>` HTTP 200 и последующая пустая очередь. Пользователь подтвердил результаты экспортом Telegram.
+
+Staging: Render `vk-to-telegram-test` (`https://vk-to-telegram-test.onrender.com`), Aiven `proba-postgres-test/defaultdb`, локальная clone `D:\БОТ\GITgabClone\KiraF-Staging\vk-to-telegram-staging`, branch `feature/postgres-foundation`. Локальный Worker запускается через `start_worker_staging.bat` и использует отдельные Avito/Cian profiles. Полная контрольная точка, логи, пути, структура репозитория и границы безопасности: [STAGING_E2E_AND_HANDOFF_2026-12-01.md](STAGING_E2E_AND_HANDOFF_2026-12-01.md).
+
+### Уточнение по кнопке сохранения — решение пользователя 2026-12-01
+
+Одна Telegram-кнопка (рабочее название «➕ Добавить объект») должна запускать два действия:
+1. Сохранить/создать/связать объект в общей PostgreSQL базе недвижимости.
+2. Передать объявление в существующую VK database «Домики 3.0» через `vk_database.py`.
+
+Это не выбор между PostgreSQL и VK: пользователь ожидает оба назначения от одного нажатия. Существующий VK wall-post workflow `vk_workflow.py` остаётся отдельным и не запускается автоматически.
+
+Так как PostgreSQL и VK API не образуют общую транзакцию, нужны общий action ID, отдельные статусы двух назначений, идемпотентность, безопасное восстановление частичного успеха и ручная сверка неизвестного результата VK-отправки. Повторный клик не должен создавать дубликаты.
+
+### Статус
+
+- Завершено: PostgreSQL/team access/queue foundation, staging isolation, второй Telegram bot, локальный Worker и реальный Avito → PostgreSQL queue → Worker → Telegram E2E.
+- Не завершено: кнопочная карточка в новом delivery path, persistent drafts/callbacks, каталог объектов, двойное сохранение PostgreSQL + VK «Домики 3.0».
+- PR #124 остаётся отдельной feature-веткой/открытым PR на контрольной точке; не считать изменения слитыми в production main.
+- Production Render, bot, webhook, DB и Worker не трогать.
+
+
+---
+
+## Актуализация 2026-12-01 — Telegram UX, пакетная обработка и медиапоток
+
+Целевое Telegram UX теперь полностью описано в [TELEGRAM_UX_AND_PROCESSING_REDESIGN.md](TELEGRAM_UX_AND_PROCESSING_REDESIGN.md). Этот документ является нормативным для дальнейшей реализации Telegram. Ключевые уточнения:
+
+- Один режим одиночной обработки и один потоковый режим со сбором ссылок без запуска; пользователь нажимает «Запустить обработку» в удобный момент.
+- После выбора потокового режима бот подтверждает каждую принятую ссылку порядковым номером. Пакет сохраняется в PostgreSQL.
+- Avito/Cian local Worker и Youla Render path должны работать параллельно и независимо, с лимитами по источникам и единым итоговым отчётом.
+- Результат показывается одной карточкой. «Опубликовать» — верхняя кнопка; снизу слева «Редактировать», снизу справа «Добавить объект».
+- «Добавить объект» одновременно создаёт/обновляет объект в PostgreSQL и передаёт его в VK «Домики 3.0». VK wall post остаётся отдельным действием с preview и явным подтверждением.
+- Единый редактор: фотографии, телефон, описание — приоритетные разделы; остальные характеристики — в дополнительных параметрах.
+- Фотографии добавляются нативными Telegram attachments/media groups, не URL. Нужны preview, удаление отдельных фото, очистка и checksum.
+- Повторно найденный объект не блокирует работу: показать краткую старую карточку, цену, телефон и дату добавления; дать открыть, проигнорировать или нажать «Это не тот объект» (быстрое действие). При подтверждённом совпадении «Добавить объект» обновляет существующую карточку и VK database запись, сохраняя историю.
+- Облачное хранилище: выбран Cloud.ru Evolution Object Storage как первый провайдер; локальная копия + фоновая синхронизация, provider-neutral S3 interface, PostgreSQL хранит только метаданные/ссылки/checksum. Исследование фактических фото Avito/Cian и HTML thumbnails — отдельная задача.
+- UI callbacks, drafts и batch sessions должны быть persistent, owner-bound, versioned, idempotent и переживать рестарты.
+
+Старое описание отдельных двух Telegram-сообщений/клавиатур отражает прежнюю реализацию, а не целевое поведение. Старые VK workflow функции сохраняются как бизнес-возможности и интегрируются через общий service layer и транспортные адаптеры.
+
+### Следующий рабочий этап
+
+1. Read-only проверить локальный staging clone status/branch/HEAD и безопасно синхронизировать feature branch.
+2. Аудировать Telegram webhook, новую delivery path team_worker_api, callback routing, текущие VK workflows, migrations и тесты.
+3. Реализовать единую карточку результата в staging, сохранив отдельный wall-post confirmation flow.
+4. Затем последовательно добавлять persistent editor, native photo intake, duplicate matching, dual-save orchestration и batch scheduler согласно новому ТЗ.
+
+Production Render/bot/webhook/DB/Worker и production clone остаются вне области изменений. Staging Auto Deploy остаётся OFF; никакого deploy без отдельной проверки и согласования.
