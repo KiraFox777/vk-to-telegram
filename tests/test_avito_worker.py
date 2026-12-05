@@ -81,6 +81,7 @@ def test_cian_job_is_sent_to_completion_endpoint():
     post_mock.assert_called_once_with(
         "/worker/complete/local-test",
         {"result": parsed},
+        log_response=True,
     )
 
 
