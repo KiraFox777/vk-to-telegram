@@ -950,26 +950,76 @@ def telegram_webhook():
 
                             media.append(item)
 
-                        r = requests.post(
-                            f"https://api.telegram.org/"
-                            f"bot{TG_BOT_TOKEN}/sendMediaGroup",
-                            data={
-                                "chat_id": chat_id,
-                                "media": json.dumps(
-                                    media
+                        try:
+                            r = requests.post(
+                                f"https://api.telegram.org/"
+                                f"bot{TG_BOT_TOKEN}/sendMediaGroup",
+                                data={
+                                    "chat_id": chat_id,
+                                    "media": json.dumps(
+                                        media
+                                    )
+                                },
+                                timeout=60
+                            )
+                        except requests.exceptions.ConnectTimeout:
+                            # No connection was established: Telegram could not
+                            # have accepted the album, so one text fallback is safe.
+                            print(
+                                "YOULA MEDIA NOT SENT: connection was not established; "
+                                "trying one text fallback"
+                            )
+                            r = requests.post(
+                                f"https://api.telegram.org/"
+                                f"bot{TG_BOT_TOKEN}/sendMessage",
+                                json={
+                                    "chat_id": chat_id,
+                                    "text": answer[:4096],
+                                    "parse_mode": "HTML"
+                                },
+                                timeout=60
+                            )
+                        else:
+                            print(
+                                "YOULA SEND MEDIA:",
+                                r.status_code
+                            )
+                            print(r.text)
+
+                            # Only Telegram's explicit ok:false response proves
+                            # the album was rejected. Do not retry after an
+                            # ambiguous/malformed response or read timeout.
+                            try:
+                                media_result = r.json()
+                            except (ValueError, AttributeError):
+                                media_result = None
+
+                            if (
+                                isinstance(media_result, dict)
+                                and media_result.get("ok") is False
+                            ):
+                                print(
+                                    "YOULA MEDIA REJECTED; trying one text fallback"
                                 )
-                            },
-                            timeout=60
-                        )
-
-                        print(
-                            "YOULA SEND MEDIA:",
-                            r.status_code
-                        )
-
-                        print(
-                            r.text
-                        )
+                                r = requests.post(
+                                    f"https://api.telegram.org/"
+                                    f"bot{TG_BOT_TOKEN}/sendMessage",
+                                    json={
+                                        "chat_id": chat_id,
+                                        "text": answer[:4096],
+                                        "parse_mode": "HTML"
+                                    },
+                                    timeout=60
+                                )
+                            elif not (
+                                r.ok
+                                and isinstance(media_result, dict)
+                                and media_result.get("ok") is True
+                            ):
+                                print(
+                                    "YOULA MEDIA DELIVERY UNCERTAIN; "
+                                    "suppressing text fallback"
+                                )
 
                     # =================================================
                     # НЕТ ФОТОГРАФИЙ

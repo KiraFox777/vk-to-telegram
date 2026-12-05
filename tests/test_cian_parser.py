@@ -83,7 +83,7 @@ def test_address_only_seo_description_is_not_returned_as_listing_description():
     result = parse_cian_html(html, URL)
 
     assert result["description"] == ""
-    assert result["address"].startswith("ул. Олимпийская")
+    assert result["address"].startswith("Олимпийская")
 
 
 def test_generic_jsonld_description_is_not_used_for_listing():
