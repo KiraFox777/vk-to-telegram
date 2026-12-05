@@ -1,3 +1,11 @@
+## 2026-12-05 — Youla Telegram photo fetch failure regression
+
+- Зафиксирован production-инцидент: Youla page parse завершился успешно, но Telegram отклонил `sendMediaGroup` с HTTP 400 `WEBPAGE_CURL_FAILED` (`failed to send message #2`), поскольку Telegram не смог скачать один из внешних photo URL.
+- В тестовой ветке добавлен точный regression case: при подтверждённом отказе альбома выполняется ровно одна текстовая fallback-отправка; последующие VK controls разрешены только после подтверждённой доставки.
+- Существующая политика неоднозначных исходов сохранена: `ReadTimeout` / общий `ConnectionError` не вызывают fallback или автоматический resend, чтобы не создавать дубли.
+- Обновлены `ARCHITECTURE.md` и отдельный incident note `YOULA_TELEGRAM_PHOTO_DELIVERY_2026-12-05.md`.
+- Только mocks/unit tests; live Telegram/Youla/VK API, Render, production и deploy не затрагивались. Production оставлен без изменений.
+
 ## 2026-12-04 — Avito price meta attribute-order fix (PR #187)
 
 - PR [#187](https://github.com/KiraFox777/vk-to-telegram/pull/187) merged в `feature/postgres-foundation`; merge commit `4bc6fbd22884eb4ef5440df6bbec6eb9e99680e0`.
