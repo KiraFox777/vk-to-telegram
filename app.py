@@ -11,6 +11,7 @@ import html
 from urllib.parse import urljoin, urlparse
 
 from youla_parser import parse_youla, format_youla_text
+from youla_photo_delivery import send_youla_photos
 from address_utils import normalize_street_name
 from vk_workflow import send_prepare_message, is_vk_callback, handle_vk_callback, handle_vk_message
 from vk_database import send_database_prepare_message, is_vkdb_callback, handle_vkdb_callback, handle_vkdb_message
@@ -922,130 +923,23 @@ def telegram_webhook():
                     )
 
                     # =================================================
-                    # ЕСТЬ ФОТОГРАФИИ
+                    # ФОТОГРАФИИ: скачиваем сами и загружаем в Telegram.
+                    # Загрузка ограничена по количеству и размеру; временные
+                    # файлы удаляются сразу после завершения Telegram-запроса.
                     # =================================================
 
-                    if photos:
+                    r = send_youla_photos(
+                        chat_id=chat_id,
+                        photos=photos,
+                        caption=answer,
+                        bot_token=TG_BOT_TOKEN,
+                    )
 
-                        media = []
-
-                        for i, photo_url in enumerate(
-                            photos[:10]
-                        ):
-
-                            item = {
-                                "type": "photo",
-                                "media": photo_url
-                            }
-
-                            if i == 0:
-
-                                item["caption"] = (
-                                    answer[:1024]
-                                )
-
-                                item["parse_mode"] = (
-                                    "HTML"
-                                )
-
-                            media.append(item)
-
-                        try:
-                            r = requests.post(
-                                f"https://api.telegram.org/"
-                                f"bot{TG_BOT_TOKEN}/sendMediaGroup",
-                                data={
-                                    "chat_id": chat_id,
-                                    "media": json.dumps(
-                                        media
-                                    )
-                                },
-                                timeout=60
-                            )
-                        except requests.exceptions.ConnectTimeout:
-                            # No connection was established: Telegram could not
-                            # have accepted the album, so one text fallback is safe.
-                            print(
-                                "YOULA MEDIA NOT SENT: connection was not established; "
-                                "trying one text fallback"
-                            )
-                            r = requests.post(
-                                f"https://api.telegram.org/"
-                                f"bot{TG_BOT_TOKEN}/sendMessage",
-                                json={
-                                    "chat_id": chat_id,
-                                    "text": answer[:4096],
-                                    "parse_mode": "HTML"
-                                },
-                                timeout=60
-                            )
-                        else:
-                            print(
-                                "YOULA SEND MEDIA:",
-                                r.status_code
-                            )
-                            print(r.text)
-
-                            # Only Telegram's explicit ok:false response proves
-                            # the album was rejected. Do not retry after an
-                            # ambiguous/malformed response or read timeout.
-                            try:
-                                media_result = r.json()
-                            except (ValueError, AttributeError):
-                                media_result = None
-
-                            if (
-                                isinstance(media_result, dict)
-                                and media_result.get("ok") is False
-                            ):
-                                print(
-                                    "YOULA MEDIA REJECTED; trying one text fallback"
-                                )
-                                r = requests.post(
-                                    f"https://api.telegram.org/"
-                                    f"bot{TG_BOT_TOKEN}/sendMessage",
-                                    json={
-                                        "chat_id": chat_id,
-                                        "text": answer[:4096],
-                                        "parse_mode": "HTML"
-                                    },
-                                    timeout=60
-                                )
-                            elif not (
-                                r.ok
-                                and isinstance(media_result, dict)
-                                and media_result.get("ok") is True
-                            ):
-                                print(
-                                    "YOULA MEDIA DELIVERY UNCERTAIN; "
-                                    "suppressing text fallback"
-                                )
-
-                    # =================================================
-                    # НЕТ ФОТОГРАФИЙ
-                    # =================================================
-
-                    else:
-
-                        r = requests.post(
-                            f"https://api.telegram.org/"
-                            f"bot{TG_BOT_TOKEN}/sendMessage",
-                            json={
-                                "chat_id": chat_id,
-                                "text": answer[:4096],
-                                "parse_mode": "HTML"
-                            },
-                            timeout=60
-                        )
-
-                        print(
-                            "YOULA SEND TEXT:",
-                            r.status_code
-                        )
-
-                        print(
-                            r.text
-                        )
+                    print(
+                        "YOULA TELEGRAM PHOTO DELIVERY:",
+                        r.status_code,
+                        r.text[:1000],
+                    )
 
                     # Предлагаем подготовить VK-черновик только после успешной отправки Youla в Telegram.
                     telegram_result = {}
