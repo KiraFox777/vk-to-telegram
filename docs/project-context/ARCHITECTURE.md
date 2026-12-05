@@ -93,3 +93,16 @@ Tasks 010–013 и интеграция PR #80 добавили общую мо�
 Telegram result delivery использует альбом фото и отдельное control message. Управляющее сообщение связано с persistent listing draft; callbacks проверяют owner/context и атомарно claim-ят действие. Итоговая структура и логика редактора описаны в [EDITOR_COMPLETION_AND_FRANKFURT_CHECKPOINT_2026-12-02.md](EDITOR_COMPLETION_AND_FRANKFURT_CHECKPOINT_2026-12-02.md).
 
 Важное уточнение по производительности: экспериментальный Redis UI cache отключён в Frankfurt (`LISTING_UI_REDIS_ENABLED=false`), PostgreSQL остаётся source of truth и используется fallback. Не трактовать исторические разделы с Redis/in-memory как описание активного callback path.
+
+
+## Youla → Telegram photo delivery resilience (2026-12-05)
+
+Telegram receives Youla photo URLs in `sendMediaGroup` and fetches the remote images itself. If any item cannot be fetched, Telegram can reject the entire album with `WEBPAGE_CURL_FAILED` (observed: `failed to send message #2`). The listing parse can therefore succeed while media delivery fails.
+
+The staging/integration code must preserve this delivery policy:
+- confirmed Telegram media rejection (`ok: false`) → exactly one text-only fallback attempt;
+- connection timeout before connection establishment → one safe text fallback attempt;
+- ambiguous response/network outcome (`ReadTimeout`, generic `ConnectionError`, malformed/contradictory response) → no fallback or automatic resend, to avoid duplicate delivery;
+- only after confirmed Telegram delivery may downstream VK controls be sent.
+
+Regression coverage lives in `tests/test_listing_pipeline.py`, including the concrete `WEBPAGE_CURL_FAILED: failed to send message #2` response. This is mock-only coverage, not live API verification. See [YOULA_TELEGRAM_PHOTO_DELIVERY_2026-12-05.md](YOULA_TELEGRAM_PHOTO_DELIVERY_2026-12-05.md). Production was deliberately left unchanged after a single incident; do not infer that this staging-branch behavior is deployed.
