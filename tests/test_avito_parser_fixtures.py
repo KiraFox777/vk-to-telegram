@@ -99,3 +99,20 @@ def test_extract_price_reads_meta_when_content_attribute_precedes_property():
 
     assert extract_price(html) == "99000"
 
+
+
+def test_extract_characteristics_does_not_cross_into_following_section():
+    html = """
+    <h2>О квартире</h2>
+    <p>В этом разделе нет списка характеристик.</p>
+    <h2>О доме</h2>
+    <ul>
+      <li>Лифт: Есть</li>
+    </ul>
+    """
+
+    result = extract_avito_characteristics(html)
+
+    assert result["characteristics"] == [
+        {"section": "О доме", "title": "Лифт", "value": "Есть"}
+    ]
