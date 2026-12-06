@@ -116,3 +116,15 @@ def test_extract_characteristics_does_not_cross_into_following_section():
     assert result["characteristics"] == [
         {"section": "О доме", "title": "Лифт", "value": "Есть"}
     ]
+
+
+def test_extract_description_json_fallback_allows_whitespace_around_colon():
+    html = '''
+    <script type="application/json">
+      {
+        "description" \n          : "Описание из JSON без HTML и meta"
+      }
+    </script>
+    '''
+
+    assert extract_description(html) == "Описание из JSON без HTML и meta"
