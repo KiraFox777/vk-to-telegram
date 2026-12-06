@@ -181,7 +181,7 @@ def extract_description(html):
     # --------------------------------------------------------
 
     description = extract_first(
-        r'"description":"((?:\\.|[^"\\])*)"',
+        r'"description"\s*:\s*"((?:\\.|[^"\\])*)"',
         html
     )
 
