@@ -215,9 +215,12 @@ def extract_avito_characteristics(html):
         if section not in allowed_sections:
             continue
 
-        ul = heading.find_next("ul")
-        if not ul:
+        # Do not let a section consume the first list belonging to a
+        # later section when its own markup has no list.
+        next_block = heading.find_next(["ul", "h2", "h3", "h4"])
+        if not next_block or next_block.name != "ul":
             continue
+        ul = next_block
 
         for li in ul.find_all("li", recursive=False):
             parts = li.get_text(" ", strip=True).split(":", 1)

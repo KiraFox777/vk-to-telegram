@@ -1,6 +1,6 @@
 # Avito и Cian: парсинг, Chrome, Playwright, фотографии
 
-Дата актуализации: **2026-12-04**. Описан текущий код GitHub `feature/postgres-foundation`; исторические runtime checkpoints ниже не означают, что браузер или Worker сейчас запущены.
+Дата актуализации: **2026-12-06**. Описан текущий код GitHub `feature/postgres-foundation`; исторические runtime checkpoints ниже не означают, что браузер или Worker сейчас запущены.
 
 ## Общий путь
 
@@ -181,3 +181,11 @@ PR #104 CI passed (Python tests and compile). Mock tests cover challenge classif
 - Новый start_cian_chrome_staging.bat использует D:\KiraF-Staging\CianChromeProfile и loopback port 9224; staging Avito profile: D:\KiraF-Staging\AvitoChromeProfile.
 - Для Avito/Cian staging запускать только при включённом VPN. CAPTCHA/anti-bot challenge остаётся ручным действием в видимом Chrome; solver/fingerprint spoofing не добавлять.
 - Реальные Chrome/Worker/parser E2E этим кодовым PR не запускаются.
+
+
+## Avito characteristics section boundary — 2026-12-06
+
+- Исправлена граница извлечения характеристик: заголовок раздела больше не забирает первый `ul`, относящийся к следующему заголовку, если в текущем разделе списка нет.
+- Добавлен regression test в `tests/test_avito_parser_fixtures.py`, проверяющий, что характеристика остаётся привязана к фактическому разделу («О доме»), а не ошибочно записывается в предыдущий («О квартире»).
+- Изменение ограничено HTML extraction helper; навигация, Chrome/Playwright, загрузка фотографий, Worker, сеть, Render, БД и внешние API не затрагиваются.
+- Проверка реальной разметки Avito и browser E2E этим изменением не заявляются; CI должен подтвердить unit/regression suite перед merge.
