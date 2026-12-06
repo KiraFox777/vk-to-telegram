@@ -189,3 +189,10 @@ PR #104 CI passed (Python tests and compile). Mock tests cover challenge classif
 - Добавлен regression test в `tests/test_avito_parser_fixtures.py`, проверяющий, что характеристика остаётся привязана к фактическому разделу («О доме»), а не ошибочно записывается в предыдущий («О квартире»).
 - Изменение ограничено HTML extraction helper; навигация, Chrome/Playwright, загрузка фотографий, Worker, сеть, Render, БД и внешние API не затрагиваются.
 - Проверка реальной разметки Avito и browser E2E этим изменением не заявляются; CI должен подтвердить unit/regression suite перед merge.
+
+
+## Avito JSON description fallback — 2026-12-06
+
+- Запасное извлечение поля `description` теперь допускает пробелы и переносы между именем JSON-поля и двоеточием, как разрешает JSON.
+- Добавлен regression test для HTML без основного description-блока и meta description, где JSON содержит перенос строки перед двоеточием.
+- Изменение ограничено regex fallback и fixture test; browser/Worker/network/Render/DB не затрагиваются. Реальная разметка Avito и browser E2E не проверялись.
