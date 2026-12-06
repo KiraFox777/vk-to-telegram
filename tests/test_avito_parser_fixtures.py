@@ -122,7 +122,8 @@ def test_extract_description_json_fallback_allows_whitespace_around_colon():
     html = '''
     <script type="application/json">
       {
-        "description" \n          : "Описание из JSON без HTML и meta"
+        "description" 
+          : "Описание из JSON без HTML и meta"
       }
     </script>
     '''
