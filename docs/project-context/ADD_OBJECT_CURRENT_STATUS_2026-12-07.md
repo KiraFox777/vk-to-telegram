@@ -1,0 +1,91 @@
+# Add Object — current implementation and acceptance status
+
+Date: 2026-12-07  
+Repository: `KiraFox777/vk-to-telegram`  
+Staging branch: `feature/postgres-foundation`  
+Current foundation HEAD at checkpoint: `c0b8c71a669970160ae43ab4e4bb8bd97dfdd6c7`  
+Frankfurt staging service: `vk-to-telegram-test-fra` (`srv-dc7loojm8hqs738499bg`)  
+Observed staging runtime commit: `0cb88aa`  
+Frankfurt Auto Deploy: OFF
+
+## Executive status
+
+**The Add Object implementation is present in the staging foundation and its schema is installed, but end-to-end staging acceptance is not complete.** The Telegram editor UX was accepted by the user on 2026-12-02. The remaining work is reliability acceptance of the combined PostgreSQL catalog + VK «Домики 3.0» operation, plus permanent media storage.
+
+Do not describe the feature as production-ready or fully accepted. Do not infer a successful end-to-end publication from unit tests, a healthy Render service, or a successful schema audit.
+
+## Implemented
+
+### Telegram callback and catalog persistence
+
+- The Add Object callback checks for likely duplicates before creating/linking a catalog object.
+- Duplicate candidates are suggestions only. The user explicitly chooses to link to an existing property, reject a candidate, or create a new property.
+- Source listing URLs are normalized and serialized using a transaction-scoped PostgreSQL advisory lock; the source listing row is also selected `FOR UPDATE`.
+- Property, source listing, and property event are written in one PostgreSQL transaction.
+- Repeating the same normalized source URL reuses the existing source listing rather than creating another source record.
+- When VK delivery is requested, outbox insertion is attempted inside that same transaction under a savepoint. If the outbox insert fails, the savepoint is rolled back while the catalog save is retained; the callback reports that VK was not queued.
+- Outbox uniqueness is enforced by one row per source listing. A previous retryable `error` row can be explicitly reset to `pending`; active or terminal states are returned without creating a second delivery row.
+
+### VK outbox and worker
+
+- PostgreSQL `catalog_vk_outbox` is the durable queue; the in-process background thread is only an executor.
+- Claims use `FOR UPDATE SKIP LOCKED`, lease ownership, and bounded attempts.
+- Expired `processing` leases are retryable; expired `sending` leases become `unknown` and are not automatically resent.
+- Photos are restored from Telegram one at a time, uploaded to VK, and progress/attachment IDs are persisted before the final text send.
+- A photo failure is recorded and the text send may continue, producing `partial` if text succeeds.
+- An unexpected failure after entering the VK sender becomes `unknown`, because remote acceptance may already have occurred.
+- A property-level guard prevents a second source listing from publishing while another source for that property is `sent`, `sending`, or `unknown`.
+- The production-only VK delivery guard remains in place. It has not been bypassed for staging.
+
+### Database and staging foundation
+
+- Migrations 001–008 were recorded as applied in the Frankfurt staging migration audit: 8 applied, 0 pending, 0 unknown, 0 checksum mismatches; strict schema audit passed.
+- This is staging-only. It is not evidence that production has these migrations.
+- Frankfurt staging runtime was observed on commit `0cb88aa`; Auto Deploy remains OFF.
+- No live VK publication was performed as part of this audit.
+
+## Validation already present in repository
+
+Unit/regression coverage includes:
+- normalized source URL and source-listing idempotency;
+- advisory-lock/row-lock query contract;
+- same-transaction catalog + outbox insertion;
+- outbox uniqueness and retry initialization;
+- claim/lease/recovery and stale-worker fencing;
+- photo progress persistence and partial photo failure;
+- unknown outcome after sender entry;
+- duplicate candidate filtering and explicit user resolution;
+- production-only VK delivery guard;
+- callback duplicate fencing and Add Object routing.
+
+These are primarily unit/mock/query-contract tests. They do **not** replace a real PostgreSQL concurrency/restart acceptance test or a complete Telegram-to-outbox staging click-through.
+
+## Open work / acceptance gates
+
+1. **Atomic enqueue failure regression:** add a test proving a simulated outbox INSERT failure rolls back only to the savepoint and retains the catalog transaction. Run CI on the exact PR head.
+2. **Real PostgreSQL concurrency:** run two independent DB connections/workers against staging test records; prove only one claim succeeds and stale lease owners cannot finish or renew.
+3. **Restart recovery:** test restart before claim, during `processing`, and during `sending`; verify processing is reclaimed and sending becomes `unknown` without resend.
+4. **Full Telegram click-through:** in the isolated Frankfurt staging bot, press Add Object and verify saved property/source listing, outbox row, delivery ID, progress, final status, and Telegram acknowledgement all agree. Verify duplicate callback/retry does not create another source/outbox row.
+5. **Safe VK boundary:** keep the production-only delivery guard enabled. For acceptance, use mocked sender behavior or a separately approved test destination. Never publish test listings to the real «Домики 3.0» group without explicit approval.
+6. **Permanent media:** choose and approve a storage provider, then implement idempotent checksum-based ingestion into the existing `property_media` table. Telegram file IDs and Render ephemeral filesystem are not permanent storage.
+7. **Operational recovery:** decide how `unknown` deliveries are manually reconciled and audited; do not automatically resend them.
+
+## Recent reliability review
+
+- PR #204 originally attempted to count send-stage errors a second time. Documentation and code review showed that the final send attempt is already counted when the outbox row is claimed. That behavioral change was reverted; PR #204 is now a test/documentation-only clarification and remains open pending review. It is not merged or deployed.
+- A focused regression test is being added for the savepoint behavior when outbox insertion itself fails. Its CI result is pending.
+- No production process, production database, production Render service, local Worker, or live VK publication was touched.
+
+## Safety and rollout rules
+
+- Frankfurt Auto Deploy stays OFF. A code merge does not itself authorize a staging deploy.
+- No production deployment, production migration, production Worker action, or real VK publication is authorized by this document.
+- Do not weaken the production-only VK guard.
+- Do not expose secrets, connection strings, bot tokens, or environment file contents.
+- Keep code changes in reviewed PRs; run staging DB tests only against the isolated staging database with explicit approval.
+
+## Current phase
+
+**Phase: implementation complete enough for controlled staging acceptance; acceptance itself still pending.**
+
+The next concrete gate is the savepoint-failure regression + CI, followed by controlled PostgreSQL lease/concurrency/restart tests. Only after those pass should the team run the full isolated Telegram callback acceptance. Permanent media storage is a separate unfinished workstream.
