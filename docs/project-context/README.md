@@ -1,3 +1,17 @@
+
+# Актуальная контрольная точка — 2026-12-07
+
+- Последняя работа по Cian выполняется из локальной staging-копии в ветке `feature/cian-blank-page-diagnostics`; изменения parser ещё не опубликованы в GitHub.
+- Документальная синхронизация по текущим наблюдениям ведётся отдельно в ветке `docs/cian-blank-page-diagnostics-20261207`.
+- Staging Cian Chrome: отдельный профиль `D:\\KiraF-Staging\\CianChromeProfile`, CDP `127.0.0.1:9224`; production profile и порт `9223` не затрагивались.
+- В конкретной задаче `332292523` после ручного прохождения challenge в другой вкладке и обновления исходной страницы объявление загрузилось, Worker извлёк 8 фото, staging Render подтвердил приём HTTP 200. Это единичный успешный случай, не гарантия постоянного доступа.
+- Локальные проверки диагностического изменения: py_compile passed; `tests/test_cian_page_ready.py`: **7 passed**; `git diff --check` clean.
+- Staging Worker PID 35624 запущен 2026-12-01; его актуальные env values и загруженный код не подтверждены. Не перезапускать до проверки очереди и отдельного согласования.
+- Production Worker/Render, Telegram/VK integrations, Avito и Youla в этой работе не менялись. CAPTCHA остаётся ручной.
+- Подробная хронология: [CIAN_SERVICEPIPE_DIAGNOSTICS_2026-11-17.md](CIAN_SERVICEPIPE_DIAGNOSTICS_2026-11-17.md).
+
+---
+
 # Актуальная контрольная точка — 2026-11-20
 
 - `main` HEAD: `76cb4974aa35070a35b24db27152ec717fadcdc2`; PR #108 merged методом Merge commit.
