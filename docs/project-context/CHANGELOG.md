@@ -543,8 +543,8 @@
 
 - Подготовлен отдельный staging Cian Chrome profile `D:\\KiraF-Staging\\CianChromeProfile`, CDP loopback `127.0.0.1:9224`; production profile/port не менялись.
 - В задаче объявления `332292523` белая вкладка восстановилась после ручного прохождения проверки в другой вкладке и обновления исходной. Worker получил карточку и 8 фото; staging Render подтвердил приём HTTP 200. Это единичный успешный recovery, не доказательство постоянного доверия сессии или установленной первопричины.
-- В локальной feature-ветке `feature/cian-blank-page-diagnostics` подготовлена инструментализация Playwright response/requestfailed/pageerror/console с очисткой URL и ограничением диагностических буферов. Код пока локальный, не опубликован в GitHub.
-- Локальная проверка: `py_compile` passed, `tests/test_cian_page_ready.py`: **7 passed**, `git diff --check` clean.
+- Кодовая диагностика Playwright response/requestfailed/pageerror/console опубликована отдельной веткой `feature/cian-blank-page-diagnostics-pr`; Draft PR [#199](https://github.com/KiraFox777/vk-to-telegram/pull/199) направлен в `feature/postgres-foundation`, пока не слит. URL очищаются от query/fragment, диагностические буферы ограничены; cookies и authorization headers не собираются.
+- Проверки на актуальной staging-базе: `py_compile` passed, `tests/test_cian_page_ready.py`: **7 passed**, полный pytest: **613 passed, 38 subtests passed**, `git diff --check` clean. GitHub Actions PR #199: **3/3 checks passed**.
 - Staging Worker PID 35624 запущен 2026-12-01 и не перезапускался; новые локальные изменения и обновлённые env values не считаются загруженными в его память. До отдельной проверки очереди и согласования Worker не перезапускать.
 - CAPTCHA остаётся ручной; solver, fingerprint masking, cookie injection и production changes не выполнялись.
 - Подробности: [CIAN_SERVICEPIPE_DIAGNOSTICS_2026-11-17.md](CIAN_SERVICEPIPE_DIAGNOSTICS_2026-11-17.md).
