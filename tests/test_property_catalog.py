@@ -497,7 +497,9 @@ def test_finish_catalog_vk_delivery_persists_terminal_or_retryable_state(status)
     assert "status IN ('processing', 'sending')" in cursor.queries[0]
     assert "lease_owner = %s" in cursor.queries[0]
     if status == "error":
-        expected_attempt_guard = "WHEN %s = 'error' AND status IN ('processing', 'sending') THEN 1"
+        # A final text-send attempt is already counted when the outbox row
+        # is claimed; only pre-send processing failures add an attempt here.
+        expected_attempt_guard = "WHEN %s = 'error' AND status = 'processing' THEN 1"
         assert cursor.queries[0].count(expected_attempt_guard) == 2
     assert cursor.params[0][0] == status
     assert json.loads(cursor.params[0][1]) == {"photos_uploaded": 2}
