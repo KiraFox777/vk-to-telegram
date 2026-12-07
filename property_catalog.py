@@ -1181,14 +1181,18 @@ def finish_catalog_vk_delivery(
                     SET status = %s, result = %s::jsonb, error = %s,
                         lease_until = NULL, lease_owner = NULL,
                         attempts = attempts + CASE
-                            WHEN %s = 'error' AND status = 'processing' THEN 1
-                            ELSE 0
+                            WHEN %s = 'error' AND status = 'processing'
+                                 AND COALESCE((result->>'next_photo_index')::integer, 0)
+                                     < COALESCE((result->>'photo_count')::integer, 0)
+                            THEN 1 ELSE 0
                         END,
                         completed_at = CASE
                             WHEN %s IN ('sent', 'partial', 'unknown', 'blocked')
                                  OR attempts + CASE
-                                     WHEN %s = 'error' AND status = 'processing' THEN 1
-                                     ELSE 0
+                                     WHEN %s = 'error' AND status = 'processing'
+                                          AND COALESCE((result->>'next_photo_index')::integer, 0)
+                                              < COALESCE((result->>'photo_count')::integer, 0)
+                                     THEN 1 ELSE 0
                                  END >= 3 THEN NOW()
                             ELSE NULL
                         END,
