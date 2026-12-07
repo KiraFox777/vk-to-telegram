@@ -3,7 +3,7 @@
 Date: 2026-12-03  
 Branch: `feature/add-object-stage2-media-and-duplicates-20261203`  
 Base: `feature/postgres-foundation`  
-Status: implementation in review preparation; migration not applied; no deployment.
+Status as of 2026-12-07: duplicate-matching implementation and migration 008 are included in Frankfurt staging; permanent media storage remains unimplemented.
 
 ## Scope
 
@@ -41,3 +41,22 @@ Therefore permanent photo ingestion cannot safely be completed by guessing a pro
 - CI must pass on the exact PR head before merge.
 - No database connection, SQL execution, migration, Render change/deploy, Worker run, VK write, or Telegram webhook change was performed.
 - Frankfurt staging Auto Deploy remains OFF; production remains untouched.
+
+
+## Status update — 2026-12-07
+
+### Completed in the current staging foundation
+
+- Address normalization and room-category matching are implemented in `property_catalog.py`.
+- Migration `008_property_duplicate_matching.sql` is part of the staging schema; the latest staging migration audit recorded eight migrations with no pending, unknown, or checksum-mismatched entries, and the strict schema audit passed.
+- Duplicate suggestions remain conservative and user-confirmed. Rejected candidates are excluded; no automatic property merge is performed.
+- Tests cover address aliases, categorical room types, excluded candidates, and selected-existing-property linking.
+
+### Still open
+
+- No permanent media provider/adapter has been implemented. Outbox still uses Telegram photo file IDs for restore-and-upload-to-VK.
+- `property_media` is not yet populated by an end-to-end permanent ingestion workflow.
+- No real staging media upload / restore / restart acceptance has been completed.
+- The provider choice must be made before adding SDKs, credentials, buckets, or paid infrastructure.
+
+The earlier “migration not applied; no deployment” line above is historical and superseded by this update. No production migration or production media resource was created.
