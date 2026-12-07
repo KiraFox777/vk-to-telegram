@@ -1164,7 +1164,7 @@ def finish_catalog_vk_delivery(
                         END,
                         updated_at = NOW()
                     WHERE id = %s AND status IN ('processing', 'sending')
-                      AND lease_owner = %s
+                      AND lease_owner = %s AND lease_until > NOW()
                     RETURNING id
                     """,
                     (
