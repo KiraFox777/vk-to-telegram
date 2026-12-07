@@ -537,3 +537,14 @@
 - После merge сравнение main vs feature: ahead 1 / behind 0, changed files 0; исходное дерево feature совпадает с main.
 - Render vk-to-telegram-test уже отслеживает эту ветку, Auto Deploy OFF; live deploy остался на старом commit d06ef5e822c1b8a4b915c64fde4c42b93812cd17. Deploy не запускался.
 - Старые Draft PR, использующие feature branch как base, сохранены и требуют отдельной reconciliation; никакие PR/ветки не удалялись.
+
+
+## 2026-12-07 — Cian staging: ручное восстановление после challenge и локальная диагностика
+
+- Подготовлен отдельный staging Cian Chrome profile `D:\\KiraF-Staging\\CianChromeProfile`, CDP loopback `127.0.0.1:9224`; production profile/port не менялись.
+- В задаче объявления `332292523` белая вкладка восстановилась после ручного прохождения проверки в другой вкладке и обновления исходной. Worker получил карточку и 8 фото; staging Render подтвердил приём HTTP 200. Это единичный успешный recovery, не доказательство постоянного доверия сессии или установленной первопричины.
+- В локальной feature-ветке `feature/cian-blank-page-diagnostics` подготовлена инструментализация Playwright response/requestfailed/pageerror/console с очисткой URL и ограничением диагностических буферов. Код пока локальный, не опубликован в GitHub.
+- Локальная проверка: `py_compile` passed, `tests/test_cian_page_ready.py`: **7 passed**, `git diff --check` clean.
+- Staging Worker PID 35624 запущен 2026-12-01 и не перезапускался; новые локальные изменения и обновлённые env values не считаются загруженными в его память. До отдельной проверки очереди и согласования Worker не перезапускать.
+- CAPTCHA остаётся ручной; solver, fingerprint masking, cookie injection и production changes не выполнялись.
+- Подробности: [CIAN_SERVICEPIPE_DIAGNOSTICS_2026-11-17.md](CIAN_SERVICEPIPE_DIAGNOSTICS_2026-11-17.md).
