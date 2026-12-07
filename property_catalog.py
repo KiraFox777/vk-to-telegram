@@ -1165,7 +1165,7 @@ def finish_catalog_vk_delivery(
                         updated_at = NOW()
                     WHERE id = %s AND status IN ('processing', 'sending')
                       AND lease_owner = %s AND lease_until > NOW()
-                    RETURNING id
+                    RETURNING source_listing_id
                     """,
                     (
                         normalized_status, encoded_result, safe_error,
@@ -1173,6 +1173,29 @@ def finish_catalog_vk_delivery(
                         normalized_id, worker,
                     ),
                 )
-                return cursor.fetchone() is not None
+                row = cursor.fetchone()
+                if row is None:
+                    return False
+
+                source_status = "sent" if normalized_status == "partial" else normalized_status
+                message_ids = (result or {}).get("vk_message_ids") or []
+                encoded_ids = json.dumps([str(value) for value in message_ids])
+                source_error = safe_error
+                if normalized_status == "partial" and not source_error:
+                    source_error = "VK text was published but one or more photos failed"
+
+                cursor.execute(
+                    """
+                    UPDATE source_listings
+                    SET vk_status = %s, vk_error = %s,
+                        vk_message_ids = %s::jsonb, updated_at = NOW()
+                    WHERE id = %s
+                    RETURNING id
+                    """,
+                    (source_status, source_error, encoded_ids, row[0]),
+                )
+                if cursor.fetchone() is None:
+                    raise RuntimeError("catalog VK outbox source listing is missing")
+                return True
 
     return _with_connection(connection, operation)
