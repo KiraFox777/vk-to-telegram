@@ -481,7 +481,7 @@ def test_mark_catalog_vk_delivery_sending_requires_live_owned_lease():
     )
     assert changed is True
     assert "status = 'processing'" in cursor.queries[0]
-    assert "lease_owner = %s AND lease_until > NOW()" in cursor.queries[0]
+    assert "lease_owner = %s AND lease_until > clock_timestamp()" in cursor.queries[0]
 
 
 @pytest.mark.parametrize(
@@ -503,7 +503,7 @@ def test_finish_catalog_vk_delivery_atomically_updates_source_listing(status, so
     assert changed is True
     assert len(cursor.queries) == 2
     assert "status IN ('processing', 'sending')" in cursor.queries[0]
-    assert "lease_owner = %s AND lease_until > NOW()" in cursor.queries[0]
+    assert "lease_owner = %s AND lease_until > clock_timestamp()" in cursor.queries[0]
     assert "RETURNING source_listing_id" in cursor.queries[0]
     assert "UPDATE source_listings" in cursor.queries[1]
     assert "vk_status = %s" in cursor.queries[1]
