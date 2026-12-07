@@ -68,7 +68,17 @@ Unit/regression coverage includes:
 
 These are primarily unit/mock/query-contract tests. They do **not** replace a real PostgreSQL concurrency/restart acceptance test or a complete Telegram-to-outbox staging click-through.
 
-An opt-in real-PostgreSQL acceptance suite now exists at `tests/test_catalog_vk_postgres_acceptance.py`. It creates a unique temporary schema, applies migrations 001–008 inside that schema, exercises independent connections, lease recovery, stale-worker fencing, and transaction rollback, then drops the schema. It is skipped by default and requires both `KIRAF_RUN_STAGING_PG_ACCEPTANCE=1` and `KIRAF_STAGING_ACCEPTANCE_DATABASE_URL`; the URL is validated against the exact approved staging host/database before any connection. The suite has **not** been run against Aiven yet.
+An opt-in real-PostgreSQL acceptance suite now exists at `tests/test_catalog_vk_postgres_acceptance.py`. It creates a unique temporary schema, applies migrations 001–008 inside that schema, exercises independent connections, lease recovery, stale-worker fencing, and transaction rollback, then drops the schema. It is skipped by default and requires both `KIRAF_RUN_STAGING_PG_ACCEPTANCE=1` and `KIRAF_STAGING_ACCEPTANCE_DATABASE_URL`; the URL is validated against the exact approved staging host/database before any connection. The suite has **not** been run against Aiven yet. To run it from the isolated staging checkout in PowerShell, explicitly set the two opt-in variables and invoke only this test module:
+
+```powershell
+$env:KIRAF_RUN_STAGING_PG_ACCEPTANCE = "1"
+$env:KIRAF_STAGING_ACCEPTANCE_DATABASE_URL = & .\\.venv\\Scripts\\python.exe -c "from dotenv import dotenv_values; print(dotenv_values('.env.staging')['DATABASE_URL'])"
+.\\.venv\\Scripts\\python.exe -m pytest -q tests/test_catalog_vk_postgres_acceptance.py
+Remove-Item Env:KIRAF_RUN_STAGING_PG_ACCEPTANCE
+Remove-Item Env:KIRAF_STAGING_ACCEPTANCE_DATABASE_URL
+```
+
+The URL is not printed as a standalone command output; the test validates the exact staging host/port/database and removes its temporary schema in teardown. Run this only when the staging database owner has approved the temporary-schema test.
 
 ## Open work / acceptance gates
 
