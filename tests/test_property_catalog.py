@@ -524,6 +524,8 @@ def test_finish_catalog_vk_delivery_atomically_updates_source_listing(status, so
     assert "status IN ('processing', 'sending')" in cursor.queries[0]
     assert "lease_owner = %s AND lease_until > clock_timestamp()" in cursor.queries[0]
     assert "RETURNING source_listing_id" in cursor.queries[0]
+    assert "attempts = attempts + CASE" in cursor.queries[0]
+    assert "next_photo_index" in cursor.queries[0]
     assert "UPDATE source_listings" in cursor.queries[1]
     assert "vk_status = %s" in cursor.queries[1]
     assert cursor.params[0][0] == status
