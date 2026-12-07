@@ -93,7 +93,8 @@ The URL is not printed as a standalone command output; the test validates the ex
 ## Recent reliability review
 
 - PR #204 originally attempted to count send-stage errors a second time. Documentation and code review showed that the final send attempt is already counted when the outbox row is claimed. That behavioral change was reverted; PR #204 is now a test/documentation-only clarification and remains open pending review. It is not merged or deployed.
-- PR #205 adds the savepoint-failure regression and subsequent lease/status reliability fixes: wall-clock lease fencing, atomic outbox/source-listing finalization, source-listing transition to `sending`, recovery of both records to `unknown`, and correction of expired-processing attempt accounting. It also adds the opt-in isolated-schema PostgreSQL acceptance suite. The latest CI run is pending; no real PostgreSQL acceptance has been run.
+- PR #205 adds the savepoint-failure regression and subsequent lease/status reliability fixes: wall-clock lease fencing, atomic outbox/source-listing finalization, source-listing transition to `sending`, recovery of both records to `unknown`, and correction of expired-processing/pre-send attempt accounting. It also adds the opt-in isolated-schema PostgreSQL acceptance suite.
+- Current PR head `671c6d93bfc3755ed6c671081bdd224ef27a5342` has all 3 CI checks green. The main test job reports 618 passed, 5 skipped, and 38 subtests passed; the 5 skipped tests are the real-PostgreSQL suite, which requires explicit staging opt-in. The listing UI cache check also passed. No real PostgreSQL acceptance has been run.
 - These are runtime behavior changes in the PR branch only; nothing has been merged or deployed.
 - No production process, production database, production Render service, local Worker, or live VK publication was touched.
 
@@ -109,4 +110,4 @@ The URL is not printed as a standalone command output; the test validates the ex
 
 **Phase: implementation complete enough for controlled staging acceptance; acceptance itself still pending.**
 
-The savepoint-failure regression passed CI on its initial PR head. The expanded code/test head `70b78f3` also passed all 3 CI checks, including atomic source-listing/outbox finalization and wall-clock lease fencing. The next gate is controlled PostgreSQL concurrency/restart acceptance. Only after those pass should the team run the full isolated Telegram callback acceptance. Permanent media storage is a separate unfinished workstream.
+The savepoint-failure regression passed CI on its initial PR head. The current PR head `671c6d9` passes all 3 CI checks (618 passed, 5 opt-in PostgreSQL tests skipped, 38 subtests passed, plus listing UI cache). The next gate is to run the isolated-schema PostgreSQL suite against the approved staging database. Only after that passes should the team run the full isolated Telegram callback acceptance. Permanent media storage is a separate unfinished workstream.
