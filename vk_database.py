@@ -1006,7 +1006,7 @@ def send_catalog_listing_to_vk(draft: dict) -> dict:
         "failed": 0,
     }
     source_listing_id = draft.get("property_source_listing_id")
-    if source_listing_id:
+    if source_listing_id and not draft.get("_catalog_vk_outbox_managed"):
         try:
             durable = get_source_listing_vk_status(source_listing_id)
             if durable:
