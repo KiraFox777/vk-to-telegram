@@ -660,21 +660,80 @@ def fetch_cian_page(url, timeout_seconds=300):
             page = context.new_page()
 
             # Диагностика: записывать ответы servicepipe.tech
+            # Cian page diagnostics: never collect cookies or authorization headers.
+            from urllib.parse import urlsplit, urlunsplit
+
             servicepipe_log = []
+            network_errors = []
+            js_errors = []
+            console_errors = []
+
+            def _safe_url(raw_url):
+                parts = urlsplit(raw_url)
+                return urlunsplit((parts.scheme, parts.netloc, parts.path, "", ""))[:500]
+
+            def _safe_message(value):
+                return re.sub(
+                    r"https?://[^\s]+",
+                    lambda match: _safe_url(match.group(0)),
+                    str(value),
+                )[:1000]
 
             def _on_response(resp):
-                if "servicepipe.tech" in resp.url:
-                    servicepipe_log.append({
-                        "url": resp.url,
-                        "status": resp.status,
-                    })
+                try:
+                    resource_type = resp.request.resource_type
+                    is_document = resource_type == "document"
+                    is_servicepipe = "servicepipe.tech" in resp.url
+                    if is_document or is_servicepipe or resp.status >= 400:
+                        item = {
+                            "url": _safe_url(resp.url),
+                            "status": resp.status,
+                            "resource_type": resource_type,
+                        }
+                        if is_servicepipe:
+                            servicepipe_log.append(item)
+                            del servicepipe_log[:-50]
+                        logger.info("CIAN_RESPONSE %s", item)
+                except Exception as exc:
+                    logger.debug("CIAN_RESPONSE_DIAGNOSTIC_ERROR err=%r", exc)
 
-            try:
-                page.on("response", _on_response)
-            except Exception as exc:
-                logger.warning("CIAN_RESPONSE_HOOK_ERROR err=%r", exc)
+            def _on_request_failed(request):
+                try:
+                    item = {
+                        "url": _safe_url(request.url),
+                        "resource_type": request.resource_type,
+                        "failure": _safe_message(request.failure or "")[:300],
+                    }
+                    network_errors.append(item)
+                    del network_errors[:-50]
+                    logger.warning("CIAN_REQUEST_FAILED %s", item)
+                except Exception as exc:
+                    logger.debug("CIAN_REQUEST_FAILED_HOOK_ERROR err=%r", exc)
 
-            # Нормальные языковые и содержательные заголовки без fingerprint-маскировки.
+            def _on_page_error(error):
+                try:
+                    message = _safe_message(error)
+                    js_errors.append(message)
+                    del js_errors[:-50]
+                    logger.warning("CIAN_PAGE_ERROR_JS %s", message)
+                except Exception as exc:
+                    logger.debug("CIAN_PAGE_ERROR_HOOK_ERROR err=%r", exc)
+
+            def _on_console(message):
+                try:
+                    if message.type == "error":
+                        value = _safe_message(message.text)
+                        console_errors.append(value)
+                        del console_errors[:-50]
+                        logger.warning("CIAN_CONSOLE_ERROR %s", value)
+                except Exception as exc:
+                    logger.debug("CIAN_CONSOLE_HOOK_ERROR err=%r", exc)
+
+            page.on("response", _on_response)
+            page.on("requestfailed", _on_request_failed)
+            page.on("pageerror", _on_page_error)
+            page.on("console", _on_console)
+
             try:
                 page.set_extra_http_headers({
                     "Accept-Language": "ru-RU,ru;q=0.9,en-US;q=0.8,en;q=0.7",
@@ -723,7 +782,10 @@ def fetch_cian_page(url, timeout_seconds=300):
                 print("CIAN DEBUG TITLE:", final_title)
                 print("CIAN DEBUG MARKERS:", repr(markers))
                 print("CIAN DEBUG INFO:", repr(last_debug))
-                print("CIAN DEBUG SERVICEPIPE:", servicepipe_log)
+                print("CIAN DEBUG SERVICEPIPE:", servicepipe_log[-20:])
+                print("CIAN DEBUG NETWORK ERRORS:", network_errors[-20:])
+                print("CIAN DEBUG JS ERRORS:", js_errors[-10:])
+                print("CIAN DEBUG CONSOLE ERRORS:", console_errors[-10:])
                 try:
                     print(
                         "CIAN DEBUG BODY:",
