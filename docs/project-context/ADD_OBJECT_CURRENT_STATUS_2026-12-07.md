@@ -32,6 +32,7 @@ Do not describe the feature as production-ready or fully accepted. Do not infer 
 - Claims use `FOR UPDATE SKIP LOCKED`, lease ownership, and bounded attempts.
 - Final status writes require both the same lease owner and an unexpired lease; an expired worker cannot commit a late result.
 - The Telegram draft status is updated only after the outbox finalization succeeds, so a stale worker cannot overwrite the user's visible status after losing its lease.
+- The VK sender still persists `source_listings.vk_status` independently of the outbox finalization. A late sender result can therefore leave source-listing and outbox statuses temporarily inconsistent; reconcile/atomicize these writes before calling lease/restart acceptance complete.
 - Expired `processing` leases are retryable; expired `sending` leases become `unknown` and are not automatically resent.
 - Photos are restored from Telegram one at a time, uploaded to VK, and progress/attachment IDs are persisted before the final text send.
 - A photo failure is recorded and the text send may continue, producing `partial` if text succeeds.
@@ -65,7 +66,7 @@ These are primarily unit/mock/query-contract tests. They do **not** replace a re
 ## Open work / acceptance gates
 
 1. **Atomic enqueue failure regression:** add a test proving a simulated outbox INSERT failure rolls back only to the savepoint and retains the catalog transaction. Run CI on the exact PR head.
-2. **Real PostgreSQL concurrency:** run two independent DB connections/workers against staging test records; prove only one claim succeeds and stale lease owners cannot finish or renew.
+2. **Real PostgreSQL concurrency and status consistency:** run two independent DB connections/workers against staging test records; prove only one claim succeeds, stale lease owners cannot finish or renew, and source-listing/outbox status writes remain consistent when a sender outlives its lease.
 3. **Restart recovery:** test restart before claim, during `processing`, and during `sending`; verify processing is reclaimed and sending becomes `unknown` without resend.
 4. **Full Telegram click-through:** in the isolated Frankfurt staging bot, press Add Object and verify saved property/source listing, outbox row, delivery ID, progress, final status, and Telegram acknowledgement all agree. Verify duplicate callback/retry does not create another source/outbox row.
 5. **Safe VK boundary:** keep the production-only delivery guard enabled. For acceptance, use mocked sender behavior or a separately approved test destination. Never publish test listings to the real «Домики 3.0» group without explicit approval.
