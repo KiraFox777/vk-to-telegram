@@ -807,12 +807,16 @@ def _database_send_result(notify, tg_token, chat_id, draft, text, keyboard=None)
     return {"status": draft.get("status") or "unknown", "text": text}
 
 
-def _send_database_draft(tg_token, chat_id, draft_id, draft, *, notify=True):
+def _send_database_draft(tg_token, chat_id, draft_id, draft, *, notify=True, persist_catalog_status=True):
+    def persist_status(*args, **kwargs):
+        if not persist_catalog_status:
+            return True
+        return _persist_catalog_vk_status(*args, **kwargs)
     try:
         _refresh_catalog_from_database_draft(draft)
     except Exception:
         draft["status"] = "editing"
-        _persist_catalog_vk_status(
+        persist_status(
             draft, "error", error="PostgreSQL catalog update failed before VK send",
         )
         return _database_send_result(
@@ -836,7 +840,7 @@ def _send_database_draft(tg_token, chat_id, draft_id, draft, *, notify=True):
             )
         if previous_publications:
             draft["status"] = "blocked"
-            _persist_catalog_vk_status(
+            persist_status(
                 draft, "blocked",
                 error="Existing VK publication for this property; update workflow required",
             )
@@ -848,7 +852,7 @@ def _send_database_draft(tg_token, chat_id, draft_id, draft, *, notify=True):
 
     if not vk_actions_enabled():
         draft["status"] = "blocked"
-        _persist_catalog_vk_status(
+        persist_status(
             draft, "blocked", error="VK writes are disabled by runtime policy",
         )
         return _database_send_result(notify, tg_token, chat_id, draft, "Сохранение в PostgreSQL выполнено, но отправка в VK сейчас отключена "
@@ -858,13 +862,13 @@ def _send_database_draft(tg_token, chat_id, draft_id, draft, *, notify=True):
     token = _token()
     if not token:
         draft["status"] = "editing"
-        _persist_catalog_vk_status(draft, "error", error="VK token is not configured")
+        persist_status(draft, "error", error="VK token is not configured")
         return _database_send_result(notify, tg_token, chat_id, draft, "Не задан VK_TOKEN или VK_ACCESS_TOKEN. Объявление пока не отправлено.",
         )
 
     if not VK_DB_GROUP_ID.isdigit() or int(VK_DB_GROUP_ID) <= 0:
         draft["status"] = "editing"
-        _persist_catalog_vk_status(draft, "error", error="VK_DB_GROUP_ID is invalid")
+        persist_status(draft, "error", error="VK_DB_GROUP_ID is invalid")
         return _database_send_result(notify, tg_token, chat_id, draft, "Некорректный VK_DB_GROUP_ID. Объявление пока не отправлено.",
         )
 
@@ -950,7 +954,7 @@ def _send_database_draft(tg_token, chat_id, draft_id, draft, *, notify=True):
         except VKAPIError as exc:
             if sent_count:
                 draft["status"] = "send_unknown"
-                _persist_catalog_vk_status(
+                persist_status(
                     draft, "unknown", error=str(exc), message_ids=message_ids,
                 )
                 return _database_send_result(
@@ -960,14 +964,14 @@ def _send_database_draft(tg_token, chat_id, draft_id, draft, *, notify=True):
                     f"Ошибка: {str(exc)[:300]}",
                 )
             draft["status"] = "editing"
-            _persist_catalog_vk_status(draft, "error", error=str(exc))
+            persist_status(draft, "error", error=str(exc))
             return _database_send_result(notify, tg_token, chat_id, draft, f"VK явно отклонил отправку: {str(exc)[:400]}\n"
                 "Карточка PostgreSQL сохранена; VK-часть можно проверить и повторить.",
                 _editor_keyboard(draft_id, draft),
             )
         except Exception as exc:
             draft["status"] = "send_unknown"
-            _persist_catalog_vk_status(
+            persist_status(
                 draft, "unknown", error=f"{type(exc).__name__}: {str(exc)[:250]}",
                 message_ids=message_ids,
             )
@@ -977,7 +981,7 @@ def _send_database_draft(tg_token, chat_id, draft_id, draft, *, notify=True):
                 f"Ошибка: {type(exc).__name__}: {str(exc)[:250]}",
             )
 
-    if not _persist_catalog_vk_status(draft, "sent", message_ids=message_ids):
+    if not persist_status(draft, "sent", message_ids=message_ids):
         draft["status"] = "send_unknown"
         return _database_send_result(notify, tg_token, chat_id, draft, "VK принял объявление, но не удалось записать итоговый статус в PostgreSQL. "
             "Повторную отправку не запускай; проверь чат «Домики 3.0».",
@@ -995,7 +999,7 @@ def _send_database_draft(tg_token, chat_id, draft_id, draft, *, notify=True):
 
 def send_catalog_listing_to_vk(draft: dict) -> dict:
     """Send a PostgreSQL-backed listing to VK without creating a legacy Telegram message."""
-    result = _send_database_draft("", "", "persistent", draft, notify=False)
+    result = _send_database_draft("", "", "persistent", draft, notify=False, persist_catalog_status=False)
     result["photo_stats"] = draft.get("_vk_photo_stats") or {
         "expected": len(draft.get("photos") or []),
         "uploaded": 0,
