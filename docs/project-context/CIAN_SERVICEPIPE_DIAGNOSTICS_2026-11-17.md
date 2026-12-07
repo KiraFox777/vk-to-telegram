@@ -135,9 +135,9 @@ connect ECONNREFUSED 127.0.0.1:9223
 
 Дополнительно ранее успешно обрабатывалась карточка `337447266` (7 фото). Эти отдельные успехи не являются гарантией для всех объявлений.
 
-## 9. Локальная диагностика белой страницы — 2026-12-07
+## 9. Кодовая диагностика белой страницы — 2026-12-07
 
-В локальной рабочей копии, в ветке `feature/cian-blank-page-diagnostics`, добавляется диагностическая инструментализация `fetch_cian_page()`. На момент записи изменения локальны и **ещё не опубликованы в GitHub вместе с кодом**; Worker не перезапускался, live deployment не выполнялся.
+Диагностическая инструментализация `fetch_cian_page()` опубликована в отдельной ветке `feature/cian-blank-page-diagnostics-pr`, commit `d0a9966`, Draft PR [#199](https://github.com/KiraFox777/vk-to-telegram/pull/199) в `feature/postgres-foundation`. PR открыт, не слит; GitHub показывает отсутствие конфликтов (`mergeable=true`), а GitHub Actions завершились успешно (**3/3 checks passed**). Staging Worker не перезапускался, live deployment не выполнялся.
 
 Диагностика регистрирует Playwright events:
 
@@ -157,7 +157,9 @@ connect ECONNREFUSED 127.0.0.1:9223
 
 - `python -m py_compile avito_parser_playwright.py` — успешно.
 - `pytest tests/test_cian_page_ready.py -q` — **7 passed**.
+- Полный `pytest -q` на актуальной staging-базе — **613 passed, 38 subtests passed**.
 - `git diff --check` — без ошибок.
+- GitHub Actions PR #199 — **3/3 checks passed**.
 
 Текущая диагностика улучшает наблюдаемость, но сама по себе не исправляет сетевую проблему и не меняет механизм challenge. После публикации кода и согласованного контролируемого перезапуска staging Worker нужно получить один диагностический результат, не увеличивая частоту запросов к Cian.
 
@@ -165,7 +167,7 @@ connect ECONNREFUSED 127.0.0.1:9223
 
 ## 10. Уточнение плана
 
-1. Сначала завершить review локального diff и тестов, затем опубликовать code change через отдельную feature branch/PR.
+1. Code change опубликован в отдельной feature branch и Draft PR #199; дождаться review/merge в `feature/postgres-foundation` до контролируемого применения.
 2. До перезапуска staging Worker проверить, что нет активной задачи и что процесс будет запущен из staging-каталога с правильным `CIAN_CDP_URL`.
 3. При следующем разрешённом тесте использовать один уже подготовленный профиль и одну контролируемую задачу.
 4. Сопоставить новый timeout report с прежними признаками ServicePipe/CORS, не объявляя CORS доказанной первопричиной.
