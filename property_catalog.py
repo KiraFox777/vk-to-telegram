@@ -1076,7 +1076,7 @@ def update_catalog_vk_delivery_progress(
                         error = NULL, lease_until = NULL, lease_owner = NULL,
                         updated_at = NOW()
                     WHERE id = %s AND status = 'processing'
-                      AND lease_owner = %s AND lease_until > NOW()
+                      AND lease_owner = %s AND lease_until > clock_timestamp()
                     RETURNING id
                     """,
                     (encoded_result, normalized_id, worker),
@@ -1109,7 +1109,7 @@ def mark_catalog_vk_delivery_sending(
                         lease_until = NOW() + (%s * INTERVAL '1 second'),
                         updated_at = NOW()
                     WHERE id = %s AND status = 'processing'
-                      AND lease_owner = %s AND lease_until > NOW()
+                      AND lease_owner = %s AND lease_until > clock_timestamp()
                     RETURNING id
                     """,
                     (lease, normalized_id, worker),
@@ -1164,7 +1164,7 @@ def finish_catalog_vk_delivery(
                         END,
                         updated_at = NOW()
                     WHERE id = %s AND status IN ('processing', 'sending')
-                      AND lease_owner = %s AND lease_until > NOW()
+                      AND lease_owner = %s AND lease_until > clock_timestamp()
                     RETURNING source_listing_id
                     """,
                     (
