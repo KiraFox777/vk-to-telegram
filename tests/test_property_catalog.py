@@ -473,15 +473,32 @@ def test_claim_next_catalog_vk_delivery_uses_skip_locked_and_returns_payload():
     assert any("status = 'processing'" in query for query in cursor.queries)
 
 
-def test_mark_catalog_vk_delivery_sending_requires_live_owned_lease():
+def test_mark_catalog_vk_delivery_sending_atomically_marks_source_listing_sending():
     delivery_id = UUID("44444444-4444-4444-8444-444444444444")
-    cursor = Cursor([(delivery_id,)])
+    source_listing_id = UUID("22222222-2222-4222-8222-222222222222")
+    cursor = Cursor([(source_listing_id,), (source_listing_id,)])
     changed = property_catalog.mark_catalog_vk_delivery_sending(
         str(delivery_id), worker_id="worker-test", connection=Database(cursor),
     )
     assert changed is True
+    assert len(cursor.queries) == 2
     assert "status = 'processing'" in cursor.queries[0]
     assert "lease_owner = %s AND lease_until > clock_timestamp()" in cursor.queries[0]
+    assert "RETURNING source_listing_id" in cursor.queries[0]
+    assert "UPDATE source_listings" in cursor.queries[1]
+    assert "vk_status = 'sending'" in cursor.queries[1]
+    assert "vk_status IN ('pending', 'error')" in cursor.queries[1]
+    assert cursor.params[1] == (source_listing_id,)
+
+
+def test_mark_catalog_vk_delivery_sending_rolls_back_if_source_listing_cannot_transition():
+    delivery_id = UUID("44444444-4444-4444-8444-444444444444")
+    cursor = Cursor([(UUID("22222222-2222-4222-8222-222222222222"),), None])
+    with pytest.raises(RuntimeError, match="source listing"):
+        property_catalog.mark_catalog_vk_delivery_sending(
+            str(delivery_id), worker_id="worker-test", connection=Database(cursor),
+        )
+    assert len(cursor.queries) == 2
 
 
 @pytest.mark.parametrize(
@@ -692,6 +709,9 @@ def test_recover_expired_catalog_vk_delivery_marks_source_and_outbox_unknown():
     assert "FOR UPDATE SKIP LOCKED" in cursor.queries[0]
     assert "UPDATE source_listings" in cursor.queries[1]
     assert "vk_status = 'unknown'" in cursor.queries[1]
+    assert "AND vk_status = 'sending'" not in cursor.queries[1]
+    assert "clock_timestamp()" in cursor.queries[0]
     assert "UPDATE catalog_vk_outbox" in cursor.queries[2]
     assert "status = 'unknown'" in cursor.queries[2]
+    assert "clock_timestamp()" in cursor.queries[2]
 
