@@ -1,6 +1,6 @@
 # Avito и Cian: парсинг, Chrome, Playwright, фотографии
 
-Дата актуализации: **2026-12-06**. Описан текущий код GitHub `feature/postgres-foundation`; исторические runtime checkpoints ниже не означают, что браузер или Worker сейчас запущены.
+Дата актуализации: **2026-12-07**. Описан текущий код GitHub `feature/postgres-foundation`; исторические runtime checkpoints ниже не означают, что браузер или Worker сейчас запущены.
 
 ## Общий путь
 
@@ -54,7 +54,7 @@ Worker нормализует source=cian, total_floors из floors, финан�
 
 Текущая конфигурация Avito browser loader:
 - Playwright использует установленный Google Chrome через `channel="chrome"` по умолчанию; необязательные overrides: `AVITO_CHROME_EXECUTABLE_PATH` или `AVITO_CHROME_CHANNEL`;
-- Avito persistent profile: D:\БОТ\AvitoParserProfile;
+- Avito persistent profile в production: `D:\БОТ\AvitoParserProfile`;
 - headless=False, видимое окно Chrome;
 - locale ru-RU;
 - navigation wait_until=domcontentloaded;
@@ -62,18 +62,37 @@ Worker нормализует source=cian, total_floors из floors, финан�
 - ожидание страницы/CAPTCHA до 300 секунд;
 - Для Cian отдельный Chrome должен быть подготовлен отдельно; `fetch_cian_page()` не запускает Chrome и не выбирает его профиль.
 
-Cian использует `fetch_cian_page(url, timeout_seconds=300)` и подключается к уже запущенному Chrome через CDP `http://127.0.0.1:9223`. Launcher добавлен в `feature/postgres-foundation` через интеграцию PR #95. Loader проверяет содержимое карточки и признаки CAPTCHA/challenge; HTTP 200 сам по себе не доказывает, что загружена карточка объявления. Если challenge не разрешён до timeout, вкладка остаётся открытой для ручного вмешательства.
+Cian использует `fetch_cian_page(url, timeout_seconds=300)` и подключается к уже запущенному Chrome через CDP. В production endpoint по умолчанию — `http://127.0.0.1:9223`; staging задаёт `CIAN_CDP_URL=http://127.0.0.1:9224`. Loader проверяет содержимое карточки и признаки CAPTCHA/challenge; HTTP 200 сам по себе не доказывает, что загружена карточка объявления. Если challenge не разрешён до timeout, вкладка остаётся открытой для ручного вмешательства.
 
 Challenge handling — **только ручной**: пользователь проходит проверку в видимом Chrome. Loader не использует solver, автоматически не получает и не внедряет challenge cookies, не подменяет fingerprint и не маскирует автоматизацию.
 
 Avito loader ожидает заголовок страницы объявления и признаки готовности. HTML и screenshot по умолчанию не сохраняются. Для разовой диагностики нужно одновременно задать `AVITO_SAVE_PAGE_DIAGNOSTICS=1` и непустой `AVITO_DIAGNOSTICS_DIR`; файлы `avito_page.html` и `avito_page.png` создаются только внутри указанной директории. Одной переменной с директорией недостаточно — требуется явный opt-in.
 
-Для запуска отдельного видимого Cian Chrome используйте `start_cian_chrome.bat`. Он задаёт профиль `D:\БОТ\CianParserProfile` и CDP `127.0.0.1:9223`; Avito продолжает использовать `D:\БОТ\AvitoParserProfile`. Перед запуском нужно штатно закрыть Chrome, если он уже использует Cian profile. Наличие launcher в репозитории не подтверждает, что браузер запущен или endpoint доступен.
+### Изолированные staging Chrome profiles — 2026-12-07
+
+- Staging Avito profile: `D:\KiraF-Staging\AvitoChromeProfile`.
+- Staging Cian profile: `D:\KiraF-Staging\CianChromeProfile`.
+- Staging Cian CDP: `http://127.0.0.1:9224`, loopback only.
+- Один установленный Chrome используется с двумя отдельными постоянными user-data directories. Avito и Cian не должны одновременно использовать одну папку профиля.
+- Локальный `.env.staging` должен содержать `AVITO_CHROME_USER_DATA_DIR=D:\KiraF-Staging\AvitoChromeProfile`, `CIAN_CHROME_USER_DATA_DIR=D:\KiraF-Staging\CianChromeProfile` и `CIAN_CDP_URL=http://127.0.0.1:9224`. Не выводить и не коммитить содержимое `.env.staging`; в Git хранится только безопасный шаблон `.env.staging.example`.
+- Staging Cian launcher: `start_cian_chrome_staging.bat`. Он запускает видимый Chrome с Cian profile и портом 9224. `fetch_cian_page()` только подключается к уже запущенному Chrome по `CIAN_CDP_URL`; сам профиль выбирает launcher, не Playwright loader.
+- Production остаётся отдельно: Avito profile `D:\БОТ\AvitoParserProfile`, Cian profile `D:\БОТ\CianParserProfile`, Cian CDP `127.0.0.1:9223`. Не копировать staging-изменения поверх production и не использовать production-профили для staging.
+- 2026-12-07: staging Cian profile создан как отдельная копия действующего staging Avito profile после ручной авторизации пользователя на Cian в исходном профиле. Chrome был штатно закрыт перед копированием. Robocopy сообщил: 358 каталогов, 6 638 файлов, 0 ошибок; размер копии после создания — около 0,719 GB.
+- Проверены `Local State`, `Default\Preferences`, `Default\Network\Cookies`, `Default\Login Data` и `Default\Local Storage\leveldb`. Старый путь `Default\Cookies` отсутствует — это нормально для используемой структуры Chrome, актуальная база находится в `Default\Network\Cookies`.
+- Новая Cian-копия запущена с `--remote-debugging-port=9224`; `/json/version` вернул Chrome 157.0.8103.39 / Protocol 1.3. Пользователь подтвердил, что главная страница Cian открылась и авторизация сохранилась.
+- Удалена только старая staging Avito backup-папка `D:\KiraF-Staging\AvitoChromeProfile.backup-20261207-135715` (около 85 MB) после проверки, что она не используется Chrome и новая Cian-копия существует. Текущий Avito staging profile, новый Cian staging profile и оба production profiles не удалялись и не изменялись.
+- Этот checkpoint подтверждает создание профиля, сохранение Cian-сессии и доступность CDP endpoint. Он **не** подтверждает прохождение Cian объявления через Worker, `fetch_cian_page()`, парсер, загрузку фотографий или Telegram/VK delivery.
+- В дальнейшем запускать Cian только с профилем `CianChromeProfile` и CDP 9224. Перед копированием/удалением/переносом профиля закрывать Chrome, который его использует. Не копировать один профиль, пока Chrome работает с ним.
+
+Для production запуска отдельного видимого Cian Chrome используйте `start_cian_chrome.bat`. Он задаёт профиль `D:\БОТ\CianParserProfile` и CDP `127.0.0.1:9223`; Avito продолжает использовать `D:\БОТ\AvitoParserProfile`. Перед запуском нужно штатно закрыть Chrome, если он уже использует Cian profile. Наличие launcher в репозитории не подтверждает, что браузер запущен или endpoint доступен.
 
 ## CAPTCHA и профиль
 
 - CAPTCHA не обходить автоматически.
 - Допустимо только ручное прохождение в видимом Chrome.
+- Пользовательский эксперимент 2026-12-07 подтвердил, что Cian challenge в конкретной сессии отображался как Yandex SmartCaptcha на маршруте `/cian-captcha/`; после ручного нажатия «Я не робот» сайт вернул пользователя к объявлению. Не делать из одного прохождения вывод, что CAPTCHA больше не появится.
+- Раздельные профили нужны для независимых cookies/session storage и исключения конфликтов Chrome/Playwright. Нет подтверждения, что история Avito повышает доверие Cian или что копирование общего профиля устраняет CAPTCHA.
+- Стабильный отдельный Cian profile, сохранённая сессия, постоянный сетевой маршрут и умеренная частота запросов — разумные условия для дальнейшего наблюдения, но не гарантия отсутствия CAPTCHA.
 - Не запускать два worker одновременно: они могут конфликтовать за один persistent Chrome profile.
 - Если Chrome занят другим процессом, сначала разобраться, какой процесс использует профиль; не удалять lock/profile-файлы наугад.
 
