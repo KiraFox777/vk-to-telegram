@@ -35,7 +35,6 @@ Do not describe the feature as production-ready or fully accepted. Do not infer 
 - The outbox finalization now updates `catalog_vk_outbox` and `source_listings.vk_status` in the same PostgreSQL transaction, under the live lease-owner predicate. `partial` maps to source-listing `sent` with a diagnostic error string, because the source-listing status enum has no `partial` value.
 - The outbox-managed VK sender no longer writes or re-reads `source_listings.vk_status` as its own authority; it returns the remote outcome to the outbox, which commits the durable statuses together.
 - Expired `sending` recovery already updates both records in one transaction. If recovery wins the row lock, a late sender's finalization affects zero rows and cannot overwrite `unknown`.
-- The VK sender still persists `source_listings.vk_status` independently of the outbox finalization. A late sender result can therefore leave source-listing and outbox statuses temporarily inconsistent; reconcile/atomicize these writes before calling lease/restart acceptance complete.
 - Expired `processing` leases are retryable; expired `sending` leases become `unknown` and are not automatically resent.
 - Photos are restored from Telegram one at a time, uploaded to VK, and progress/attachment IDs are persisted before the final text send.
 - A photo failure is recorded and the text send may continue, producing `partial` if text succeeds.
@@ -68,7 +67,7 @@ These are primarily unit/mock/query-contract tests. They do **not** replace a re
 
 ## Open work / acceptance gates
 
-1. **Atomic enqueue failure regression:** add a test proving a simulated outbox INSERT failure rolls back only to the savepoint and retains the catalog transaction. Run CI on the exact PR head.
+1. **Atomic enqueue failure regression:** a test now proves a simulated outbox INSERT failure rolls back only to the savepoint and retains the catalog transaction. The initial CI run passed; the expanded current PR head is being checked.
 2. **Real PostgreSQL concurrency and status consistency:** run two independent DB connections/workers against staging test records; prove only one claim succeeds, stale lease owners cannot finish or renew, and source-listing/outbox status writes commit or roll back together when a sender outlives its lease.
 3. **Restart recovery:** test restart before claim, during `processing`, and during `sending`; verify processing is reclaimed and sending becomes `unknown` without resend.
 4. **Full Telegram click-through:** in the isolated Frankfurt staging bot, press Add Object and verify saved property/source listing, outbox row, delivery ID, progress, final status, and Telegram acknowledgement all agree. Verify duplicate callback/retry does not create another source/outbox row.
@@ -79,8 +78,8 @@ These are primarily unit/mock/query-contract tests. They do **not** replace a re
 ## Recent reliability review
 
 - PR #204 originally attempted to count send-stage errors a second time. Documentation and code review showed that the final send attempt is already counted when the outbox row is claimed. That behavioral change was reverted; PR #204 is now a test/documentation-only clarification and remains open pending review. It is not merged or deployed.
-- PR #205 adds a regression test for the savepoint behavior when outbox insertion itself fails. Its initial CI passed; a follow-up reliability fix now also requires an unexpired lease when finalizing a delivery, with CI rerunning on the updated PR head.
-- This lease guard is a runtime behavior change in the PR branch only; it has not been merged or deployed.
+- PR #205 adds the savepoint-failure regression and subsequent lease/status reliability fixes: wall-clock lease fencing, atomic outbox/source-listing finalization, and suppression of independent status writes by the outbox-managed sender. The current head's CI is running.
+- These are runtime behavior changes in the PR branch only; nothing has been merged or deployed.
 - No production process, production database, production Render service, local Worker, or live VK publication was touched.
 
 ## Safety and rollout rules
@@ -95,4 +94,4 @@ These are primarily unit/mock/query-contract tests. They do **not** replace a re
 
 **Phase: implementation complete enough for controlled staging acceptance; acceptance itself still pending.**
 
-The savepoint-failure regression has passed CI on its initial PR head. The next concrete gate is CI for atomic source-listing/outbox finalization, followed by controlled PostgreSQL concurrency/restart tests. Only after those pass should the team run the full isolated Telegram callback acceptance. Permanent media storage is a separate unfinished workstream.
+The savepoint-failure regression passed CI on its initial PR head. The current gate is CI for atomic source-listing/outbox finalization and wall-clock lease fencing, followed by controlled PostgreSQL concurrency/restart tests. Only after those pass should the team run the full isolated Telegram callback acceptance. Permanent media storage is a separate unfinished workstream.
