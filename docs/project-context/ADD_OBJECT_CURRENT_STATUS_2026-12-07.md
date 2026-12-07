@@ -33,6 +33,7 @@ Do not describe the feature as production-ready or fully accepted. Do not infer 
 - Final status writes require both the same lease owner and an unexpired lease; an expired worker cannot commit a late result.
 - The Telegram draft status is updated only after the outbox finalization succeeds, so a stale worker cannot overwrite the user's visible status after losing its lease.
 - The VK sender still persists `source_listings.vk_status` independently of the outbox finalization. A late sender result can therefore leave source-listing and outbox statuses temporarily inconsistent; reconcile/atomicize these writes before calling lease/restart acceptance complete.
+- The VK sender still persists `source_listings.vk_status` independently of the outbox finalization. A late sender result can therefore leave source-listing and outbox statuses temporarily inconsistent; reconcile/atomicize these writes before calling lease/restart acceptance complete.
 - Expired `processing` leases are retryable; expired `sending` leases become `unknown` and are not automatically resent.
 - Photos are restored from Telegram one at a time, uploaded to VK, and progress/attachment IDs are persisted before the final text send.
 - A photo failure is recorded and the text send may continue, producing `partial` if text succeeds.
