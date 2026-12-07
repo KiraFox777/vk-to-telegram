@@ -98,14 +98,14 @@ def _seed_delivery(db):
                 INSERT INTO source_listings (
                     id, property_id, platform, source_url, normalized_url, vk_status
                 )
-                VALUES (
-                    %s, %s, 'avito',
-                    'https://www.avito.ru/item/acceptance',
-                    'https://www.avito.ru/item/acceptance',
-                    'pending'
-                )
+                VALUES (%s, %s, 'avito', %s, %s, 'pending')
                 """,
-                (listing_id, property_id),
+                (
+                    listing_id,
+                    property_id,
+                    f"https://www.avito.ru/item/acceptance-{listing_id}",
+                    f"https://www.avito.ru/item/acceptance-{listing_id}",
+                ),
             )
             cursor.execute(
                 """
