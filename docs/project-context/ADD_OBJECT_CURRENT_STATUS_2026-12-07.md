@@ -34,7 +34,9 @@ Do not describe the feature as production-ready or fully accepted. Do not infer 
 - The Telegram draft status is updated only after the outbox finalization succeeds, so a stale worker cannot overwrite the user's visible status after losing its lease.
 - The outbox finalization now updates `catalog_vk_outbox` and `source_listings.vk_status` in the same PostgreSQL transaction, under the live lease-owner predicate. `partial` maps to source-listing `sent` with a diagnostic error string, because the source-listing status enum has no `partial` value.
 - The outbox-managed VK sender no longer writes or re-reads `source_listings.vk_status` as its own authority; it returns the remote outcome to the outbox, which commits the durable statuses together.
-- Expired `sending` recovery already updates both records in one transaction. If recovery wins the row lock, a late sender's finalization affects zero rows and cannot overwrite `unknown`.
+- The transition from outbox `processing` to `sending` now also changes the linked `source_listings.vk_status` from `pending`/`error` to `sending` in the same transaction. If the source row cannot make that transition, the outbox transition rolls back.
+- Expired `sending` recovery marks both outbox and source listing `unknown` in one transaction, including legacy rows whose source status was still `pending`. Lease creation and expiry checks use PostgreSQL `clock_timestamp()` rather than transaction-start `NOW()`.
+- If recovery wins the row lock, a late sender's finalization affects zero rows and cannot overwrite `unknown`.
 - Expired `processing` leases are retryable; expired `sending` leases become `unknown` and are not automatically resent.
 - Photos are restored from Telegram one at a time, uploaded to VK, and progress/attachment IDs are persisted before the final text send.
 - A photo failure is recorded and the text send may continue, producing `partial` if text succeeds.
