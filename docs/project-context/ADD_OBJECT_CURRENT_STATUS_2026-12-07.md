@@ -79,14 +79,14 @@ An opt-in real-PostgreSQL acceptance suite exists at `tests/test_catalog_vk_post
 
 The first run's traceback exposed the staging database connection URL in the conversation output. The credential must be treated as disclosed. No password rotation has been performed, and no Aiven, Render, environment-file, or Worker setting has been changed. Coordinate any credential rotation separately so the running staging Worker is not interrupted. Never paste the URL or password into chat or documentation.
 
-The local isolated verification worktree is `D:\\БОТ\\GITgabClone\\KiraF-Staging\\vk-to-telegram-pr205`, branch `verify/pr205-postgres`, fast-forwarded by the user to commit `28d71e647a7da37786fc91e769c4eea14c82eff9`. This is separate from the running staging Worker checkout. The latest known CI result before the two fixture-hardening commits was green; CI for the exact `28d71e6` head must be checked before claiming the current head is green.
+The local isolated verification worktree is `D:\\БОТ\\GITgabClone\\KiraF-Staging\\vk-to-telegram-pr205`, branch `verify/pr205-postgres`, fast-forwarded by the user to commit `a47fe574c3ab88cc2054ba054dce3f80e26292cb` before the successful acceptance rerun. This is separate from the running staging Worker checkout. The latest known CI result before the two fixture-hardening commits was green; CI for the exact `28d71e6` head must be checked before claiming the current head is green.
 
 Run the suite only from the isolated worktree and only after the staging database owner has approved the temporary-schema test. Set the two opt-in environment variables in the local PowerShell session without echoing their values, run only this test module, then remove both variables. Do not print, log, or paste the connection URL.
 
 ## Open work / acceptance gates
 
 1. **Atomic enqueue failure regression:** a test now proves a simulated outbox INSERT failure rolls back only to the savepoint and retains the catalog transaction. The initial CI run passed; the expanded current PR head is being checked.
-2. **Real PostgreSQL concurrency and status consistency:** run the new opt-in isolated-schema acceptance suite against staging; prove only one claim succeeds, stale lease owners cannot finish, expired processing is reclaimed without double-counting, expired sending becomes unknown, and source-listing/outbox status writes commit or roll back together.
+2. **Real PostgreSQL concurrency and status consistency:** the opt-in isolated-schema acceptance suite passed against staging on 2026-12-08 (`5 passed in 77.63s`). It verifies independent-connection `SKIP LOCKED` claims, expired processing recovery without double-counting, expired sending recovery to `unknown`, stale-worker fencing, and atomic rollback when source-listing finalization fails.
 3. **Restart recovery:** test restart before claim, during `processing`, and during `sending`; verify processing is reclaimed and sending becomes `unknown` without resend.
 4. **Full Telegram click-through:** in the isolated Frankfurt staging bot, press Add Object and verify saved property/source listing, outbox row, delivery ID, progress, final status, and Telegram acknowledgement all agree. Verify duplicate callback/retry does not create another source/outbox row.
 5. **Safe VK boundary:** keep the production-only delivery guard enabled. For acceptance, use mocked sender behavior or a separately approved test destination. Never publish test listings to the real «Домики 3.0» group without explicit approval.
@@ -97,7 +97,7 @@ Run the suite only from the isolated worktree and only after the staging databas
 
 - PR #204 originally attempted to count send-stage errors a second time. Documentation and code review showed that the final send attempt is already counted when the outbox row is claimed. That behavioral change was reverted; PR #204 is now a test/documentation-only clarification and remains open pending review. It is not merged or deployed.
 - PR #205 adds the savepoint-failure regression and lease/status reliability fixes: wall-clock lease fencing, atomic outbox/source-listing finalization, source-listing transition to `sending`, recovery of both records to `unknown`, and correction of expired-processing/pre-send attempt accounting. It also adds the opt-in isolated-schema PostgreSQL acceptance suite.
-- PR #205's latest confirmed remote head at this checkpoint is `28d71e647a7da37786fc91e769c4eea14c82eff9` (short SHA `28d71e6`). The earlier `671c6d9` CI result predates the latest fixture-hardening commits and must not be presented as CI for the current head. Check current checks before stating that the latest head is green.
+- PR #205's latest confirmed remote head before this documentation update is `a47fe574c3ab88cc2054ba054dce3f80e26292cb` (short SHA `a47fe57`). CI was green on `4bd934f`; that CI result predates the final acceptance-test assertion commit `a47fe57`, so it must not be presented as CI for `a47fe57` unless checks are verified for that exact head.
 - The local verification worktree was fast-forwarded by the user from `21118da` to `28d71e6`; it is on branch `verify/pr205-postgres`. No local Git operations were performed by the assistant.
 - PR #205 remains open, unmerged, and undeployed. Frankfurt Auto Deploy remains OFF.
 - The staging Worker in `vk-to-telegram-staging-sync` was not stopped, restarted, or modified. The other local staging checkout was not modified by this acceptance run.
@@ -113,8 +113,8 @@ Run the suite only from the isolated worktree and only after the staging databas
 
 ## Current phase
 
-**Phase: implementation changes are isolated in PR #205; real PostgreSQL acceptance is in progress and has not passed yet.**
+**Phase: implementation changes are isolated in PR #205; the opt-in real PostgreSQL acceptance suite has passed against staging.**
 
-The first Aiven acceptance run confirmed DB connectivity, temporary-schema setup/migrations, and independent-connection `SKIP LOCKED` behavior (1 test passed). Four tests stopped in fixture setup because they reused one unique normalized URL. The fixture collision and traceback credential exposure were corrected in commits `8ed077d` and `28d71e6`; the suite still needs a clean rerun. CI status for exact head `28d71e6` must be checked separately. After a successful PostgreSQL run, proceed to the isolated Telegram Add Object click-through. Permanent media storage remains a separate unfinished workstream.
+The first Aiven acceptance run confirmed DB connectivity and `SKIP LOCKED`, while four tests exposed a fixture URL collision. The fixture was corrected in `8ed077d`; fixture credential redaction was added in `28d71e6`; per-test schema isolation and claim-identity assertions were added in `cf85ccc` and `a47fe57`. The corrected suite then passed all five tests on 2026-12-08 (`5 passed in 77.63s`, exit code `0`). Next acceptance step is the isolated Telegram Add Object click-through, followed by separately approved restart/recovery and VK-boundary tests. Permanent media storage remains unfinished.
 
 **Immediate working rule:** keep changes confined to PR #205 and its existing isolated worktree. Do not create another branch/worktree or edit other local checkouts. Do not change credentials, Render settings, or Worker processes as part of the test-fixture correction.
