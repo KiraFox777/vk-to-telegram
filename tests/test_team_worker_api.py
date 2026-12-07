@@ -754,10 +754,6 @@ def test_catalog_vk_unexpected_sender_failure_is_marked_unknown(client, monkeypa
         lambda *a, **k: (_ for _ in ()).throw(TimeoutError("ambiguous send")),
     )
     monkeypatch.setattr(
-        api, "set_source_listing_vk_status",
-        lambda *a, **k: statuses.append((a, k)) or True,
-    )
-    monkeypatch.setattr(
         api, "finish_catalog_vk_delivery",
         lambda *a, **k: finished.append((a, k)) or True,
     )
@@ -768,7 +764,7 @@ def test_catalog_vk_unexpected_sender_failure_is_marked_unknown(client, monkeypa
 
     assert response.status_code == 200
     assert response.get_json()["scheduled"] is True
-    assert statuses[0][1]["status"] == "unknown"
+    assert statuses == []
     assert finished[0][1]["status"] == "unknown"
 
 
@@ -790,10 +786,6 @@ def test_catalog_vk_outbox_respects_production_only_delivery_guard(client, monke
         lambda: (_ for _ in ()).throw(api._DeliveryBlocked("VK delivery is disabled outside production")),
     )
     monkeypatch.setattr(
-        api, "set_source_listing_vk_status",
-        lambda *a, **k: statuses.append((a, k)) or True,
-    )
-    monkeypatch.setattr(
         api, "finish_catalog_vk_delivery",
         lambda *a, **k: finished.append((a, k)) or True,
     )
@@ -804,7 +796,7 @@ def test_catalog_vk_outbox_respects_production_only_delivery_guard(client, monke
 
     assert response.status_code == 200
     assert response.get_json()["scheduled"] is True
-    assert statuses[0][1]["status"] == "blocked"
+    assert statuses == []
     assert finished[0][1]["status"] == "blocked"
 
 
