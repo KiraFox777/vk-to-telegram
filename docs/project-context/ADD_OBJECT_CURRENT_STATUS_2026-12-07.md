@@ -30,7 +30,7 @@ Do not describe the feature as production-ready or fully accepted. Do not infer 
 
 - PostgreSQL `catalog_vk_outbox` is the durable queue; the in-process background thread is only an executor.
 - Claims use `FOR UPDATE SKIP LOCKED`, lease ownership, and bounded attempts.
-- Final status writes require both the same lease owner and an unexpired lease; an expired worker cannot commit a late result.
+- Final status writes, photo-progress updates, and transition to `sending` require both the same lease owner and an unexpired lease evaluated with PostgreSQL `clock_timestamp()` (wall clock), not transaction-stable `NOW()`; this avoids accepting a lease that expired while a statement waited on a row lock.
 - The Telegram draft status is updated only after the outbox finalization succeeds, so a stale worker cannot overwrite the user's visible status after losing its lease.
 - The outbox finalization now updates `catalog_vk_outbox` and `source_listings.vk_status` in the same PostgreSQL transaction, under the live lease-owner predicate. `partial` maps to source-listing `sent` with a diagnostic error string, because the source-listing status enum has no `partial` value.
 - The outbox-managed VK sender no longer writes or re-reads `source_listings.vk_status` as its own authority; it returns the remote outcome to the outbox, which commits the durable statuses together.
