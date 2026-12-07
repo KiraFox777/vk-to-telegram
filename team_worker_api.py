@@ -14,7 +14,7 @@ from flask import Blueprint, jsonify, request
 from property_catalog import (
     claim_next_catalog_vk_delivery, finish_catalog_vk_delivery,
     recover_expired_catalog_vk_deliveries,
-    mark_catalog_vk_delivery_sending, set_source_listing_vk_status,
+    mark_catalog_vk_delivery_sending,
     update_catalog_vk_delivery_progress,
 )
 from team_jobs import (
@@ -820,44 +820,26 @@ def _process_catalog_vk_delivery_one_step(worker: str) -> bool:
         return True
 
     if photo_count != len(photo_file_ids) or next_photo_index > photo_count:
-        set_source_listing_vk_status(
-            source_listing_id, status="error",
-            error="Catalog VK outbox photo progress does not match the stored Telegram file references",
-        )
         finish("error", error="Invalid persisted photo progress", result=progress)
         return True
 
     if not token:
-        set_source_listing_vk_status(
-            source_listing_id, status="error",
-            error="Telegram bot token is not configured for photo restore",
-        )
         finish("error", error="Telegram bot token is not configured", result=progress)
         return True
 
     if not vk_actions_enabled():
-        set_source_listing_vk_status(
-            source_listing_id, status="blocked",
-            error="VK writes are disabled by runtime policy",
-        )
         finish("blocked", error="VK writes are disabled by runtime policy")
         return True
 
     try:
         _require_production_vk_delivery()
     except _DeliveryBlocked as exc:
-        set_source_listing_vk_status(
-            source_listing_id, status="blocked", error=str(exc),
-        )
         finish("blocked", error=str(exc))
         return True
 
     from vk_database import _token as get_vk_token
     vk_token = get_vk_token()
     if not vk_token:
-        set_source_listing_vk_status(
-            source_listing_id, status="error", error="VK token is not configured",
-        )
         finish("error", error="VK token is not configured", result=progress)
         return True
 
@@ -951,22 +933,7 @@ def _process_catalog_vk_delivery_one_step(worker: str) -> bool:
         # acceptance. Persist unknown and never automatically repeat it.
         safe_error = type(exc).__name__
         try:
-            set_source_listing_vk_status(
-                source_listing_id, status="unknown",
-                error=f"Unexpected sender failure: {safe_error}",
-            )
-        except Exception:
-            pass
-        finish(
-            "unknown", error=f"Unexpected sender failure: {safe_error}",
-            result={
-                "photo_count": photo_count,
-                "next_photo_index": photo_count,
-                "vk_attachments": attachments,
-                "photo_stats": photo_stats,
-            },
-        )
-        logger.warning(
+            logger.warning(
             "CATALOG_VK_OUTBOX_SEND_UNKNOWN id=%s error_type=%s",
             delivery_id, safe_error,
         )
