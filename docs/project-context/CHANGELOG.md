@@ -1,3 +1,12 @@
+## 2026-12-07 — Frankfurt staging runtime and Avito/Cian E2E checkpoint
+
+- Зафиксированы успешные staging проверки двух Cian и двух Avito jobs, а также дополнительная обработка Avito после перезапуска локального staging Worker с Frankfurt Render URL.
+- Read-only проверка Frankfurt Render подтвердила active service, live deploy, настроенный Telegram webhook, включённые queue/auth и PostgreSQL health. Это не является доказательством исправности всех catalog/VK delivery paths.
+- Повторяющийся локальный `CATALOG_VK_QUEUE_POLL_FAILED error_type=HTTPError` остаётся нерасследованным: HTTP status/body пока не логируются; нормальная parser queue продолжает работать. Причина не приписывается auth, DB или региону без доказательств.
+- Зафиксированы отдельные staging Chrome profiles для Avito/Cian и Cian CDP loopback 9224. Локальная Cian network/JS/console диагностика остаётся незакоммиченным изменением и должна быть перенесена отдельно.
+- Попытка blanket rebase остановлена из-за пересечения уже слитых изменений; локальная ветка и незакоммиченная диагностика восстановлены. См. [STAGING_RUNTIME_CHECKPOINT_2026-12-07.md](STAGING_RUNTIME_CHECKPOINT_2026-12-07.md).
+- Production, production Worker/Chrome, secrets и deploy не менялись.
+
 ## 2026-12-05 — Youla Telegram photo fetch failure regression
 
 - Зафиксирован production-инцидент: Youla page parse завершился успешно, но Telegram отклонил `sendMediaGroup` с HTTP 400 `WEBPAGE_CURL_FAILED` (`failed to send message #2`), поскольку Telegram не смог скачать один из внешних photo URL.
