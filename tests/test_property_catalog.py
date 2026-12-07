@@ -589,6 +589,49 @@ def test_catalog_save_and_vk_outbox_insert_share_one_transaction():
 
 
 
+
+def test_catalog_save_survives_vk_outbox_insert_failure_via_savepoint():
+    class FailingOutboxCursor(Cursor):
+        def execute(self, query, params=None):
+            if "INSERT INTO catalog_vk_outbox" in query:
+                self.queries.append(query)
+                self.params.append(params)
+                raise RuntimeError("simulated outbox insert failure")
+            super().execute(query, params)
+
+    cursor = FailingOutboxCursor([
+        None,
+        ("pending_upload", "pending"),
+    ])
+    result = property_catalog.create_or_update_property_from_draft(
+        user_id=7,
+        draft={
+            "source_url": "https://www.avito.ru/item/outbox-failure",
+            "title": "Дом",
+            "address": "Пенза, улица Тестовая, 1",
+            "photos_count": 1,
+        },
+        vk_delivery={
+            "telegram_chat_id": "123",
+            "draft_id": "33333333-3333-4333-8333-333333333333",
+            "listing": {"title": "Дом"},
+            "telegram_photo_file_ids": ["telegram-photo-1"],
+        },
+        connection=Database(cursor),
+    )
+
+    assert result["property_id"]
+    assert result["source_listing_id"]
+    assert result["is_new_property"] is True
+    assert result["vk_delivery"] is None
+    assert result["vk_delivery_error"] == "RuntimeError"
+    assert any("INSERT INTO properties" in query for query in cursor.queries)
+    assert any("INSERT INTO source_listings" in query for query in cursor.queries)
+    assert any("INSERT INTO property_events" in query for query in cursor.queries)
+    assert any("ROLLBACK TO SAVEPOINT catalog_vk_outbox_enqueue" in query for query in cursor.queries)
+    assert any("RELEASE SAVEPOINT catalog_vk_outbox_enqueue" in query for query in cursor.queries)
+
+
 def test_recover_expired_catalog_vk_delivery_marks_source_and_outbox_unknown():
     delivery_id = UUID("44444444-4444-4444-8444-444444444444")
     listing_id = UUID("22222222-2222-4222-8222-222222222222")
