@@ -589,7 +589,8 @@ def test_catalog_vk_process_next_returns_idle_when_outbox_is_empty(client, monke
     assert response.get_json() == {"status": "ok", "scheduled": True, "busy": False}
 
 
-def test_catalog_vk_process_next_restores_photos_and_finishes_delivery(client, monkeypatch):
+@pytest.mark.parametrize("finish_saved", [True, False])
+def test_catalog_vk_process_next_restores_photos_and_finishes_delivery(client, monkeypatch, finish_saved):
     import telegram_listing_callbacks
     import vk_database
 
@@ -617,7 +618,7 @@ def test_catalog_vk_process_next_restores_photos_and_finishes_delivery(client, m
     )
     monkeypatch.setattr(
         api, "finish_catalog_vk_delivery",
-        lambda *a, **k: finished.append((a, k)) or True,
+        lambda *a, **k: finished.append((a, k)) or finish_saved,
     )
     monkeypatch.setattr(
         api, "update_listing_draft",
@@ -634,7 +635,10 @@ def test_catalog_vk_process_next_restores_photos_and_finishes_delivery(client, m
     assert sent[0]["catalog_user_id"] == 7
     assert finished[0][1]["status"] == "sent"
     assert finished[0][1]["result"]["vk_message_ids"] == ["123"]
-    assert updated[0][1]["changes"]["vk_status"] == "sent"
+    if finish_saved:
+        assert updated[0][1]["changes"]["vk_status"] == "sent"
+    else:
+        assert updated == []
 
 
 def test_catalog_vk_photo_restore_failure_is_recorded_and_next_step_continues(client, monkeypatch):
