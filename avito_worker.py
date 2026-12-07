@@ -283,6 +283,15 @@ def poll_catalog_vk_delivery():
     try:
         response = post("/catalog-vk/process-next", timeout=210)
         return bool(response.get("scheduled"))
+    except requests.HTTPError as exc:
+        response = getattr(exc, "response", None)
+        status_code = getattr(response, "status_code", None)
+        transfer_logger.warning(
+            "CATALOG_VK_QUEUE_POLL_FAILED error_type=%s http_status=%s; continuing normal worker queue",
+            type(exc).__name__,
+            status_code if status_code is not None else "unknown",
+        )
+        return False
     except Exception as exc:
         transfer_logger.warning(
             "CATALOG_VK_QUEUE_POLL_FAILED error_type=%s; continuing normal worker queue",
