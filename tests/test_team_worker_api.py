@@ -559,6 +559,31 @@ def test_rejected_photo_album_fallback_keeps_controls_on_text_card(monkeypatch):
     assert delivered["control_message_id"] == 401
 
 
+
+def test_outbox_managed_sender_returns_remote_result_without_stale_source_status(monkeypatch):
+    import vk_database
+
+    captured = {}
+    monkeypatch.setattr(
+        vk_database, "_send_database_draft",
+        lambda *args, **kwargs: captured.update(kwargs) or {
+            "status": "sent", "vk_message_ids": ["123"],
+        },
+    )
+    monkeypatch.setattr(
+        vk_database, "get_source_listing_vk_status",
+        lambda *args, **kwargs: pytest.fail("outbox sender must not re-read stale source status"),
+    )
+
+    result = vk_database.send_catalog_listing_to_vk({
+        "property_source_listing_id": "22222222-2222-4222-8222-222222222222",
+        "_catalog_vk_outbox_managed": True,
+    })
+
+    assert captured["persist_catalog_status"] is False
+    assert result["status"] == "sent"
+    assert result["vk_message_ids"] == ["123"]
+
 def _catalog_delivery_fixture():
     return {
         "id": "44444444-4444-4444-8444-444444444444",
