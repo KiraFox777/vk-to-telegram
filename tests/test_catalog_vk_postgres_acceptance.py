@@ -2,7 +2,7 @@
 
 These tests create a random, isolated schema inside the approved staging database,
 apply repository migrations to that schema, and drop it afterward. They never use
-the public schema or send requests to Telegram/VK. Run only with
+the public schema or send requests to Telegram/VK. Run only with both KIRAF_RUN_STAGING_PG_ACCEPTANCE=1 and
 KIRAF_STAGING_ACCEPTANCE_DATABASE_URL explicitly set.
 """
 from __future__ import annotations
@@ -19,8 +19,12 @@ from worker_config import validate_staging_database_url
 
 
 pytestmark = pytest.mark.skipif(
-    not os.getenv("KIRAF_STAGING_ACCEPTANCE_DATABASE_URL"),
-    reason="set KIRAF_STAGING_ACCEPTANCE_DATABASE_URL to run isolated staging PostgreSQL acceptance",
+    os.getenv("KIRAF_RUN_STAGING_PG_ACCEPTANCE") != "1"
+    or not os.getenv("KIRAF_STAGING_ACCEPTANCE_DATABASE_URL"),
+    reason=(
+        "set KIRAF_RUN_STAGING_PG_ACCEPTANCE=1 and "
+        "KIRAF_STAGING_ACCEPTANCE_DATABASE_URL to run isolated staging PostgreSQL acceptance"
+    ),
 )
 
 REPOSITORY_ROOT = Path(__file__).resolve().parents[1]
