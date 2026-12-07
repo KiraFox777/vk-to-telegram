@@ -495,7 +495,7 @@ def test_finish_catalog_vk_delivery_persists_terminal_or_retryable_state(status)
     )
     assert changed is True
     assert "status IN ('processing', 'sending')" in cursor.queries[0]
-    assert "lease_owner = %s" in cursor.queries[0]
+    assert "lease_owner = %s AND lease_until > NOW()" in cursor.queries[0]
     assert cursor.params[0][0] == status
     assert json.loads(cursor.params[0][1]) == {"photos_uploaded": 2}
 
