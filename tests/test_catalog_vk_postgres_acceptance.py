@@ -64,7 +64,6 @@ def staging_acceptance_db():
             connection.commit()
 
         yield {
-            "database_url": database_url,
             "schema": schema,
             "user_id": user_id,
             "connect": open_connection,
