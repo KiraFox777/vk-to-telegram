@@ -543,7 +543,7 @@ def test_update_catalog_vk_delivery_progress_releases_lease_for_next_photo():
     assert changed is True
     assert "status = 'pending'" in cursor.queries[0]
     assert "status = 'processing'" in cursor.queries[0]
-    assert "lease_until > NOW()" in cursor.queries[0]
+    assert "lease_until > clock_timestamp()" in cursor.queries[0]
     assert json.loads(cursor.params[0][0]) == progress
 
 
