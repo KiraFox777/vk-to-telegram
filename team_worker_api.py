@@ -904,6 +904,7 @@ def _process_catalog_vk_delivery_one_step(worker: str) -> bool:
         "photos_count": photo_count,
         "_vk_preuploaded_attachments": attachments,
         "_vk_photo_stats": photo_stats,
+        "_catalog_vk_outbox_managed": True,
         "status": "editing",
     })
     try:
