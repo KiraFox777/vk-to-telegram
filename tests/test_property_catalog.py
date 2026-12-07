@@ -484,20 +484,37 @@ def test_mark_catalog_vk_delivery_sending_requires_live_owned_lease():
     assert "lease_owner = %s AND lease_until > NOW()" in cursor.queries[0]
 
 
-@pytest.mark.parametrize("status", ["sent", "partial", "error", "unknown", "blocked"])
-def test_finish_catalog_vk_delivery_persists_terminal_or_retryable_state(status):
+@pytest.mark.parametrize(
+    ("status", "source_status"),
+    [
+        ("sent", "sent"), ("partial", "sent"), ("error", "error"),
+        ("unknown", "unknown"), ("blocked", "blocked"),
+    ],
+)
+def test_finish_catalog_vk_delivery_atomically_updates_source_listing(status, source_status):
     delivery_id = UUID("44444444-4444-4444-8444-444444444444")
-    cursor = Cursor([(delivery_id,)])
+    source_listing_id = UUID("22222222-2222-4222-8222-222222222222")
+    cursor = Cursor([(source_listing_id,), (source_listing_id,)])
     changed = property_catalog.finish_catalog_vk_delivery(
         str(delivery_id), worker_id="worker-test", status=status,
-        result={"photos_uploaded": 2}, error="test error",
-        connection=Database(cursor),
+        result={"photos_uploaded": 2, "vk_message_ids": ["123"]},
+        error="test error", connection=Database(cursor),
     )
     assert changed is True
+    assert len(cursor.queries) == 2
     assert "status IN ('processing', 'sending')" in cursor.queries[0]
     assert "lease_owner = %s AND lease_until > NOW()" in cursor.queries[0]
+    assert "RETURNING source_listing_id" in cursor.queries[0]
+    assert "UPDATE source_listings" in cursor.queries[1]
+    assert "vk_status = %s" in cursor.queries[1]
     assert cursor.params[0][0] == status
-    assert json.loads(cursor.params[0][1]) == {"photos_uploaded": 2}
+    assert json.loads(cursor.params[0][1]) == {
+        "photos_uploaded": 2, "vk_message_ids": ["123"],
+    }
+    assert cursor.params[1][0] == source_status
+    assert cursor.params[1][1] == "test error"
+    assert json.loads(cursor.params[1][2]) == ["123"]
+    assert cursor.params[1][3] == source_listing_id
 
 
 def test_finish_catalog_vk_delivery_rejects_non_outbox_status():
