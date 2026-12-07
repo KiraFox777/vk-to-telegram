@@ -263,6 +263,22 @@ def test_catalog_vk_outbox_poll_failure_does_not_stop_parser_worker(monkeypatch)
     assert worker.poll_catalog_vk_delivery() is False
 
 
+
+
+def test_catalog_vk_outbox_poll_logs_http_status_without_stopping_parser_worker(monkeypatch, caplog):
+    response = requests.Response()
+    response.status_code = 401
+    error = requests.HTTPError("Unauthorized", response=response)
+    monkeypatch.setattr(worker, "TEAM_QUEUE_MODE", True)
+    monkeypatch.setattr(worker, "post", lambda *a, **k: (_ for _ in ()).throw(error))
+
+    with caplog.at_level("WARNING", logger=worker.transfer_logger.name):
+        assert worker.poll_catalog_vk_delivery() is False
+
+    assert "CATALOG_VK_QUEUE_POLL_FAILED" in caplog.text
+    assert "http_status=401" in caplog.text
+
+
 def test_catalog_vk_outbox_poll_is_disabled_outside_team_queue_mode(monkeypatch):
     monkeypatch.setattr(worker, "TEAM_QUEUE_MODE", False)
     monkeypatch.setattr(
