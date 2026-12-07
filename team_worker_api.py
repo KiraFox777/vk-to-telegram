@@ -933,8 +933,16 @@ def _process_catalog_vk_delivery_one_step(worker: str) -> bool:
         # Once the sender is entered, an unexpected failure may follow a remote
         # acceptance. Persist unknown and never automatically repeat it.
         safe_error = type(exc).__name__
-        try:
-            logger.warning(
+        finish(
+            "unknown", error=f"Unexpected sender failure: {safe_error}",
+            result={
+                "photo_count": photo_count,
+                "next_photo_index": photo_count,
+                "vk_attachments": attachments,
+                "photo_stats": photo_stats,
+            },
+        )
+        logger.warning(
             "CATALOG_VK_OUTBOX_SEND_UNKNOWN id=%s error_type=%s",
             delivery_id, safe_error,
         )
