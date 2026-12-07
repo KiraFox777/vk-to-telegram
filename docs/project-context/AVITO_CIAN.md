@@ -171,3 +171,14 @@ PR #104 CI passed (Python tests and compile). Mock tests cover challenge classif
 - Новый start_cian_chrome_staging.bat использует D:\KiraF-Staging\CianChromeProfile и loopback port 9224; staging Avito profile: D:\KiraF-Staging\AvitoChromeProfile.
 - Для Avito/Cian staging запускать только при включённом VPN. CAPTCHA/anti-bot challenge остаётся ручным действием в видимом Chrome; solver/fingerprint spoofing не добавлять.
 - Реальные Chrome/Worker/parser E2E этим кодовым PR не запускаются.
+
+
+## Диагностика белой страницы Cian — 2026-12-07
+
+В staging подготовлен отдельный видимый Chrome с профилем `D:\\KiraF-Staging\\CianChromeProfile` и loopback CDP `127.0.0.1:9224`. Проверен endpoint Chrome 157.0.8103.39; пользователь подтвердил сохранение авторизации Cian. Production Cian profile и CDP `9223` не затрагивались.
+
+В конкретной задаче с объявлением `332292523` рабочая вкладка сначала оставалась белой. После ручного прохождения проверки «я не робот» в другой вкладке пользователь обновил исходную вкладку; карточка загрузилась, Worker распарсил 8 фото, staging Render подтвердил приём HTTP 200. Это наблюдение подтверждает успешный ручной recovery только для данной сессии/задачи, но не постоянное решение challenge.
+
+В локальной feature-ветке `feature/cian-blank-page-diagnostics` подготовлена дополнительная Playwright диагностика событий response/requestfailed/pageerror/console. URL очищаются от query/fragment, диагностические буферы ограничиваются; cookies и authorization headers не собираются. Локальные проверки: py_compile passed, `tests/test_cian_page_ready.py`: **7 passed**. На дату записи эти изменения кода ещё не опубликованы в GitHub и не применены к работающему Worker.
+
+Подробная хронология, ограничения выводов и следующий безопасный план: [CIAN_SERVICEPIPE_DIAGNOSTICS_2026-11-17.md](CIAN_SERVICEPIPE_DIAGNOSTICS_2026-11-17.md).
