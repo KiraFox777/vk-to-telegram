@@ -30,6 +30,7 @@ Do not describe the feature as production-ready or fully accepted. Do not infer 
 
 - PostgreSQL `catalog_vk_outbox` is the durable queue; the in-process background thread is only an executor.
 - Claims use `FOR UPDATE SKIP LOCKED`, lease ownership, and bounded attempts.
+- Final status writes require both the same lease owner and an unexpired lease; an expired worker cannot commit a late result.
 - Expired `processing` leases are retryable; expired `sending` leases become `unknown` and are not automatically resent.
 - Photos are restored from Telegram one at a time, uploaded to VK, and progress/attachment IDs are persisted before the final text send.
 - A photo failure is recorded and the text send may continue, producing `partial` if text succeeds.
@@ -73,7 +74,8 @@ These are primarily unit/mock/query-contract tests. They do **not** replace a re
 ## Recent reliability review
 
 - PR #204 originally attempted to count send-stage errors a second time. Documentation and code review showed that the final send attempt is already counted when the outbox row is claimed. That behavioral change was reverted; PR #204 is now a test/documentation-only clarification and remains open pending review. It is not merged or deployed.
-- A focused regression test is being added for the savepoint behavior when outbox insertion itself fails. Its CI result is pending.
+- PR #205 adds a regression test for the savepoint behavior when outbox insertion itself fails. Its initial CI passed; a follow-up reliability fix now also requires an unexpired lease when finalizing a delivery, with CI rerunning on the updated PR head.
+- This lease guard is a runtime behavior change in the PR branch only; it has not been merged or deployed.
 - No production process, production database, production Render service, local Worker, or live VK publication was touched.
 
 ## Safety and rollout rules
@@ -88,4 +90,4 @@ These are primarily unit/mock/query-contract tests. They do **not** replace a re
 
 **Phase: implementation complete enough for controlled staging acceptance; acceptance itself still pending.**
 
-The next concrete gate is the savepoint-failure regression + CI, followed by controlled PostgreSQL lease/concurrency/restart tests. Only after those pass should the team run the full isolated Telegram callback acceptance. Permanent media storage is a separate unfinished workstream.
+The savepoint-failure regression has passed CI on its initial PR head. The next concrete gate is CI for the follow-up lease-expiry fencing fix, followed by controlled PostgreSQL concurrency/restart tests. Only after those pass should the team run the full isolated Telegram callback acceptance. Permanent media storage is a separate unfinished workstream.
