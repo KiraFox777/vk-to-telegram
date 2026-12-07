@@ -1,6 +1,6 @@
 # Add Object — current implementation and acceptance status
 
-Date: 2026-12-07  
+Date: 2026-12-08  
 Repository: `KiraFox777/vk-to-telegram`  
 Staging branch: `feature/postgres-foundation`  
 Current foundation HEAD at checkpoint: `c0b8c71a669970160ae43ab4e4bb8bd97dfdd6c7`  
@@ -68,10 +68,12 @@ Unit/regression coverage includes:
 
 These are primarily unit/mock/query-contract tests. They do **not** replace a real PostgreSQL concurrency/restart acceptance test or a complete Telegram-to-outbox staging click-through.
 
+An opt-in real-PostgreSQL acceptance suite now exists at `tests/test_catalog_vk_postgres_acceptance.py`. It creates a unique temporary schema, applies migrations 001–008 inside that schema, exercises independent connections, lease recovery, stale-worker fencing, and transaction rollback, then drops the schema. It is skipped by default and requires both `KIRAF_RUN_STAGING_PG_ACCEPTANCE=1` and `KIRAF_STAGING_ACCEPTANCE_DATABASE_URL`; the URL is validated against the exact approved staging host/database before any connection. The suite has **not** been run against Aiven yet.
+
 ## Open work / acceptance gates
 
 1. **Atomic enqueue failure regression:** a test now proves a simulated outbox INSERT failure rolls back only to the savepoint and retains the catalog transaction. The initial CI run passed; the expanded current PR head is being checked.
-2. **Real PostgreSQL concurrency and status consistency:** run two independent DB connections/workers against staging test records; prove only one claim succeeds, stale lease owners cannot finish or renew, and source-listing/outbox status writes commit or roll back together when a sender outlives its lease.
+2. **Real PostgreSQL concurrency and status consistency:** run the new opt-in isolated-schema acceptance suite against staging; prove only one claim succeeds, stale lease owners cannot finish, expired processing is reclaimed without double-counting, expired sending becomes unknown, and source-listing/outbox status writes commit or roll back together.
 3. **Restart recovery:** test restart before claim, during `processing`, and during `sending`; verify processing is reclaimed and sending becomes `unknown` without resend.
 4. **Full Telegram click-through:** in the isolated Frankfurt staging bot, press Add Object and verify saved property/source listing, outbox row, delivery ID, progress, final status, and Telegram acknowledgement all agree. Verify duplicate callback/retry does not create another source/outbox row.
 5. **Safe VK boundary:** keep the production-only delivery guard enabled. For acceptance, use mocked sender behavior or a separately approved test destination. Never publish test listings to the real «Домики 3.0» group without explicit approval.
@@ -81,7 +83,7 @@ These are primarily unit/mock/query-contract tests. They do **not** replace a re
 ## Recent reliability review
 
 - PR #204 originally attempted to count send-stage errors a second time. Documentation and code review showed that the final send attempt is already counted when the outbox row is claimed. That behavioral change was reverted; PR #204 is now a test/documentation-only clarification and remains open pending review. It is not merged or deployed.
-- PR #205 adds the savepoint-failure regression and subsequent lease/status reliability fixes: wall-clock lease fencing, atomic outbox/source-listing finalization, and suppression of independent status writes by the outbox-managed sender. The current head's CI is running.
+- PR #205 adds the savepoint-failure regression and subsequent lease/status reliability fixes: wall-clock lease fencing, atomic outbox/source-listing finalization, source-listing transition to `sending`, recovery of both records to `unknown`, and correction of expired-processing attempt accounting. It also adds the opt-in isolated-schema PostgreSQL acceptance suite. The latest CI run is pending; no real PostgreSQL acceptance has been run.
 - These are runtime behavior changes in the PR branch only; nothing has been merged or deployed.
 - No production process, production database, production Render service, local Worker, or live VK publication was touched.
 
