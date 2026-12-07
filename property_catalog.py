@@ -1151,13 +1151,13 @@ def finish_catalog_vk_delivery(
                     SET status = %s, result = %s::jsonb, error = %s,
                         lease_until = NULL, lease_owner = NULL,
                         attempts = attempts + CASE
-                            WHEN %s = 'error' AND status = 'processing' THEN 1
+                            WHEN %s = 'error' AND status IN ('processing', 'sending') THEN 1
                             ELSE 0
                         END,
                         completed_at = CASE
                             WHEN %s IN ('sent', 'partial', 'unknown', 'blocked')
                                  OR attempts + CASE
-                                     WHEN %s = 'error' AND status = 'processing' THEN 1
+                                     WHEN %s = 'error' AND status IN ('processing', 'sending') THEN 1
                                      ELSE 0
                                  END >= 3 THEN NOW()
                             ELSE NULL
