@@ -222,6 +222,19 @@ def test_expired_processing_is_reclaimed_without_double_counting_send_attempt(st
         )
         assert reclaimed is not None
         assert reclaimed["id"] == str(seeded["delivery_id"])
+        assert property_catalog.update_catalog_vk_delivery_progress(
+            seeded["delivery_id"], worker_id="acceptance-worker-a",
+            result={"photo_count": 0, "next_photo_index": 0},
+            connection=first_worker,
+        ) is False
+        assert property_catalog.mark_catalog_vk_delivery_sending(
+            seeded["delivery_id"], worker_id="acceptance-worker-a",
+            connection=first_worker,
+        ) is False
+        assert property_catalog.finish_catalog_vk_delivery(
+            seeded["delivery_id"], worker_id="acceptance-worker-a",
+            status="sent", connection=first_worker,
+        ) is False
         outbox_status, source_status, attempts = _read_statuses(
             db, seeded["delivery_id"], seeded["listing_id"],
         )
