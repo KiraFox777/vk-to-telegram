@@ -31,7 +31,7 @@ REPOSITORY_ROOT = Path(__file__).resolve().parents[1]
 MIGRATIONS_DIR = REPOSITORY_ROOT / "migrations"
 
 
-@pytest.fixture(scope="module")
+@pytest.fixture(scope="function")
 def staging_acceptance_db():
     database_url = os.getenv("KIRAF_STAGING_ACCEPTANCE_DATABASE_URL", "")
     validate_staging_database_url(database_url)
@@ -256,6 +256,7 @@ def test_pre_send_error_does_not_double_count_claimed_no_photo_attempt(staging_a
             worker_id="acceptance-worker-a", connection=worker,
         )
         assert claimed is not None
+        assert claimed["id"] == str(seeded["delivery_id"])
         assert _read_statuses(db, seeded["delivery_id"], seeded["listing_id"])[2] == 1
 
         assert property_catalog.finish_catalog_vk_delivery(
@@ -281,6 +282,7 @@ def test_expired_sending_recovery_marks_both_records_unknown_and_rejects_late_fi
             worker_id="acceptance-worker-a", connection=worker,
         )
         assert claimed is not None
+        assert claimed["id"] == str(seeded["delivery_id"])
         assert property_catalog.mark_catalog_vk_delivery_sending(
             seeded["delivery_id"], worker_id="acceptance-worker-a", connection=worker,
         )
