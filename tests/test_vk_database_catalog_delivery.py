@@ -129,7 +129,7 @@ def test_persistent_catalog_send_returns_status_without_extra_telegram_message(m
     }
     monkeypatch.setattr(
         vk_database, "_send_database_draft",
-        lambda token, chat, draft_id, actual, notify=True: {
+        lambda token, chat, draft_id, actual, notify=True, persist_catalog_status=True: {
             "status": "blocked", "text": "VK disabled",
         },
     )
