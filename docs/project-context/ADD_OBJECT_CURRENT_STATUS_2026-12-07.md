@@ -38,6 +38,7 @@ Do not describe the feature as production-ready or fully accepted. Do not infer 
 - Expired `sending` recovery marks both outbox and source listing `unknown` in one transaction, including legacy rows whose source status was still `pending`. Lease creation and expiry checks use PostgreSQL `clock_timestamp()` rather than transaction-start `NOW()`.
 - If recovery wins the row lock, a late sender's finalization affects zero rows and cannot overwrite `unknown`.
 - Expired `processing` leases are retryable; expired `sending` leases become `unknown` and are not automatically resent.
+- Expired `processing` recovery increments the attempt counter only when the persisted photo progress shows that the final-send attempt was not already counted at claim time; this avoids charging the same no-photo/final-send attempt twice.
 - Photos are restored from Telegram one at a time, uploaded to VK, and progress/attachment IDs are persisted before the final text send.
 - A photo failure is recorded and the text send may continue, producing `partial` if text succeeds.
 - An unexpected failure after entering the VK sender becomes `unknown`, because remote acceptance may already have occurred.
