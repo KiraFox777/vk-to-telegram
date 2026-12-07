@@ -258,12 +258,20 @@ def fail(message: str) -> None:
     raise SystemExit(1)
 
 def load_approved_staging_environment() -> None:
-    """Load only .env.staging and validate the exact staging DB target."""
+    """Load the isolated local staging env, or validate the injected CI secret."""
     import os
-    from dotenv import load_dotenv
-    from worker_config import resolve_worker_env_file, validate_staging_database_url
+    from worker_config import validate_staging_database_url
 
     os.environ["WORKER_ENVIRONMENT"] = "staging"
+    if os.environ.get("GITHUB_ACTIONS", "").lower() == "true":
+        # GitHub Actions injects the approved secret directly; never write it
+        # to a workspace file or print it.
+        validate_staging_database_url(os.environ.get("DATABASE_URL"))
+        return
+
+    from dotenv import load_dotenv
+    from worker_config import resolve_worker_env_file
+
     os.environ["WORKER_ENV_FILE"] = str(REPOSITORY_ROOT / ".env.staging")
     env_file = resolve_worker_env_file(project_dir=REPOSITORY_ROOT)
     if env_file is None:
