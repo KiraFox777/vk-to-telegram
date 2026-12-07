@@ -94,4 +94,4 @@ These are primarily unit/mock/query-contract tests. They do **not** replace a re
 
 **Phase: implementation complete enough for controlled staging acceptance; acceptance itself still pending.**
 
-The savepoint-failure regression passed CI on its initial PR head. The current gate is CI for atomic source-listing/outbox finalization and wall-clock lease fencing, followed by controlled PostgreSQL concurrency/restart tests. Only after those pass should the team run the full isolated Telegram callback acceptance. Permanent media storage is a separate unfinished workstream.
+The savepoint-failure regression passed CI on its initial PR head. The expanded code/test head `70b78f3` also passed all 3 CI checks, including atomic source-listing/outbox finalization and wall-clock lease fencing. The next gate is controlled PostgreSQL concurrency/restart acceptance. Only after those pass should the team run the full isolated Telegram callback acceptance. Permanent media storage is a separate unfinished workstream.
