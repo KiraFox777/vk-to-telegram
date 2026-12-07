@@ -235,6 +235,30 @@ def test_expired_processing_is_reclaimed_without_double_counting_send_attempt(st
         second_worker.close()
 
 
+def test_pre_send_error_does_not_double_count_claimed_no_photo_attempt(staging_acceptance_db):
+    db = staging_acceptance_db
+    seeded = _seed_delivery(db)
+    worker = db["connect"]()
+    try:
+        claimed = property_catalog.claim_next_catalog_vk_delivery(
+            worker_id="acceptance-worker-a", connection=worker,
+        )
+        assert claimed is not None
+        assert _read_statuses(db, seeded["delivery_id"], seeded["listing_id"])[2] == 1
+
+        assert property_catalog.finish_catalog_vk_delivery(
+            seeded["delivery_id"], worker_id="acceptance-worker-a",
+            status="error", error="simulated pre-send configuration error",
+            connection=worker,
+        ) is True
+        outbox_status, source_status, attempts = _read_statuses(
+            db, seeded["delivery_id"], seeded["listing_id"],
+        )
+        assert (outbox_status, source_status, attempts) == ("error", "error", 1)
+    finally:
+        worker.close()
+
+
 def test_expired_sending_recovery_marks_both_records_unknown_and_rejects_late_finish(staging_acceptance_db):
     db = staging_acceptance_db
     seeded = _seed_delivery(db)
