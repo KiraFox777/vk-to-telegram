@@ -331,6 +331,7 @@ def test_source_listing_failure_rolls_back_outbox_finalization(staging_acceptanc
             worker_id="acceptance-worker-a", connection=worker,
         )
         assert claimed is not None
+        assert claimed["id"] == str(seeded["delivery_id"])
         assert property_catalog.mark_catalog_vk_delivery_sending(
             seeded["delivery_id"], worker_id="acceptance-worker-a", connection=worker,
         )
