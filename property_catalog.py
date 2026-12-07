@@ -916,7 +916,7 @@ def claim_next_catalog_vk_delivery(
                             ELSE NULL
                         END,
                         updated_at = NOW()
-                    WHERE status = 'processing' AND lease_until <= NOW()
+                    WHERE status = 'processing' AND lease_until <= clock_timestamp()
                       AND attempts < %s
                     """,
                     (attempts_limit, attempts_limit, attempts_limit),
@@ -927,7 +927,7 @@ def claim_next_catalog_vk_delivery(
                     SET status = 'error', lease_until = NULL, lease_owner = NULL,
                         error = COALESCE(error, 'Maximum VK delivery attempts reached'),
                         completed_at = NOW(), updated_at = NOW()
-                    WHERE status = 'processing' AND lease_until <= NOW()
+                    WHERE status = 'processing' AND lease_until <= clock_timestamp()
                       AND attempts >= %s
                     """,
                     (attempts_limit,),
@@ -958,7 +958,7 @@ def claim_next_catalog_vk_delivery(
                             THEN delivery.attempts + 1
                             ELSE delivery.attempts
                         END,
-                        lease_until = NOW() + (%s * INTERVAL '1 second'),
+                        lease_until = clock_timestamp() + (%s * INTERVAL '1 second'),
                         lease_owner = %s, updated_at = NOW()
                     FROM candidate
                     WHERE delivery.id = candidate.id
@@ -999,7 +999,7 @@ def recover_expired_catalog_vk_deliveries(connection=None) -> list[dict]:
                     """
                     SELECT id, source_listing_id, draft_id, user_id, telegram_chat_id
                     FROM catalog_vk_outbox
-                    WHERE status = 'sending' AND lease_until <= NOW()
+                    WHERE status = 'sending' AND lease_until <= clock_timestamp()
                     ORDER BY lease_until, id
                     FOR UPDATE SKIP LOCKED
                     LIMIT 50
@@ -1031,7 +1031,7 @@ def recover_expired_catalog_vk_deliveries(connection=None) -> list[dict]:
                         lease_until = NULL, lease_owner = NULL,
                         completed_at = NOW(), updated_at = NOW()
                     WHERE id = ANY(%s::uuid[]) AND status = 'sending'
-                      AND lease_until <= NOW()
+                      AND lease_until <= clock_timestamp()
                     RETURNING id, draft_id, user_id, telegram_chat_id
                     """,
                     (delivery_ids,),
@@ -1106,15 +1106,32 @@ def mark_catalog_vk_delivery_sending(
                     """
                     UPDATE catalog_vk_outbox
                     SET status = 'sending',
-                        lease_until = NOW() + (%s * INTERVAL '1 second'),
-                        updated_at = NOW()
+                        lease_until = clock_timestamp() + (%s * INTERVAL '1 second'),
+                        updated_at = clock_timestamp()
                     WHERE id = %s AND status = 'processing'
                       AND lease_owner = %s AND lease_until > clock_timestamp()
-                    RETURNING id
+                    RETURNING source_listing_id
                     """,
                     (lease, normalized_id, worker),
                 )
-                return cursor.fetchone() is not None
+                row = cursor.fetchone()
+                if row is None:
+                    return False
+                cursor.execute(
+                    """
+                    UPDATE source_listings
+                    SET vk_status = 'sending', vk_error = NULL,
+                        updated_at = clock_timestamp()
+                    WHERE id = %s AND vk_status IN ('pending', 'error')
+                    RETURNING id
+                    """,
+                    (row[0],),
+                )
+                if cursor.fetchone() is None:
+                    raise RuntimeError(
+                        "catalog VK source listing could not enter sending state"
+                    )
+                return True
 
     return _with_connection(connection, operation)
 
