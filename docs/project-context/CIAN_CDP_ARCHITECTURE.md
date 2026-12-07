@@ -380,3 +380,16 @@ This is mock-tested only. It does not yet prove a live Cian challenge timeout or
 Подробный первичный отчёт: [014-cian-cdp-detach-runtime-verification.md](../agent-tasks/reports/014-cian-cdp-detach-runtime-verification.md).
 > Актуализация 2026-11-30: утверждение в исторических разделах этого документа о том, что Cian CDP ещё не интегрирован в main, устарело. Текущий main (729f5bde) содержит fetch_cian_page() в avito_parser_playwright.py, который подключается к уже запущенному Chrome через connect_over_cdp("http://127.0.0.1:9223"); start_cian_chrome.bat также присутствует в main. Production profile: D:\БОТ\CianParserProfile. Staging PR добавляет отдельные D:\KiraF-Staging\CianChromeProfile и 127.0.0.1:9224; production launcher и порт не меняются. См. AVITO_CIAN.md и TEAM_BOT_EXPANSION_PLAN.md.
 
+
+
+## 15. Staging runtime и диагностика белой страницы — 2026-12-07
+
+Для staging используется отдельный Chrome profile `D:\\KiraF-Staging\\CianChromeProfile` и loopback CDP endpoint `127.0.0.1:9224`. Production остаётся на отдельном профиле и порту `9223`; не переносить staging values в production launcher/config.
+
+Пользователь подтвердил ручное прохождение challenge в одной вкладке Cian и последующее обновление белой вкладки объявления. После этого одна конкретная карточка загрузилась, Worker получил HTML и 8 фото, а staging Render подтвердил приём HTTP 200. Это подтверждает только recovery в конкретной общей браузерной сессии, а не устранение challenge в целом.
+
+Дополнительная наблюдаемость `fetch_cian_page()` опубликована в отдельной ветке `feature/cian-blank-page-diagnostics-pr`, Draft PR [#199](https://github.com/KiraFox777/vk-to-telegram/pull/199) в `feature/postgres-foundation` (ещё не слит): document/ServicePipe/HTTP error responses, failed requests, JS page errors и console errors. URL query/fragment очищаются, текстовые сообщения проходят sanitization, буферы ошибок ограничиваются 50 записями. Никакие cookies, storage, authorization headers или request bodies не собираются. Проверки на staging-базе: py_compile passed, Cian tests **7 passed**, полный pytest **613 passed, 38 subtests passed**; GitHub Actions PR #199 — **3/3 checks passed**.
+
+Staging Worker, который работал с 2026-12-01, не перезапускался и пока не использует код PR #199; актуальные staging env values в памяти процесса также не подтверждены. Перед controlled restart проверить очередь, процесс и фактическую конфигурацию. Не запускать параллельный Worker и не открывать второй Chrome с тем же профилем.
+
+Подробная диагностика и границы выводов: [CIAN_SERVICEPIPE_DIAGNOSTICS_2026-11-17.md](CIAN_SERVICEPIPE_DIAGNOSTICS_2026-11-17.md).
