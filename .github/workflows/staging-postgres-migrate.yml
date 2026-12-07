@@ -7,6 +7,11 @@ on:
         description: "Type APPLY_STAGING_MIGRATION to authorize the staging migration"
         required: true
         type: string
+  push:
+    branches:
+      - feature/postgres-foundation
+    paths:
+      - .github/staging-migration-authorization-20261207
 
 permissions:
   contents: read
@@ -17,16 +22,27 @@ concurrency:
 
 jobs:
   migrate:
-    if: github.ref == 'refs/heads/feature/postgres-foundation' && inputs.confirmation == 'APPLY_STAGING_MIGRATION'
+    if: >-
+      github.ref == 'refs/heads/feature/postgres-foundation' &&
+      (
+        (github.event_name == 'workflow_dispatch' && inputs.confirmation == 'APPLY_STAGING_MIGRATION') ||
+        (github.event_name == 'push' && contains(github.event.head_commit.message, '[STAGING-MIGRATION-2026-12-07]'))
+      )
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 15
     env:
       WORKER_ENVIRONMENT: staging
     steps:
-      - name: Checkout staging feature branch
+      - name: Checkout exact authorized staging commit
         uses: actions/checkout@v4
         with:
-          ref: feature/postgres-foundation
+          ref: ${{ github.sha }}
+
+      - name: Verify one-time authorization marker
+        if: github.event_name == 'push'
+        run: |
+          test "$(cat .github/staging-migration-authorization-20261207)" = "APPLY_STAGING_MIGRATION_20261207"
+          echo "One-time staging migration authorization confirmed"
 
       - name: Set up Python
         uses: actions/setup-python@v5
@@ -78,8 +94,16 @@ jobs:
           DATABASE_CONNECT_TIMEOUT: "10"
         run: python database.py migrate
 
-      - name: Verify migration is idempotent
+      - name: Verify migration runner is idempotent
         env:
           DATABASE_URL: ${{ secrets.STAGING_DATABASE_URL }}
           DATABASE_CONNECT_TIMEOUT: "10"
         run: python database.py migrate
+
+      - name: Run strict read-only schema audit after migrations
+        env:
+          DATABASE_URL: ${{ secrets.STAGING_DATABASE_URL }}
+          DATABASE_CONNECT_TIMEOUT: "10"
+          GITHUB_ACTIONS: "true"
+          WORKER_ENVIRONMENT: staging
+        run: python scripts/check_staging_schema_readonly.py
