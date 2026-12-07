@@ -17,14 +17,14 @@ concurrency:
 
 jobs:
   check:
-    if: github.ref == 'refs/heads/feature/postgres-foundation' && inputs.confirmation == 'CHECK_STAGING_AIVEN_READONLY'
+    if: (github.ref == 'refs/heads/feature/postgres-foundation' || github.ref == 'refs/heads/fix/staging-readonly-catalog-schema-audit') && inputs.confirmation == 'CHECK_STAGING_AIVEN_READONLY'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
       - name: Checkout feature integration branch
         uses: actions/checkout@v4
         with:
-          ref: feature/postgres-foundation
+          ref: ${{ github.ref }}
 
       - name: Set up Python
         uses: actions/setup-python@v5
