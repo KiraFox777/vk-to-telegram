@@ -1,3 +1,9 @@
+# Актуальная контрольная точка — 2026-12-07
+
+Сначала читать [STAGING_RUNTIME_CHECKPOINT_2026-12-07.md](STAGING_RUNTIME_CHECKPOINT_2026-12-07.md): зафиксированы staging E2E Avito/Cian, переключение локального Worker на Frankfurt, изоляция Chrome-профилей, повторяющаяся ошибка catalog VK polling и безопасный статус Git-синхронизации. Production не менялась; локальная незакоммиченная Cian-диагностика сохранена отдельно.
+
+---
+
 # Актуальная контрольная точка — 2026-12-04
 
 Репозиторий: [KiraFox777/vk-to-telegram](https://github.com/KiraFox777/vk-to-telegram).
