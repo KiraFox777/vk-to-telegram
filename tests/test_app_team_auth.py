@@ -170,6 +170,9 @@ def test_frankfurt_staging_webhook_setup_sets_and_verifies_only_staging_bot(monk
 
     monkeypatch.setenv("STAGING_TELEGRAM_WEBHOOK_SET_ON_START", "true")
     monkeypatch.setenv("RENDER_SERVICE_ID", "srv-dc7loojm8hqs738499bg")
+    monkeypatch.setenv("STAGING_TELEGRAM_WEBHOOK_SERVICE_ID", "srv-dc7loojm8hqs738499bg")
+    monkeypatch.setenv("STAGING_TELEGRAM_WEBHOOK_URL", "https://vk-to-telegram-test-fra.onrender.com/telegram")
+    monkeypatch.setenv("STAGING_TELEGRAM_WEBHOOK_BOT_USERNAME", "KiraF_StagingBot")
     monkeypatch.setenv("TEAM_BOT_QUEUE_ENABLED", "true")
     monkeypatch.setenv("TEAM_BOT_AUTH_ENABLED", "true")
     monkeypatch.setenv("TELEGRAM_WEBHOOK_SECRET", "staging_secret_123")
@@ -221,6 +224,7 @@ def test_frankfurt_staging_webhook_setup_sets_and_verifies_only_staging_bot(monk
 def test_frankfurt_staging_webhook_setup_refuses_other_render_service(monkeypatch):
     monkeypatch.setenv("STAGING_TELEGRAM_WEBHOOK_SET_ON_START", "true")
     monkeypatch.setenv("RENDER_SERVICE_ID", "srv-dbv15mgm7kps739u5lh0")
+    monkeypatch.setenv("STAGING_TELEGRAM_WEBHOOK_SERVICE_ID", "srv-dc7loojm8hqs738499bg")
     monkeypatch.setattr(
         app_module.requests, "get",
         lambda *args, **kwargs: pytest.fail("must not call Telegram API outside Frankfurt"),
@@ -238,6 +242,9 @@ def test_frankfurt_staging_webhook_setup_refuses_wrong_bot_identity(monkeypatch)
 
     monkeypatch.setenv("STAGING_TELEGRAM_WEBHOOK_SET_ON_START", "true")
     monkeypatch.setenv("RENDER_SERVICE_ID", "srv-dc7loojm8hqs738499bg")
+    monkeypatch.setenv("STAGING_TELEGRAM_WEBHOOK_SERVICE_ID", "srv-dc7loojm8hqs738499bg")
+    monkeypatch.setenv("STAGING_TELEGRAM_WEBHOOK_URL", "https://vk-to-telegram-test-fra.onrender.com/telegram")
+    monkeypatch.setenv("STAGING_TELEGRAM_WEBHOOK_BOT_USERNAME", "KiraF_StagingBot")
     monkeypatch.setenv("TEAM_BOT_QUEUE_ENABLED", "true")
     monkeypatch.setenv("TEAM_BOT_AUTH_ENABLED", "true")
     monkeypatch.setenv("TELEGRAM_WEBHOOK_SECRET", "staging_secret_123")
@@ -263,3 +270,31 @@ def test_telegram_update_type_classifies_callback_and_unknown_payloads():
     assert app_module._telegram_update_type({"type": "custom_update"}) == "custom_update"
     assert app_module._telegram_update_type({"update_id": 123}) == "unknown"
     assert app_module._telegram_update_type(None) == "invalid"
+
+
+def test_staging_webhook_setup_rejects_non_render_target(monkeypatch):
+    monkeypatch.setenv("STAGING_TELEGRAM_WEBHOOK_SET_ON_START", "true")
+    monkeypatch.setenv("RENDER_SERVICE_ID", "srv-isolated-test")
+    monkeypatch.setenv("STAGING_TELEGRAM_WEBHOOK_SERVICE_ID", "srv-isolated-test")
+    monkeypatch.setenv("STAGING_TELEGRAM_WEBHOOK_URL", "https://example.com/telegram")
+    monkeypatch.setenv("STAGING_TELEGRAM_WEBHOOK_BOT_USERNAME", "KiraF_TestBot")
+    monkeypatch.setattr(
+        app_module.requests, "get",
+        lambda *args, **kwargs: pytest.fail("invalid target must be rejected before Telegram API calls"),
+    )
+    monkeypatch.setattr(
+        app_module.requests, "post",
+        lambda *args, **kwargs: pytest.fail("invalid target must never change a webhook"),
+    )
+    assert app_module._configure_frankfurt_staging_telegram_webhook() is False
+
+
+def test_staging_webhook_setup_requires_exact_configured_service_id(monkeypatch):
+    monkeypatch.setenv("STAGING_TELEGRAM_WEBHOOK_SET_ON_START", "true")
+    monkeypatch.setenv("RENDER_SERVICE_ID", "srv-another-service")
+    monkeypatch.setenv("STAGING_TELEGRAM_WEBHOOK_SERVICE_ID", "srv-isolated-test")
+    monkeypatch.setattr(
+        app_module.requests, "get",
+        lambda *args, **kwargs: pytest.fail("service mismatch must be rejected before Telegram API calls"),
+    )
+    assert app_module._configure_frankfurt_staging_telegram_webhook() is False
