@@ -885,7 +885,10 @@ def _send_database_draft(tg_token, chat_id, draft_id, draft, *, notify=True, per
         draft["status"] = "sending"
 
     try:
-        claim = claim_source_listing_vk_delivery(source_listing_id)
+        claim = claim_source_listing_vk_delivery(
+            source_listing_id,
+            outbox_claimed=bool(draft.get("_catalog_vk_outbox_managed")),
+        )
     except Exception:
         draft["status"] = "editing"
         return _database_send_result(
