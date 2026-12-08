@@ -1,0 +1,238 @@
+# KiraF — Prime roadmap and staging runtime checkpoint
+
+Date: 2026-12-08 (Europe/Berlin)
+Repository: `KiraFox777/vk-to-telegram`
+Documentation branch: `docs/prime-roadmap-and-worker-checkpoint-20261208`
+Scope: project direction, current Add Object acceptance state, and local staging Worker observation after the keepalive/poll-logging changes.
+
+## 1. Executive direction
+
+The fastest path to a visible, demonstrable product result is to complete and accept one end-to-end vertical workflow before expanding the product surface:
+
+**Avito / Cian / Youla source link → Telegram listing/editor → Add Object → PostgreSQL property + source listing → durable VK outbox → controlled VK delivery outcome → clear Telegram acknowledgement.**
+
+The project should now shift from mostly infrastructure-building to evidence-based completion of this user-facing workflow. Do not start a parallel large feature (batch processing, new website, or a new messaging interface) before the single-item flow is accepted.
+
+The accepted Telegram editor should not receive another cosmetic redesign unless a reproducible defect blocks the workflow.
+
+## 2. Current state and evidence
+
+### 2.1 Add Object / VK outbox
+
+PR #205: https://github.com/KiraFox777/vk-to-telegram/pull/205
+
+Current PR state at the time of this checkpoint:
+- Open and unmerged.
+- Not deployed.
+- PR description records 3/3 GitHub Actions check-runs passed on its current head.
+- Corrected opt-in real-PostgreSQL acceptance suite passed against the approved staging Aiven database: **5 passed in 77.63 seconds, exit code 0**.
+- The suite used a random temporary schema and did not send Telegram or VK network publications.
+- Full Telegram click-through and safe VK-boundary acceptance remain outstanding.
+
+Implemented behavior documented in `ADD_OBJECT_CURRENT_STATUS_2026-12-07.md` includes:
+- duplicate candidates require an explicit user decision;
+- normalized source URL idempotency and transaction-scoped locking;
+- property, source listing, and property event persistence in one PostgreSQL transaction;
+- outbox insertion under a savepoint, preserving catalog save if enqueue fails;
+- durable PostgreSQL outbox, lease ownership, bounded attempts, stale-worker fencing;
+- atomic finalization of outbox and source-listing status;
+- expired `sending` transitions to `unknown`, without automatic resend;
+- production-only VK delivery guard remains enabled.
+
+These are implementation and database acceptance facts, not proof of the complete Telegram-to-VK user journey.
+
+### 2.2 Local staging Worker — keepalive and diagnostic logging
+
+Relevant branches/commits:
+- Keepalive patch branch: `fix/staging-worker-http-keepalive`
+- Diagnostic logging branch: `diagnostics/staging-worker-poll-logging`
+- Diagnostic commit: `a156fb8a35676451074894a2884d66311deaf9e6`
+- Diagnostic file: `avito_worker.py`
+- Local checkout: `vk-to-telegram-staging-sync`
+- Staging API: `https://vk-to-telegram-test-fra.onrender.com`
+
+The diagnostic version was fetched into the local staging checkout. `git diff --cached --check` and Python 3.12 `py_compile` completed without errors. Only `avito_worker.py` was modified in that checkout.
+
+The user explicitly approved restarting only the staging Worker. The staging process was restarted at approximately **2026-12-08 20:46:50**. The separate main Worker was not to be touched.
+
+### 2.3 Attached log evidence (2026-12-08)
+
+Source: user-provided `render_transfer.log` filtered output, covering the relevant historical errors and successful diagnostic interval.
+
+Before the diagnostic Worker restart, the log contained:
+- 19:52:17 — `CATALOG_VK_QUEUE_POLL_FAILED error_type=ReadTimeout`
+- 20:01:47 — `RENDER_CONNECTION_ERROR`
+- 20:08:29 — `CATALOG_VK_QUEUE_POLL_FAILED error_type=ReadTimeout`
+- 20:18:59 — `RENDER_CONNECTION_ERROR`
+
+The new process reported:
+- 20:46:50 — `CATALOG_VK_POLLER_STARTED interval_seconds=10`
+- 20:46:50 — `CATALOG_VK_POLL_OK duration_ms=500 scheduled=True`
+- 20:46:50 — `TEAM_WORKER_CLAIM_OK duration_ms=563 job_available=False`
+
+The attached log then continued to show both success markers at approximately one-minute intervals through:
+- 21:55:34 — `TEAM_WORKER_CLAIM_OK duration_ms=125 job_available=False`
+- 21:55:47 — `CATALOG_VK_POLL_OK duration_ms=125 scheduled=True`
+
+Across the observed post-restart interval (approximately 68 minutes 57 seconds, from 20:46:50 to 21:55:47):
+- both success marker families continued to appear regularly;
+- no new `RENDER_CONNECTION_ERROR` or `CATALOG_VK_QUEUE_POLL_FAILED` appeared in the supplied filtered output;
+- observed successful response durations ranged from approximately 108 ms to 500 ms;
+- most catalog poll responses were approximately 109–141 ms;
+- most claim responses were approximately 125–188 ms, with occasional slower samples (for example 469–500 ms).
+
+**Important interpretation limits:**
+- Success logging is rate-limited to one line per poll stream per 60 seconds. The log does not represent every underlying poll request and cannot be used to calculate the exact number of poll attempts.
+- `CATALOG_VK_POLL_OK scheduled=True` confirms the catalog poll endpoint returned successfully and indicated scheduling; it does not prove that a VK message was actually delivered.
+- `TEAM_WORKER_CLAIM_OK job_available=False` confirms a successful claim request with no job available at that moment; it is not an error and does not prove job execution.
+- The supplied log is strong evidence of stable request/response behavior during this observation window, but not proof that the original root cause is known or permanently eliminated.
+- No conclusion about real VK delivery, Telegram click-through, or production readiness follows from these poll logs.
+
+**Operational conclusion:** the local staging Worker may continue running under observation. Do not restart it again merely to repeat this check. Do not change Render, production, webhook, database schema, or VK destination as part of this checkpoint.
+
+## 3. Priority roadmap
+
+### Phase 0 — finish runtime observation (in progress)
+
+1. Leave the staging Worker running.
+2. On the next planned review, inspect the log from the last checkpoint onward for both success markers and any failure markers.
+3. Record the observation interval and exact latest timestamps.
+4. If errors recur, capture the complete relevant traceback and correlate it with the request path; do not assume VPN, Render, or PostgreSQL is the cause without evidence.
+
+Exit criteria: sustained successful polling with no new connection/read-timeout errors over an agreed observation interval. The current supplied evidence already covers approximately 69 minutes.
+
+### Phase 1 — finish Add Object acceptance (highest product priority)
+
+1. Re-read PR #205 head, diff, checks, and related test results before any integration decision.
+2. Perform a full Telegram click-through in the isolated Frankfurt staging bot:
+   - submit a supported source link;
+   - receive and open the listing editor;
+   - edit representative fields and photos;
+   - press Add Object;
+   - verify the property, source listing, event, outbox row, delivery ID/progress, final durable statuses, and Telegram acknowledgement.
+3. Repeat callbacks/retries and prove no duplicate property/source/outbox delivery is created.
+4. Test explicit duplicate-resolution choices: link existing property, reject candidate, create new property.
+5. Test the enqueue-savepoint failure path and verify catalog persistence remains intact while VK is clearly reported as not queued.
+6. Verify Telegram visible status changes only after successful outbox finalization.
+7. Keep real VK delivery behind the production-only guard. Use mocks or a separately approved test destination for boundary acceptance.
+
+Exit criteria: one complete, reproducible Telegram-to-PostgreSQL-to-outbox workflow, with consistent user-visible and durable statuses. The external VK boundary is separately evidenced without publishing test content to the real group.
+
+### Phase 2 — recovery and operational safety
+
+Exercise and document:
+- restart before claim;
+- restart during `processing` and lease expiry/reclaim;
+- restart after transition to `sending`;
+- late/stale worker finalization after lease loss;
+- ambiguous remote result becoming `unknown`;
+- manual reconciliation of `unknown` without blind automatic resend;
+- bounded attempts and accurate attempt accounting.
+
+Exit criteria: no lost catalog object, no stale status overwrite, and no unsafe duplicate VK publication in the tested failure cases.
+
+### Phase 3 — permanent media storage
+
+1. Decide and approve an object-storage provider based on durability, Frankfurt connectivity, exportability, backups, and predictable cost.
+2. Implement checksum-based idempotent ingestion.
+3. Persist storage metadata and object references through the existing `property_media` model.
+4. Verify original files, ordering, replacement/deletion semantics, and retry behavior.
+5. Prove images survive Worker and Render restarts and are available to all relevant workflows.
+
+Telegram file IDs and Render ephemeral filesystem must not be treated as the permanent media archive.
+
+### Phase 4 — source ingestion acceptance (Avito / Cian / Youla)
+
+- Avito: repeatable staging extraction, field completeness, photo transfer, retry behavior.
+- Cian: validate the complete CDP/Chrome profile lifecycle over sequential jobs, with manual CAPTCHA handling where needed.
+- Youla: validate the Render-side path and consistent result/photo delivery.
+- Preserve working parsers; fix only reproducible defects.
+
+Exit criteria: repeatable staging runs for each supported source, with no silent data/photo loss.
+
+### Phase 5 — product workflow polish
+
+After the single-item workflow is accepted:
+- consistent processing and delivery statuses;
+- clear actionable errors;
+- safe retry controls;
+- stale callback protection;
+- clean Telegram conversation behavior;
+- reliable photo management.
+
+Do not redesign the already accepted editor without a blocking defect.
+
+### Phase 6 — batch processing
+
+Only after single-item acceptance:
+- accept multiple links;
+- acknowledge each link independently;
+- review/remove entries;
+- start the batch;
+- expose progress and per-item outcomes;
+- produce a final summary.
+
+### Phase 7 — production readiness and Prime rollout
+
+Separate release gate:
+- reconcile branch and PR state; verify exact commit ancestry;
+- review migrations and schema parity;
+- review Telegram webhook authentication and user authorization;
+- rotate any staging credential previously exposed in test output, coordinated to avoid interrupting the running Worker;
+- verify secret hygiene without copying secrets into chat/docs;
+- verify backups and restore procedure;
+- rehearse rollback;
+- complete staging sign-off;
+- verify VK idempotency and the manual `unknown` reconciliation process;
+- obtain explicit authorization for production migration/deploy and live VK publication.
+
+Frankfurt Auto Deploy remains OFF until a separately approved rollout plan. No production action is authorized by this roadmap.
+
+## 4. Workstream boundaries
+
+Keep these workstreams separate and integrate deliberately:
+
+A. **Local Worker reliability** — keepalive/session reuse, route-specific timeouts, catalog polling thread, success/failure logging. The diagnostic patch is not automatically part of PR #205 and has not been deployed to Render.
+
+B. **Add Object / PostgreSQL / VK outbox** — PR #205. Complete acceptance and review before merge/promotion.
+
+C. **Product expansion** — permanent media, source-ingestion hardening, batch workflow, and later interfaces. Avoid allowing these to destabilize the Add Object acceptance path.
+
+Do not merge branches or copy changes between worktrees based only on similar names. Verify exact base/head commits and diffs first.
+
+## 5. Explicitly deferred
+
+Until the acceptance gates above are met, do not prioritize:
+- another cosmetic Telegram editor redesign;
+- a parser rewrite without a reproducible defect;
+- replacing PostgreSQL queueing with Redis;
+- a new website;
+- a separate VK DM product interface;
+- batch processing before single-item acceptance;
+- CAPTCHA automation;
+- Render scaling without measured demand.
+
+## 6. Safety and operating rules
+
+- No production deploy, production migration, production Worker action, or real VK publication without explicit approval.
+- Do not weaken the production-only VK guard.
+- Do not expose credentials, connection strings, bot tokens, or environment file contents.
+- Coordinate any staging credential rotation so the currently running staging Worker is not interrupted unexpectedly.
+- Keep changes in reviewed branches/PRs; avoid editing unrelated local checkouts.
+- Do not declare the system production-ready based only on passing unit tests, PostgreSQL acceptance tests, healthy Render status, or successful polling markers.
+
+## 7. Immediate next action
+
+After the current Worker observation is considered sufficient, the next engineering task is a **read-only audit of PR #205 and preparation of the exact Telegram staging click-through checklist**. No code change, merge, deployment, database mutation, Worker restart, or VK publication is required for that audit.
+
+## 8. Related project documents
+
+- `docs/project-context/ADD_OBJECT_CURRENT_STATUS_2026-12-07.md`
+- `docs/project-context/TEAM_BOT_EXPANSION_PLAN.md`
+- `docs/project-context/TELEGRAM_UX_AND_PROCESSING_REDESIGN.md`
+- `docs/project-context/PROPERTY_DATABASE_PLAN.md`
+- `docs/project-context/AVITO_CIAN.md`
+- `docs/project-context/CIAN_CDP_ARCHITECTURE.md`
+- `docs/project-context/RISKS_AND_TODO.md`
+
+This checkpoint supplements the existing project documents; it does not silently replace their historical records or authorize any deployment.
