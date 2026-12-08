@@ -822,8 +822,9 @@ def _prepare_property_catalog_add(
         vk_result = {
             "status": "error",
             "text": (
-                "Объект сохранён в PostgreSQL, но очередь VK не создана "
-                f"({catalog['vk_delivery_error']})."
+                "Объект сохранён в PostgreSQL, но задача VK не создана "
+                f"({catalog['vk_delivery_error']}). Автоматического повтора нет; "
+                "требуется ручная проверка причины."
             ),
         }
     else:
@@ -831,10 +832,16 @@ def _prepare_property_catalog_add(
         if not delivery:
             vk_result = {
                 "status": "error",
-                "text": "Объект сохранён в PostgreSQL, но запись VK-задачи не подтверждена.",
+                "text": (
+                    "Объект сохранён в PostgreSQL, но подтверждение создания "
+                    "VK-задачи не получено. Автоматического повтора нет; "
+                    "требуется ручная проверка."
+                ),
             }
         else:
             delivery_status = delivery["status"]
+            delivery_attempts = int(delivery.get("attempts") or 0)
+            retryable_error = delivery_status == "error" and delivery_attempts < 3
             delivery_text = {
                 "pending": (
                     "Отправка добавлена в очередь. Telegram уже подтвердил сохранение; "
@@ -844,7 +851,13 @@ def _prepare_property_catalog_add(
                 "sending": "Отправка этого объекта в VK уже выполняется.",
                 "sent": "Для этого источника публикация в VK уже подтверждена.",
                 "partial": "Публикация уже выполнена, но часть фотографий не загрузилась.",
-                "error": "Предыдущая попытка завершилась ошибкой; задача будет повторена автоматически.",
+                "error": (
+                    "Предыдущая попытка завершилась ошибкой. Очередь повторит отправку "
+                    "автоматически после паузы."
+                    if retryable_error else
+                    "Лимит автоматических попыток исчерпан. Требуется ручная проверка; "
+                    "автоматический повтор не выполняется."
+                ),
                 "unknown": "Результат предыдущей отправки неизвестен. Автоматический повтор запрещён.",
                 "blocked": "Повторная публикация заблокирована защитой от дублей или настройкой безопасности.",
             }.get(delivery_status, "Статус VK-задачи сохранён в очереди.")
@@ -852,6 +865,7 @@ def _prepare_property_catalog_add(
                 "status": delivery_status,
                 "delivery_id": delivery["id"],
                 "text": delivery_text,
+                "retryable": retryable_error,
             }
     update_listing_draft(
         draft_id, user_id=actor["id"],
@@ -864,7 +878,6 @@ def _prepare_property_catalog_add(
         "sent": "VK: объявление отправлено в «Домики 3.0».",
         "partial": "VK: текст опубликован, но часть фотографий не загрузилась.",
         "blocked": "VK: отправка заблокирована настройкой безопасности или защитой от дублей.",
-        "error": "VK: не удалось завершить отправку. Задача будет повторена автоматически.",
         "unknown": "VK: результат неизвестен. Повтор запрещён до ручной проверки.",
         "sending": "VK: отправка отмечена как выполняющаяся.",
         "pending": "VK: отправка поставлена в очередь.",
@@ -872,6 +885,15 @@ def _prepare_property_catalog_add(
         "editing": "VK: отправка не выполнена.",
         "not_requested": "VK не запрашивалась (сохранение только в БД).",
     }.get(vk_result.get("status"), "VK: статус не определён.")
+    if vk_result.get("status") == "error":
+        if vk_result.get("delivery_id"):
+            status_text = (
+                "VK: задача ожидает автоматического повтора."
+                if vk_result.get("retryable") else
+                "VK: лимит попыток исчерпан; требуется ручная проверка."
+            )
+        else:
+            status_text = "VK: задача не создана; автоматического повтора нет."
     text = (
         "Объект сохранён в PostgreSQL.\n"
         f"{status_text}\n\n"
