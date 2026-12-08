@@ -295,3 +295,36 @@ Implemented on PR #205 head branch `test/add-object-atomic-enqueue-recovery`.
 - GitHub Actions on that exact head: Python tests passed (624 passed, 6 skipped, 38 subtests passed); application/database `py_compile` passed; Listing UI cache and callback tests passed.
 - The first CI run caught an extra response field on non-error states. That compatibility issue was corrected in the final commit above, and the full CI was rerun successfully on the final head.
 - No outbox retry algorithm, VK send behavior, database schema, deployment, Render service, or Worker process was changed by this fix.
+
+
+## 11. Isolated Telegram acceptance environment — 2026-12-08
+
+### Code and CI
+
+- Generalized the one-shot staging webhook setup in `app.py` so an isolated Render service can configure its own dedicated bot without reusing the existing Frankfurt bot.
+- The operation remains opt-in via `STAGING_TELEGRAM_WEBHOOK_SET_ON_START`.
+- It requires `RENDER_SERVICE_ID` to equal the explicit `STAGING_TELEGRAM_WEBHOOK_SERVICE_ID`; validates the target as HTTPS on a Render `.onrender.com` host with exactly the `/telegram` path; and verifies the Telegram `getMe` username against `STAGING_TELEGRAM_WEBHOOK_BOT_USERNAME` before calling `setWebhook`.
+- Defaults retain the previous dedicated Frankfurt staging service ID, bot username, and URL.
+- Commit `deb0a7007d3d287ec316b07f583261466d21ba1d` contains the code change.
+- Commit `8a05727fbd1f1ae786c363e5ff186bc4747b8fc5` adds wrong-target and exact-service-ID tests.
+- Commit `0c88e2c6be66911bc2b6b4defba90e3bda3ed1fc` adds a positive test proving the isolated service ID, bot username, and URL overrides are honored.
+- On commit `8a05727fbd1f1ae786c363e5ff186bc4747b8fc5`, GitHub Actions passed: Python tests **626 passed, 6 skipped, 38 subtests passed**, application/database compilation passed, and Listing UI cache/callback tests passed. The two additional tests on `0c88e2c6be66911bc2b6b4defba90e3bda3ed1fc` are awaiting CI and must be confirmed before treating the latest head as fully validated.
+
+### New isolated Render service
+
+- Created Free Frankfurt web service `kiraf-add-object-acceptance-fra`, ID `srv-dcc5cr6q1p3s738efk3g`, URL `https://kiraf-add-object-acceptance-fra.onrender.com`.
+- Repository branch: `test/add-object-atomic-enqueue-recovery`; Auto Deploy OFF.
+- Initial deploy `dep-dcc5cs6q1p3s738efm20` is live on exact commit `8a05727fbd1f1ae786c363e5ff186bc4747b8fc5`.
+- Non-secret safety settings were added without triggering another deploy: `TEAM_BOT_QUEUE_ENABLED=true`, `TEAM_BOT_AUTH_ENABLED=true`, `WORKER_VK_ACTIONS_ENABLED=false`, `STAGING_TELEGRAM_WEBHOOK_SET_ON_START=false`, exact service ID and URL overrides, and `LISTING_UI_REDIS_ENABLED=false`.
+- No Telegram token, database URL, webhook secret, local worker secret, bot username, or webhook was configured. No database migration or live VK operation occurred.
+- Existing Frankfurt staging service `vk-to-telegram-test-fra`, the local staging Worker, and production were not restarted or modified.
+
+### Remaining prerequisites — do not bypass
+
+1. A separate Telegram bot is required. Reusing `@KiraF_StagingBot` would move its single webhook away from the currently running Frankfurt staging service. Create a new dedicated test bot; put its token only into the isolated Render service's environment, never chat or Git. Configure its exact username as `STAGING_TELEGRAM_WEBHOOK_BOT_USERNAME`.
+2. The previously used staging Aiven database URL was exposed in test output and must be treated as disclosed. Do not copy the old credential into the new service. Rotate it in a coordinated window or provision a separate staging DB. Because the current local staging Worker uses the existing DB configuration, coordinate its credential update and any required Worker restart explicitly; do not interrupt it silently.
+3. The application does not apply database migrations automatically. Before Telegram acceptance, confirm that the selected staging database has migrations 001–008 and is the intended non-production target. No migration was run by this work.
+4. Only after the dedicated bot, DB URL, webhook secret, and local worker secret are configured in Render Dashboard should the isolated service be deployed again with `STAGING_TELEGRAM_WEBHOOK_SET_ON_START=true`. Keep `WORKER_VK_ACTIONS_ENABLED=false`; expected VK boundary is `blocked`, not a live publication.
+5. The manual Add Object click-through still requires a user-controlled Telegram interaction with the new bot and a staging user allowlist entry. No click-through has yet occurred.
+
+No production resources, current Frankfurt staging service, local Worker process, database contents, or VK destination were changed while creating the isolated service.
