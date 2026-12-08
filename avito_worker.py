@@ -33,6 +33,15 @@ TEAM_QUEUE_MODE = False
 WORKER_INSTANCE_ID = None
 _WORKER_INITIALIZED = False
 
+# Reuse HTTPS connections independently in each worker thread.
+_HTTP_SESSION_LOCAL = threading.local()
+HTTP_CONNECT_TIMEOUT_SECONDS = 5
+HTTP_DEFAULT_READ_TIMEOUT_SECONDS = 30
+HTTP_CATALOG_READ_TIMEOUT_SECONDS = 15
+HTTP_CLAIM_READ_TIMEOUT_SECONDS = 20
+HTTP_COMPLETE_READ_TIMEOUT_SECONDS = 150
+CATALOG_VK_POLL_SECONDS = 10
+
 LOG_DIR = Path(__file__).resolve().parent / "logs"
 transfer_logger = logging.getLogger("render_transfer")
 
@@ -227,15 +236,37 @@ def _is_avito_host(host):
     return host == "avito.ru" or host.endswith(".avito.ru")
 
 
+def _worker_http_session():
+    """Return a persistent requests.Session scoped to the calling thread."""
+    session = getattr(_HTTP_SESSION_LOCAL, "session", None)
+    if session is None:
+        session = requests.Session()
+        _HTTP_SESSION_LOCAL.session = session
+    return session
+
+
+def _request_timeout(path):
+    """Keep connection establishment short and allow longer reads only where needed."""
+    if path == "/catalog-vk/process-next":
+        read_timeout = HTTP_CATALOG_READ_TIMEOUT_SECONDS
+    elif path == "/team-worker/claim":
+        read_timeout = HTTP_CLAIM_READ_TIMEOUT_SECONDS
+    elif path.startswith("/team-worker/complete/"):
+        read_timeout = HTTP_COMPLETE_READ_TIMEOUT_SECONDS
+    else:
+        read_timeout = HTTP_DEFAULT_READ_TIMEOUT_SECONDS
+    return (HTTP_CONNECT_TIMEOUT_SECONDS, read_timeout)
+
+
 def get(path):
     _require_worker_initialized()
-    response = requests.get(
+    response = _worker_http_session().get(
         f"{RENDER_URL}{path}",
         headers={
             "X-Local-Secret": WORKER_SECRET,
             **({"X-Worker-ID": WORKER_INSTANCE_ID} if TEAM_QUEUE_MODE else {}),
         },
-        timeout=20,
+        timeout=(HTTP_CONNECT_TIMEOUT_SECONDS, 20),
     )
     response.raise_for_status()
     try:
@@ -247,16 +278,16 @@ def get(path):
     return data
 
 
-def post(path, payload=None, log_response=False, timeout=180):
+def post(path, payload=None, log_response=False, timeout=None):
     _require_worker_initialized()
-    response = requests.post(
+    response = _worker_http_session().post(
         f"{RENDER_URL}{path}",
         headers={
             "X-Local-Secret": WORKER_SECRET,
             **({"X-Worker-ID": WORKER_INSTANCE_ID} if TEAM_QUEUE_MODE else {}),
         },
         json=payload or {},
-        timeout=timeout,
+        timeout=timeout if timeout is not None else _request_timeout(path),
     )
     response.raise_for_status()
     if log_response:
@@ -281,7 +312,7 @@ def poll_catalog_vk_delivery():
     if not TEAM_QUEUE_MODE:
         return False
     try:
-        response = post("/catalog-vk/process-next", timeout=210)
+        response = post("/catalog-vk/process-next")
         return bool(response.get("scheduled"))
     except requests.HTTPError as exc:
         response = getattr(exc, "response", None)
@@ -298,6 +329,13 @@ def poll_catalog_vk_delivery():
             type(exc).__name__,
         )
         return False
+
+
+def _catalog_vk_poll_loop(stop_event):
+    """Poll the catalog outbox independently so it cannot delay primary job claims."""
+    while not stop_event.is_set():
+        poll_catalog_vk_delivery()
+        stop_event.wait(CATALOG_VK_POLL_SECONDS)
 
 
 class _LeaseHeartbeat:
@@ -576,12 +614,22 @@ def main():
     print(f"Polling interval: {POLL_SECONDS}s")
     print(f"Queue mode: {'PostgreSQL team queue' if TEAM_QUEUE_MODE else 'legacy in-memory queue'}")
 
+    if TEAM_QUEUE_MODE:
+        catalog_stop = threading.Event()
+        catalog_thread = threading.Thread(
+            target=_catalog_vk_poll_loop,
+            args=(catalog_stop,),
+            name="catalog-vk-outbox-poller",
+            daemon=True,
+        )
+        catalog_thread.start()
+        transfer_logger.info(
+            "CATALOG_VK_POLLER_STARTED interval_seconds=%s",
+            CATALOG_VK_POLL_SECONDS,
+        )
+
     while True:
         try:
-            # The same already-running local worker also drains the durable
-            # catalog VK outbox; failures must not starve the parser queue.
-            poll_catalog_vk_delivery()
-
             claim_path = "/team-worker/claim" if TEAM_QUEUE_MODE else "/worker/claim"
             data = post(claim_path)
             job = data.get("job")
