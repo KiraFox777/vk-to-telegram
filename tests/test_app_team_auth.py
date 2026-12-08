@@ -298,3 +298,57 @@ def test_staging_webhook_setup_requires_exact_configured_service_id(monkeypatch)
         lambda *args, **kwargs: pytest.fail("service mismatch must be rejected before Telegram API calls"),
     )
     assert app_module._configure_frankfurt_staging_telegram_webhook() is False
+
+
+def test_isolated_staging_webhook_setup_uses_explicit_service_bot_and_url(monkeypatch, capsys):
+    from types import SimpleNamespace
+
+    target_url = "https://kiraf-add-object-acceptance-fra.onrender.com/telegram"
+    monkeypatch.setenv("STAGING_TELEGRAM_WEBHOOK_SET_ON_START", "true")
+    monkeypatch.setenv("RENDER_SERVICE_ID", "srv-isolated-test")
+    monkeypatch.setenv("STAGING_TELEGRAM_WEBHOOK_SERVICE_ID", "srv-isolated-test")
+    monkeypatch.setenv("STAGING_TELEGRAM_WEBHOOK_URL", target_url)
+    monkeypatch.setenv("STAGING_TELEGRAM_WEBHOOK_BOT_USERNAME", "KiraF_AcceptanceBot")
+    monkeypatch.setenv("TEAM_BOT_QUEUE_ENABLED", "true")
+    monkeypatch.setenv("TEAM_BOT_AUTH_ENABLED", "true")
+    monkeypatch.setenv("TELEGRAM_WEBHOOK_SECRET", "isolated_secret_123")
+    monkeypatch.setattr(app_module, "TG_BOT_TOKEN", "isolated-test-token")
+
+    get_calls = []
+    post_calls = []
+
+    def fake_get(url, **kwargs):
+        get_calls.append(url)
+        if url.endswith("/getMe"):
+            return SimpleNamespace(
+                ok=True, status_code=200,
+                json=lambda: {"ok": True, "result": {"username": "KiraF_AcceptanceBot"}},
+            )
+        return SimpleNamespace(
+            ok=True, status_code=200,
+            json=lambda: {"ok": True, "result": {"url": target_url}},
+        )
+
+    def fake_post(url, **kwargs):
+        post_calls.append((url, kwargs))
+        return SimpleNamespace(
+            ok=True, status_code=200,
+            json=lambda: {"ok": True, "result": True},
+        )
+
+    monkeypatch.setattr(app_module.requests, "get", fake_get)
+    monkeypatch.setattr(app_module.requests, "post", fake_post)
+
+    assert app_module._configure_frankfurt_staging_telegram_webhook() is True
+    assert len(get_calls) == 2
+    assert len(post_calls) == 1
+    assert post_calls[0][1]["data"] == {
+        "url": target_url,
+        "secret_token": "isolated_secret_123",
+        "drop_pending_updates": "false",
+    }
+    output = capsys.readouterr().out
+    assert "bot=@KiraF_AcceptanceBot" in output
+    assert "kiraf-add-object-acceptance-fra.onrender.com" in output
+    assert "isolated_secret_123" not in output
+    assert "isolated-test-token" not in output
