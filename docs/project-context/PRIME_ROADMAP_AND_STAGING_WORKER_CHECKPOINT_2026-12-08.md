@@ -308,7 +308,7 @@ Implemented on PR #205 head branch `test/add-object-atomic-enqueue-recovery`.
 - Commit `deb0a7007d3d287ec316b07f583261466d21ba1d` contains the code change.
 - Commit `8a05727fbd1f1ae786c363e5ff186bc4747b8fc5` adds wrong-target and exact-service-ID tests.
 - Commit `0c88e2c6be66911bc2b6b4defba90e3bda3ed1fc` adds a positive test proving the isolated service ID, bot username, and URL overrides are honored.
-- On commit `8a05727fbd1f1ae786c363e5ff186bc4747b8fc5`, GitHub Actions passed: Python tests **626 passed, 6 skipped, 38 subtests passed**, application/database compilation passed, and Listing UI cache/callback tests passed. The two additional tests on `0c88e2c6be66911bc2b6b4defba90e3bda3ed1fc` are awaiting CI and must be confirmed before treating the latest head as fully validated.
+- On commit `8a05727fbd1f1ae786c363e5ff186bc4747b8fc5`, GitHub Actions passed: Python tests **626 passed, 6 skipped, 38 subtests passed**, application/database compilation passed, and Listing UI cache/callback tests passed. The two additional tests on `0c88e2c6be66911bc2b6b4defba90e3bda3ed1fc` subsequently passed: exact-head GitHub Actions completed **3/3 successfully** (Python tests: **627 passed, 6 skipped, 38 subtests passed**; compilation passed; Listing UI cache/callback tests passed).
 
 ### New isolated Render service
 
