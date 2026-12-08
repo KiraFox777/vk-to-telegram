@@ -236,3 +236,49 @@ After the current Worker observation is considered sufficient, the next engineer
 - `docs/project-context/RISKS_AND_TODO.md`
 
 This checkpoint supplements the existing project documents; it does not silently replace their historical records or authorize any deployment.
+
+
+## 9. PR #205 read-only audit — 2026-12-08
+
+Audited the live GitHub PR metadata, changed-file list, current head, workflow runs, review threads, and the main outbox/callback code paths.
+
+### Exact GitHub state
+
+- PR: `#205`, title: `fix: make Add Object VK outbox status lease-atomic`.
+- State: open, not merged; GitHub reports mergeable.
+- Base: `feature/postgres-foundation` at `c0b8c71a669970160ae43ab4e4bb8bd97dfdd6c7`.
+- Head: `test/add-object-atomic-enqueue-recovery` at `4f7cfce38f66490db4f8e21cf1aa27f2af07a33c`.
+- 57 commits; 10 changed files.
+- No submitted PR reviews, conversation comments, or inline review threads were returned by GitHub at audit time.
+- Exact-head GitHub Actions runs were fetched for commit `4f7cfce38f66490db4f8e21cf1aa27f2af07a33c`: pull-request event `Python tests` run `48094982190` passed; pull-request event `Listing UI cache tests` run `48094982202` passed; push event `Python tests` run `48094967418` passed. Each run's job and all listed steps completed successfully. This confirms 3/3 workflow runs on the exact current head; it does not mean Telegram/VK E2E was exercised.
+
+### Code paths reviewed
+
+- `property_catalog.py`: source URL normalization, source-listing advisory lock and row lock, property/source/event transaction, outbox savepoint, idempotent outbox insertion, lease claim/recovery, progress ownership, sending transition, and atomic outbox/source finalization.
+- `team_worker_api.py`: bounded photo-by-photo outbox execution, production VK delivery guard, final status handling, Telegram acknowledgement, expired-sending recovery notice, and background scheduling.
+- `vk_database.py`: outbox-managed sender handoff and suppression of independent source-status writes.
+- `telegram_listing_callbacks.py`: Add Object save, outbox enqueue, initial Telegram status and scheduling trigger.
+- `tests/test_catalog_vk_postgres_acceptance.py`: isolated random-schema setup/teardown and real PostgreSQL claim/lease/recovery/fencing assertions.
+
+The reviewed code matches the intended safety model in the PR description: the outbox is durable; the worker must own a live lease; source and outbox statuses finalize together; an expired `sending` lease becomes `unknown`; unknown outcomes are not automatically resent; and the production-only VK guard is retained.
+
+### One user-facing wording defect to fix before calling the UX fully accepted
+
+In `telegram_listing_callbacks.py::_prepare_property_catalog_add`, when the catalog save succeeds but outbox enqueue fails (or no delivery row is returned), the callback reports status `error` without a `delivery_id`. The same status text currently says the task “will be retried automatically”. However, the scheduler only wakes the outbox when a delivery ID exists, so this enqueue-failure path has no outbox row to retry. Also, an existing outbox `error` row is automatically claimable only while its attempt count remains below the configured maximum. The message should distinguish “queue row created and retryable” from “queue row was not created; user action is required”. This is a wording/UX defect, not evidence of data loss. It has been recorded, not changed in this audit.
+
+### Staging acceptance boundary
+
+The current Frankfurt Render runtime was previously observed on `0cb88aa`; PR #205 head `4f7cfce` is not deployed there, and Auto Deploy remains OFF. Therefore, a click-through against the currently deployed Frankfurt bot would not validate this PR's exact code. Do not deploy the PR merely to run the test without a separate explicit staging-deploy approval.
+
+### Exact manual acceptance checklist for an isolated run of the PR head
+
+1. Start only an isolated staging app instance from exact PR head `4f7cfce38f66490db4f8e21cf1aa27f2af07a33c`, with staging-only configuration and no production credentials/destinations. Do not replace or restart the currently running Worker.
+2. In the staging Telegram bot connected to that isolated instance, open a listing with a valid Avito/Cian source URL and confirm all selected Telegram photo file IDs are present. Do not use a production listing.
+3. Press **Add Object** and choose the intended duplicate resolution explicitly (link existing property, reject candidate, or create new property).
+4. Confirm Telegram reports PostgreSQL save and a queued VK delivery ID. If enqueue fails, record that the catalog save succeeded but no delivery ID was issued; do not treat it as an automatically retryable task.
+5. Let the outbox executor process the row. In staging, the production-only VK guard must remain enabled; expected safe boundary is a durable `blocked` result, not a live VK post. Verify the bot receives the final status acknowledgement.
+6. Verify in the staging database, using read-only queries, that exactly one property/source-listing/outbox row is associated with the source URL; outbox and source-listing statuses agree; the outbox result contains the expected photo progress; and the final Telegram draft status agrees with the durable result.
+7. Repeat the same Add Object callback or safe retry once. Verify no second source-listing or outbox row is created for the normalized source URL.
+8. Do not change the production VK guard, send a real VK post, restart the existing Worker, or modify Render/Aiven settings as part of this test.
+
+The manual Telegram click-through remains unperformed because it requires a running isolated app/bot session and a user-controlled Telegram interaction. The code review and CI audit above are read-only; no merge, deployment, migration, Worker action, credential change, or VK publication was performed.
