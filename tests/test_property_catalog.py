@@ -518,7 +518,7 @@ def test_mark_catalog_vk_delivery_sending_rolls_back_if_source_listing_cannot_tr
         property_catalog.mark_catalog_vk_delivery_sending(
             str(delivery_id), worker_id="worker-test", connection=Database(cursor),
         )
-    assert len(cursor.queries) == 4
+    assert len(cursor.queries) == 5
 
 
 def test_mark_catalog_vk_delivery_sending_blocks_competing_source_atomically():
