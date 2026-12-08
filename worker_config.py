@@ -9,9 +9,14 @@ from urllib.parse import parse_qsl, urlparse
 PRODUCTION_RENDER_URL = "https://vk-to-telegram-1.onrender.com"
 STAGING_RENDER_URL = "https://vk-to-telegram-test-fra.onrender.com"
 STAGING_OREGON_RENDER_URL = "https://vk-to-telegram-test.onrender.com"
-STAGING_RENDER_URLS = frozenset({STAGING_RENDER_URL, STAGING_OREGON_RENDER_URL})
+STAGING_ACCEPTANCE_RENDER_URL = "https://kiraf-add-object-acceptance-fra.onrender.com"
+STAGING_RENDER_URLS = frozenset({STAGING_RENDER_URL, STAGING_OREGON_RENDER_URL, STAGING_ACCEPTANCE_RENDER_URL})
 PRODUCTION_RENDER_SERVICE_ID = "srv-d90ja4btqb8s73ft58a0"
-STAGING_RENDER_SERVICE_IDS = {"srv-dbv15mgm7kps739u5lh0", "srv-dc7loojm8hqs738499bg"}
+STAGING_RENDER_SERVICE_IDS = {
+    "srv-dbv15mgm7kps739u5lh0",
+    "srv-dc7loojm8hqs738499bg",
+    "srv-dcc5cr6q1p3s738efk3g",
+}
 PRODUCTION_AVITO_PROFILE = r"D:\БОТ\AvitoParserProfile"
 PRODUCTION_CIAN_PROFILE = r"D:\БОТ\CianParserProfile"
 STAGING_AVITO_PROFILE = r"D:\KiraF-Staging\AvitoChromeProfile"
