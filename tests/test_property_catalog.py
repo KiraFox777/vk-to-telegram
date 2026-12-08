@@ -478,29 +478,47 @@ def test_claim_next_catalog_vk_delivery_uses_skip_locked_and_returns_payload():
 def test_mark_catalog_vk_delivery_sending_atomically_marks_source_listing_sending():
     delivery_id = UUID("44444444-4444-4444-8444-444444444444")
     source_listing_id = UUID("22222222-2222-4222-8222-222222222222")
-    cursor = Cursor([(source_listing_id,), (source_listing_id,)])
+    cursor = Cursor([(source_listing_id,), (property_id,), None, None, (source_listing_id,)])
     changed = property_catalog.mark_catalog_vk_delivery_sending(
         str(delivery_id), worker_id="worker-test", connection=Database(cursor),
     )
     assert changed is True
-    assert len(cursor.queries) == 2
+    assert len(cursor.queries) == 5
     assert "status = 'processing'" in cursor.queries[0]
     assert "lease_owner = %s AND lease_until > clock_timestamp()" in cursor.queries[0]
     assert "RETURNING source_listing_id" in cursor.queries[0]
-    assert "UPDATE source_listings" in cursor.queries[1]
-    assert "vk_status = 'sending'" in cursor.queries[1]
-    assert "vk_status IN ('pending', 'error')" in cursor.queries[1]
-    assert cursor.params[1] == (source_listing_id,)
+    assert "SELECT property_id" in cursor.queries[1]
+    assert "pg_advisory_xact_lock" in cursor.queries[2]
+    assert "vk_status IN ('sent', 'sending', 'unknown')" in cursor.queries[3]
+    assert "UPDATE source_listings" in cursor.queries[4]
+    assert "vk_status = 'sending'" in cursor.queries[4]
+    assert "vk_status IN ('pending', 'error')" in cursor.queries[4]
+    assert cursor.params[4] == (source_listing_id,)
 
 
 def test_mark_catalog_vk_delivery_sending_rolls_back_if_source_listing_cannot_transition():
     delivery_id = UUID("44444444-4444-4444-8444-444444444444")
-    cursor = Cursor([(UUID("22222222-2222-4222-8222-222222222222"),), None])
+    cursor = Cursor([(UUID("22222222-2222-4222-8222-222222222222"),), (UUID("11111111-1111-4111-8111-111111111111"),), None, None, None])
     with pytest.raises(RuntimeError, match="source listing"):
         property_catalog.mark_catalog_vk_delivery_sending(
             str(delivery_id), worker_id="worker-test", connection=Database(cursor),
         )
-    assert len(cursor.queries) == 2
+    assert len(cursor.queries) == 5
+
+
+def test_mark_catalog_vk_delivery_sending_blocks_competing_source_atomically():
+    delivery_id = UUID("44444444-4444-4444-8444-444444444444")
+    source_listing_id = UUID("22222222-2222-4222-8222-222222222222")
+    property_id = UUID("11111111-1111-4111-8111-111111111111")
+    other_listing_id = UUID("33333333-3333-4333-8333-333333333333")
+    cursor = Cursor([(source_listing_id,), (property_id,), None, (other_listing_id, "sent")])
+    with pytest.raises(RuntimeError, match="another source listing"):
+        property_catalog.mark_catalog_vk_delivery_sending(
+            str(delivery_id), worker_id="worker-test", connection=Database(cursor),
+        )
+    assert len(cursor.queries) == 4
+    assert "pg_advisory_xact_lock" in cursor.queries[2]
+    assert "UPDATE source_listings" not in cursor.queries[-1]
 
 
 @pytest.mark.parametrize(
