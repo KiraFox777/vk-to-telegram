@@ -19,7 +19,10 @@ from address_utils import normalize_street_name
 from vk_workflow import send_prepare_message, is_vk_callback, handle_vk_callback, handle_vk_message
 from vk_database import send_database_prepare_message, is_vkdb_callback, handle_vkdb_callback, handle_vkdb_message
 from team_access import NotAuthorized
-from database import connect, check_connection as check_database_connection
+from database import (
+    connect, check_connection as check_database_connection,
+    apply_migrations as apply_database_migrations,
+)
 from team_commands import is_team_command, execute_team_command
 from team_events import (
     claim_incoming_event, begin_incoming_event_sending,
@@ -210,6 +213,28 @@ def _start_staging_telegram_webhook_probe():
         return
 
     def probe():
+        migration_flag = os.getenv(
+            "STAGING_APPLY_DATABASE_MIGRATIONS_ON_START", ""
+        ).strip().lower() in {"1", "true", "yes", "on"}
+        if migration_flag:
+            try:
+                applied = apply_database_migrations()
+                if applied:
+                    print(
+                        "STAGING_DATABASE_MIGRATIONS applied="
+                        + ",".join(applied),
+                        flush=True,
+                    )
+                else:
+                    print("STAGING_DATABASE_MIGRATIONS up_to_date=true", flush=True)
+            except Exception as exc:
+                print(
+                    "STAGING_DATABASE_MIGRATIONS failed "
+                    f"error_type={type(exc).__name__}",
+                    flush=True,
+                )
+                return
+
         try:
             _configure_frankfurt_staging_telegram_webhook()
             response = requests.get(
