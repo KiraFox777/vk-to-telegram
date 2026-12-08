@@ -371,3 +371,71 @@ def test_source_listing_failure_rolls_back_outbox_finalization(staging_acceptanc
     finally:
         worker.close()
         observer.close()
+
+
+
+def test_outbox_sender_handoff_uses_real_postgres_claim_and_sends_once(
+    staging_acceptance_db, monkeypatch,
+):
+    """Exercise the real outbox/source claim handoff; only the external VK API is stubbed."""
+    import vk_database
+
+    db = staging_acceptance_db
+    seeded = _seed_delivery(db)
+    connection = db["connect"]()
+    sent = []
+
+    try:
+        claimed = property_catalog.claim_next_catalog_vk_delivery(
+            worker_id="acceptance-outbox-worker", connection=connection,
+        )
+        assert claimed is not None
+        assert claimed["id"] == str(seeded["delivery_id"])
+        assert property_catalog.mark_catalog_vk_delivery_sending(
+            seeded["delivery_id"], worker_id="acceptance-outbox-worker",
+            connection=connection,
+        )
+
+        monkeypatch.setenv("TEAM_BOT_QUEUE_ENABLED", "true")
+        monkeypatch.setenv("WORKER_VK_ACTIONS_ENABLED", "true")
+        monkeypatch.setattr(vk_database, "_refresh_catalog_from_database_draft", lambda draft: True)
+        monkeypatch.setattr(vk_database, "_token", lambda: "acceptance-vk-token")
+        monkeypatch.setattr(vk_database, "VK_DB_GROUP_ID", "123")
+        monkeypatch.setattr(vk_database, "get_property_vk_publications", lambda *a, **k: [])
+        monkeypatch.setattr(
+            vk_database,
+            "claim_source_listing_vk_delivery",
+            lambda source_id, *, outbox_claimed=False: property_catalog.claim_source_listing_vk_delivery(
+                source_id, outbox_claimed=outbox_claimed, connection=connection,
+            ),
+        )
+        monkeypatch.setattr(
+            vk_database, "_send_vk_message",
+            lambda token, text, attachments=None: sent.append((token, text, attachments))
+            or "vk-message-acceptance-1",
+        )
+        monkeypatch.setattr(
+            vk_database, "_telegram_send",
+            lambda *a, **k: pytest.fail("outbox sender must not send a legacy Telegram notification"),
+        )
+
+        result = vk_database.send_catalog_listing_to_vk({
+            "status": "editing",
+            "title": "PostgreSQL acceptance listing",
+            "property_id": str(seeded["property_id"]),
+            "property_source_listing_id": str(seeded["listing_id"]),
+            "catalog_user_id": db["user_id"],
+            "photos": [],
+            "_vk_preuploaded_attachments": [],
+            "_vk_photo_stats": {"expected": 0, "uploaded": 0, "failed": 0},
+            "_catalog_vk_outbox_managed": True,
+        })
+
+        assert result["status"] == "sent"
+        assert result["vk_message_ids"] == ["vk-message-acceptance-1"]
+        assert len(sent) == 1
+        assert _read_statuses(db, seeded["delivery_id"], seeded["listing_id"])[:2] == (
+            "sending", "sending",
+        )
+    finally:
+        connection.close()

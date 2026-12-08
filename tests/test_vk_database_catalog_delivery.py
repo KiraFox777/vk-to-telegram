@@ -40,7 +40,7 @@ def test_atomic_vk_claim_failure_prevents_vk_send(monkeypatch):
     monkeypatch.setattr(vk_database, "_token", lambda: "vk-token")
     monkeypatch.setattr(vk_database, "VK_DB_GROUP_ID", "123")
     monkeypatch.setattr(vk_database, "_refresh_catalog_from_database_draft", lambda draft: True)
-    monkeypatch.setattr(vk_database, "claim_source_listing_vk_delivery", lambda source_id: None)
+    monkeypatch.setattr(vk_database, "claim_source_listing_vk_delivery", lambda source_id, **kwargs: None)
     messages = []
     monkeypatch.setattr(
         vk_database, "_telegram_send",
@@ -68,7 +68,7 @@ def test_catalog_sent_status_blocks_repeated_vk_send_after_restart(monkeypatch):
     monkeypatch.setattr(vk_database, "_refresh_catalog_from_database_draft", lambda draft: True)
     monkeypatch.setattr(vk_database, "_token", lambda: "vk-token")
     monkeypatch.setattr(vk_database, "VK_DB_GROUP_ID", "123")
-    monkeypatch.setattr(vk_database, "claim_source_listing_vk_delivery", lambda source_id: {
+    monkeypatch.setattr(vk_database, "claim_source_listing_vk_delivery", lambda source_id, **kwargs: {
         "claimed": False, "status": "sent", "error": None,
     })
     messages = []
@@ -154,7 +154,7 @@ def test_catalog_sender_uses_preuploaded_attachments_without_uploading_again(mon
     monkeypatch.setattr(vk_database, "_refresh_catalog_from_database_draft", lambda draft: True)
     monkeypatch.setattr(vk_database, "_token", lambda: "vk-token")
     monkeypatch.setattr(vk_database, "VK_DB_GROUP_ID", "123")
-    monkeypatch.setattr(vk_database, "claim_source_listing_vk_delivery", lambda source_id: {
+    monkeypatch.setattr(vk_database, "claim_source_listing_vk_delivery", lambda source_id, **kwargs: {
         "claimed": True, "status": "sending", "error": None,
     })
     monkeypatch.setattr(vk_database, "get_property_vk_publications", lambda *a, **k: [])
@@ -188,4 +188,48 @@ def test_catalog_sender_uses_preuploaded_attachments_without_uploading_again(mon
     assert result["status"] == "sent"
     assert result["photo_stats"] == {"expected": 1, "uploaded": 1, "failed": 0}
     assert sent[0][1] == ["photo-attachment-1"]
+
+def test_outbox_managed_sender_executes_real_send_with_existing_claim(monkeypatch):
+    monkeypatch.setenv("TEAM_BOT_QUEUE_ENABLED", "true")
+    monkeypatch.setenv("WORKER_VK_ACTIONS_ENABLED", "true")
+    monkeypatch.setattr(vk_database, "_refresh_catalog_from_database_draft", lambda draft: True)
+    monkeypatch.setattr(vk_database, "_token", lambda: "vk-token")
+    monkeypatch.setattr(vk_database, "VK_DB_GROUP_ID", "123")
+    monkeypatch.setattr(vk_database, "get_property_vk_publications", lambda *a, **k: [])
+    claims = []
+    monkeypatch.setattr(
+        vk_database, "claim_source_listing_vk_delivery",
+        lambda source_id, **kwargs: claims.append((source_id, kwargs)) or {
+            "claimed": True, "status": "sending", "error": None,
+        },
+    )
+    sent = []
+    monkeypatch.setattr(
+        vk_database, "_send_vk_message",
+        lambda token, text, attachments=None: sent.append((token, text, attachments)) or "vk-message-1",
+    )
+    monkeypatch.setattr(
+        vk_database, "_telegram_send",
+        lambda *a, **k: pytest.fail("outbox sender must not send a legacy Telegram notification"),
+    )
+
+    result = vk_database.send_catalog_listing_to_vk({
+        "status": "editing",
+        "title": "Дом",
+        "property_id": "11111111-1111-4111-8111-111111111111",
+        "property_source_listing_id": "22222222-2222-4222-8222-222222222222",
+        "catalog_user_id": 7,
+        "photos": [],
+        "_vk_preuploaded_attachments": [],
+        "_vk_photo_stats": {"expected": 0, "uploaded": 0, "failed": 0},
+        "_catalog_vk_outbox_managed": True,
+    })
+
+    assert claims == [(
+        "22222222-2222-4222-8222-222222222222",
+        {"outbox_claimed": True},
+    )]
+    assert len(sent) == 1
+    assert result["status"] == "sent"
+    assert result["vk_message_ids"] == ["vk-message-1"]
 

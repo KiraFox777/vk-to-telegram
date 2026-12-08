@@ -691,7 +691,9 @@ def get_property_vk_publications(
     return _with_connection(connection, operation)
 
 
-def claim_source_listing_vk_delivery(source_listing_id: str, *, connection=None) -> dict | None:
+def claim_source_listing_vk_delivery(
+    source_listing_id: str, *, outbox_claimed: bool = False, connection=None,
+) -> dict | None:
     """Atomically claim one VK delivery and serialize claims per catalog property."""
     from uuid import UUID
     try:
@@ -744,8 +746,23 @@ def claim_source_listing_vk_delivery(source_listing_id: str, *, connection=None)
                         (reason, normalized_id),
                     )
                     blocked = cursor.fetchone()
-                    if blocked is not None:
+                    if blocked is not None or outbox_claimed:
                         return {"claimed": False, "status": "blocked", "error": reason}
+
+                if outbox_claimed:
+                    cursor.execute(
+                        """
+                        SELECT vk_status, vk_error
+                        FROM source_listings WHERE id = %s
+                        """,
+                        (normalized_id,),
+                    )
+                    current = cursor.fetchone()
+                    if current is None:
+                        return None
+                    if current[0] == "sending":
+                        return {"claimed": True, "status": "sending", "error": None}
+                    return {"claimed": False, "status": current[0], "error": current[1]}
 
                 cursor.execute(
                     """
@@ -1130,6 +1147,40 @@ def mark_catalog_vk_delivery_sending(
                 row = cursor.fetchone()
                 if row is None:
                     return False
+                cursor.execute(
+                    """
+                    SELECT property_id
+                    FROM source_listings
+                    WHERE id = %s
+                    FOR UPDATE
+                    """,
+                    (row[0],),
+                )
+                source = cursor.fetchone()
+                if source is None:
+                    raise RuntimeError("catalog VK outbox source listing is missing")
+                property_id = str(source[0])
+                cursor.execute(
+                    "SELECT pg_advisory_xact_lock(hashtext('catalog_vk_delivery'), hashtext(%s))",
+                    (property_id,),
+                )
+                cursor.execute(
+                    """
+                    SELECT id, vk_status
+                    FROM source_listings
+                    WHERE property_id = %s AND id <> %s
+                      AND vk_status IN ('sent', 'sending', 'unknown')
+                    ORDER BY updated_at DESC
+                    LIMIT 1
+                    """,
+                    (property_id, row[0]),
+                )
+                competing = cursor.fetchone()
+                if competing is not None:
+                    raise RuntimeError(
+                        "another source listing already has a VK publication "
+                        f"or unresolved delivery ({competing[1]})"
+                    )
                 cursor.execute(
                     """
                     UPDATE source_listings

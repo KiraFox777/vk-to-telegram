@@ -885,7 +885,10 @@ def _send_database_draft(tg_token, chat_id, draft_id, draft, *, notify=True, per
         draft["status"] = "sending"
 
     try:
-        claim = claim_source_listing_vk_delivery(source_listing_id)
+        claim = claim_source_listing_vk_delivery(
+            source_listing_id,
+            outbox_claimed=bool(draft.get("_catalog_vk_outbox_managed")),
+        )
     except Exception:
         draft["status"] = "editing"
         return _database_send_result(
@@ -943,6 +946,7 @@ def _send_database_draft(tg_token, chat_id, draft_id, draft, *, notify=True, per
     chunks = _split_text(_render_database_listing(draft))
     sent_count = 0
     message_ids = []
+    draft["_vk_message_ids"] = message_ids
 
     for index, chunk in enumerate(chunks):
         try:
@@ -1005,6 +1009,9 @@ def send_catalog_listing_to_vk(draft: dict) -> dict:
         "uploaded": 0,
         "failed": 0,
     }
+    result["vk_message_ids"] = list(
+        result.get("vk_message_ids") or draft.get("_vk_message_ids") or []
+    )
     source_listing_id = draft.get("property_source_listing_id")
     if source_listing_id and not draft.get("_catalog_vk_outbox_managed"):
         try:
