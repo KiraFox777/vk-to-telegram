@@ -93,9 +93,37 @@ def _configure_frankfurt_staging_telegram_webhook():
     if not enabled:
         return False
 
-    # Hard guard: this operation must never run on Oregon or production.
-    if os.getenv("RENDER_SERVICE_ID", "").strip() != "srv-dc7loojm8hqs738499bg":
+    # Hard guard: the current Render service must exactly match the explicitly
+    # configured staging service ID. Defaults preserve the existing Frankfurt
+    # staging deployment; isolated staging services must set all three overrides.
+    expected_service_id = os.getenv(
+        "STAGING_TELEGRAM_WEBHOOK_SERVICE_ID", "srv-dc7loojm8hqs738499bg"
+    ).strip()
+    if not expected_service_id or os.getenv("RENDER_SERVICE_ID", "").strip() != expected_service_id:
         print("STAGING_TELEGRAM_WEBHOOK_SETUP skipped reason=wrong_render_service", flush=True)
+        return False
+
+    target_url = os.getenv(
+        "STAGING_TELEGRAM_WEBHOOK_URL",
+        "https://vk-to-telegram-test-fra.onrender.com/telegram",
+    ).strip()
+    expected_username = os.getenv(
+        "STAGING_TELEGRAM_WEBHOOK_BOT_USERNAME", "KiraF_StagingBot"
+    ).strip().lstrip("@")
+    parsed_target = urlparse(target_url)
+    valid_target = (
+        parsed_target.scheme == "https"
+        and bool(parsed_target.hostname)
+        and parsed_target.hostname.endswith(".onrender.com")
+        and parsed_target.path == "/telegram"
+        and not parsed_target.params
+        and not parsed_target.query
+        and not parsed_target.fragment
+        and not parsed_target.username
+        and not parsed_target.password
+    )
+    if not valid_target or not re.fullmatch(r"[A-Za-z0-9_]{5,32}", expected_username):
+        print("STAGING_TELEGRAM_WEBHOOK_SETUP skipped reason=invalid_staging_target", flush=True)
         return False
 
     queue_flag = os.getenv("TEAM_BOT_QUEUE_ENABLED", "").strip().lower() in {"1", "true", "yes", "on"}
@@ -105,7 +133,6 @@ def _configure_frankfurt_staging_telegram_webhook():
         print("STAGING_TELEGRAM_WEBHOOK_SETUP skipped reason=configuration_incomplete", flush=True)
         return False
 
-    target_url = "https://vk-to-telegram-test-fra.onrender.com/telegram"
     api_base = f"https://api.telegram.org/bot{TG_BOT_TOKEN}"
 
     try:
@@ -116,7 +143,7 @@ def _configure_frankfurt_staging_telegram_webhook():
             isinstance(identity_body, dict)
             and identity_body.get("ok") is True
             and isinstance(identity, dict)
-            and identity.get("username") == "KiraF_StagingBot"
+            and identity.get("username") == expected_username
         ):
             print("STAGING_TELEGRAM_WEBHOOK_SETUP skipped reason=bot_identity_mismatch", flush=True)
             return False
@@ -155,7 +182,7 @@ def _configure_frankfurt_staging_telegram_webhook():
 
         print(
             "STAGING_TELEGRAM_WEBHOOK_SETUP success "
-            "bot=@KiraF_StagingBot host=vk-to-telegram-test-fra.onrender.com path=/telegram",
+            f"bot=@{expected_username} host={parsed_target.hostname} path=/telegram",
             flush=True,
         )
         return True
