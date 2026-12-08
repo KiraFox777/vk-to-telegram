@@ -384,6 +384,20 @@ def test_atomic_vk_delivery_claim_blocks_a_second_source_for_same_property():
     assert "UPDATE source_listings" in cursor.queries[3]
 
 
+
+def test_outbox_owned_vk_claim_validates_existing_sending_state_without_reclaim():
+    listing_id = UUID("22222222-2222-4222-8222-222222222222")
+    property_id = UUID("11111111-1111-4111-8111-111111111111")
+    cursor = Cursor([(property_id,), None, None, ("sending", None)])
+    claim = property_catalog.claim_source_listing_vk_delivery(
+        str(listing_id), outbox_claimed=True, connection=Database(cursor),
+    )
+    assert claim == {"claimed": True, "status": "sending", "error": None}
+    assert "pg_advisory_xact_lock" in cursor.queries[1]
+    assert "vk_status IN ('sent', 'sending', 'unknown')" in cursor.queries[2]
+    assert "SELECT vk_status, vk_error" in cursor.queries[3]
+    assert not any("UPDATE source_listings" in query for query in cursor.queries)
+
 def test_atomic_vk_delivery_claim_returns_none_for_missing_source_listing():
     listing_id = UUID("22222222-2222-4222-8222-222222222222")
     cursor = Cursor([None])
