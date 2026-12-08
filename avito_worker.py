@@ -41,6 +41,9 @@ HTTP_CATALOG_READ_TIMEOUT_SECONDS = 15
 HTTP_CLAIM_READ_TIMEOUT_SECONDS = 20
 HTTP_COMPLETE_READ_TIMEOUT_SECONDS = 150
 CATALOG_VK_POLL_SECONDS = 10
+POLL_SUCCESS_LOG_INTERVAL_SECONDS = 60
+_POLL_SUCCESS_LOG_LOCK = threading.Lock()
+_LAST_POLL_SUCCESS_LOG = {}
 
 LOG_DIR = Path(__file__).resolve().parent / "logs"
 transfer_logger = logging.getLogger("render_transfer")
@@ -258,6 +261,25 @@ def _request_timeout(path):
     return (HTTP_CONNECT_TIMEOUT_SECONDS, read_timeout)
 
 
+def _log_poll_success(poll_name, started_at, **fields):
+    """Log successful queue polling at a bounded interval without flooding logs."""
+    now = time.monotonic()
+    with _POLL_SUCCESS_LOG_LOCK:
+        last_logged = _LAST_POLL_SUCCESS_LOG.get(poll_name, 0.0)
+        if now - last_logged < POLL_SUCCESS_LOG_INTERVAL_SECONDS:
+            return
+        _LAST_POLL_SUCCESS_LOG[poll_name] = now
+
+    duration_ms = int((now - started_at) * 1000)
+    details = " ".join(f"{key}={value}" for key, value in fields.items())
+    transfer_logger.info(
+        "%s_OK duration_ms=%s%s",
+        poll_name,
+        duration_ms,
+        f" {details}" if details else "",
+    )
+
+
 def get(path):
     _require_worker_initialized()
     response = _worker_http_session().get(
@@ -312,8 +334,15 @@ def poll_catalog_vk_delivery():
     if not TEAM_QUEUE_MODE:
         return False
     try:
+        request_started = time.monotonic()
         response = post("/catalog-vk/process-next")
-        return bool(response.get("scheduled"))
+        scheduled = bool(response.get("scheduled"))
+        _log_poll_success(
+            "CATALOG_VK_POLL",
+            request_started,
+            scheduled=scheduled,
+        )
+        return scheduled
     except requests.HTTPError as exc:
         response = getattr(exc, "response", None)
         status_code = getattr(response, "status_code", None)
@@ -631,8 +660,15 @@ def main():
     while True:
         try:
             claim_path = "/team-worker/claim" if TEAM_QUEUE_MODE else "/worker/claim"
+            claim_started = time.monotonic()
             data = post(claim_path)
             job = data.get("job")
+            if TEAM_QUEUE_MODE:
+                _log_poll_success(
+                    "TEAM_WORKER_CLAIM",
+                    claim_started,
+                    job_available=bool(job),
+                )
             if not job:
                 time.sleep(POLL_SECONDS)
                 continue
