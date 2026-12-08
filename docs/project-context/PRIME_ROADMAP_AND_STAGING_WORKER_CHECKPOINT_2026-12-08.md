@@ -264,7 +264,7 @@ The reviewed code matches the intended safety model in the PR description: the o
 
 ### One user-facing wording defect to fix before calling the UX fully accepted
 
-In `telegram_listing_callbacks.py::_prepare_property_catalog_add`, when the catalog save succeeds but outbox enqueue fails (or no delivery row is returned), the callback reports status `error` without a `delivery_id`. The same status text currently says the task “will be retried automatically”. However, the scheduler only wakes the outbox when a delivery ID exists, so this enqueue-failure path has no outbox row to retry. Also, an existing outbox `error` row is automatically claimable only while its attempt count remains below the configured maximum. The message should distinguish “queue row created and retryable” from “queue row was not created; user action is required”. This is a wording/UX defect, not evidence of data loss. It has been recorded, not changed in this audit.
+In `telegram_listing_callbacks.py::_prepare_property_catalog_add`, when the catalog save succeeds but outbox enqueue fails (or no delivery row is returned), the callback reports status `error` without a `delivery_id`. The same status text currently says the task “will be retried automatically”. However, the scheduler only wakes the outbox when a delivery ID exists, so this enqueue-failure path has no outbox row to retry. Also, an existing outbox `error` row is automatically claimable only while its attempt count remains below the configured maximum. The message should distinguish “queue row created and retryable” from “queue row was not created; user action is required”. This is a wording/UX defect, not evidence of data loss. It was subsequently fixed on the PR #205 head branch; details and validation are recorded below.
 
 ### Staging acceptance boundary
 
@@ -282,3 +282,16 @@ The current Frankfurt Render runtime was previously observed on `0cb88aa`; PR #2
 8. Do not change the production VK guard, send a real VK post, restart the existing Worker, or modify Render/Aiven settings as part of this test.
 
 The manual Telegram click-through remains unperformed because it requires a running isolated app/bot session and a user-controlled Telegram interaction. The code review and CI audit above are read-only; no merge, deployment, migration, Worker action, credential change, or VK publication was performed.
+
+
+## 10. Follow-up implementation — VK retryability messages
+
+Implemented on PR #205 head branch `test/add-object-atomic-enqueue-recovery`.
+
+- Commit `01efdd87e6e72ceb59320fddea26e6502c3412da`: distinguish outbox rows eligible for automatic retry from enqueue failures and exhausted attempts.
+- Commit `63ae5ba6b456f6054268ea0479e2b27ed311bcc2`: add three parametrized regression cases covering missing outbox row, retryable error, and exhausted attempt limit.
+- Commit `7989f8398758a0f7270ae6356a953e4c2c6a83e8`: preserve the existing return shape for non-error statuses; expose the retryability flag only for `error`.
+- Current PR #205 head at this follow-up: `7989f8398758a0f7270ae6356a953e4c2c6a83e8`.
+- GitHub Actions on that exact head: Python tests passed (624 passed, 6 skipped, 38 subtests passed); application/database `py_compile` passed; Listing UI cache and callback tests passed.
+- The first CI run caught an extra response field on non-error states. That compatibility issue was corrected in the final commit above, and the full CI was rerun successfully on the final head.
+- No outbox retry algorithm, VK send behavior, database schema, deployment, Render service, or Worker process was changed by this fix.
