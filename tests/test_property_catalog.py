@@ -388,7 +388,7 @@ def test_atomic_vk_delivery_claim_blocks_a_second_source_for_same_property():
 def test_outbox_owned_vk_claim_validates_existing_sending_state_without_reclaim():
     listing_id = UUID("22222222-2222-4222-8222-222222222222")
     property_id = UUID("11111111-1111-4111-8111-111111111111")
-    cursor = Cursor([(property_id,), None, None, ("sending", None)])
+    cursor = Cursor([(property_id,), None, ("sending", None)])
     claim = property_catalog.claim_source_listing_vk_delivery(
         str(listing_id), outbox_claimed=True, connection=Database(cursor),
     )
@@ -492,7 +492,8 @@ def test_claim_next_catalog_vk_delivery_uses_skip_locked_and_returns_payload():
 def test_mark_catalog_vk_delivery_sending_atomically_marks_source_listing_sending():
     delivery_id = UUID("44444444-4444-4444-8444-444444444444")
     source_listing_id = UUID("22222222-2222-4222-8222-222222222222")
-    cursor = Cursor([(source_listing_id,), (property_id,), None, None, (source_listing_id,)])
+    property_id = UUID("11111111-1111-4111-8111-111111111111")
+    cursor = Cursor([(source_listing_id,), (property_id,), None, (source_listing_id,)])
     changed = property_catalog.mark_catalog_vk_delivery_sending(
         str(delivery_id), worker_id="worker-test", connection=Database(cursor),
     )
@@ -512,12 +513,12 @@ def test_mark_catalog_vk_delivery_sending_atomically_marks_source_listing_sendin
 
 def test_mark_catalog_vk_delivery_sending_rolls_back_if_source_listing_cannot_transition():
     delivery_id = UUID("44444444-4444-4444-8444-444444444444")
-    cursor = Cursor([(UUID("22222222-2222-4222-8222-222222222222"),), (UUID("11111111-1111-4111-8111-111111111111"),), None, None, None])
+    cursor = Cursor([(UUID("22222222-2222-4222-8222-222222222222"),), (UUID("11111111-1111-4111-8111-111111111111"),), None, None])
     with pytest.raises(RuntimeError, match="source listing"):
         property_catalog.mark_catalog_vk_delivery_sending(
             str(delivery_id), worker_id="worker-test", connection=Database(cursor),
         )
-    assert len(cursor.queries) == 5
+    assert len(cursor.queries) == 4
 
 
 def test_mark_catalog_vk_delivery_sending_blocks_competing_source_atomically():
@@ -525,7 +526,7 @@ def test_mark_catalog_vk_delivery_sending_blocks_competing_source_atomically():
     source_listing_id = UUID("22222222-2222-4222-8222-222222222222")
     property_id = UUID("11111111-1111-4111-8111-111111111111")
     other_listing_id = UUID("33333333-3333-4333-8333-333333333333")
-    cursor = Cursor([(source_listing_id,), (property_id,), None, (other_listing_id, "sent")])
+    cursor = Cursor([(source_listing_id,), (property_id,), (other_listing_id, "sent")])
     with pytest.raises(RuntimeError, match="another source listing"):
         property_catalog.mark_catalog_vk_delivery_sending(
             str(delivery_id), worker_id="worker-test", connection=Database(cursor),
