@@ -865,8 +865,9 @@ def _prepare_property_catalog_add(
                 "status": delivery_status,
                 "delivery_id": delivery["id"],
                 "text": delivery_text,
-                "retryable": retryable_error,
             }
+            if delivery_status == "error":
+                vk_result["retryable"] = retryable_error
     update_listing_draft(
         draft_id, user_id=actor["id"],
         changes={
