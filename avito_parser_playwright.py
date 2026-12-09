@@ -618,7 +618,6 @@ def _cian_page_ready(page, html: str, title: str, url: str):
     return ready, markers, debug
 
 
-
 def _cian_page_diagnostic_snapshot(page, html: str, title: str, url: str):
     """Capture a bounded, sanitized snapshot of a stalled Cian document."""
     from urllib.parse import urlsplit, urlunsplit
