@@ -155,7 +155,10 @@ def test_vk_status_update_is_bound_to_source_listing_id():
         connection=Database(cursor),
     )
     assert changed is True
-    assert cursor.params[0] == ("sent", None, '["123", "124"]', str(listing_id))
+    assert cursor.params[0] == (
+        "sent", None, '["123", "124"]', "sent", '["123", "124"]',
+        str(listing_id),
+    )
 
 
 def test_vk_status_rejects_unknown_state():
