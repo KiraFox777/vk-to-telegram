@@ -922,6 +922,7 @@ def _process_catalog_vk_delivery_one_step(worker: str) -> bool:
             result={
                 "vk_status": source_status,
                 "vk_message_ids": outcome.get("vk_message_ids") or [],
+                "publication_mode": outcome.get("publication_mode") or "send",
                 "photo_count": photo_count,
                 "next_photo_index": photo_count,
                 "vk_attachments": attachments,
