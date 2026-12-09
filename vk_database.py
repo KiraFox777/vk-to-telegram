@@ -891,25 +891,23 @@ def _send_database_draft(tg_token, chat_id, draft_id, draft, *, notify=True, per
             )
         draft["status"] = "sending"
 
-    if draft.get("_catalog_vk_outbox_managed"):
-        # The outbox lease is the idempotency claim for this explicit intent.
-        # A previous successful publication must not block a later repeat.
-        claim = {"claimed": True, "status": "sending"}
-    else:
-        try:
-            claim = claim_source_listing_vk_delivery(source_listing_id)
-        except Exception:
-            draft["status"] = "editing"
-            return _database_send_result(
-                notify, tg_token, chat_id, draft,
-                "Не удалось атомарно зарезервировать отправку в PostgreSQL. В VK ничего не отправлял.",
-            )
-        if claim is None or not claim["claimed"]:
-            draft["status"] = (claim or {}).get("status", "unknown")
-            return _database_send_result(
-                notify, tg_token, chat_id, draft,
-                "Предыдущая отправка уже выполняется или требует ручной проверки. Повтор заблокирован.",
-            )
+    try:
+        claim = claim_source_listing_vk_delivery(
+            source_listing_id,
+            outbox_claimed=bool(draft.get("_catalog_vk_outbox_managed")),
+        )
+    except Exception:
+        draft["status"] = "editing"
+        return _database_send_result(
+            notify, tg_token, chat_id, draft,
+            "Не удалось атомарно зарезервировать отправку в PostgreSQL. В VK ничего не отправлял.",
+        )
+    if claim is None or not claim["claimed"]:
+        draft["status"] = (claim or {}).get("status", "unknown")
+        return _database_send_result(
+            notify, tg_token, chat_id, draft,
+            "Предыдущая отправка уже выполняется или требует ручной проверки. Повтор заблокирован.",
+        )
 
     photos = draft.get("photos") or []
     preuploaded = draft.get("_vk_preuploaded_attachments")
