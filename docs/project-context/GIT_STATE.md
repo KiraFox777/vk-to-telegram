@@ -1,3 +1,42 @@
+# Текущее состояние GitHub — 2026-12-04 (после PR #187)
+
+- Интеграционная ветка: `feature/postgres-foundation`.
+- Последний функциональный merge: PR [#187](https://github.com/KiraFox777/vk-to-telegram/pull/187), commit `4bc6fbd22884eb4ef5440df6bbec6eb9e99680e0`.
+- PR #187 исправляет извлечение Avito meta price независимо от порядка HTML-атрибутов; все 3 pre-merge CI checks прошли.
+- PR #185 исправляет Unicode decoding JSON fallback; все 3 pre-merge CI checks прошли.
+- PR #183, #180 и #177 — предыдущие Avito этапы; PR #184 и #186 — документационные синхронизации.
+- Post-merge CI PR #187 выполняется отдельно; runtime/E2E не запускался.
+- PR #124 остаётся отдельным promotion PR в `main`; этот документ не означает согласие на его merge.
+- Локальная Windows-копия, stash, backups, Render, DB, Worker, production и внешние интеграции не менялись.
+
+---
+
+# Текущее состояние GitHub — 2026-12-04 (дополнение после PR #185)
+
+- Интеграционная ветка: `feature/postgres-foundation`.
+- Последний функциональный merge: PR [#185](https://github.com/KiraFox777/vk-to-telegram/pull/185), commit `460c1cbed373d39b01441cb536b789ebcff4ab12`.
+- PR #185 исправляет Unicode decoding в Avito JSON fallbacks; pre-merge CI: 3 checks success. Post-merge checks выполняются отдельно.
+- PR #184 (документационная синхронизация) также merged, commit `e4897660fd7a983d97852e7b7894ff64a850f2a7`.
+- Предыдущие Avito этапы: PR #177, #180 и #183 merged; детали в `AVITO_CIAN.md` и `CHANGELOG.md`.
+- PR #124 — отдельный promotion PR в `main`; этот документ не означает согласие на его merge.
+- Локальная Windows-копия, stash, backups, Render, DB, Worker, production и внешние интеграции не менялись.
+
+---
+
+# Текущее состояние GitHub — 2026-12-04
+
+- Репозиторий: [KiraFox777/vk-to-telegram](https://github.com/KiraFox777/vk-to-telegram).
+- Интеграционная ветка: `feature/postgres-foundation`.
+- HEAD после merge PR #183: `7da81cf4da57128a9abb2b94d2ebffe6b6e95d4e`.
+- PR #177, #180 и #183 объединены в интеграционную ветку; последний merge — Avito synthetic HTML fixtures.
+- PR #124 по-прежнему открыт как отдельный кандидат интеграции `feature/postgres-foundation` в `main`. Его нельзя автоматически считать одобренным к merge: это отдельное продвижение staging foundation в main.
+- PR #172/#173 относятся к Add Object Stage 3 и остаются отдельной последовательностью работ; не менять их базу/порядок без отдельной проверки.
+- GitHub-изменения не обновляют автоматически локальную Windows-копию. Перед локальным переключением проверить `git status --short --branch`, сделать fetch и сохранить все пользовательские изменения/stash.
+- Никаких локальных веток, stash, backups или файлов пользователя в рамках этих GitHub операций не удалялось и не изменялось.
+- Render deploy, env, DB, Telegram/VK integrations, Worker и production не изменялись.
+
+---
+
 # Git: главная ветка, локальная папка и порядок изменений
 
 Дата актуализации: **2026-11-12**.

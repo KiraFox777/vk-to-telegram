@@ -140,10 +140,55 @@ def test_claim_uses_atomic_skip_locked_and_assigns_worker_lease():
 
     assert "FOR UPDATE SKIP LOCKED" in cursor.query
     assert "lease_owner = %s" in cursor.query
-    assert cursor.params == (240, "worker-a")
+    assert "attempts < %s" in cursor.query
+    assert "attempts = job.attempts + 1" in cursor.query
+    assert cursor.params == (3, 240, "worker-a")
     assert job["id"] == str(expected)
     assert job["destination_platform"] == "vk"
     assert job["lease_owner"] == "worker-a"
+
+
+def test_claim_retries_an_expired_processing_lease_below_attempt_limit():
+    expected = UUID("12345678-1234-5678-1234-567812345678")
+    row = (
+        expected, 5, "vk", "7654321", "vk", "7654321", "55",
+        "vk-event-55", "https://www.cian.ru/rent/flat/1/", "cian",
+        "processing", 2, None, "worker-b",
+    )
+    cursor = FakeCursor(row=row)
+    team_jobs.claim_next_job(
+        worker_id="worker-b",
+        max_attempts=3,
+        connection=FakeDatabase(cursor),
+    )
+
+    claim_query, params = cursor.statements[2]
+    assert "status = 'processing' AND lease_until <= NOW()" in claim_query
+    assert "attempts < %s" in claim_query
+    assert "attempts = job.attempts + 1" in claim_query
+    assert "FOR UPDATE SKIP LOCKED" in claim_query
+    assert params == (3, 180, "worker-b")
+
+
+def test_claim_moves_exhausted_jobs_to_terminal_error_before_selection():
+    cursor = FakeCursor(row=None)
+    team_jobs.claim_next_job(
+        worker_id="worker-c",
+        max_attempts=2,
+        connection=FakeDatabase(cursor),
+    )
+
+    terminal_query, terminal_params = cursor.statements[1]
+    claim_query, claim_params = cursor.statements[2]
+    assert "SET status = 'error'" in terminal_query
+    assert "attempts >= %s" in terminal_query
+    assert "completed_at = NOW()" in terminal_query
+    assert "lease_owner = NULL" in terminal_query
+    assert terminal_params == (2, 2)
+    assert "attempts < %s" in claim_query
+    assert "status = 'processing' AND lease_until <= NOW()" in claim_query
+    assert "FOR UPDATE SKIP LOCKED" in claim_query
+    assert claim_params == (2, 180, "worker-c")
 
 
 def test_claim_requires_worker_identity():
@@ -225,7 +270,7 @@ def test_claim_marks_expired_sending_jobs_unknown_before_claiming():
     )
     assert "status = 'unknown'" in cursor.statements[0][0]
     assert "status = 'sending' AND lease_until <= NOW()" in cursor.statements[0][0]
-    assert "FOR UPDATE SKIP LOCKED" in cursor.statements[1][0]
+    assert "FOR UPDATE SKIP LOCKED" in cursor.statements[2][0]
 
 
 def test_get_job_returns_normalized_job_snapshot():

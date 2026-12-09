@@ -2,13 +2,23 @@
 from __future__ import annotations
 
 import base64
+import hmac
 import json
+import logging
 import os
+import time
+import threading
 import requests
 from flask import Blueprint, jsonify, request
 
+from property_catalog import (
+    claim_next_catalog_vk_delivery, finish_catalog_vk_delivery,
+    recover_expired_catalog_vk_deliveries,
+    mark_catalog_vk_delivery_sending, set_source_listing_vk_status,
+    update_catalog_vk_delivery_progress,
+)
 from team_jobs import (
-    claim_next_job, complete_job, get_job, mark_job_sending,
+    claim_next_job, complete_job, fail_job, get_job, mark_job_sending,
     mark_job_unknown, renew_job_lease, retry_job,
 )
 from team_vk_adapter import (
@@ -16,8 +26,41 @@ from team_vk_adapter import (
     upload_message_photos as upload_vk_message_photos,
 )
 from listing_history import record_successful_processing
+from listing_drafts import (
+    create_or_update_listing_draft, set_listing_draft_control_message,
+    set_listing_draft_media_metadata, update_listing_draft,
+)
+from listing_ui_state import warm_listing_ui_session
+from worker_config import resolve_database_environment
+from vk_action_policy import vk_actions_enabled
 
 team_worker_api = Blueprint("team_worker_api", __name__)
+logger = logging.getLogger(__name__)
+_catalog_vk_executor_lock = threading.Lock()
+
+
+def _log_telegram_delivery_stage(stage: str, started_at: float) -> None:
+    logger.info(
+        "TELEGRAM_DELIVERY_STAGE stage=%s duration_ms=%.1f",
+        stage, (time.perf_counter() - started_at) * 1000,
+    )
+
+
+def _warm_telegram_listing_ui_session(
+    draft_id: str, *, user_id: int, chat_id: str | int,
+    control_message_id: str | int, payload: dict,
+) -> None:
+    """Warm the Redis UI cache only after the control reference is durable."""
+    cached_payload = dict(payload or {})
+    cached_payload["telegram_control"] = {
+        "chat_id": str(chat_id),
+        "message_id": str(control_message_id),
+    }
+    warm_listing_ui_session(
+        draft_id, user_id=user_id, telegram_user_id=chat_id,
+        chat_id=chat_id, control_message_id=control_message_id,
+        payload=cached_payload,
+    )
 
 
 def queue_enabled() -> bool:
@@ -38,7 +81,9 @@ def _worker_identity() -> str:
 def _authorized() -> bool:
     expected = os.getenv("LOCAL_SERVER_SECRET", "").strip()
     supplied = request.headers.get("X-Local-Secret", "")
-    return bool(expected and supplied and supplied == expected)
+    return bool(expected and supplied) and hmac.compare_digest(
+        expected.encode("utf-8"), supplied.encode("utf-8")
+    )
 
 
 def _format_listing(result: dict) -> str:
@@ -59,6 +104,9 @@ def _format_listing(result: dict) -> str:
     title = str(result.get("title") or "").strip()
     if title:
         parts.append(title)
+    foreigners_allowed = result.get("foreigners_allowed")
+    if foreigners_allowed is True:
+        parts.append("🇦🇪 Можно иностранцев")
     price = str(result.get("price") or "").strip()
     if price:
         parts.append(f"💰 Цена: {price} ₽")
@@ -92,6 +140,27 @@ class _DeliveryRejected(RuntimeError):
     """The remote API explicitly rejected the message; retry is safe."""
 
 
+class _DeliveryBlocked(RuntimeError):
+    """A delivery is disallowed by the resolved runtime policy."""
+
+
+def _require_production_vk_delivery() -> None:
+    try:
+        environment = resolve_database_environment()
+    except ValueError:
+        raise _DeliveryBlocked(
+            "VK delivery requires a recognized production environment"
+        ) from None
+    if environment != "production":
+        raise _DeliveryBlocked("VK delivery is disabled outside production")
+
+    configured_flag = os.getenv("WORKER_VK_ACTIONS_ENABLED")
+    if configured_flag is not None and configured_flag.strip().lower() not in {
+        "1", "true", "yes", "on",
+    }:
+        raise _DeliveryBlocked("VK delivery is disabled by configuration")
+
+
 def _telegram_post_state(endpoint: str, **kwargs):
     try:
         response = requests.post(endpoint, **kwargs)
@@ -113,6 +182,161 @@ def _telegram_post_state(endpoint: str, **kwargs):
     return None, response
 
 
+def send_listing_control_card(job: dict, result: dict, delivery_response):
+    """Attach the persistent unified control panel after a source-specific delivery."""
+    token = os.getenv("TG_BOT_TOKEN", "").strip()
+    if not token:
+        raise _DeliveryRejected("Telegram bot token is not configured")
+    if not job.get("user_id"):
+        raise _DeliveryRejected("Telegram listing has no authorized owner")
+
+    photos_count = min(len(result.get("photos") or []), 10)
+    draft_payload = {
+        key: value for key, value in result.items()
+        if key not in {"photos", "photo_bytes", "photos_base64", "media_bytes"}
+    }
+    draft_payload["photos_count"] = photos_count
+    draft_payload.setdefault("source_url", job.get("source_url"))
+
+    draft_started = time.perf_counter()
+    draft_id = create_or_update_listing_draft(
+        user_id=job["user_id"], platform="telegram", job_id=None,
+        payload=draft_payload,
+    )
+    _log_telegram_delivery_stage("draft_create", draft_started)
+    body = delivery_response.json() if delivery_response is not None else {}
+    delivered = body.get("result") if isinstance(body, dict) else None
+    if isinstance(delivered, list):
+        messages = [
+            item for item in delivered
+            if isinstance(item, dict) and item.get("message_id") is not None
+        ]
+    elif isinstance(delivered, dict) and delivered.get("message_id") is not None:
+        messages = [delivered]
+    else:
+        messages = []
+
+    message_ids = [item["message_id"] for item in messages]
+    photo_file_ids = []
+    for item in messages:
+        sizes = item.get("photo") or []
+        if isinstance(sizes, list) and sizes:
+            largest = sizes[-1]
+            if isinstance(largest, dict) and largest.get("file_id"):
+                photo_file_ids.append(str(largest["file_id"]))
+
+    if photos_count and len(photo_file_ids) == photos_count:
+        metadata_started = time.perf_counter()
+        if not set_listing_draft_media_metadata(
+            draft_id, user_id=job["user_id"],
+            message_ids=message_ids, file_ids=photo_file_ids,
+        ):
+            raise _DeliveryOutcomeUnknown(
+                "Source album was delivered but Telegram media metadata was not persisted"
+            )
+        _log_telegram_delivery_stage("album_metadata_persist", metadata_started)
+        draft_payload["telegram_photo_file_ids"] = photo_file_ids[:10]
+
+    keyboard = {
+        "inline_keyboard": [
+            [{"text": "📤 Опубликовать", "callback_data": f"listing|publish|{draft_id}"}],
+            [
+                {"text": "✏️ Редактировать", "callback_data": f"listing|edit|{draft_id}"},
+                {"text": "➕ Добавить объект", "callback_data": f"listing|add|{draft_id}"},
+            ],
+        ]
+    }
+    if not photos_count:
+        if not messages:
+            raise _DeliveryOutcomeUnknown(
+                "Text listing was delivered but its Telegram message ID is unavailable"
+            )
+        control_message_id = messages[-1]["message_id"]
+        control_send_started = time.perf_counter()
+        control_state, _control_response = _telegram_post_state(
+            f"https://api.telegram.org/bot{token}/editMessageReplyMarkup",
+            json={
+                "chat_id": job["destination_peer_id"],
+                "message_id": control_message_id,
+                "reply_markup": keyboard,
+            },
+            timeout=45,
+        )
+        _log_telegram_delivery_stage("control_panel_send", control_send_started)
+        if control_state is not True:
+            raise _DeliveryOutcomeUnknown(
+                "Text listing was delivered but its control keyboard could not be confirmed"
+            )
+        control_persist_started = time.perf_counter()
+        if not set_listing_draft_control_message(
+            draft_id, user_id=job["user_id"],
+            chat_id=job["destination_peer_id"], message_id=control_message_id,
+        ):
+            raise _DeliveryOutcomeUnknown(
+                "Text listing keyboard was attached but its control reference was not persisted"
+            )
+        _log_telegram_delivery_stage("control_reference_persist", control_persist_started)
+        _warm_telegram_listing_ui_session(
+            draft_id, user_id=job["user_id"],
+            chat_id=job["destination_peer_id"],
+            control_message_id=control_message_id, payload=draft_payload,
+        )
+        return {
+            "draft_id": draft_id,
+            "media_message_ids": [],
+            "control_message_id": control_message_id,
+        }
+
+    control_send_started = time.perf_counter()
+    control_state, control_response = _telegram_post_state(
+        f"https://api.telegram.org/bot{token}/sendMessage",
+        json={
+            "chat_id": job["destination_peer_id"],
+            "text": "Объявление обработано. Выберите действие:",
+            "reply_markup": keyboard,
+        },
+        timeout=45,
+    )
+    _log_telegram_delivery_stage("control_panel_send", control_send_started)
+    if control_state is None:
+        raise _DeliveryOutcomeUnknown(
+            "Source listing delivered; management message outcome is unknown"
+        )
+    if control_state is False:
+        raise _DeliveryOutcomeUnknown(
+            "Source listing delivered but Telegram rejected its management message"
+        )
+    try:
+        control_body = control_response.json()
+        control_result = control_body.get("result") if isinstance(control_body, dict) else None
+        control_message_id = (
+            control_result.get("message_id")
+            if isinstance(control_result, dict) else None
+        )
+        control_persist_started = time.perf_counter()
+        if control_message_id is None or not set_listing_draft_control_message(
+            draft_id, user_id=job["user_id"],
+            chat_id=job["destination_peer_id"], message_id=control_message_id,
+        ):
+            raise RuntimeError("Could not persist control-message reference")
+        _log_telegram_delivery_stage("control_reference_persist", control_persist_started)
+        _warm_telegram_listing_ui_session(
+            draft_id, user_id=job["user_id"],
+            chat_id=job["destination_peer_id"],
+            control_message_id=control_message_id, payload=draft_payload,
+        )
+    except Exception as exc:
+        raise _DeliveryOutcomeUnknown(
+            "Listing and control message were sent but control reference was not persisted"
+        ) from exc
+
+    return {
+        "draft_id": draft_id,
+        "media_message_ids": message_ids if photos_count and len(photo_file_ids) == photos_count else [],
+        "control_message_id": control_message_id,
+    }
+
+
 def _deliver(job: dict, result: dict):
     text = _format_listing(result)
     destination = job["destination_platform"]
@@ -131,6 +355,40 @@ def _deliver(job: dict, result: dict):
         if not token:
             raise RuntimeError("TG_BOT_TOKEN is not configured")
         api = f"https://api.telegram.org/bot{token}"
+
+        # Persist the editable draft before the first external send. If the
+        # database is unavailable, delivery has not started and retry is safe.
+        if not job.get("user_id"):
+            raise _DeliveryRejected("Telegram listing job has no authorized owner")
+        draft_payload = {
+            key: value for key, value in result.items()
+            if key not in {"photos", "photo_bytes", "photos_base64", "media_bytes"}
+        }
+        draft_payload["photos_count"] = len(photos)
+        draft_payload.setdefault("source_url", job.get("source_url"))
+        draft_started = time.perf_counter()
+        try:
+            draft_id = create_or_update_listing_draft(
+                user_id=job["user_id"],
+                platform="telegram",
+                job_id=job.get("id"),
+                payload=draft_payload,
+            )
+        except Exception as exc:
+            raise _DeliveryRejected(
+                "Could not persist Telegram listing draft before delivery"
+            ) from exc
+        _log_telegram_delivery_stage("draft_create", draft_started)
+
+        keyboard = {
+            "inline_keyboard": [
+                [{"text": "📤 Опубликовать", "callback_data": f"listing|publish|{draft_id}"}],
+                [
+                    {"text": "✏️ Редактировать", "callback_data": f"listing|edit|{draft_id}"},
+                    {"text": "➕ Добавить объект", "callback_data": f"listing|add|{draft_id}"},
+                ],
+            ]
+        }
 
         if len(photos) == 1:
             endpoint = f"{api}/sendPhoto"
@@ -162,17 +420,31 @@ def _deliver(job: dict, result: dict):
         else:
             endpoint = f"{api}/sendMessage"
             send_kwargs = {
-                "json": {"chat_id": peer_id, "text": text},
+                "json": {
+                    "chat_id": peer_id,
+                    "text": text,
+                    "reply_markup": keyboard,
+                },
                 "timeout": 45,
             }
 
-        delivery_state, _response = _telegram_post_state(endpoint, **send_kwargs)
+        media_sent = bool(photos)
+        send_started = time.perf_counter()
+        delivery_state, response = _telegram_post_state(endpoint, **send_kwargs)
+        _log_telegram_delivery_stage(
+            "album_send" if photos else "initial_message_send", send_started,
+        )
         if photos and delivery_state is False:
+            media_sent = False
             # The media request was explicitly rejected or never connected.
             # Only in this case is one text-only fallback safe.
-            delivery_state, _response = _telegram_post_state(
+            delivery_state, response = _telegram_post_state(
                 f"{api}/sendMessage",
-                json={"chat_id": peer_id, "text": text},
+                json={
+                    "chat_id": peer_id,
+                    "text": text,
+                    "reply_markup": keyboard,
+                },
                 timeout=45,
             )
 
@@ -182,9 +454,118 @@ def _deliver(job: dict, result: dict):
             )
         if delivery_state is False:
             raise _DeliveryRejected("Telegram explicitly rejected delivery")
-        return
+
+        try:
+            body = response.json() if response is not None else {}
+            delivered = body.get("result") if isinstance(body, dict) else None
+            if isinstance(delivered, list):
+                media_ids = [
+                    item.get("message_id") for item in delivered
+                    if isinstance(item, dict) and item.get("message_id") is not None
+                ]
+            elif isinstance(delivered, dict) and delivered.get("message_id") is not None:
+                media_ids = [delivered["message_id"]]
+            else:
+                media_ids = []
+            if not media_ids:
+                raise ValueError("Telegram success response omitted message IDs")
+            photo_file_ids = []
+            if photos and isinstance(delivered, list):
+                for item in delivered:
+                    sizes = item.get("photo") if isinstance(item, dict) else None
+                    if isinstance(sizes, list) and sizes:
+                        largest = sizes[-1]
+                        if isinstance(largest, dict) and largest.get("file_id"):
+                            photo_file_ids.append(str(largest["file_id"]))
+            elif photos and isinstance(delivered, dict):
+                sizes = delivered.get("photo")
+                if isinstance(sizes, list) and sizes:
+                    largest = sizes[-1]
+                    if isinstance(largest, dict) and largest.get("file_id"):
+                        photo_file_ids.append(str(largest["file_id"]))
+            if media_sent and len(photo_file_ids) != len(photos):
+                raise ValueError("Telegram response did not contain every uploaded photo reference")
+            if media_sent:
+                metadata_started = time.perf_counter()
+                if not set_listing_draft_media_metadata(
+                    draft_id, user_id=job["user_id"],
+                    message_ids=media_ids, file_ids=photo_file_ids,
+                ):
+                    raise RuntimeError("Could not persist Telegram album metadata")
+                _log_telegram_delivery_stage("album_metadata_persist", metadata_started)
+                draft_payload["telegram_photo_file_ids"] = photo_file_ids[:10]
+        except Exception as exc:
+            raise _DeliveryOutcomeUnknown(
+                "Telegram media was sent but its message references were not persisted"
+            ) from exc
+
+        if not media_sent:
+            control_message_id = media_ids[-1]
+            if not set_listing_draft_control_message(
+                draft_id, user_id=job["user_id"], chat_id=peer_id,
+                message_id=control_message_id,
+            ):
+                raise _DeliveryOutcomeUnknown(
+                    "Telegram text card was sent but its control reference was not persisted"
+                )
+            _warm_telegram_listing_ui_session(
+                draft_id, user_id=job["user_id"], chat_id=peer_id,
+                control_message_id=control_message_id, payload=draft_payload,
+            )
+            return {
+                "draft_id": draft_id,
+                "media_message_ids": [],
+                "control_message_id": control_message_id,
+            }
+
+        control_send_started = time.perf_counter()
+        control_state, control_response = _telegram_post_state(
+            f"{api}/sendMessage",
+            json={
+                "chat_id": peer_id,
+                "text": "Объявление обработано. Выберите действие:",
+                "reply_markup": keyboard,
+            },
+            timeout=45,
+        )
+        _log_telegram_delivery_stage("control_panel_send", control_send_started)
+        if control_state is None:
+            raise _DeliveryOutcomeUnknown(
+                "Listing delivered; management message outcome is unknown"
+            )
+        if control_state is False:
+            # The listing itself is already delivered. Do not retry the whole
+            # job just because the separate control panel was rejected.
+            raise _DeliveryOutcomeUnknown(
+                "Listing delivered but Telegram rejected the management message"
+            )
+        control_persist_started = time.perf_counter()
+        try:
+            control_body = control_response.json()
+            control_result = control_body.get("result") if isinstance(control_body, dict) else None
+            control_message_id = (
+                control_result.get("message_id")
+                if isinstance(control_result, dict) else None
+            )
+            if control_message_id is None or not set_listing_draft_control_message(
+                draft_id, user_id=job["user_id"], chat_id=peer_id,
+                message_id=control_message_id,
+            ):
+                raise RuntimeError("Could not persist Telegram management message reference")
+        except Exception as exc:
+            raise _DeliveryOutcomeUnknown(
+                "Listing and management message were sent but control reference was not persisted"
+            ) from exc
+        _log_telegram_delivery_stage("control_reference_persist", control_persist_started)
+        _warm_telegram_listing_ui_session(
+            draft_id, user_id=job["user_id"], chat_id=peer_id,
+            control_message_id=control_message_id, payload=draft_payload,
+        )
+        return {"draft_id": draft_id, "media_message_ids": media_ids if media_sent else [],
+                "control_message_id": control_message_id}
 
     if destination == "vk":
+        _require_production_vk_delivery()
         attachments = upload_vk_message_photos(peer_id, photos) if photos else []
         send_vk_message(peer_id, text, attachments=attachments)
         return
@@ -244,6 +625,20 @@ def team_worker_complete(job_id):
         return jsonify({"status": "error", "message": "Job is not owned by this worker"}), 409
     try:
         _deliver(job, result)
+    except _DeliveryBlocked as exc:
+        failed = fail_job(
+            job_id, str(exc), worker_id=worker, delivery_rejected=True,
+        )
+        if not failed:
+            return jsonify({
+                "status": "error",
+                "message": "Delivery was blocked but the job lease was lost",
+            }), 409
+        return jsonify({
+            "status": "ok",
+            "job_status": "error",
+            "delivery_state": "blocked",
+        })
     except _DeliveryRejected as exc:
         # A definitive rejection is safe to retry. Move from sending to pending
         # here; the generic worker fail endpoint only handles parser-stage jobs.
@@ -314,3 +709,317 @@ def enqueue_for_user(
         destination_peer_id=peer_id, source_url=source_url,
         external_event_key=event_key, original_message_id=message_id,
     )
+
+
+
+def _process_catalog_vk_delivery_one_step(worker: str) -> bool:
+    """Process one bounded durable outbox step outside the HTTP request thread."""
+
+    notification_token = os.getenv("TG_BOT_TOKEN", "").strip()
+    try:
+        recovered = recover_expired_catalog_vk_deliveries()
+    except Exception as exc:
+        logger.warning(
+            "CATALOG_VK_OUTBOX_RECOVERY_FAILED error_type=%s",
+            type(exc).__name__,
+        )
+        return False
+
+    for expired in recovered:
+        try:
+            update_listing_draft(
+                expired["draft_id"], user_id=expired["user_id"],
+                changes={"vk_status": "unknown"},
+            )
+        except Exception as exc:
+            logger.warning(
+                "CATALOG_VK_RECOVERY_DRAFT_UPDATE_FAILED id=%s error_type=%s",
+                expired["id"], type(exc).__name__,
+            )
+        if notification_token and expired.get("telegram_chat_id"):
+            try:
+                from vk_database import _telegram_send
+                _telegram_send(
+                    notification_token, expired["telegram_chat_id"],
+                    "VK: результат отправки неизвестен после сбоя обработчика. "
+                    "Автоматический повтор запрещён; проверьте чат «Домики 3.0».",
+                )
+            except Exception as exc:
+                logger.warning(
+                    "CATALOG_VK_RECOVERY_NOTICE_FAILED id=%s error_type=%s",
+                    expired["id"], type(exc).__name__,
+                )
+
+    try:
+        delivery = claim_next_catalog_vk_delivery(
+            worker_id=worker, lease_seconds=300, max_attempts=3,
+        )
+    except Exception as exc:
+        logger.warning("CATALOG_VK_OUTBOX_CLAIM_FAILED error_type=%s", type(exc).__name__)
+        return False
+
+    if delivery is None:
+        return False
+
+    delivery_id = delivery["id"]
+    source_listing_id = delivery["source_listing_id"]
+    payload = delivery.get("payload") or {}
+    listing = payload.get("listing") if isinstance(payload, dict) else None
+    photo_file_ids = payload.get("telegram_photo_file_ids") if isinstance(payload, dict) else None
+    photo_file_ids = photo_file_ids if isinstance(photo_file_ids, list) else []
+    progress = delivery.get("result") or {}
+    photo_count = int(progress.get("photo_count", len(photo_file_ids)))
+    next_photo_index = int(progress.get("next_photo_index") or 0)
+    attachments = list(progress.get("vk_attachments") or [])
+    photo_stats = dict(progress.get("photo_stats") or {
+        "expected": photo_count, "uploaded": 0, "failed": 0,
+    })
+    token = os.getenv("TG_BOT_TOKEN", "").strip()
+
+    def finish(status, *, error=None, result=None):
+        saved = finish_catalog_vk_delivery(
+            delivery_id, worker_id=worker, status=status,
+            error=error, result=result or {},
+        )
+        if not saved:
+            logger.warning(
+                "CATALOG_VK_OUTBOX_FINISH_CONFLICT id=%s status=%s",
+                delivery_id, status,
+            )
+        try:
+            update_listing_draft(
+                delivery["draft_id"], user_id=delivery["user_id"],
+                changes={"vk_status": status},
+            )
+        except Exception as exc:
+            logger.warning(
+                "CATALOG_VK_DRAFT_STATUS_UPDATE_FAILED id=%s error_type=%s",
+                delivery_id, type(exc).__name__,
+            )
+        status_text = {
+            "sent": "VK: объявление опубликовано в «Домики 3.0».",
+            "partial": "VK: текст опубликован, но часть фотографий загрузить не удалось.",
+            "error": "VK: отправка отклонена или не завершилась. Объект сохранён в PostgreSQL.",
+            "unknown": "VK: результат отправки неизвестен. Автоматический повтор запрещён; нужна ручная проверка.",
+            "blocked": "VK: отправка заблокирована настройкой безопасности или защитой от дублей.",
+        }.get(status, "VK: статус отправки обновлён.")
+        if saved and token and delivery.get("telegram_chat_id"):
+            try:
+                from vk_database import _telegram_send
+                _telegram_send(token, delivery["telegram_chat_id"], status_text)
+            except Exception as exc:
+                logger.warning(
+                    "CATALOG_VK_TELEGRAM_NOTICE_FAILED id=%s error_type=%s",
+                    delivery_id, type(exc).__name__,
+                )
+        return saved
+
+    if not isinstance(listing, dict):
+        finish("error", error="Outbox payload does not contain a listing object")
+        return True
+
+    if photo_count != len(photo_file_ids) or next_photo_index > photo_count:
+        set_source_listing_vk_status(
+            source_listing_id, status="error",
+            error="Catalog VK outbox photo progress does not match the stored Telegram file references",
+        )
+        finish("error", error="Invalid persisted photo progress", result=progress)
+        return True
+
+    if not token:
+        set_source_listing_vk_status(
+            source_listing_id, status="error",
+            error="Telegram bot token is not configured for photo restore",
+        )
+        finish("error", error="Telegram bot token is not configured", result=progress)
+        return True
+
+    if not vk_actions_enabled():
+        set_source_listing_vk_status(
+            source_listing_id, status="blocked",
+            error="VK writes are disabled by runtime policy",
+        )
+        finish("blocked", error="VK writes are disabled by runtime policy")
+        return True
+
+    try:
+        _require_production_vk_delivery()
+    except _DeliveryBlocked as exc:
+        set_source_listing_vk_status(
+            source_listing_id, status="blocked", error=str(exc),
+        )
+        finish("blocked", error=str(exc))
+        return True
+
+    from vk_database import _token as get_vk_token
+    vk_token = get_vk_token()
+    if not vk_token:
+        set_source_listing_vk_status(
+            source_listing_id, status="error", error="VK token is not configured",
+        )
+        finish("error", error="VK token is not configured", result=progress)
+        return True
+
+    if next_photo_index < photo_count:
+        try:
+            from telegram_listing_callbacks import _load_draft_photos
+            photos, photo_error = _load_draft_photos(
+                {
+                    "telegram_photo_file_ids": [photo_file_ids[next_photo_index]],
+                    "photos_count": 1,
+                },
+                token,
+            )
+        except Exception as exc:
+            photos, photo_error = None, f"Photo restore failed: {type(exc).__name__}"
+
+        photo_number = next_photo_index + 1
+        if photo_error or not photos:
+            photo_stats["failed"] = int(photo_stats.get("failed") or 0) + 1
+            logger.warning(
+                "CATALOG_VK_PHOTO_RESTORE_FAILED id=%s photo=%s",
+                delivery_id, photo_number,
+            )
+        else:
+            try:
+                from vk_database import _upload_message_photo
+                attachment = _upload_message_photo(vk_token, photos[0], photo_number)
+                attachments.append(attachment)
+                photo_stats["uploaded"] = int(photo_stats.get("uploaded") or 0) + 1
+            except Exception as exc:
+                # A failed photo upload cannot publish a duplicate listing.
+                # Continue with remaining photos and report a partial result.
+                photo_stats["failed"] = int(photo_stats.get("failed") or 0) + 1
+                logger.warning(
+                    "CATALOG_VK_PHOTO_UPLOAD_FAILED id=%s photo=%s error_type=%s",
+                    delivery_id, photo_number, type(exc).__name__,
+                )
+
+        progress.update({
+            "photo_count": photo_count,
+            "next_photo_index": photo_number,
+            "vk_attachments": attachments,
+            "photo_stats": photo_stats,
+        })
+        if not update_catalog_vk_delivery_progress(
+            delivery_id, worker_id=worker, result=progress,
+        ):
+            return False
+        return True
+
+    if not mark_catalog_vk_delivery_sending(
+        delivery_id, worker_id=worker, lease_seconds=300,
+    ):
+        return False
+
+    listing.update({
+        "property_id": delivery["property_id"],
+        "property_source_listing_id": source_listing_id,
+        "catalog_user_id": delivery["user_id"],
+        "url": listing.get("url") or listing.get("source_url"),
+        "photos": [],
+        "photos_count": photo_count,
+        "_vk_preuploaded_attachments": attachments,
+        "_vk_photo_stats": photo_stats,
+        "status": "editing",
+    })
+    try:
+        from vk_database import send_catalog_listing_to_vk
+        outcome = send_catalog_listing_to_vk(listing)
+        source_status = str(outcome.get("status") or "unknown").lower()
+        if source_status not in {"sent", "error", "unknown", "blocked"}:
+            source_status = "unknown"
+        final_photo_stats = outcome.get("photo_stats") or photo_stats
+        failed_photos = int(final_photo_stats.get("failed") or 0)
+        final_status = "partial" if source_status == "sent" and failed_photos else source_status
+        finish(
+            final_status,
+            error=outcome.get("vk_error"),
+            result={
+                "vk_status": source_status,
+                "vk_message_ids": outcome.get("vk_message_ids") or [],
+                "photo_count": photo_count,
+                "next_photo_index": photo_count,
+                "vk_attachments": attachments,
+                "photo_stats": final_photo_stats,
+            },
+        )
+        return True
+    except Exception as exc:
+        # Once the sender is entered, an unexpected failure may follow a remote
+        # acceptance. Persist unknown and never automatically repeat it.
+        safe_error = type(exc).__name__
+        try:
+            set_source_listing_vk_status(
+                source_listing_id, status="unknown",
+                error=f"Unexpected sender failure: {safe_error}",
+            )
+        except Exception:
+            pass
+        finish(
+            "unknown", error=f"Unexpected sender failure: {safe_error}",
+            result={
+                "photo_count": photo_count,
+                "next_photo_index": photo_count,
+                "vk_attachments": attachments,
+                "photo_stats": photo_stats,
+            },
+        )
+        logger.warning(
+            "CATALOG_VK_OUTBOX_SEND_UNKNOWN id=%s error_type=%s",
+            delivery_id, safe_error,
+        )
+        return True
+
+
+def _run_catalog_vk_delivery_worker(worker: str) -> None:
+    try:
+        # One run can finish a ten-photo album plus its final text post.
+        for _step in range(12):
+            if not _process_catalog_vk_delivery_one_step(worker):
+                break
+    except Exception as exc:
+        logger.warning(
+            "CATALOG_VK_BACKGROUND_STEP_FAILED error_type=%s",
+            type(exc).__name__,
+        )
+    finally:
+        _catalog_vk_executor_lock.release()
+
+
+def schedule_catalog_vk_delivery(worker: str) -> bool:
+    """Start at most one bounded outbox step; PostgreSQL remains the durable queue."""
+    if not _catalog_vk_executor_lock.acquire(blocking=False):
+        return False
+    try:
+        thread = threading.Thread(
+            target=_run_catalog_vk_delivery_worker,
+            args=(worker,),
+            name="catalog-vk-outbox",
+            daemon=True,
+        )
+        thread.start()
+        return True
+    except Exception as exc:
+        _catalog_vk_executor_lock.release()
+        logger.warning(
+            "CATALOG_VK_BACKGROUND_START_FAILED error_type=%s",
+            type(exc).__name__,
+        )
+        return False
+
+
+@team_worker_api.post("/catalog-vk/process-next")
+def catalog_vk_process_next():
+    """Schedule one durable outbox step without blocking Telegram webhook requests."""
+    if not queue_enabled():
+        return jsonify({"status": "error", "message": "Team queue is disabled"}), 404
+    if not _authorized():
+        return jsonify({"status": "error", "message": "Unauthorized"}), 401
+
+    scheduled = schedule_catalog_vk_delivery(_worker_identity())
+    return jsonify({
+        "status": "ok",
+        "scheduled": scheduled,
+        "busy": not scheduled,
+    })

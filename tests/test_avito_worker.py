@@ -1,15 +1,30 @@
-﻿import os
-import pytest
-from unittest.mock import patch
+import socket
 
-os.environ["RENDER_SERVICE_URL"] = "http://127.0.0.1:5050"
-os.environ["LOCAL_SERVER_SECRET"] = "test-local-secret"
+import pytest
+import requests
+from unittest.mock import patch
 
 import avito_worker as worker
 
 
 CIAN_URL = "https://www.cian.ru/rent/flat/123456/"
 AVITO_URL = "https://www.avito.ru/moskva/kvartiry/123456"
+
+
+@pytest.fixture(autouse=True)
+def isolate_worker_io(monkeypatch):
+    def blocked_network(*_args, **_kwargs):
+        raise AssertionError("Network access is disabled in Avito Worker tests")
+
+    monkeypatch.setattr(
+        requests.sessions.Session, "request", blocked_network
+    )
+    monkeypatch.setattr(socket.socket, "connect", blocked_network)
+    monkeypatch.setattr(socket.socket, "connect_ex", blocked_network)
+    monkeypatch.setattr(
+        worker, "get", lambda _path: {"status": "ok", "rules": []}
+    )
+    monkeypatch.setattr(worker, "post", blocked_network)
 
 
 def test_cian_listing_success():
@@ -224,3 +239,52 @@ def test_cian_missing_content_timeout_is_diagnostic_not_a_challenge():
     assert result["diagnostic_only"] is True
     assert result["access"] == "unavailable"
     assert result["reason"] == str(error)
+
+
+def test_catalog_vk_outbox_poll_uses_existing_worker_queue(monkeypatch):
+    calls = []
+    monkeypatch.setattr(worker, "TEAM_QUEUE_MODE", True)
+    monkeypatch.setattr(
+        worker, "post",
+        lambda path, timeout=None: calls.append((path, timeout)) or {"scheduled": True},
+    )
+
+    assert worker.poll_catalog_vk_delivery() is True
+    assert calls == [("/catalog-vk/process-next", 210)]
+
+
+def test_catalog_vk_outbox_poll_failure_does_not_stop_parser_worker(monkeypatch):
+    monkeypatch.setattr(worker, "TEAM_QUEUE_MODE", True)
+    monkeypatch.setattr(
+        worker, "post",
+        lambda *a, **k: (_ for _ in ()).throw(RuntimeError("outbox unavailable")),
+    )
+
+    assert worker.poll_catalog_vk_delivery() is False
+
+
+
+
+def test_catalog_vk_outbox_poll_logs_http_status_without_stopping_parser_worker(monkeypatch, caplog):
+    response = requests.Response()
+    response.status_code = 401
+    error = requests.HTTPError("Unauthorized", response=response)
+    monkeypatch.setattr(worker, "TEAM_QUEUE_MODE", True)
+    monkeypatch.setattr(worker, "post", lambda *a, **k: (_ for _ in ()).throw(error))
+
+    with caplog.at_level("WARNING", logger=worker.transfer_logger.name):
+        assert worker.poll_catalog_vk_delivery() is False
+
+    assert "CATALOG_VK_QUEUE_POLL_FAILED" in caplog.text
+    assert "http_status=401" in caplog.text
+
+
+def test_catalog_vk_outbox_poll_is_disabled_outside_team_queue_mode(monkeypatch):
+    monkeypatch.setattr(worker, "TEAM_QUEUE_MODE", False)
+    monkeypatch.setattr(
+        worker, "post",
+        lambda *a, **k: pytest.fail("legacy worker must not poll PostgreSQL catalog outbox"),
+    )
+
+    assert worker.poll_catalog_vk_delivery() is False
+

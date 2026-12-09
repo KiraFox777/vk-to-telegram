@@ -24,7 +24,7 @@
 |---|---|
 | WORKER_ENVIRONMENT | staging |
 | WORKER_ENV_FILE | задаётся launcher как .env.staging |
-| RENDER_SERVICE_URL | https://vk-to-telegram-test.onrender.com |
+| RENDER_SERVICE_URL | Frankfurt: https://vk-to-telegram-test-fra.onrender.com; Oregon legacy: https://vk-to-telegram-test.onrender.com only when Oregon owns the webhook/queue |
 | LOCAL_SERVER_SECRET | отдельный staging secret, совпадает с test Render |
 | TEAM_BOT_QUEUE_ENABLED | true |
 | TEAM_BOT_WORKER_ID | отдельный идентификатор |
@@ -60,3 +60,14 @@ TG_BOT_TOKEN локальному Worker не требуется. Он нуже�
 ## Стоп-условия
 
 Не переключать production bot/webhook/secrets; не запускать deploy, webhook mutation, migrations, live Worker/parsers, VK publication или queue/auth flags до проверки staging target и согласованного E2E.
+
+
+## Контрольная точка 2026-11-30 — второй бот создан, staging branch синхронизирована
+
+- Пользователь создал второго Telegram-бота через BotFather: @KiraF_StagingBot. Токен сохранён пользователем вне чата; значение не запрашивалось и не раскрывалось.
+- PR #122 синхронизации main → feature/postgres-foundation слит, merge commit 8baa99e7517790e6010f196e4a90abe54018c14b. Сравнение main → feature после merge: ahead 2 / behind 0 / changed files 0; два дополнительных commit в feature сохраняют историю merge и staging checkpoint. Дерево файлов совпадает с main.
+- Render vk-to-telegram-test по-прежнему отслеживает feature/postgres-foundation, Auto Deploy OFF. Последний live deploy остаётся d06ef5e822c1b8a4b915c64fde4c42b93812cd17 от 2026-11-19; PR #122 не запускал deploy.
+- Пользователь подтвердил, что в staging Render Environment есть только DATABASE_URL. Значение не читалось; соответствие staging Aiven defaultdb не подтверждено. Также не проводилась проверка наличия/отсутствия иных credentials средствами Render API.
+- TG_BOT_TOKEN, TELEGRAM_WEBHOOK_SECRET, LOCAL_SERVER_SECRET и flags в Render не добавлялись; webhook не устанавливался; Aiven и production не менялись; Worker, Chrome и парсеры не запускались.
+- Кодовые требования: staging Render должен иметь отдельный TG_BOT_TOKEN и TELEGRAM_WEBHOOK_SECRET; WORKER_VK_ACTIONS_ENABLED=false; TEAM_BOT_AUTH_ENABLED и TEAM_BOT_QUEUE_ENABLED включать только после подтверждения DB target и полного preflight. Локальный .env.staging требует отдельный LOCAL_SERVER_SECRET, TEAM_BOT_QUEUE_ENABLED=true, WORKER_ENVIRONMENT=staging и отдельные Chrome profiles; TG_BOT_TOKEN локальному Worker не нужен.
+- Следующий стоп-гейт: безопасно подтвердить DATABASE_URL target и отсутствие production credentials на test service, затем настроить только staging secrets, установить webhook только второго бота и выполнить read-only smoke test. Если для секретов нужен пользовательский ввод, просить только одно минимальное действие в Render Dashboard; никогда не просить присылать токен в чат.

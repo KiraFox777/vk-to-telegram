@@ -93,3 +93,125 @@ def test_incoming_event_claim_token_migration_fences_heartbeat_updates():
     assert "add column if not exists claim_token uuid" in migration
     assert "idx_incoming_events_processing_lease" in migration
     assert "where outcome = 'processing'" in migration
+
+
+
+def test_migration_versions_are_unique_and_catalog_migrations_are_ordered():
+    migrations = sorted((ROOT / "migrations").glob("[0-9][0-9][0-9]_*.sql"))
+    versions = [path.name[:3] for path in migrations]
+    assert len(versions) == len(set(versions))
+    assert [path.name for path in migrations] == [
+        "001_initial_team_bot_schema.sql",
+        "002_incoming_event_claim_tokens.sql",
+        "003_listing_draft_job_index.sql",
+        "004_property_catalog.sql",
+        "005_district_learning_rules.sql",
+        "006_property_foreigners_allowed.sql",
+        "007_catalog_vk_outbox.sql",
+        "008_property_duplicate_matching.sql",
+        "009_catalog_vk_repeat_publications.sql",
+    ]
+
+
+def test_property_catalog_schema_keeps_media_as_external_storage_metadata():
+    migration = (
+        ROOT / "migrations" / "004_property_catalog.sql"
+    ).read_text(encoding="utf-8").lower()
+    for table in ("properties", "source_listings", "property_media", "property_events"):
+        assert f"create table if not exists {table}" in migration
+    assert "unique (platform, normalized_url)" in migration
+    assert "normalized_address text" in migration
+    assert "storage_provider text not null" in migration
+    assert "storage_key text not null" in migration
+    assert "checksum_sha256 text not null" in migration
+    assert "base64" not in migration
+    assert "bytea" not in migration
+
+
+
+def test_readonly_staging_audit_covers_property_catalog_and_new_indexes():
+    import ast
+
+    audit_path = ROOT / "scripts" / "check_staging_schema_readonly.py"
+    audit_source = audit_path.read_text(encoding="utf-8")
+    tree = ast.parse(audit_source)
+    constants = {}
+    for node in tree.body:
+        if isinstance(node, ast.Assign) and len(node.targets) == 1:
+            target = node.targets[0]
+            if isinstance(target, ast.Name) and target.id in {
+                "EXPECTED_COLUMNS", "EXPECTED_INDEXES", "EXPECTED_CONSTRAINTS",
+            }:
+                constants[target.id] = ast.literal_eval(node.value)
+
+    assert {"properties", "source_listings", "property_media", "property_events"} <= set(
+        constants["EXPECTED_COLUMNS"]
+    )
+    assert "district_learning_rules" in constants["EXPECTED_COLUMNS"]
+    assert "catalog_vk_outbox" in constants["EXPECTED_COLUMNS"]
+    assert {
+        "uq_listing_drafts_job",
+        "idx_listing_drafts_status_updated",
+        "idx_properties_status_updated",
+        "idx_properties_normalized_address",
+        "idx_properties_foreigners_allowed",
+        "idx_source_listings_property",
+        "idx_source_listings_vk_status",
+        "idx_property_media_order",
+        "idx_property_events_property",
+        "idx_district_learning_rules_district",
+        "idx_catalog_vk_outbox_claim", "idx_catalog_vk_outbox_retry",
+        "idx_catalog_vk_outbox_expired_lease",
+        "idx_catalog_vk_outbox_source_created",
+        "uq_catalog_vk_outbox_source_active",
+    } <= constants["EXPECTED_INDEXES"]
+    assert {
+        "district_learning_rules_pkey",
+        "district_learning_rules_created_by_fkey",
+        "source_listings_pkey",
+        "property_media_pkey",
+        "property_events_pkey",
+        "source_listings_platform_normalized_url_key",
+        "catalog_vk_outbox_pkey",
+        "catalog_vk_outbox_status_check", "catalog_vk_outbox_attempts_check",
+    } <= constants["EXPECTED_CONSTRAINTS"]
+
+
+def test_district_learning_migration_keeps_curated_rules_separate():
+    migration = (
+        ROOT / "migrations" / "005_district_learning_rules.sql"
+    ).read_text(encoding="utf-8").lower()
+    assert "create table if not exists district_learning_rules" in migration
+    assert "rule_type text not null" in migration
+    assert "normalized_key text not null" in migration
+    assert "district text not null" in migration
+    assert "unique (rule_type, normalized_key)" in migration
+    assert "references users(id) on delete set null" in migration
+    assert "source_address" not in migration
+
+
+def test_foreigners_eligibility_migration_adds_searchable_boolean_column():
+    migration = (
+        ROOT / "migrations" / "006_property_foreigners_allowed.sql"
+    ).read_text(encoding="utf-8").lower()
+    assert "add column if not exists foreigners_allowed boolean" in migration
+    assert "idx_properties_foreigners_allowed" in migration
+    assert "where status = 'active' and foreigners_allowed is not null" in migration
+
+
+def test_catalog_vk_outbox_migration_has_durable_lease_and_recovery_states():
+    migration = (
+        ROOT / "migrations" / "007_catalog_vk_outbox.sql"
+    ).read_text(encoding="utf-8").lower()
+    assert "create table if not exists catalog_vk_outbox" in migration
+    assert "source_listing_id uuid not null unique" in migration
+    assert "lease_owner text" in migration
+    assert "lease_until timestamptz" in migration
+    assert "'processing'" in migration
+    assert "'sending'" in migration
+    assert "'partial'" in migration
+    assert "'unknown'" in migration
+    assert "references source_listings(id) on delete cascade" in migration
+    assert "idx_catalog_vk_outbox_claim" in migration
+    assert "idx_catalog_vk_outbox_retry" in migration
+    assert "idx_catalog_vk_outbox_expired_lease" in migration
