@@ -148,6 +148,7 @@ def resolve_render_url(environ=None) -> str:
     if parsed.scheme != "https" and not is_loopback_http:
         raise ValueError("Для удалённого сервера требуется HTTPS.")
     environment = resolve_database_environment(env)
+    is_render = "RENDER" in env or "RENDER_SERVICE_ID" in env
     allow_production = _enabled(env, "ALLOW_PRODUCTION_WORKER")
     if environment == "staging":
         if is_render:
