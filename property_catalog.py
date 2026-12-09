@@ -608,7 +608,13 @@ def set_source_listing_vk_status(
                     """
                     UPDATE source_listings
                     SET vk_status = %s, vk_error = %s,
-                        vk_message_ids = %s::jsonb, updated_at = NOW()
+                        vk_message_ids = %s::jsonb,
+                        vk_sent_at = CASE
+                            WHEN %s IN ('sent', 'partial')
+                                 AND COALESCE((%s::jsonb)->>'publication_mode', 'send') <> 'edit'
+                                 AND jsonb_array_length(%s::jsonb) > 0
+                            THEN NOW() ELSE vk_sent_at END,
+                        updated_at = NOW()
                     WHERE id = %s
                     RETURNING id
                     """,
@@ -808,7 +814,6 @@ def _insert_catalog_vk_outbox(
             telegram_chat_id, draft_id, payload, status, result
         )
         VALUES (%s, %s, %s, %s, %s, %s, %s::jsonb, 'pending', %s::jsonb)
-        ON CONFLICT (source_listing_id) DO NOTHING
         RETURNING id, status, attempts
         """,
         (
@@ -819,51 +824,9 @@ def _insert_catalog_vk_outbox(
         ),
     )
     inserted = cursor.fetchone()
-    if inserted is not None:
-        return {
-            "id": str(inserted[0]), "status": inserted[1],
-            "attempts": inserted[2], "created": True,
-        }
-
-    cursor.execute(
-        """
-        UPDATE catalog_vk_outbox
-        SET property_id = %s, user_id = %s, telegram_chat_id = %s,
-            draft_id = %s, payload = %s::jsonb, status = 'pending',
-            attempts = 0, lease_owner = NULL, lease_until = NULL,
-            result = %s::jsonb, error = NULL,
-            completed_at = NULL, updated_at = NOW()
-        WHERE source_listing_id = %s AND status = 'error'
-        RETURNING id, status, attempts
-        """,
-        (
-            property_id, request_data["user_id"], request_data["telegram_chat_id"],
-            request_data["draft_id"], request_data["encoded_payload"],
-            request_data["encoded_progress"], source_listing_id,
-        ),
-    )
-    retried = cursor.fetchone()
-    if retried is not None:
-        return {
-            "id": str(retried[0]), "status": retried[1],
-            "attempts": retried[2], "created": False,
-        }
-
-    cursor.execute(
-        """
-        SELECT id, status, attempts
-        FROM catalog_vk_outbox WHERE source_listing_id = %s
-        """,
-        (source_listing_id,),
-    )
-    existing = cursor.fetchone()
-    if existing is None:
-        raise PropertyCatalogError(
-            "Catalog VK delivery conflict was detected but its row is missing"
-        )
     return {
-        "id": str(existing[0]), "status": existing[1],
-        "attempts": existing[2], "created": False,
+        "id": str(inserted[0]), "status": inserted[1],
+        "attempts": inserted[2], "created": True,
     }
 
 
@@ -1164,29 +1127,15 @@ def mark_catalog_vk_delivery_sending(
                     "SELECT pg_advisory_xact_lock(hashtext('catalog_vk_delivery'), hashtext(%s))",
                     (property_id,),
                 )
-                cursor.execute(
-                    """
-                    SELECT id, vk_status
-                    FROM source_listings
-                    WHERE property_id = %s AND id <> %s
-                      AND vk_status IN ('sent', 'sending', 'unknown')
-                    ORDER BY updated_at DESC
-                    LIMIT 1
-                    """,
-                    (property_id, row[0]),
-                )
-                competing = cursor.fetchone()
-                if competing is not None:
-                    raise RuntimeError(
-                        "another source listing already has a VK publication "
-                        f"or unresolved delivery ({competing[1]})"
-                    )
+                # An intentional repeat for the same catalog property is a
+                # new publication intent. Keep the per-property advisory lock,
+                # but do not treat an older successful publication as a blocker.
                 cursor.execute(
                     """
                     UPDATE source_listings
                     SET vk_status = 'sending', vk_error = NULL,
                         updated_at = clock_timestamp()
-                    WHERE id = %s AND vk_status IN ('pending', 'error')
+                    WHERE id = %s
                     RETURNING id
                     """,
                     (row[0],),
@@ -1277,7 +1226,8 @@ def finish_catalog_vk_delivery(
                     WHERE id = %s
                     RETURNING id
                     """,
-                    (source_status, source_error, encoded_ids, row[0]),
+                    (source_status, source_error, encoded_ids,
+                     normalized_status, json.dumps(result or {}), encoded_ids, row[0]),
                 )
                 if cursor.fetchone() is None:
                     raise RuntimeError("catalog VK outbox source listing is missing")
