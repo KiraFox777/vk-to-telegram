@@ -989,25 +989,35 @@ def _send_database_draft(tg_token, chat_id, draft_id, draft, *, notify=True, per
                 sent_at = sent_at.replace(tzinfo=timezone.utc)
             if (datetime.now(timezone.utc) - sent_at).total_seconds() < 24 * 60 * 60:
                 old_ids = [str(value) for value in previous_vk["message_ids"]]
-                if len(old_ids) == len(chunks):
-                    publication_mode = "edit"
-                    try:
-                        for index, chunk in enumerate(chunks):
-                            _edit_vk_message(
-                                token, old_ids[index], chunk,
-                                attachments if index == 0 else [],
-                            )
-                            message_ids.append(old_ids[index])
-                            sent_count += 1
-                    except Exception as exc:
-                        draft["status"] = "send_unknown"
-                        draft["_vk_message_ids"] = message_ids or old_ids
-                        return _database_send_result(
-                            notify, tg_token, chat_id, draft,
-                            "Не удалось подтвердить редактирование публикации VK. "
-                            "Новая публикация не создавалась во избежание дубля. "
-                            f"Проверь чат «Домики 3.0». Ошибка: {type(exc).__name__}.",
+                if len(old_ids) != len(chunks):
+                    draft["status"] = "blocked"
+                    draft["_vk_message_ids"] = old_ids
+                    draft["_vk_publication_mode"] = "edit"
+                    return _database_send_result(
+                        notify, tg_token, chat_id, draft,
+                        "После изменения объявления поменялось количество текстовых частей. "
+                        "Чтобы не оставить старые фрагменты и не создать дубль, "
+                        "автоматическую правку остановил. Нужна ручная проверка публикации VK.",
+                    )
+                publication_mode = "edit"
+                try:
+                    for index, chunk in enumerate(chunks):
+                        _edit_vk_message(
+                            token, old_ids[index], chunk,
+                            attachments if index == 0 else [],
                         )
+                        message_ids.append(old_ids[index])
+                        sent_count += 1
+                except Exception as exc:
+                    draft["status"] = "send_unknown"
+                    draft["_vk_message_ids"] = message_ids or old_ids
+                    draft["_vk_publication_mode"] = "edit"
+                    return _database_send_result(
+                        notify, tg_token, chat_id, draft,
+                        "Не удалось подтвердить редактирование публикации VK. "
+                        "Новая публикация не создавалась во избежание дубля. "
+                        f"Проверь чат «Домики 3.0». Ошибка: {type(exc).__name__}.",
+                    )
     draft["_vk_message_ids"] = message_ids
 
     if publication_mode == "send":
