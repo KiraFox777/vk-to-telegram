@@ -294,14 +294,18 @@ def _edit_control_message(token: str, control: dict, text: str, keyboard: list) 
     _logger.info("TELEGRAM_CONTROL_EDIT duration_ms=%d", round((time.perf_counter() - started) * 1000))
 
 
-def _main_keyboard(draft_id: str) -> list:
+def _main_keyboard(draft_id: str, *, include_add: bool = True) -> list:
     # Telegram inline-keyboard buttons have no configurable background color.
-    # Give the database action a dedicated row and a blue visual marker instead.
-    return [
+    # The add action is removed once the catalog save has succeeded.
+    keyboard = [
         [{"text": "📤 Опубликовать", "callback_data": f"listing|publish|{draft_id}"}],
         [{"text": "✏️ Редактировать", "callback_data": f"listing|edit|{draft_id}"}],
-        [{"text": "🔷 ➕ Добавить объект", "callback_data": f"listing|add|{draft_id}"}],
     ]
+    if include_add:
+        keyboard.append([
+            {"text": "🔷 ➕ Добавить объект", "callback_data": f"listing|add|{draft_id}"}
+        ])
+    return keyboard
 
 
 def _editor_keyboard(draft_id: str) -> list:
@@ -900,7 +904,15 @@ def _prepare_property_catalog_add(
         f"{status_text}\n\n"
         f"{vk_result.get('text') or ''}"
     ).strip()
-    _edit_control_message(token, payload.get("telegram_control") or {}, text, _main_keyboard(draft_id))
+    _logger.info(
+        "LISTING_CALLBACK_CATALOG_SAVE_SUCCESS draft_id=%s property_id=%s source_listing_id=%s vk_status=%s",
+        draft_id, catalog["property_id"], catalog["source_listing_id"],
+        vk_result.get("status", "unknown"),
+    )
+    _edit_control_message(
+        token, payload.get("telegram_control") or {}, text,
+        _main_keyboard(draft_id, include_add=False),
+    )
     return vk_result
 
 
@@ -1679,6 +1691,20 @@ def handle_listing_callback(
             token, callback_id, draft_id, actor, str(field), payload,
         )
     if action in {"add", "add_db"}:
+        # A saved draft must not re-enter duplicate lookup/catalog upsert when
+        # an old Telegram button is tapped again or the client retries a callback.
+        if payload.get("catalog_status") == "saved" or payload.get("property_id"):
+            invalidate_listing_ui_session(draft_id, user_id=actor["id"])
+            _logger.info(
+                "LISTING_CALLBACK_ADD_ALREADY_SAVED draft_id=%s property_id=%s",
+                draft_id, payload.get("property_id") or "unknown",
+            )
+            _edit_control_message(
+                token, control,
+                "✅ Этот объект уже сохранён в базе. Повторное добавление не требуется.",
+                _main_keyboard(draft_id, include_add=False),
+            )
+            return True
         database_only = action == "add_db"
         rejected = payload.get("rejected_duplicate_property_ids") or []
         try:
