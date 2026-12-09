@@ -728,21 +728,18 @@ def claim_source_listing_vk_delivery(
                     "SELECT pg_advisory_xact_lock(hashtext('catalog_vk_delivery'), hashtext(%s))",
                     (property_id,),
                 )
-                if not outbox_claimed:
-                    cursor.execute(
-                        """
-                        SELECT id, vk_status
-                        FROM source_listings
-                        WHERE property_id = %s AND id <> %s
-                          AND vk_status IN ('sent', 'sending', 'unknown')
-                        ORDER BY updated_at DESC
-                        LIMIT 1
-                        """,
-                        (property_id, normalized_id),
-                    )
-                    existing_publication = cursor.fetchone()
-                else:
-                    existing_publication = None
+                cursor.execute(
+                    """
+                    SELECT id, vk_status
+                    FROM source_listings
+                    WHERE property_id = %s AND id <> %s
+                      AND vk_status IN ('sent', 'sending', 'unknown')
+                    ORDER BY updated_at DESC
+                    LIMIT 1
+                    """,
+                    (property_id, normalized_id),
+                )
+                existing_publication = cursor.fetchone()
                 if existing_publication is not None:
                     reason = (
                         "Another source for this property already has a VK publication "
@@ -1133,9 +1130,25 @@ def mark_catalog_vk_delivery_sending(
                     "SELECT pg_advisory_xact_lock(hashtext('catalog_vk_delivery'), hashtext(%s))",
                     (property_id,),
                 )
-                # An intentional repeat for the same catalog property is a
-                # new publication intent. Keep the per-property advisory lock,
-                # but do not treat an older successful publication as a blocker.
+                # Repeats for the same source listing are allowed; competing
+                # source URLs linked to this property remain duplicate-protected.
+                cursor.execute(
+                    """
+                    SELECT id, vk_status
+                    FROM source_listings
+                    WHERE property_id = %s AND id <> %s
+                      AND vk_status IN ('sent', 'sending', 'unknown')
+                    ORDER BY updated_at DESC
+                    LIMIT 1
+                    """,
+                    (property_id, row[0]),
+                )
+                competing = cursor.fetchone()
+                if competing is not None:
+                    raise RuntimeError(
+                        "another source listing already has a VK publication "
+                        f"or unresolved delivery ({competing[1]})"
+                    )
                 cursor.execute(
                     """
                     UPDATE source_listings
