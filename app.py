@@ -23,6 +23,11 @@ from database import (
     connect, check_connection as check_database_connection,
     apply_migrations as apply_database_migrations,
 )
+
+# Load PostgreSQL drivers on the single-threaded startup import path, before
+# Gunicorn begins dispatching Telegram/webhook requests. No DB connection here.
+from database import warmup_database_drivers
+warmup_database_drivers()
 from team_commands import is_team_command, execute_team_command
 from team_events import (
     claim_incoming_event, begin_incoming_event_sending,
