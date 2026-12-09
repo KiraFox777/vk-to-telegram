@@ -180,6 +180,11 @@ def test_cian_fetch_does_not_import_solver_or_modify_browser_fingerprint():
     playwright.chromium.connect_over_cdp.assert_called_once_with(
         "http://127.0.0.1:9223"
     )
+    page.set_extra_http_headers.assert_called_once_with({
+        "Accept-Language": "ru-RU,ru;q=0.9,en-US;q=0.8,en;q=0.7",
+        "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,*/*;q=0.8",
+    })
+    assert "Upgrade-Insecure-Requests" not in page.set_extra_http_headers.call_args.args[0]
     page.close.assert_called_once()
 
 
