@@ -5,7 +5,7 @@ import random
 import os
 from pathlib import Path
 from bs4 import BeautifulSoup
-from playwright.sync_api import sync_playwright
+from playwright.sync_api import TimeoutError as PlaywrightTimeoutError, sync_playwright
 from worker_config import resolve_avito_chrome_profile
 
 
@@ -638,6 +638,7 @@ def fetch_cian_page(url, timeout_seconds=300):
     print("URL:", url)
 
     started_at = time.time()
+    deadline = time.monotonic() + timeout_seconds
     page = None
     keep_page = False
 
@@ -743,15 +744,27 @@ def fetch_cian_page(url, timeout_seconds=300):
             except Exception as e:
                 logger.warning("CIAN_HEADERS_ERROR err=%r", e)
 
-            response = page.goto(
-                url,
-                wait_until="domcontentloaded",
-                timeout=timeout_seconds * 1000,
-                referer="https://www.cian.ru/",
-            )
+            # Do not wait for DOMContentLoaded here: Cian may keep navigation
+            # pending while a manual challenge is displayed. Commit is enough to
+            # start polling the live page without blocking the challenge workflow.
+            navigation_timeout_ms = min(15_000, max(1, int(timeout_seconds * 1000)))
+            response = None
+            try:
+                response = page.goto(
+                    url,
+                    wait_until="commit",
+                    timeout=navigation_timeout_ms,
+                    referer="https://www.cian.ru/",
+                )
+            except PlaywrightTimeoutError as navigation_error:
+                logger.warning(
+                    "CIAN_NAVIGATION_COMMIT_TIMEOUT timeout_ms=%s err=%r url=%s",
+                    navigation_timeout_ms,
+                    navigation_error,
+                    _safe_url(url),
+                )
 
-            # --- Цикл ожидания готовности объявления / ручного прохождения проверки ---
-            deadline = time.monotonic() + timeout_seconds
+            # --- Poll listing readiness and any manual challenge resolution ---
             poll_interval_ms = 500
             html = ""
             final_title = ""
@@ -836,10 +849,8 @@ def fetch_cian_page(url, timeout_seconds=300):
 
         finally:
             if page is not None and not keep_page:
-                try:
-                    page.wait_for_timeout(random.randint(500, 1500))
-                except Exception:
-                    pass
+                # Avoid an extra Playwright wait during shutdown; it can mask the
+                # original interruption and delay clean Ctrl+C handling.
                 try:
                     page.close()
                 except Exception:

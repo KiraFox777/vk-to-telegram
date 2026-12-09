@@ -183,6 +183,31 @@ def test_cian_fetch_does_not_import_solver_or_modify_browser_fingerprint():
     page.close.assert_called_once()
 
 
+def test_cian_fetch_polls_when_navigation_commit_times_out():
+    page = FakeCianLoadPage()
+    page.goto.side_effect = cian_loader.PlaywrightTimeoutError(
+        "navigation commit timeout"
+    )
+    manager, _context, _ = _fake_cdp(page)
+
+    with (
+        patch.object(cian_loader, "sync_playwright", return_value=manager),
+        patch.object(cian_loader, "_cian_page_ready", return_value=(True, [], {})),
+        patch.object(cian_loader.time, "monotonic", side_effect=[0.0, 0.5]),
+        patch.object(cian_loader.random, "randint", return_value=0),
+    ):
+        result = cian_loader.fetch_cian_page(
+            "https://penza.cian.ru/rent/flat/123/", timeout_seconds=1
+        )
+
+    assert result[1] == "Объявление Cian"
+    page.goto.assert_called_once()
+    assert page.goto.call_args.kwargs["wait_until"] == "commit"
+    assert page.goto.call_args.kwargs["timeout"] == 1000
+    page.wait_for_timeout.assert_called_once_with(500)
+    page.close.assert_called_once()
+
+
 def test_cian_fetch_returns_listing_after_manual_challenge_resolution():
     page = FakeCianLoadPage()
     manager, context, _ = _fake_cdp(page)
@@ -205,7 +230,7 @@ def test_cian_fetch_returns_listing_after_manual_challenge_resolution():
         )
 
     assert result[1] == "Объявление Cian"
-    assert page.wait_for_timeout.call_count == 3
+    assert page.wait_for_timeout.call_count == 2
     page.add_init_script.assert_not_called()
     context.add_cookies.assert_not_called()
     page.close.assert_called_once()
