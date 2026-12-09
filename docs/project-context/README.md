@@ -103,6 +103,7 @@
 | Opt-in HTML/screenshot диагностика Avito | [AVITO_DIAGNOSTICS_OPT_IN_2026-12-04.md](AVITO_DIAGNOSTICS_OPT_IN_2026-12-04.md) |
 | **План постоянного Chrome Cian через CDP (следующая задача)** | [CIAN_CDP_ARCHITECTURE.md](CIAN_CDP_ARCHITECTURE.md) |
 | **Свежая диагностика Cian / ServicePipe, 14–17 ноября** | [CIAN_SERVICEPIPE_DIAGNOSTICS_2026-11-17.md](CIAN_SERVICEPIPE_DIAGNOSTICS_2026-11-17.md) |
+| **Свежие live-тесты Cian CDP и подтверждённая CORS-ошибка заголовка, 10 декабря** | [015-cian-cdp-live-tests-and-cors-header-2026-12-10.md](../agent-tasks/reports/015-cian-cdp-live-tests-and-cors-header-2026-12-10.md) |
 | Как устроена интеграция shared worker | [LOCAL_WORKER_INTEGRATION.md](LOCAL_WORKER_INTEGRATION.md) |
 | Render API, очередь и статусы | [QUEUE_WORKER.md](QUEUE_WORKER.md) |
 | **Безопасная Telegram-доставка, fallback и статус unknown (Tasks 010–013, PR #80)** | [TELEGRAM_DELIVERY_RELIABILITY.md](TELEGRAM_DELIVERY_RELIABILITY.md) |
