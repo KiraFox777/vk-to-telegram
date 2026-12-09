@@ -162,7 +162,7 @@ def test_readonly_staging_audit_covers_property_catalog_and_new_indexes():
         "idx_district_learning_rules_district",
         "idx_catalog_vk_outbox_claim", "idx_catalog_vk_outbox_retry",
         "idx_catalog_vk_outbox_expired_lease",
-        "catalog_vk_outbox_source_listing_id_key",
+        "idx_catalog_vk_outbox_source_created",
     } <= constants["EXPECTED_INDEXES"]
     assert {
         "district_learning_rules_pkey",
@@ -171,7 +171,7 @@ def test_readonly_staging_audit_covers_property_catalog_and_new_indexes():
         "property_media_pkey",
         "property_events_pkey",
         "source_listings_platform_normalized_url_key",
-        "catalog_vk_outbox_pkey", "catalog_vk_outbox_source_listing_id_key",
+        "catalog_vk_outbox_pkey",
         "catalog_vk_outbox_status_check", "catalog_vk_outbox_attempts_check",
     } <= constants["EXPECTED_CONSTRAINTS"]
 
