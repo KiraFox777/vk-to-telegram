@@ -32,6 +32,23 @@ def install_fake_psycopg(monkeypatch, connect):
     return FakePsycopgError
 
 
+def test_warmup_database_drivers_imports_drivers_without_connecting(monkeypatch):
+    import builtins
+
+    real_import = builtins.__import__
+    imported = []
+
+    def tracking_import(name, *args, **kwargs):
+        if name in {"psycopg", "psycopg_pool"}:
+            imported.append(name)
+        return real_import(name, *args, **kwargs)
+
+    monkeypatch.setattr(builtins, "__import__", tracking_import)
+    database.warmup_database_drivers()
+
+    assert imported == ["psycopg", "psycopg_pool"]
+
+
 def test_database_is_not_required_for_current_application(monkeypatch):
     monkeypatch.delenv("DATABASE_URL", raising=False)
 

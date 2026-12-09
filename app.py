@@ -19,7 +19,15 @@ from address_utils import normalize_street_name
 from vk_workflow import send_prepare_message, is_vk_callback, handle_vk_callback, handle_vk_message
 from vk_database import send_database_prepare_message, is_vkdb_callback, handle_vkdb_callback, handle_vkdb_message
 from team_access import NotAuthorized
-from database import connect, check_connection as check_database_connection
+from database import (
+    connect, check_connection as check_database_connection,
+    apply_migrations as apply_database_migrations,
+)
+
+# Load PostgreSQL drivers on the single-threaded startup import path, before
+# Gunicorn begins dispatching Telegram/webhook requests. No DB connection here.
+from database import warmup_database_drivers
+warmup_database_drivers()
 from team_commands import is_team_command, execute_team_command
 from team_events import (
     claim_incoming_event, begin_incoming_event_sending,
@@ -93,9 +101,37 @@ def _configure_frankfurt_staging_telegram_webhook():
     if not enabled:
         return False
 
-    # Hard guard: this operation must never run on Oregon or production.
-    if os.getenv("RENDER_SERVICE_ID", "").strip() != "srv-dc7loojm8hqs738499bg":
+    # Hard guard: the current Render service must exactly match the explicitly
+    # configured staging service ID. Defaults preserve the existing Frankfurt
+    # staging deployment; isolated staging services must set all three overrides.
+    expected_service_id = os.getenv(
+        "STAGING_TELEGRAM_WEBHOOK_SERVICE_ID", "srv-dc7loojm8hqs738499bg"
+    ).strip()
+    if not expected_service_id or os.getenv("RENDER_SERVICE_ID", "").strip() != expected_service_id:
         print("STAGING_TELEGRAM_WEBHOOK_SETUP skipped reason=wrong_render_service", flush=True)
+        return False
+
+    target_url = os.getenv(
+        "STAGING_TELEGRAM_WEBHOOK_URL",
+        "https://vk-to-telegram-test-fra.onrender.com/telegram",
+    ).strip()
+    expected_username = os.getenv(
+        "STAGING_TELEGRAM_WEBHOOK_BOT_USERNAME", "KiraF_StagingBot"
+    ).strip().lstrip("@")
+    parsed_target = urlparse(target_url)
+    valid_target = (
+        parsed_target.scheme == "https"
+        and bool(parsed_target.hostname)
+        and parsed_target.hostname.endswith(".onrender.com")
+        and parsed_target.path == "/telegram"
+        and not parsed_target.params
+        and not parsed_target.query
+        and not parsed_target.fragment
+        and not parsed_target.username
+        and not parsed_target.password
+    )
+    if not valid_target or not re.fullmatch(r"[A-Za-z0-9_]{5,32}", expected_username):
+        print("STAGING_TELEGRAM_WEBHOOK_SETUP skipped reason=invalid_staging_target", flush=True)
         return False
 
     queue_flag = os.getenv("TEAM_BOT_QUEUE_ENABLED", "").strip().lower() in {"1", "true", "yes", "on"}
@@ -105,19 +141,35 @@ def _configure_frankfurt_staging_telegram_webhook():
         print("STAGING_TELEGRAM_WEBHOOK_SETUP skipped reason=configuration_incomplete", flush=True)
         return False
 
-    target_url = "https://vk-to-telegram-test-fra.onrender.com/telegram"
     api_base = f"https://api.telegram.org/bot{TG_BOT_TOKEN}"
 
     try:
         identity_response = requests.get(f"{api_base}/getMe", timeout=(5, 10))
         identity_body = identity_response.json() if identity_response.ok else {}
         identity = identity_body.get("result") if isinstance(identity_body, dict) else None
-        if not (
+        actual_username = identity.get("username") if isinstance(identity, dict) else None
+        identity_ok = (
             isinstance(identity_body, dict)
             and identity_body.get("ok") is True
-            and isinstance(identity, dict)
-            and identity.get("username") == "KiraF_StagingBot"
-        ):
+            and isinstance(actual_username, str)
+            and bool(actual_username)
+        )
+        print(
+            "STAGING_TELEGRAM_BOT_IDENTITY "
+            f"api_ok={identity_ok} actual_username=@{actual_username or '[unavailable]'} "
+            f"expected_username=@{expected_username}",
+            flush=True,
+        )
+        diagnostics_only = os.getenv(
+            "STAGING_TELEGRAM_WEBHOOK_DIAGNOSTICS_ONLY", "false"
+        ).strip().lower() in {"1", "true", "yes", "on"}
+        if diagnostics_only:
+            print(
+                "STAGING_TELEGRAM_WEBHOOK_SETUP skipped reason=diagnostics_only webhook_unchanged=true",
+                flush=True,
+            )
+            return False
+        if not (identity_ok and actual_username == expected_username):
             print("STAGING_TELEGRAM_WEBHOOK_SETUP skipped reason=bot_identity_mismatch", flush=True)
             return False
 
@@ -155,7 +207,7 @@ def _configure_frankfurt_staging_telegram_webhook():
 
         print(
             "STAGING_TELEGRAM_WEBHOOK_SETUP success "
-            "bot=@KiraF_StagingBot host=vk-to-telegram-test-fra.onrender.com path=/telegram",
+            f"bot=@{expected_username} host={parsed_target.hostname} path=/telegram",
             flush=True,
         )
         return True
@@ -183,6 +235,28 @@ def _start_staging_telegram_webhook_probe():
         return
 
     def probe():
+        migration_flag = os.getenv(
+            "STAGING_APPLY_DATABASE_MIGRATIONS_ON_START", ""
+        ).strip().lower() in {"1", "true", "yes", "on"}
+        if migration_flag:
+            try:
+                applied = apply_database_migrations()
+                if applied:
+                    print(
+                        "STAGING_DATABASE_MIGRATIONS applied="
+                        + ",".join(applied),
+                        flush=True,
+                    )
+                else:
+                    print("STAGING_DATABASE_MIGRATIONS up_to_date=true", flush=True)
+            except Exception as exc:
+                print(
+                    "STAGING_DATABASE_MIGRATIONS failed "
+                    f"error_type={type(exc).__name__}",
+                    flush=True,
+                )
+                return
+
         try:
             _configure_frankfurt_staging_telegram_webhook()
             response = requests.get(
@@ -1426,13 +1500,22 @@ def telegram_webhook():
     # When explicitly enabled, authorize every Telegram message and callback
     # before any existing command, workflow handler, URL resolver or parser runs.
     if team_auth_enabled():
+        auth_started = time.perf_counter()
+        app.logger.info("TELEGRAM_AUTH_START")
         try:
             team_user = authorize_telegram_update(data)
+            app.logger.info(
+                "TELEGRAM_AUTH_DONE duration_ms=%d",
+                round((time.perf_counter() - auth_started) * 1000),
+            )
         except NotAuthorized:
             app.logger.warning("TEAM_AUTH_DENIED: Telegram update ignored")
             return jsonify({"ok": True})
-        except Exception:
-            app.logger.exception("TEAM_AUTH_UNAVAILABLE: Telegram update blocked")
+        except Exception as exc:
+            app.logger.exception(
+                "TEAM_AUTH_UNAVAILABLE: Telegram update blocked error_type=%s",
+                type(exc).__name__,
+            )
             return jsonify({"ok": False, "error": "authorization_unavailable"}), 503
 
     if callback_query and is_vkdb_callback(callback_query):
@@ -1913,7 +1996,51 @@ def telegram_webhook():
                     "============================"
                 )
 
+                event_key = None
+                event_claimed = False
+                event_sending = False
+                external_notification_attempted = False
                 try:
+                    sender_id = (message.get("from") or {}).get("id")
+                    if team_auth_enabled():
+                        update_id = data.get("update_id")
+                        message_id = message.get("message_id")
+                        if update_id is None and message_id is None:
+                            raise ValueError("Telegram Avito update does not contain a stable update/message ID")
+                        event_key = str(
+                            update_id if update_id is not None
+                            else f"message:{message_id}"
+                        )
+                        event_claimed = claim_incoming_event(
+                            "telegram", event_key, sender_id
+                        )
+                        if not event_claimed:
+                            app.logger.info(
+                                "Duplicate Telegram Avito event ignored: %s", event_key
+                            )
+                            return jsonify({"ok": True})
+
+                    if queue_enabled():
+                        job_id = enqueue_for_user(
+                            user=team_user, platform="telegram", sender_id=sender_id,
+                            peer_id=chat_id, source_url=resolved_url,
+                            event_key=event_key or str(data.get("update_id") or f"message:{message.get('message_id')}"),
+                            message_id=message.get("message_id"),
+                        )
+                    else:
+                        job_id = enqueue(resolved_url, chat_id)
+
+                    # Persist the sending state before any Telegram notification.
+                    # A duplicate update must never resend either the history notice
+                    # or the acceptance acknowledgement.
+                    if event_claimed:
+                        if not ensure_incoming_event_claim("telegram", event_key):
+                            finish_incoming_event("telegram", event_key, "unknown")
+                            return jsonify({"ok": True})
+                        if not begin_incoming_event_sending("telegram", event_key):
+                            return jsonify({"ok": True})
+                        event_sending = True
+
                     if queue_enabled():
                         try:
                             previous = get_previous_success(resolved_url)
@@ -1922,23 +2049,19 @@ def telegram_webhook():
                             app.logger.exception("Could not read previous Telegram Avito history")
                         notice = format_previous_notice(previous)
                         if notice:
-                            try:
-                                requests.post(
-                                    f"https://api.telegram.org/bot{TG_BOT_TOKEN}/sendMessage",
-                                    json={"chat_id": chat_id, "text": notice},
-                                    timeout=30,
-                                )
-                            except Exception:
-                                app.logger.exception("Could not send previous Avito notice to Telegram")
-                        sender_id = (message.get("from") or {}).get("id")
-                        event_key = str(data.get("update_id") or f"message:{message.get('message_id')}")
-                        job_id = enqueue_for_user(
-                            user=team_user, platform="telegram", sender_id=sender_id,
-                            peer_id=chat_id, source_url=resolved_url,
-                            event_key=event_key, message_id=message.get("message_id"),
-                        )
-                    else:
-                        job_id = enqueue(resolved_url, chat_id)
+                            external_notification_attempted = True
+                            notice_state, _ = _telegram_post_state(
+                                f"https://api.telegram.org/bot{TG_BOT_TOKEN}/sendMessage",
+                                json={"chat_id": chat_id, "text": notice},
+                                timeout=30,
+                            )
+                            if notice_state is None:
+                                if event_claimed:
+                                    finish_incoming_event("telegram", event_key, "unknown")
+                                app.logger.warning("AVITO_PREVIOUS_NOTICE_OUTCOME_UNKNOWN")
+                                return jsonify({"ok": True})
+
+                    external_notification_attempted = True
                     ack_state, ack_response = _telegram_post_state(
                         f"https://api.telegram.org/bot{TG_BOT_TOKEN}/sendMessage",
                         json={
@@ -1971,16 +2094,25 @@ def telegram_webhook():
                         )
                         print("AVITO QUEUED:", job_id, "TELEGRAM_ACK: unknown")
 
+                    if event_claimed:
+                        finish_incoming_event(
+                            "telegram", event_key,
+                            "unknown" if ack_state is None else "done",
+                        )
+
                 except Exception as e:
                     print("AVITO QUEUE ERROR:", repr(e))
-                    requests.post(
-                        f"https://api.telegram.org/bot{TG_BOT_TOKEN}/sendMessage",
-                        json={
-                            "chat_id": chat_id,
-                            "text": "Не удалось поставить объявление Avito в очередь."
-                        },
-                        timeout=30
-                    )
+                    if event_claimed:
+                        try:
+                            finish_incoming_event(
+                                "telegram", event_key,
+                                "unknown" if event_sending or external_notification_attempted else "error",
+                            )
+                        except Exception:
+                            app.logger.exception("Could not finalize Telegram Avito event claim")
+                    if not event_sending and not external_notification_attempted:
+                        return jsonify({"ok": False, "error": "avito_enqueue_failed"}), 503
+                    return jsonify({"ok": True})
 
 
             # ==================================================

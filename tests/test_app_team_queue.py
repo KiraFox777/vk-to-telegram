@@ -86,6 +86,7 @@ def test_telegram_listing_uses_persistent_queue_when_enabled(monkeypatch):
     monkeypatch.setattr(app_module, "handle_vkdb_message", lambda *args: None)
     monkeypatch.setattr(app_module, "handle_vk_message", lambda *args: None)
     monkeypatch.setattr(app_module, "resolve_url", lambda url: "https://www.avito.ru/item/42")
+    monkeypatch.setattr(app_module, "get_previous_success", lambda url: None)
     monkeypatch.setattr(app_module, "_is_avito_host", lambda url: True)
     queued = {}
     monkeypatch.setattr(
@@ -932,3 +933,88 @@ def test_telegram_youla_post_delivery_claim_loss_is_not_swallowed(monkeypatch):
     assert response.status_code == 200
     assert events == ["listing_delivery"]
     assert outcomes == ["unknown"]
+
+
+
+def test_telegram_avito_duplicate_update_is_ignored_before_notifications(monkeypatch):
+    monkeypatch.setattr(app_module, "queue_enabled", lambda: True)
+    monkeypatch.setattr(app_module, "team_auth_enabled", lambda: True)
+    monkeypatch.setattr(app_module, "authorize_telegram_update", lambda update: {"id": 8})
+    monkeypatch.setattr(app_module, "handle_vkdb_message", lambda *args: None)
+    monkeypatch.setattr(app_module, "handle_vk_message", lambda *args: None)
+    monkeypatch.setattr(app_module, "resolve_url", lambda url: "https://www.avito.ru/item/42")
+    monkeypatch.setattr(app_module, "_is_avito_host", lambda url: True)
+    monkeypatch.setattr(app_module, "claim_incoming_event", lambda *args: False)
+    monkeypatch.setattr(
+        app_module, "enqueue_for_user",
+        lambda **kwargs: pytest.fail("duplicate Telegram update must not enqueue"),
+    )
+    monkeypatch.setattr(
+        app_module.requests, "post",
+        lambda *args, **kwargs: pytest.fail("duplicate Telegram update must not notify"),
+    )
+
+    response = app_module.app.test_client().post("/telegram", json={
+        "update_id": 556677,
+        "message": {
+            "message_id": 88,
+            "from": {"id": 123456},
+            "chat": {"id": 123456, "type": "private"},
+            "text": "https://www.avito.ru/item/42",
+        },
+    })
+
+    assert response.status_code == 200
+    assert response.get_json() == {"ok": True}
+
+
+def test_telegram_avito_claim_is_marked_sending_before_any_notification(monkeypatch):
+    monkeypatch.setattr(app_module, "queue_enabled", lambda: True)
+    monkeypatch.setattr(app_module, "team_auth_enabled", lambda: True)
+    user = {"id": 8, "role": "user", "is_active": True}
+    monkeypatch.setattr(app_module, "authorize_telegram_update", lambda update: user)
+    monkeypatch.setattr(app_module, "handle_vkdb_message", lambda *args: None)
+    monkeypatch.setattr(app_module, "handle_vk_message", lambda *args: None)
+    monkeypatch.setattr(app_module, "resolve_url", lambda url: "https://www.avito.ru/item/42")
+    monkeypatch.setattr(app_module, "_is_avito_host", lambda url: True)
+    monkeypatch.setattr(app_module, "get_previous_success", lambda url: {"processed_at": "yesterday"})
+    monkeypatch.setattr(app_module, "format_previous_notice", lambda previous: "previous notice")
+
+    events = []
+    monkeypatch.setattr(app_module, "claim_incoming_event", lambda *args: events.append("claim") or True)
+    monkeypatch.setattr(app_module, "ensure_incoming_event_claim", lambda *args: events.append("ensure") or True)
+    monkeypatch.setattr(app_module, "begin_incoming_event_sending", lambda *args: events.append("sending") or True)
+    monkeypatch.setattr(
+        app_module, "enqueue_for_user",
+        lambda **kwargs: events.append("enqueue") or "job-avito-1",
+    )
+    monkeypatch.setattr(
+        app_module, "finish_incoming_event",
+        lambda platform, event_key, outcome: events.append(outcome) or True,
+    )
+
+    class Response:
+        ok = True
+        status_code = 200
+        text = "ok"
+        def json(self):
+            return {"ok": True}
+
+    def post(url, **kwargs):
+        events.append("notice" if kwargs.get("json", {}).get("text") == "previous notice" else "ack")
+        return Response()
+
+    monkeypatch.setattr(app_module, "_telegram_post_state", lambda url, **kwargs: (post(url, **kwargs) and True, Response()))
+
+    response = app_module.app.test_client().post("/telegram", json={
+        "update_id": 556678,
+        "message": {
+            "message_id": 89,
+            "from": {"id": 123456},
+            "chat": {"id": 123456, "type": "private"},
+            "text": "https://www.avito.ru/item/42",
+        },
+    })
+
+    assert response.status_code == 200
+    assert events == ["claim", "enqueue", "ensure", "sending", "notice", "ack", "done"]

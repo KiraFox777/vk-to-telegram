@@ -6,6 +6,7 @@ They do not open a database connection at import time.
 from __future__ import annotations
 
 import hmac
+import logging
 import os
 import re
 import threading
@@ -114,10 +115,19 @@ def authorize_platform_user(
         cached = _cached_user(normalized_platform, identity)
         if cached is not None:
             return cached
+    lookup_started = time.perf_counter()
+    _auth_logger = logging.getLogger("app")
+    _auth_logger.info("TEAM_AUTH_LOOKUP_START platform=%s", normalized_platform)
     user = (
         resolve_user(normalized_platform, identity)
         if connection is None
         else resolve_user(normalized_platform, identity, connection=connection)
+    )
+    _auth_logger.info(
+        "TEAM_AUTH_LOOKUP_DONE platform=%s duration_ms=%d found=%s",
+        normalized_platform,
+        round((time.perf_counter() - lookup_started) * 1000),
+        bool(user),
     )
     if user is None or not user.get("is_active"):
         raise NotAuthorized("This account is not authorized")

@@ -559,6 +559,31 @@ def test_rejected_photo_album_fallback_keeps_controls_on_text_card(monkeypatch):
     assert delivered["control_message_id"] == 401
 
 
+
+def test_outbox_managed_sender_returns_remote_result_without_stale_source_status(monkeypatch):
+    import vk_database
+
+    captured = {}
+    monkeypatch.setattr(
+        vk_database, "_send_database_draft",
+        lambda *args, **kwargs: captured.update(kwargs) or {
+            "status": "sent", "vk_message_ids": ["123"],
+        },
+    )
+    monkeypatch.setattr(
+        vk_database, "get_source_listing_vk_status",
+        lambda *args, **kwargs: pytest.fail("outbox sender must not re-read stale source status"),
+    )
+
+    result = vk_database.send_catalog_listing_to_vk({
+        "property_source_listing_id": "22222222-2222-4222-8222-222222222222",
+        "_catalog_vk_outbox_managed": True,
+    })
+
+    assert captured["persist_catalog_status"] is False
+    assert result["status"] == "sent"
+    assert result["vk_message_ids"] == ["123"]
+
 def _catalog_delivery_fixture():
     return {
         "id": "44444444-4444-4444-8444-444444444444",
@@ -589,7 +614,8 @@ def test_catalog_vk_process_next_returns_idle_when_outbox_is_empty(client, monke
     assert response.get_json() == {"status": "ok", "scheduled": True, "busy": False}
 
 
-def test_catalog_vk_process_next_restores_photos_and_finishes_delivery(client, monkeypatch):
+@pytest.mark.parametrize("finish_saved", [True, False])
+def test_catalog_vk_process_next_restores_photos_and_finishes_delivery(client, monkeypatch, finish_saved):
     import telegram_listing_callbacks
     import vk_database
 
@@ -617,7 +643,7 @@ def test_catalog_vk_process_next_restores_photos_and_finishes_delivery(client, m
     )
     monkeypatch.setattr(
         api, "finish_catalog_vk_delivery",
-        lambda *a, **k: finished.append((a, k)) or True,
+        lambda *a, **k: finished.append((a, k)) or finish_saved,
     )
     monkeypatch.setattr(
         api, "update_listing_draft",
@@ -632,9 +658,13 @@ def test_catalog_vk_process_next_restores_photos_and_finishes_delivery(client, m
     assert len(sent) == 1
     assert sent[0]["property_source_listing_id"] == delivery["source_listing_id"]
     assert sent[0]["catalog_user_id"] == 7
+    assert sent[0]["_catalog_vk_outbox_managed"] is True
     assert finished[0][1]["status"] == "sent"
     assert finished[0][1]["result"]["vk_message_ids"] == ["123"]
-    assert updated[0][1]["changes"]["vk_status"] == "sent"
+    if finish_saved:
+        assert updated[0][1]["changes"]["vk_status"] == "sent"
+    else:
+        assert updated == []
 
 
 def test_catalog_vk_photo_restore_failure_is_recorded_and_next_step_continues(client, monkeypatch):
@@ -750,10 +780,6 @@ def test_catalog_vk_unexpected_sender_failure_is_marked_unknown(client, monkeypa
         lambda *a, **k: (_ for _ in ()).throw(TimeoutError("ambiguous send")),
     )
     monkeypatch.setattr(
-        api, "set_source_listing_vk_status",
-        lambda *a, **k: statuses.append((a, k)) or True,
-    )
-    monkeypatch.setattr(
         api, "finish_catalog_vk_delivery",
         lambda *a, **k: finished.append((a, k)) or True,
     )
@@ -764,7 +790,7 @@ def test_catalog_vk_unexpected_sender_failure_is_marked_unknown(client, monkeypa
 
     assert response.status_code == 200
     assert response.get_json()["scheduled"] is True
-    assert statuses[0][1]["status"] == "unknown"
+    assert statuses == []
     assert finished[0][1]["status"] == "unknown"
 
 
@@ -786,10 +812,6 @@ def test_catalog_vk_outbox_respects_production_only_delivery_guard(client, monke
         lambda: (_ for _ in ()).throw(api._DeliveryBlocked("VK delivery is disabled outside production")),
     )
     monkeypatch.setattr(
-        api, "set_source_listing_vk_status",
-        lambda *a, **k: statuses.append((a, k)) or True,
-    )
-    monkeypatch.setattr(
         api, "finish_catalog_vk_delivery",
         lambda *a, **k: finished.append((a, k)) or True,
     )
@@ -800,7 +822,7 @@ def test_catalog_vk_outbox_respects_production_only_delivery_guard(client, monke
 
     assert response.status_code == 200
     assert response.get_json()["scheduled"] is True
-    assert statuses[0][1]["status"] == "blocked"
+    assert statuses == []
     assert finished[0][1]["status"] == "blocked"
 
 

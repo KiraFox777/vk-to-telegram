@@ -14,7 +14,7 @@ from flask import Blueprint, jsonify, request
 from property_catalog import (
     claim_next_catalog_vk_delivery, finish_catalog_vk_delivery,
     recover_expired_catalog_vk_deliveries,
-    mark_catalog_vk_delivery_sending, set_source_listing_vk_status,
+    mark_catalog_vk_delivery_sending,
     update_catalog_vk_delivery_progress,
 )
 from team_jobs import (
@@ -786,16 +786,17 @@ def _process_catalog_vk_delivery_one_step(worker: str) -> bool:
                 "CATALOG_VK_OUTBOX_FINISH_CONFLICT id=%s status=%s",
                 delivery_id, status,
             )
-        try:
-            update_listing_draft(
-                delivery["draft_id"], user_id=delivery["user_id"],
-                changes={"vk_status": status},
-            )
-        except Exception as exc:
-            logger.warning(
-                "CATALOG_VK_DRAFT_STATUS_UPDATE_FAILED id=%s error_type=%s",
-                delivery_id, type(exc).__name__,
-            )
+        if saved:
+            try:
+                update_listing_draft(
+                    delivery["draft_id"], user_id=delivery["user_id"],
+                    changes={"vk_status": status},
+                )
+            except Exception as exc:
+                logger.warning(
+                    "CATALOG_VK_DRAFT_STATUS_UPDATE_FAILED id=%s error_type=%s",
+                    delivery_id, type(exc).__name__,
+                )
         status_text = {
             "sent": "VK: объявление опубликовано в «Домики 3.0».",
             "partial": "VK: текст опубликован, но часть фотографий загрузить не удалось.",
@@ -819,44 +820,26 @@ def _process_catalog_vk_delivery_one_step(worker: str) -> bool:
         return True
 
     if photo_count != len(photo_file_ids) or next_photo_index > photo_count:
-        set_source_listing_vk_status(
-            source_listing_id, status="error",
-            error="Catalog VK outbox photo progress does not match the stored Telegram file references",
-        )
         finish("error", error="Invalid persisted photo progress", result=progress)
         return True
 
     if not token:
-        set_source_listing_vk_status(
-            source_listing_id, status="error",
-            error="Telegram bot token is not configured for photo restore",
-        )
         finish("error", error="Telegram bot token is not configured", result=progress)
         return True
 
     if not vk_actions_enabled():
-        set_source_listing_vk_status(
-            source_listing_id, status="blocked",
-            error="VK writes are disabled by runtime policy",
-        )
         finish("blocked", error="VK writes are disabled by runtime policy")
         return True
 
     try:
         _require_production_vk_delivery()
     except _DeliveryBlocked as exc:
-        set_source_listing_vk_status(
-            source_listing_id, status="blocked", error=str(exc),
-        )
         finish("blocked", error=str(exc))
         return True
 
     from vk_database import _token as get_vk_token
     vk_token = get_vk_token()
     if not vk_token:
-        set_source_listing_vk_status(
-            source_listing_id, status="error", error="VK token is not configured",
-        )
         finish("error", error="VK token is not configured", result=progress)
         return True
 
@@ -907,9 +890,16 @@ def _process_catalog_vk_delivery_one_step(worker: str) -> bool:
             return False
         return True
 
-    if not mark_catalog_vk_delivery_sending(
-        delivery_id, worker_id=worker, lease_seconds=300,
-    ):
+    try:
+        sending_claimed = mark_catalog_vk_delivery_sending(
+            delivery_id, worker_id=worker, lease_seconds=300,
+        )
+    except RuntimeError as exc:
+        # A competing source or unresolved prior delivery is a definitive
+        # policy block, not a transient worker crash. Close this intent safely.
+        finish("blocked", error=str(exc)[:1000], result=progress)
+        return True
+    if not sending_claimed:
         return False
 
     listing.update({
@@ -921,6 +911,7 @@ def _process_catalog_vk_delivery_one_step(worker: str) -> bool:
         "photos_count": photo_count,
         "_vk_preuploaded_attachments": attachments,
         "_vk_photo_stats": photo_stats,
+        "_catalog_vk_outbox_managed": True,
         "status": "editing",
     })
     try:
@@ -938,6 +929,7 @@ def _process_catalog_vk_delivery_one_step(worker: str) -> bool:
             result={
                 "vk_status": source_status,
                 "vk_message_ids": outcome.get("vk_message_ids") or [],
+                "publication_mode": outcome.get("publication_mode") or "send",
                 "photo_count": photo_count,
                 "next_photo_index": photo_count,
                 "vk_attachments": attachments,
@@ -949,13 +941,6 @@ def _process_catalog_vk_delivery_one_step(worker: str) -> bool:
         # Once the sender is entered, an unexpected failure may follow a remote
         # acceptance. Persist unknown and never automatically repeat it.
         safe_error = type(exc).__name__
-        try:
-            set_source_listing_vk_status(
-                source_listing_id, status="unknown",
-                error=f"Unexpected sender failure: {safe_error}",
-            )
-        except Exception:
-            pass
         finish(
             "unknown", error=f"Unexpected sender failure: {safe_error}",
             result={

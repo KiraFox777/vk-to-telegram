@@ -294,14 +294,18 @@ def _edit_control_message(token: str, control: dict, text: str, keyboard: list) 
     _logger.info("TELEGRAM_CONTROL_EDIT duration_ms=%d", round((time.perf_counter() - started) * 1000))
 
 
-def _main_keyboard(draft_id: str) -> list:
+def _main_keyboard(draft_id: str, *, include_add: bool = True) -> list:
     # Telegram inline-keyboard buttons have no configurable background color.
-    # Give the database action a dedicated row and a blue visual marker instead.
-    return [
+    # The add action is removed once the catalog save has succeeded.
+    keyboard = [
         [{"text": "📤 Опубликовать", "callback_data": f"listing|publish|{draft_id}"}],
         [{"text": "✏️ Редактировать", "callback_data": f"listing|edit|{draft_id}"}],
-        [{"text": "🔷 ➕ Добавить объект", "callback_data": f"listing|add|{draft_id}"}],
     ]
+    if include_add:
+        keyboard.append([
+            {"text": "🔷 ➕ Добавить объект", "callback_data": f"listing|add|{draft_id}"}
+        ])
+    return keyboard
 
 
 def _editor_keyboard(draft_id: str) -> list:
@@ -822,8 +826,9 @@ def _prepare_property_catalog_add(
         vk_result = {
             "status": "error",
             "text": (
-                "Объект сохранён в PostgreSQL, но очередь VK не создана "
-                f"({catalog['vk_delivery_error']})."
+                "Объект сохранён в PostgreSQL, но задача VK не создана "
+                f"({catalog['vk_delivery_error']}). Автоматического повтора нет; "
+                "требуется ручная проверка причины."
             ),
         }
     else:
@@ -831,10 +836,16 @@ def _prepare_property_catalog_add(
         if not delivery:
             vk_result = {
                 "status": "error",
-                "text": "Объект сохранён в PostgreSQL, но запись VK-задачи не подтверждена.",
+                "text": (
+                    "Объект сохранён в PostgreSQL, но подтверждение создания "
+                    "VK-задачи не получено. Автоматического повтора нет; "
+                    "требуется ручная проверка."
+                ),
             }
         else:
             delivery_status = delivery["status"]
+            delivery_attempts = int(delivery.get("attempts") or 0)
+            retryable_error = delivery_status == "error" and delivery_attempts < 3
             delivery_text = {
                 "pending": (
                     "Отправка добавлена в очередь. Telegram уже подтвердил сохранение; "
@@ -844,7 +855,13 @@ def _prepare_property_catalog_add(
                 "sending": "Отправка этого объекта в VK уже выполняется.",
                 "sent": "Для этого источника публикация в VK уже подтверждена.",
                 "partial": "Публикация уже выполнена, но часть фотографий не загрузилась.",
-                "error": "Предыдущая попытка завершилась ошибкой; задача будет повторена автоматически.",
+                "error": (
+                    "Предыдущая попытка завершилась ошибкой. Очередь повторит отправку "
+                    "автоматически после паузы."
+                    if retryable_error else
+                    "Лимит автоматических попыток исчерпан. Требуется ручная проверка; "
+                    "автоматический повтор не выполняется."
+                ),
                 "unknown": "Результат предыдущей отправки неизвестен. Автоматический повтор запрещён.",
                 "blocked": "Повторная публикация заблокирована защитой от дублей или настройкой безопасности.",
             }.get(delivery_status, "Статус VK-задачи сохранён в очереди.")
@@ -853,6 +870,8 @@ def _prepare_property_catalog_add(
                 "delivery_id": delivery["id"],
                 "text": delivery_text,
             }
+            if delivery_status == "error":
+                vk_result["retryable"] = retryable_error
     update_listing_draft(
         draft_id, user_id=actor["id"],
         changes={
@@ -864,7 +883,6 @@ def _prepare_property_catalog_add(
         "sent": "VK: объявление отправлено в «Домики 3.0».",
         "partial": "VK: текст опубликован, но часть фотографий не загрузилась.",
         "blocked": "VK: отправка заблокирована настройкой безопасности или защитой от дублей.",
-        "error": "VK: не удалось завершить отправку. Задача будет повторена автоматически.",
         "unknown": "VK: результат неизвестен. Повтор запрещён до ручной проверки.",
         "sending": "VK: отправка отмечена как выполняющаяся.",
         "pending": "VK: отправка поставлена в очередь.",
@@ -872,12 +890,29 @@ def _prepare_property_catalog_add(
         "editing": "VK: отправка не выполнена.",
         "not_requested": "VK не запрашивалась (сохранение только в БД).",
     }.get(vk_result.get("status"), "VK: статус не определён.")
+    if vk_result.get("status") == "error":
+        if vk_result.get("delivery_id"):
+            status_text = (
+                "VK: задача ожидает автоматического повтора."
+                if vk_result.get("retryable") else
+                "VK: лимит попыток исчерпан; требуется ручная проверка."
+            )
+        else:
+            status_text = "VK: задача не создана; автоматического повтора нет."
     text = (
         "Объект сохранён в PostgreSQL.\n"
         f"{status_text}\n\n"
         f"{vk_result.get('text') or ''}"
     ).strip()
-    _edit_control_message(token, payload.get("telegram_control") or {}, text, _main_keyboard(draft_id))
+    _logger.info(
+        "LISTING_CALLBACK_CATALOG_SAVE_SUCCESS draft_id=%s property_id=%s source_listing_id=%s vk_status=%s",
+        draft_id, catalog["property_id"], catalog["source_listing_id"],
+        vk_result.get("status", "unknown"),
+    )
+    _edit_control_message(
+        token, payload.get("telegram_control") or {}, text,
+        _main_keyboard(draft_id, include_add=False),
+    )
     return vk_result
 
 
@@ -1656,6 +1691,9 @@ def handle_listing_callback(
             token, callback_id, draft_id, actor, str(field), payload,
         )
     if action in {"add", "add_db"}:
+        # Repeated explicit add on a saved draft is an upsert + a new
+        # publication intent. Telegram callback claims still suppress retries
+        # of the same callback, while PostgreSQL keeps one object per URL.
         database_only = action == "add_db"
         rejected = payload.get("rejected_duplicate_property_ids") or []
         try:

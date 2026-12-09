@@ -3,7 +3,7 @@
 Date: 2026-12-02  
 Branch: `feature/add-object-stage1-reliable-vk-claim-20261202`  
 PR: #168  
-Status: implementation prepared in GitHub; not merged, migrated, or deployed.
+Status as of 2026-12-07: implementation merged into `feature/postgres-foundation`; migrations 007–008 are recorded in Frankfurt staging (8 migrations total, strict schema audit passed); staging runtime deployed at commit `0cb88aa`. Product acceptance is still pending.
 
 ## What changed
 
@@ -80,3 +80,15 @@ These are repository/unit tests. They do not replace a real PostgreSQL concurren
 After PR review/merge approval, the migration must be applied only through the guarded staging migration workflow with explicit user approval. Then a manual Frankfurt staging deploy can be separately approved. The production-only VK guard remains in force, so staging validation must use mocks/dry-run or an explicitly designed test destination; it must not be bypassed.
 
 Measure callback p50/p95/p99 and queue lag after staging deployment. Also run a real PostgreSQL two-worker claim/restart test before treating concurrency and recovery as production-ready. Permanent media storage and broader duplicate-matching improvements remain later stages.
+
+
+## Status update — 2026-12-07
+
+- Stage 1 implementation is present in the current staging foundation branch; the earlier “not merged/migrated/deployed” status above is historical and superseded by this update.
+- PR #168 and subsequent foundation work brought the implementation into `feature/postgres-foundation`.
+- Frankfurt staging migration audit previously reported 8 applied/recorded migrations, 0 pending, 0 unknown, and 0 checksum mismatches; strict schema audit passed. This is a staging-only result, not a production migration.
+- Frankfurt staging service `vk-to-telegram-test-fra` was observed running commit `0cb88aa`; Auto Deploy remains OFF.
+- The repository has unit/regression coverage for callback routing, duplicate resolution, source URL idempotency, outbox enqueue, lease recovery, photo progress, unknown send outcomes, and the production-only delivery guard.
+- A further regression test is being added for the savepoint guarantee when the VK outbox INSERT itself fails. It must pass CI before being treated as completed.
+- **Not yet accepted:** real PostgreSQL concurrent-claim/restart/lease-expiry tests, full staging click-through from Telegram button to durable queue completion, durable permanent media ingestion, and a safe external VK E2E destination.
+- No production VK publication is authorized by this status note. Do not weaken `_require_production_vk_delivery()` for staging.

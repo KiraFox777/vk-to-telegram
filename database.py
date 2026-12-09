@@ -54,6 +54,19 @@ def close_connection_pool() -> None:
 atexit.register(close_connection_pool)
 
 
+def warmup_database_drivers() -> None:
+    """Import PostgreSQL drivers before the web worker starts serving requests.
+
+    This deliberately does not open a database connection. Loading the modules
+    on the single-threaded application import path avoids first-import races
+    inside request handlers.
+    """
+    import psycopg  # noqa: F401
+    import psycopg_pool  # noqa: F401
+
+    _logger.info("POSTGRES_DRIVERS_WARMED_UP psycopg=True psycopg_pool=True")
+
+
 class _PooledConnection:
     """Return a psycopg connection to its pool when callers close it."""
 

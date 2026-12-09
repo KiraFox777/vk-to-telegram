@@ -155,7 +155,10 @@ def test_vk_status_update_is_bound_to_source_listing_id():
         connection=Database(cursor),
     )
     assert changed is True
-    assert cursor.params[0] == ("sent", None, '["123", "124"]', str(listing_id))
+    assert cursor.params[0] == (
+        "sent", None, '["123", "124"]', "sent", '["123", "124"]',
+        str(listing_id),
+    )
 
 
 def test_vk_status_rejects_unknown_state():
@@ -384,6 +387,20 @@ def test_atomic_vk_delivery_claim_blocks_a_second_source_for_same_property():
     assert "UPDATE source_listings" in cursor.queries[3]
 
 
+
+def test_outbox_owned_vk_claim_validates_existing_sending_state_without_reclaim():
+    listing_id = UUID("22222222-2222-4222-8222-222222222222")
+    property_id = UUID("11111111-1111-4111-8111-111111111111")
+    cursor = Cursor([(property_id,), None, ("sending", None)])
+    claim = property_catalog.claim_source_listing_vk_delivery(
+        str(listing_id), outbox_claimed=True, connection=Database(cursor),
+    )
+    assert claim == {"claimed": True, "status": "sending", "error": None}
+    assert "pg_advisory_xact_lock" in cursor.queries[1]
+    assert "vk_status IN ('sent', 'sending', 'unknown')" in cursor.queries[2]
+    assert "SELECT vk_status, vk_error" in cursor.queries[3]
+    assert not any("UPDATE source_listings" in query for query in cursor.queries)
+
 def test_atomic_vk_delivery_claim_returns_none_for_missing_source_listing():
     listing_id = UUID("22222222-2222-4222-8222-222222222222")
     cursor = Cursor([None])
@@ -420,7 +437,9 @@ def test_enqueue_catalog_vk_delivery_is_idempotent_and_stores_only_photo_file_id
     assert result == {
         "id": str(delivery_id), "status": "pending", "attempts": 0, "created": True,
     }
-    assert "ON CONFLICT (source_listing_id) DO NOTHING" in cursor.queries[0]
+    assert "RETURNING id, status, attempts" in cursor.queries[0]
+    assert "ON CONFLICT (source_listing_id)" in cursor.queries[0]
+    assert "status IN ('pending', 'processing', 'sending', 'unknown')" in cursor.queries[0]
     stored = json.loads(cursor.params[0][6])
     assert stored["telegram_photo_file_ids"] == ["telegram-file-1"]
     assert "photos" not in stored["listing"]
@@ -430,19 +449,19 @@ def test_enqueue_catalog_vk_delivery_is_idempotent_and_stores_only_photo_file_id
     assert initial_progress["vk_attachments"] == []
 
 
-def test_enqueue_catalog_vk_delivery_returns_existing_active_request():
+def test_enqueue_catalog_vk_delivery_reuses_an_active_intent_for_same_source():
     delivery_id = UUID("44444444-4444-4444-8444-444444444444")
-    cursor = Cursor([None, None, (delivery_id, "sending", 1)])
+    cursor = Cursor([None, (delivery_id, "sending", 1)])
     result = property_catalog.enqueue_catalog_vk_delivery(
         source_listing_id="22222222-2222-4222-8222-222222222222",
         property_id="11111111-1111-4111-8111-111111111111",
-        user_id=7, telegram_chat_id="123", draft_id="draft-1",
+        user_id=7, telegram_chat_id="123", draft_id="draft-double-click",
         listing={"title": "Квартира"}, connection=Database(cursor),
     )
     assert result == {
         "id": str(delivery_id), "status": "sending", "attempts": 1, "created": False,
     }
-    assert len(cursor.queries) == 3
+    assert len(cursor.queries) == 2
 
 
 def test_claim_next_catalog_vk_delivery_uses_skip_locked_and_returns_payload():
@@ -466,38 +485,95 @@ def test_claim_next_catalog_vk_delivery_uses_skip_locked_and_returns_payload():
     assert any("FOR UPDATE SKIP LOCKED" in query for query in cursor.queries)
     assert any("next_photo_index" in query and "attempts = CASE" in query for query in cursor.queries)
     expired_processing_recovery = cursor.queries[0]
-    assert "attempts = attempts + 1" in expired_processing_recovery
-    assert "WHEN attempts + 1 >= %s THEN 'error'" in expired_processing_recovery
+    assert "attempts = attempts + CASE" in expired_processing_recovery
+    assert "next_photo_index" in expired_processing_recovery
+    assert "THEN 1 ELSE 0" in expired_processing_recovery
+    assert "WHEN attempts + CASE" in expired_processing_recovery
     assert cursor.params[0] == (3, 3, 3)
     assert any("status = 'pending'" in query for query in cursor.queries)
     assert any("status = 'processing'" in query for query in cursor.queries)
 
 
-def test_mark_catalog_vk_delivery_sending_requires_live_owned_lease():
+def test_mark_catalog_vk_delivery_sending_atomically_marks_source_listing_sending():
     delivery_id = UUID("44444444-4444-4444-8444-444444444444")
-    cursor = Cursor([(delivery_id,)])
+    source_listing_id = UUID("22222222-2222-4222-8222-222222222222")
+    property_id = UUID("11111111-1111-4111-8111-111111111111")
+    cursor = Cursor([(source_listing_id,), (property_id,), None, (source_listing_id,)])
     changed = property_catalog.mark_catalog_vk_delivery_sending(
         str(delivery_id), worker_id="worker-test", connection=Database(cursor),
     )
     assert changed is True
+    assert len(cursor.queries) == 5
     assert "status = 'processing'" in cursor.queries[0]
-    assert "lease_owner = %s AND lease_until > NOW()" in cursor.queries[0]
+    assert "lease_owner = %s AND lease_until > clock_timestamp()" in cursor.queries[0]
+    assert "RETURNING source_listing_id" in cursor.queries[0]
+    assert "SELECT property_id" in cursor.queries[1]
+    assert "pg_advisory_xact_lock" in cursor.queries[2]
+    assert "vk_status IN ('sent', 'sending', 'unknown')" in cursor.queries[3]
+    assert "UPDATE source_listings" in cursor.queries[4]
+    assert "vk_status = 'sending'" in cursor.queries[4]
+    assert "vk_status IN ('pending', 'error')" in cursor.queries[4]
+    assert cursor.params[4] == (source_listing_id,)
 
 
-@pytest.mark.parametrize("status", ["sent", "partial", "error", "unknown", "blocked"])
-def test_finish_catalog_vk_delivery_persists_terminal_or_retryable_state(status):
+def test_mark_catalog_vk_delivery_sending_rolls_back_if_source_listing_cannot_transition():
     delivery_id = UUID("44444444-4444-4444-8444-444444444444")
-    cursor = Cursor([(delivery_id,)])
+    cursor = Cursor([(UUID("22222222-2222-4222-8222-222222222222"),), (UUID("11111111-1111-4111-8111-111111111111"),), None, None])
+    with pytest.raises(RuntimeError, match="source listing"):
+        property_catalog.mark_catalog_vk_delivery_sending(
+            str(delivery_id), worker_id="worker-test", connection=Database(cursor),
+        )
+    assert len(cursor.queries) == 5
+
+
+def test_mark_catalog_vk_delivery_sending_blocks_competing_source_atomically():
+    delivery_id = UUID("44444444-4444-4444-8444-444444444444")
+    source_listing_id = UUID("22222222-2222-4222-8222-222222222222")
+    property_id = UUID("11111111-1111-4111-8111-111111111111")
+    other_listing_id = UUID("33333333-3333-4333-8333-333333333333")
+    cursor = Cursor([(source_listing_id,), (property_id,), (other_listing_id, "sent")])
+    with pytest.raises(RuntimeError, match="another source listing"):
+        property_catalog.mark_catalog_vk_delivery_sending(
+            str(delivery_id), worker_id="worker-test", connection=Database(cursor),
+        )
+    assert len(cursor.queries) == 4
+    assert "pg_advisory_xact_lock" in cursor.queries[2]
+    assert "UPDATE source_listings" not in cursor.queries[-1]
+
+
+@pytest.mark.parametrize(
+    ("status", "source_status"),
+    [
+        ("sent", "sent"), ("partial", "sent"), ("error", "error"),
+        ("unknown", "unknown"), ("blocked", "blocked"),
+    ],
+)
+def test_finish_catalog_vk_delivery_atomically_updates_source_listing(status, source_status):
+    delivery_id = UUID("44444444-4444-4444-8444-444444444444")
+    source_listing_id = UUID("22222222-2222-4222-8222-222222222222")
+    cursor = Cursor([(source_listing_id,), (source_listing_id,)])
     changed = property_catalog.finish_catalog_vk_delivery(
         str(delivery_id), worker_id="worker-test", status=status,
-        result={"photos_uploaded": 2}, error="test error",
-        connection=Database(cursor),
+        result={"photos_uploaded": 2, "vk_message_ids": ["123"]},
+        error="test error", connection=Database(cursor),
     )
     assert changed is True
+    assert len(cursor.queries) == 2
     assert "status IN ('processing', 'sending')" in cursor.queries[0]
-    assert "lease_owner = %s" in cursor.queries[0]
+    assert "lease_owner = %s AND lease_until > clock_timestamp()" in cursor.queries[0]
+    assert "RETURNING source_listing_id" in cursor.queries[0]
+    assert "attempts = attempts + CASE" in cursor.queries[0]
+    assert "next_photo_index" in cursor.queries[0]
+    assert "UPDATE source_listings" in cursor.queries[1]
+    assert "vk_status = %s" in cursor.queries[1]
     assert cursor.params[0][0] == status
-    assert json.loads(cursor.params[0][1]) == {"photos_uploaded": 2}
+    assert json.loads(cursor.params[0][1]) == {
+        "photos_uploaded": 2, "vk_message_ids": ["123"],
+    }
+    assert cursor.params[1][0] == source_status
+    assert cursor.params[1][1] == "test error"
+    assert json.loads(cursor.params[1][2]) == ["123"]
+    assert cursor.params[1][6] == source_listing_id
 
 
 def test_finish_catalog_vk_delivery_rejects_non_outbox_status():
@@ -526,27 +602,27 @@ def test_update_catalog_vk_delivery_progress_releases_lease_for_next_photo():
     assert changed is True
     assert "status = 'pending'" in cursor.queries[0]
     assert "status = 'processing'" in cursor.queries[0]
-    assert "lease_until > NOW()" in cursor.queries[0]
+    assert "lease_until > clock_timestamp()" in cursor.queries[0]
     assert json.loads(cursor.params[0][0]) == progress
 
 
 
-def test_enqueue_catalog_vk_delivery_retry_resets_photo_progress():
+def test_enqueue_catalog_vk_delivery_creates_fresh_photo_progress_for_repeat():
     delivery_id = UUID("44444444-4444-4444-8444-444444444444")
-    cursor = Cursor([None, (delivery_id, "pending", 0)])
+    cursor = Cursor([(delivery_id, "pending", 0)])
     result = property_catalog.enqueue_catalog_vk_delivery(
         source_listing_id="22222222-2222-4222-8222-222222222222",
         property_id="11111111-1111-4111-8111-111111111111",
-        user_id=7, telegram_chat_id="123", draft_id="draft-1",
+        user_id=7, telegram_chat_id="123", draft_id="draft-repeat",
         listing={"title": "Дом"},
         telegram_photo_file_ids=["photo-a", "photo-b"],
         connection=Database(cursor),
     )
 
     assert result["status"] == "pending"
-    assert result["created"] is False
-    assert "result = %s::jsonb" in cursor.queries[1]
-    reset_progress = json.loads(cursor.params[1][5])
+    assert result["created"] is True
+    assert len(cursor.queries) == 1
+    reset_progress = json.loads(cursor.params[0][7])
     assert reset_progress["photo_count"] == 2
     assert reset_progress["next_photo_index"] == 0
     assert reset_progress["vk_attachments"] == []
@@ -587,6 +663,49 @@ def test_catalog_save_and_vk_outbox_insert_share_one_transaction():
     }
     assert result["source_listing_id"] in str(cursor.params[outbox_index])
 
+
+
+
+def test_catalog_save_survives_vk_outbox_insert_failure_via_savepoint():
+    class FailingOutboxCursor(Cursor):
+        def execute(self, query, params=None):
+            if "INSERT INTO catalog_vk_outbox" in query:
+                self.queries.append(query)
+                self.params.append(params)
+                raise RuntimeError("simulated outbox insert failure")
+            super().execute(query, params)
+
+    cursor = FailingOutboxCursor([
+        None,
+        ("pending_upload", "pending"),
+    ])
+    result = property_catalog.create_or_update_property_from_draft(
+        user_id=7,
+        draft={
+            "source_url": "https://www.avito.ru/item/outbox-failure",
+            "title": "Дом",
+            "address": "Пенза, улица Тестовая, 1",
+            "photos_count": 1,
+        },
+        vk_delivery={
+            "telegram_chat_id": "123",
+            "draft_id": "33333333-3333-4333-8333-333333333333",
+            "listing": {"title": "Дом"},
+            "telegram_photo_file_ids": ["telegram-photo-1"],
+        },
+        connection=Database(cursor),
+    )
+
+    assert result["property_id"]
+    assert result["source_listing_id"]
+    assert result["is_new_property"] is True
+    assert result["vk_delivery"] is None
+    assert result["vk_delivery_error"] == "RuntimeError"
+    assert any("INSERT INTO properties" in query for query in cursor.queries)
+    assert any("INSERT INTO source_listings" in query for query in cursor.queries)
+    assert any("INSERT INTO property_events" in query for query in cursor.queries)
+    assert any("ROLLBACK TO SAVEPOINT catalog_vk_outbox_enqueue" in query for query in cursor.queries)
+    assert any("RELEASE SAVEPOINT catalog_vk_outbox_enqueue" in query for query in cursor.queries)
 
 
 def test_recover_expired_catalog_vk_delivery_marks_source_and_outbox_unknown():
@@ -632,6 +751,9 @@ def test_recover_expired_catalog_vk_delivery_marks_source_and_outbox_unknown():
     assert "FOR UPDATE SKIP LOCKED" in cursor.queries[0]
     assert "UPDATE source_listings" in cursor.queries[1]
     assert "vk_status = 'unknown'" in cursor.queries[1]
+    assert "AND vk_status = 'sending'" not in cursor.queries[1]
+    assert "clock_timestamp()" in cursor.queries[0]
     assert "UPDATE catalog_vk_outbox" in cursor.queries[2]
     assert "status = 'unknown'" in cursor.queries[2]
+    assert "clock_timestamp()" in cursor.queries[2]
 

@@ -131,6 +131,7 @@ class FakeCianLoadPage:
         self.title = Mock(return_value="Объявление Cian")
         self.locator = Mock(return_value=Mock(inner_text=Mock(return_value="")))
         self.add_init_script = Mock()
+        self.reload = Mock()
         self.close = Mock()
 
 
@@ -183,6 +184,42 @@ def test_cian_fetch_does_not_import_solver_or_modify_browser_fingerprint():
     page.close.assert_called_once()
 
 
+def test_cian_fetch_polls_when_navigation_commit_times_out():
+    page = FakeCianLoadPage()
+    page.goto.side_effect = cian_loader.PlaywrightTimeoutError(
+        "navigation commit timed out"
+    )
+    manager, _context, _ = _fake_cdp(page)
+
+    with (
+        patch.object(cian_loader, "sync_playwright", return_value=manager),
+        patch.object(
+            cian_loader,
+            "_cian_page_ready",
+            return_value=(False, [], {"content_ready": False}),
+        ),
+        patch.object(cian_loader.time, "monotonic", side_effect=[0.0, 0.5, 2.0]),
+        patch.object(cian_loader.random, "randint", return_value=0),
+    ):
+        try:
+            cian_loader.fetch_cian_page(
+                "https://penza.cian.ru/rent/flat/123/", timeout_seconds=1
+            )
+        except cian_loader.CianPageNotReadyError as exc:
+            assert exc.access == "unavailable"
+        else:
+            raise AssertionError("An unready page must time out")
+
+    page.goto.assert_called_once_with(
+        "https://penza.cian.ru/rent/flat/123/",
+        wait_until="commit",
+        timeout=1000,
+        referer="https://www.cian.ru/",
+    )
+    assert page.content.call_count >= 1
+    page.close.assert_not_called()
+
+
 def test_cian_fetch_returns_listing_after_manual_challenge_resolution():
     page = FakeCianLoadPage()
     manager, context, _ = _fake_cdp(page)
@@ -208,6 +245,40 @@ def test_cian_fetch_returns_listing_after_manual_challenge_resolution():
     assert page.wait_for_timeout.call_count == 3
     page.add_init_script.assert_not_called()
     context.add_cookies.assert_not_called()
+    page.close.assert_called_once()
+
+
+def test_cian_fetch_reloads_original_after_manual_challenge_in_other_tab():
+    page = FakeCianLoadPage()
+    other_page = FakeCianLoadPage()
+    manager, context, _ = _fake_cdp(page)
+    context.pages = [page, other_page]
+
+    with (
+        patch.object(cian_loader, "sync_playwright", return_value=manager),
+        patch.object(
+            cian_loader,
+            "_cian_page_ready",
+            side_effect=[
+                (False, [], {"content_ready": False}),  # Original tab is blank.
+                (False, ["active:js-challenge-loader"], {"content_ready": False}),
+                (False, [], {"content_ready": False}),  # Still waiting on original.
+                (True, [], {"content_ready": True}),  # User solved challenge elsewhere.
+                (True, [], {"content_ready": True}),  # Reloaded original is now ready.
+            ],
+        ),
+        patch.object(cian_loader.time, "monotonic", side_effect=[0.0, 0.5, 1.0, 1.5, 1.5]),
+        patch.object(cian_loader.random, "randint", return_value=0),
+    ):
+        result = cian_loader.fetch_cian_page(
+            "https://penza.cian.ru/rent/flat/123/", timeout_seconds=2
+        )
+
+    assert result[1] == "Объявление Cian"
+    page.reload.assert_called_once_with(
+        wait_until="commit",
+        timeout=500,
+    )
     page.close.assert_called_once()
 
 

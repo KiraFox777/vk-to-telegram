@@ -608,11 +608,18 @@ def set_source_listing_vk_status(
                     """
                     UPDATE source_listings
                     SET vk_status = %s, vk_error = %s,
-                        vk_message_ids = %s::jsonb, updated_at = NOW()
+                        vk_message_ids = %s::jsonb,
+                        vk_sent_at = CASE
+                            WHEN %s IN ('sent', 'partial')
+                                 AND COALESCE((%s::jsonb)->>'publication_mode', 'send') <> 'edit'
+                                 AND jsonb_array_length(%s::jsonb) > 0
+                            THEN NOW() ELSE vk_sent_at END,
+                        updated_at = NOW()
                     WHERE id = %s
                     RETURNING id
                     """,
-                    (normalized_status, safe_error, encoded_ids, normalized_id),
+                    (normalized_status, safe_error, encoded_ids,
+                     normalized_status, encoded_ids, normalized_id),
                 )
                 return cursor.fetchone() is not None
 
@@ -633,7 +640,7 @@ def get_source_listing_vk_status(
         with db.cursor() as cursor:
             cursor.execute(
                 """
-                SELECT vk_status, vk_error, vk_message_ids
+                SELECT vk_status, vk_error, vk_message_ids, vk_sent_at
                 FROM source_listings WHERE id = %s
                 """,
                 (normalized_id,),
@@ -642,7 +649,10 @@ def get_source_listing_vk_status(
             if row is None:
                 return None
             ids = row[2] if isinstance(row[2], list) else json.loads(row[2] or "[]")
-            return {"status": row[0], "error": row[1], "message_ids": ids}
+            return {
+                "status": row[0], "error": row[1], "message_ids": ids,
+                "sent_at": row[3].isoformat() if row[3] else None,
+            }
 
     return _with_connection(connection, operation)
 
@@ -691,7 +701,9 @@ def get_property_vk_publications(
     return _with_connection(connection, operation)
 
 
-def claim_source_listing_vk_delivery(source_listing_id: str, *, connection=None) -> dict | None:
+def claim_source_listing_vk_delivery(
+    source_listing_id: str, *, outbox_claimed: bool = False, connection=None,
+) -> dict | None:
     """Atomically claim one VK delivery and serialize claims per catalog property."""
     from uuid import UUID
     try:
@@ -744,8 +756,23 @@ def claim_source_listing_vk_delivery(source_listing_id: str, *, connection=None)
                         (reason, normalized_id),
                     )
                     blocked = cursor.fetchone()
-                    if blocked is not None:
+                    if blocked is not None or outbox_claimed:
                         return {"claimed": False, "status": "blocked", "error": reason}
+
+                if outbox_claimed:
+                    cursor.execute(
+                        """
+                        SELECT vk_status, vk_error
+                        FROM source_listings WHERE id = %s
+                        """,
+                        (normalized_id,),
+                    )
+                    current = cursor.fetchone()
+                    if current is None:
+                        return None
+                    if current[0] == "sending":
+                        return {"claimed": True, "status": "sending", "error": None}
+                    return {"claimed": False, "status": current[0], "error": current[1]}
 
                 cursor.execute(
                     """
@@ -791,7 +818,9 @@ def _insert_catalog_vk_outbox(
             telegram_chat_id, draft_id, payload, status, result
         )
         VALUES (%s, %s, %s, %s, %s, %s, %s::jsonb, 'pending', %s::jsonb)
-        ON CONFLICT (source_listing_id) DO NOTHING
+        ON CONFLICT (source_listing_id)
+            WHERE status IN ('pending', 'processing', 'sending', 'unknown')
+        DO NOTHING
         RETURNING id, status, attempts
         """,
         (
@@ -808,45 +837,27 @@ def _insert_catalog_vk_outbox(
             "attempts": inserted[2], "created": True,
         }
 
-    cursor.execute(
-        """
-        UPDATE catalog_vk_outbox
-        SET property_id = %s, user_id = %s, telegram_chat_id = %s,
-            draft_id = %s, payload = %s::jsonb, status = 'pending',
-            attempts = 0, lease_owner = NULL, lease_until = NULL,
-            result = %s::jsonb, error = NULL,
-            completed_at = NULL, updated_at = NOW()
-        WHERE source_listing_id = %s AND status = 'error'
-        RETURNING id, status, attempts
-        """,
-        (
-            property_id, request_data["user_id"], request_data["telegram_chat_id"],
-            request_data["draft_id"], request_data["encoded_payload"],
-            request_data["encoded_progress"], source_listing_id,
-        ),
-    )
-    retried = cursor.fetchone()
-    if retried is not None:
-        return {
-            "id": str(retried[0]), "status": retried[1],
-            "attempts": retried[2], "created": False,
-        }
-
+    # One active intent per source URL prevents rapid double-clicks or parallel
+    # callbacks from producing two posts. Completed intents remain in history.
     cursor.execute(
         """
         SELECT id, status, attempts
-        FROM catalog_vk_outbox WHERE source_listing_id = %s
+        FROM catalog_vk_outbox
+        WHERE source_listing_id = %s
+          AND status IN ('pending', 'processing', 'sending', 'unknown')
+        ORDER BY created_at DESC
+        LIMIT 1
         """,
         (source_listing_id,),
     )
-    existing = cursor.fetchone()
-    if existing is None:
+    active = cursor.fetchone()
+    if active is None:
         raise PropertyCatalogError(
-            "Catalog VK delivery conflict was detected but its row is missing"
+            "Catalog VK active delivery conflict was detected but its row is missing"
         )
     return {
-        "id": str(existing[0]), "status": existing[1],
-        "attempts": existing[2], "created": False,
+        "id": str(active[0]), "status": active[1],
+        "attempts": active[2], "created": False,
     }
 
 
@@ -905,18 +916,30 @@ def claim_next_catalog_vk_delivery(
                     """
                     UPDATE catalog_vk_outbox
                     SET status = CASE
-                            WHEN attempts + 1 >= %s THEN 'error'
+                            WHEN attempts + CASE
+                                WHEN COALESCE((result->>'next_photo_index')::integer, 0)
+                                     < COALESCE((result->>'photo_count')::integer, 0)
+                                THEN 1 ELSE 0
+                            END >= %s THEN 'error'
                             ELSE 'pending'
                         END,
-                        attempts = attempts + 1,
+                        attempts = attempts + CASE
+                            WHEN COALESCE((result->>'next_photo_index')::integer, 0)
+                                 < COALESCE((result->>'photo_count')::integer, 0)
+                            THEN 1 ELSE 0
+                        END,
                         lease_until = NULL, lease_owner = NULL,
                         error = COALESCE(error, 'Worker lease expired before VK sending began'),
                         completed_at = CASE
-                            WHEN attempts + 1 >= %s THEN NOW()
+                            WHEN attempts + CASE
+                                WHEN COALESCE((result->>'next_photo_index')::integer, 0)
+                                     < COALESCE((result->>'photo_count')::integer, 0)
+                                THEN 1 ELSE 0
+                            END >= %s THEN NOW()
                             ELSE NULL
                         END,
                         updated_at = NOW()
-                    WHERE status = 'processing' AND lease_until <= NOW()
+                    WHERE status = 'processing' AND lease_until <= clock_timestamp()
                       AND attempts < %s
                     """,
                     (attempts_limit, attempts_limit, attempts_limit),
@@ -927,7 +950,7 @@ def claim_next_catalog_vk_delivery(
                     SET status = 'error', lease_until = NULL, lease_owner = NULL,
                         error = COALESCE(error, 'Maximum VK delivery attempts reached'),
                         completed_at = NOW(), updated_at = NOW()
-                    WHERE status = 'processing' AND lease_until <= NOW()
+                    WHERE status = 'processing' AND lease_until <= clock_timestamp()
                       AND attempts >= %s
                     """,
                     (attempts_limit,),
@@ -958,7 +981,7 @@ def claim_next_catalog_vk_delivery(
                             THEN delivery.attempts + 1
                             ELSE delivery.attempts
                         END,
-                        lease_until = NOW() + (%s * INTERVAL '1 second'),
+                        lease_until = clock_timestamp() + (%s * INTERVAL '1 second'),
                         lease_owner = %s, updated_at = NOW()
                     FROM candidate
                     WHERE delivery.id = candidate.id
@@ -999,7 +1022,7 @@ def recover_expired_catalog_vk_deliveries(connection=None) -> list[dict]:
                     """
                     SELECT id, source_listing_id, draft_id, user_id, telegram_chat_id
                     FROM catalog_vk_outbox
-                    WHERE status = 'sending' AND lease_until <= NOW()
+                    WHERE status = 'sending' AND lease_until <= clock_timestamp()
                     ORDER BY lease_until, id
                     FOR UPDATE SKIP LOCKED
                     LIMIT 50
@@ -1019,7 +1042,8 @@ def recover_expired_catalog_vk_deliveries(connection=None) -> list[dict]:
                             'VK delivery outcome unknown after outbox sending lease expired'
                         ),
                         updated_at = NOW()
-                    WHERE id = ANY(%s::uuid[]) AND vk_status = 'sending'
+                    WHERE id = ANY(%s::uuid[])
+                      AND vk_status IN ('pending', 'error', 'sending')
                     """,
                     (source_ids,),
                 )
@@ -1031,7 +1055,7 @@ def recover_expired_catalog_vk_deliveries(connection=None) -> list[dict]:
                         lease_until = NULL, lease_owner = NULL,
                         completed_at = NOW(), updated_at = NOW()
                     WHERE id = ANY(%s::uuid[]) AND status = 'sending'
-                      AND lease_until <= NOW()
+                      AND lease_until <= clock_timestamp()
                     RETURNING id, draft_id, user_id, telegram_chat_id
                     """,
                     (delivery_ids,),
@@ -1076,7 +1100,7 @@ def update_catalog_vk_delivery_progress(
                         error = NULL, lease_until = NULL, lease_owner = NULL,
                         updated_at = NOW()
                     WHERE id = %s AND status = 'processing'
-                      AND lease_owner = %s AND lease_until > NOW()
+                      AND lease_owner = %s AND lease_until > clock_timestamp()
                     RETURNING id
                     """,
                     (encoded_result, normalized_id, worker),
@@ -1106,15 +1130,69 @@ def mark_catalog_vk_delivery_sending(
                     """
                     UPDATE catalog_vk_outbox
                     SET status = 'sending',
-                        lease_until = NOW() + (%s * INTERVAL '1 second'),
-                        updated_at = NOW()
+                        lease_until = clock_timestamp() + (%s * INTERVAL '1 second'),
+                        updated_at = clock_timestamp()
                     WHERE id = %s AND status = 'processing'
-                      AND lease_owner = %s AND lease_until > NOW()
-                    RETURNING id
+                      AND lease_owner = %s AND lease_until > clock_timestamp()
+                    RETURNING source_listing_id
                     """,
                     (lease, normalized_id, worker),
                 )
-                return cursor.fetchone() is not None
+                row = cursor.fetchone()
+                if row is None:
+                    return False
+                cursor.execute(
+                    """
+                    SELECT property_id
+                    FROM source_listings
+                    WHERE id = %s
+                    FOR UPDATE
+                    """,
+                    (row[0],),
+                )
+                source = cursor.fetchone()
+                if source is None:
+                    raise RuntimeError("catalog VK outbox source listing is missing")
+                property_id = str(source[0])
+                cursor.execute(
+                    "SELECT pg_advisory_xact_lock(hashtext('catalog_vk_delivery'), hashtext(%s))",
+                    (property_id,),
+                )
+                # Repeats for the same source listing are allowed; competing
+                # source URLs linked to this property remain duplicate-protected.
+                cursor.execute(
+                    """
+                    SELECT id, vk_status
+                    FROM source_listings
+                    WHERE property_id = %s AND id <> %s
+                      AND vk_status IN ('sent', 'sending', 'unknown')
+                    ORDER BY updated_at DESC
+                    LIMIT 1
+                    """,
+                    (property_id, row[0]),
+                )
+                competing = cursor.fetchone()
+                if competing is not None:
+                    raise RuntimeError(
+                        "another source listing already has a VK publication "
+                        f"or unresolved delivery ({competing[1]})"
+                    )
+                cursor.execute(
+                    """
+                    UPDATE source_listings
+                    SET vk_status = 'sending', vk_error = NULL,
+                        updated_at = clock_timestamp()
+                    WHERE id = %s
+                      AND (vk_status IN ('pending', 'error') OR vk_status = 'sent')
+                    RETURNING id
+                    """,
+                    (row[0],),
+                )
+                if cursor.fetchone() is None:
+                    raise RuntimeError(
+                        "catalog VK source listing could not enter sending state"
+                    )
+                return True
 
     return _with_connection(connection, operation)
 
@@ -1151,21 +1229,25 @@ def finish_catalog_vk_delivery(
                     SET status = %s, result = %s::jsonb, error = %s,
                         lease_until = NULL, lease_owner = NULL,
                         attempts = attempts + CASE
-                            WHEN %s = 'error' AND status = 'processing' THEN 1
-                            ELSE 0
+                            WHEN %s = 'error' AND status = 'processing'
+                                 AND COALESCE((result->>'next_photo_index')::integer, 0)
+                                     < COALESCE((result->>'photo_count')::integer, 0)
+                            THEN 1 ELSE 0
                         END,
                         completed_at = CASE
                             WHEN %s IN ('sent', 'partial', 'unknown', 'blocked')
                                  OR attempts + CASE
-                                     WHEN %s = 'error' AND status = 'processing' THEN 1
-                                     ELSE 0
+                                     WHEN %s = 'error' AND status = 'processing'
+                                          AND COALESCE((result->>'next_photo_index')::integer, 0)
+                                              < COALESCE((result->>'photo_count')::integer, 0)
+                                     THEN 1 ELSE 0
                                  END >= 3 THEN NOW()
                             ELSE NULL
                         END,
                         updated_at = NOW()
                     WHERE id = %s AND status IN ('processing', 'sending')
-                      AND lease_owner = %s
-                    RETURNING id
+                      AND lease_owner = %s AND lease_until > clock_timestamp()
+                    RETURNING source_listing_id
                     """,
                     (
                         normalized_status, encoded_result, safe_error,
@@ -1173,6 +1255,34 @@ def finish_catalog_vk_delivery(
                         normalized_id, worker,
                     ),
                 )
-                return cursor.fetchone() is not None
+                row = cursor.fetchone()
+                if row is None:
+                    return False
+
+                source_status = "sent" if normalized_status == "partial" else normalized_status
+                message_ids = (result or {}).get("vk_message_ids") or []
+                encoded_ids = json.dumps([str(value) for value in message_ids])
+                source_error = safe_error
+                if normalized_status == "partial" and not source_error:
+                    source_error = "VK text was published but one or more photos failed"
+
+                cursor.execute(
+                    """
+                    UPDATE source_listings
+                    SET vk_status = %s, vk_error = %s,
+                        vk_message_ids = %s::jsonb,
+                        vk_sent_at = CASE
+                            WHEN %s = 'sent' AND jsonb_array_length(%s::jsonb) > 0
+                            THEN NOW() ELSE vk_sent_at END,
+                        updated_at = NOW()
+                    WHERE id = %s
+                    RETURNING id
+                    """,
+                    (source_status, source_error, encoded_ids,
+                     normalized_status, json.dumps(result or {}), encoded_ids, row[0]),
+                )
+                if cursor.fetchone() is None:
+                    raise RuntimeError("catalog VK outbox source listing is missing")
+                return True
 
     return _with_connection(connection, operation)

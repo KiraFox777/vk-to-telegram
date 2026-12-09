@@ -143,6 +143,32 @@ def test_listing_add_callback_routes_to_database_confirmation_workflow(monkeypat
     assert scheduled == ["catalog-7"]
 
 
+def test_saved_listing_add_runs_upsert_and_new_publication_intent(monkeypatch):
+    payload = {
+        "title": "Дом",
+        "property_id": "property-1",
+        "catalog_status": "saved",
+        "telegram_control": {"chat_id": "123", "message_id": "456"},
+    }
+    calls = []
+    prepared = {"vk_delivery": {"id": "delivery-repeat", "status": "pending"}}
+    monkeypatch.setattr(callbacks, "claim_listing_callback_for_telegram", lambda *a, **k: {
+        "duplicate": False, "payload": payload, "status": "draft",
+        "actor": {"id": 7, "role": "member", "display_name": "Test", "is_active": True},
+    })
+    monkeypatch.setattr(callbacks, "_answer_callback", lambda *a, **k: None)
+    monkeypatch.setattr(callbacks, "find_duplicate_candidates", lambda **kwargs: [])
+    monkeypatch.setattr(callbacks, "_prepare_property_catalog_add", lambda **kwargs: calls.append(kwargs) or prepared)
+    monkeypatch.setattr(callbacks, "_schedule_catalog_vk_delivery_if_queued", lambda *a: None)
+
+    assert callbacks.handle_listing_callback(
+        _callback(action="add"), {"id": 7, "telegram_user_id": 123}, "bot-token"
+    ) == prepared
+    assert len(calls) == 1
+    assert calls[0]["payload"]["catalog_status"] == "saved"
+    assert calls[0]["send_to_vk"] is True
+
+
 def test_listing_callback_duplicate_does_not_repeat_external_action(monkeypatch):
     payload = {"telegram_control": {"chat_id": "123", "message_id": "456"}}
     sent = []
@@ -1422,3 +1448,74 @@ def test_catalog_add_exception_handler_preserves_original_failure(monkeypatch, c
     assert "Не удалось сохранить объект" in session.calls[0][1]["json"]["text"]
     assert draft_updates == []
     assert vk_calls == []
+
+
+@pytest.mark.parametrize(
+    ("delivery", "vk_delivery_error", "status_fragment", "detail_fragment", "retryable"),
+    [
+        (
+            None, "DatabaseError",
+            "задача не создана; автоматического повтора нет",
+            "Автоматического повтора нет; требуется ручная проверка причины.",
+            False,
+        ),
+        (
+            {"id": "delivery-1", "status": "error", "attempts": 1},
+            None,
+            "задача ожидает автоматического повтора",
+            "Очередь повторит отправку автоматически после паузы.",
+            True,
+        ),
+        (
+            {"id": "delivery-1", "status": "error", "attempts": 3},
+            None,
+            "лимит попыток исчерпан; требуется ручная проверка",
+            "Лимит автоматических попыток исчерпан. Требуется ручная проверка;",
+            False,
+        ),
+    ],
+    ids=("outbox-row-not-created", "retryable-outbox-error", "attempt-limit-reached"),
+)
+def test_catalog_add_reports_vk_retryability_truthfully(
+    monkeypatch, delivery, vk_delivery_error, status_fragment, detail_fragment, retryable,
+):
+    edits = []
+    draft_updates = []
+    catalog = {
+        "property_id": "property-1",
+        "source_listing_id": "source-1",
+    }
+    if delivery is not None:
+        catalog["vk_delivery"] = delivery
+    if vk_delivery_error is not None:
+        catalog["vk_delivery_error"] = vk_delivery_error
+
+    monkeypatch.setattr(callbacks, "_catalog_vk_outbox_enabled", lambda: True)
+    monkeypatch.setattr(
+        callbacks, "create_or_update_property_from_draft",
+        lambda **kwargs: catalog,
+    )
+    monkeypatch.setattr(
+        callbacks, "update_listing_draft",
+        lambda *args, **kwargs: draft_updates.append((args, kwargs)) or True,
+    )
+    monkeypatch.setattr(callbacks, "invalidate_listing_ui_session", lambda *a, **k: None)
+    monkeypatch.setattr(callbacks, "_edit_control_message", lambda *args: edits.append(args))
+
+    result = callbacks._prepare_property_catalog_add(
+        token="test-token",
+        chat_id="123",
+        draft_id="draft-1",
+        actor={"id": 7},
+        payload={"photos_count": 0, "telegram_control": {"chat_id": "123", "message_id": "456"}},
+        result={"title": "Дом"},
+        send_to_vk=True,
+    )
+
+    assert result["status"] == "error"
+    assert result.get("delivery_id") == ("delivery-1" if delivery else None)
+    assert result.get("retryable", False) is retryable
+    assert status_fragment in edits[0][2]
+    assert detail_fragment in edits[0][2]
+    assert "Объект сохранён в PostgreSQL." in edits[0][2]
+    assert draft_updates[-1][1]["changes"]["vk_status"] == "error"
