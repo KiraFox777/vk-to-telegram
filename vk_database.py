@@ -924,11 +924,24 @@ def _send_database_draft(tg_token, chat_id, draft_id, draft, *, notify=True, per
             notify, tg_token, chat_id, draft,
             "Не удалось атомарно зарезервировать отправку в PostgreSQL. В VK ничего не отправлял.",
         )
-    if claim is None or not claim["claimed"]:
-        draft["status"] = (claim or {}).get("status", "unknown")
+    if claim is None:
+        draft["status"] = "editing"
         return _database_send_result(
             notify, tg_token, chat_id, draft,
-            "Предыдущая отправка уже выполняется или требует ручной проверки. Повтор заблокирован.",
+            "Связь с объявлением в PostgreSQL не найдена. В VK ничего не отправлял.",
+        )
+    if not claim["claimed"]:
+        current_status = claim.get("status", "unknown")
+        draft["status"] = current_status
+        notes = {
+            "sent": "Объявление уже отправлено в VK. Повторную отправку заблокировал.",
+            "sending": "Отправка в VK уже выполняется. Повтор заблокирован.",
+            "unknown": "Результат предыдущей отправки в VK неизвестен. Сначала проверь чат «Домики 3.0» вручную.",
+            "blocked": "Отправка этого объявления заблокирована защитой от дублей.",
+        }
+        return _database_send_result(
+            notify, tg_token, chat_id, draft,
+            notes.get(current_status, "Предыдущая отправка уже обработана или требует проверки."),
         )
 
     photos = draft.get("photos") or []
