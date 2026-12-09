@@ -724,6 +724,32 @@ def _upload_message_photo(token, photo, index):
 
 
 
+def _edit_vk_message(token, message_id, text, attachments=None):
+    payload = {
+        "peer_id": VK_DB_PEER_ID, "message_id": int(message_id),
+        "message": text, "access_token": token,
+        "v": VK_API_VERSION, "group_id": int(VK_DB_GROUP_ID),
+        "attachment": ",".join(attachments or []),
+    }
+    response = requests.post(
+        "https://api.vk.com/method/messages.edit", data=payload, timeout=30,
+    )
+    response.raise_for_status()
+    try:
+        body = response.json()
+    except ValueError as exc:
+        raise VKSendUnknown("VK returned invalid JSON while editing a message") from exc
+    if "error" in body:
+        error = body["error"]
+        raise VKAPIError(
+            f"VK API ({error.get('error_code', 'unknown')}): "
+            f"{error.get('error_msg', 'messages.edit failed')}"
+        )
+    if body.get("response") != 1:
+        raise VKSendUnknown("VK did not confirm message edit")
+    return True
+
+
 def _send_vk_message(token, text, attachments=None):
     payload = {
         "peer_id": VK_DB_PEER_ID,
@@ -804,7 +830,11 @@ def _refresh_catalog_from_database_draft(draft):
 def _database_send_result(notify, tg_token, chat_id, draft, text, keyboard=None):
     if notify:
         return _telegram_send(tg_token, chat_id, text, keyboard)
-    return {"status": draft.get("status") or "unknown", "text": text}
+    return {
+        "status": draft.get("status") or "unknown", "text": text,
+        "vk_message_ids": list(draft.get("_vk_message_ids") or []),
+        "publication_mode": draft.get("_vk_publication_mode") or "send",
+    }
 
 
 def _send_database_draft(tg_token, chat_id, draft_id, draft, *, notify=True, persist_catalog_status=True):
@@ -827,29 +857,6 @@ def _send_database_draft(tg_token, chat_id, draft_id, draft, *, notify=True, per
 
     source_listing_id = draft.get("property_source_listing_id")
     property_id = draft.get("property_id")
-    if property_id and source_listing_id:
-        try:
-            previous_publications = get_property_vk_publications(
-                property_id, exclude_source_listing_id=source_listing_id,
-            )
-        except Exception:
-            return _database_send_result(
-                notify, tg_token, chat_id, draft,
-                "Не удалось проверить существующие публикации объекта в VK. "
-                "Повторную отправку не запускал.",
-            )
-        if previous_publications:
-            draft["status"] = "blocked"
-            persist_status(
-                draft, "blocked",
-                error="Existing VK publication for this property; update workflow required",
-            )
-            return _database_send_result(notify, tg_token, chat_id, draft, "Объект обновлён в PostgreSQL, но для него уже есть публикация в VK. "
-                "Чтобы не создать дубль, повторную карточку не отправлял. "
-                "Обновление существующего сообщения VK подключим отдельным шагом.",
-            )
-
-
     if not vk_actions_enabled():
         draft["status"] = "blocked"
         persist_status(
@@ -884,36 +891,25 @@ def _send_database_draft(tg_token, chat_id, draft_id, draft, *, notify=True, per
             )
         draft["status"] = "sending"
 
-    try:
-        claim = claim_source_listing_vk_delivery(
-            source_listing_id,
-            outbox_claimed=bool(draft.get("_catalog_vk_outbox_managed")),
-        )
-    except Exception:
-        draft["status"] = "editing"
-        return _database_send_result(
-            notify, tg_token, chat_id, draft,
-            "Не удалось атомарно зарезервировать отправку в PostgreSQL. В VK ничего не отправлял.",
-        )
-    if claim is None:
-        draft["status"] = "editing"
-        return _database_send_result(
-            notify, tg_token, chat_id, draft,
-            "Связь с объявлением в PostgreSQL не найдена. В VK ничего не отправлял.",
-        )
-    if not claim["claimed"]:
-        current_status = claim["status"]
-        draft["status"] = current_status
-        notes = {
-            "sent": "Объявление уже отправлено в VK. Повторную отправку заблокировал.",
-            "sending": "Отправка в VK уже выполняется. Повтор заблокирован.",
-            "unknown": "Результат предыдущей отправки в VK неизвестен. Сначала проверь чат «Домики 3.0» вручную.",
-            "blocked": "Отправка этого объявления заблокирована политикой безопасности.",
-        }
-        return _database_send_result(
-            notify, tg_token, chat_id, draft,
-            notes.get(current_status, "Отправка уже обработана или требует проверки. Повтор заблокирован."),
-        )
+    if draft.get("_catalog_vk_outbox_managed"):
+        # The outbox lease is the idempotency claim for this explicit intent.
+        # A previous successful publication must not block a later repeat.
+        claim = {"claimed": True, "status": "sending"}
+    else:
+        try:
+            claim = claim_source_listing_vk_delivery(source_listing_id)
+        except Exception:
+            draft["status"] = "editing"
+            return _database_send_result(
+                notify, tg_token, chat_id, draft,
+                "Не удалось атомарно зарезервировать отправку в PostgreSQL. В VK ничего не отправлял.",
+            )
+        if claim is None or not claim["claimed"]:
+            draft["status"] = (claim or {}).get("status", "unknown")
+            return _database_send_result(
+                notify, tg_token, chat_id, draft,
+                "Предыдущая отправка уже выполняется или требует ручной проверки. Повтор заблокирован.",
+            )
 
     photos = draft.get("photos") or []
     preuploaded = draft.get("_vk_preuploaded_attachments")
@@ -946,9 +942,43 @@ def _send_database_draft(tg_token, chat_id, draft_id, draft, *, notify=True, per
     chunks = _split_text(_render_database_listing(draft))
     sent_count = 0
     message_ids = []
+    publication_mode = "send"
+    previous_vk = None
+    if draft.get("_catalog_vk_outbox_managed"):
+        try:
+            previous_vk = get_source_listing_vk_status(source_listing_id)
+        except Exception:
+            previous_vk = None
+        if previous_vk and previous_vk.get("sent_at") and previous_vk.get("message_ids"):
+            from datetime import datetime, timezone
+            sent_at = datetime.fromisoformat(previous_vk["sent_at"])
+            if sent_at.tzinfo is None:
+                sent_at = sent_at.replace(tzinfo=timezone.utc)
+            if (datetime.now(timezone.utc) - sent_at).total_seconds() < 24 * 60 * 60:
+                old_ids = [str(value) for value in previous_vk["message_ids"]]
+                if len(old_ids) == len(chunks):
+                    publication_mode = "edit"
+                    try:
+                        for index, chunk in enumerate(chunks):
+                            _edit_vk_message(
+                                token, old_ids[index], chunk,
+                                attachments if index == 0 else [],
+                            )
+                            message_ids.append(old_ids[index])
+                            sent_count += 1
+                    except Exception as exc:
+                        draft["status"] = "send_unknown"
+                        draft["_vk_message_ids"] = message_ids or old_ids
+                        return _database_send_result(
+                            notify, tg_token, chat_id, draft,
+                            "Не удалось подтвердить редактирование публикации VK. "
+                            "Новая публикация не создавалась во избежание дубля. "
+                            f"Проверь чат «Домики 3.0». Ошибка: {type(exc).__name__}.",
+                        )
     draft["_vk_message_ids"] = message_ids
 
-    for index, chunk in enumerate(chunks):
+    if publication_mode == "send":
+        for index, chunk in enumerate(chunks):
         try:
             response_id = _send_vk_message(
                 token, chunk, attachments if index == 0 else None,
@@ -985,6 +1015,8 @@ def _send_database_draft(tg_token, chat_id, draft_id, draft, *, notify=True, per
                 f"Ошибка: {type(exc).__name__}: {str(exc)[:250]}",
             )
 
+    draft["_vk_message_ids"] = message_ids
+    draft["_vk_publication_mode"] = publication_mode
     if not persist_status(draft, "sent", message_ids=message_ids):
         draft["status"] = "send_unknown"
         return _database_send_result(notify, tg_token, chat_id, draft, "VK принял объявление, но не удалось записать итоговый статус в PostgreSQL. "
