@@ -1,7 +1,6 @@
 import re
 import logging
 import time
-import random
 import os
 from pathlib import Path
 from bs4 import BeautifulSoup
@@ -619,6 +618,49 @@ def _cian_page_ready(page, html: str, title: str, url: str):
     return ready, markers, debug
 
 
+
+def _cian_page_diagnostic_snapshot(page, html: str, title: str, url: str):
+    """Capture a bounded, sanitized snapshot of a stalled Cian document."""
+    from urllib.parse import urlsplit, urlunsplit
+
+    def safe_url(raw_url):
+        try:
+            parts = urlsplit(str(raw_url or ""))
+            return urlunsplit((parts.scheme, parts.netloc, parts.path, "", ""))[:500]
+        except Exception:
+            return ""
+
+    snapshot = {
+        "url": safe_url(url),
+        "title": (title or "")[:200],
+        "html_length": len(html or ""),
+    }
+    try:
+        state = page.evaluate(
+            """() => {
+                const body = document.body;
+                const relevant = (value) => /captcha|challenge|servicepipe|qrator|ddos/i.test(value || "");
+                return {
+                    ready_state: document.readyState,
+                    body_text_length: body ? (body.innerText || "").length : 0,
+                    body_html_length: body ? (body.innerHTML || "").length : 0,
+                    h1_count: document.querySelectorAll("h1").length,
+                    script_sources: Array.from(document.scripts).map((item) => item.src).filter(relevant).slice(0, 20),
+                    iframe_sources: Array.from(document.querySelectorAll("iframe")).map((item) => item.src).filter(relevant).slice(0, 20)
+                };
+            }"""
+        )
+        if isinstance(state, dict):
+            for key, value in state.items():
+                if key in {"script_sources", "iframe_sources"} and isinstance(value, list):
+                    snapshot[key] = [safe_url(item) for item in value[:20]]
+                elif key in {"ready_state", "body_text_length", "body_html_length", "h1_count"}:
+                    snapshot[key] = value
+    except Exception as exc:
+        snapshot["snapshot_error"] = repr(exc)[:300]
+    return snapshot
+
+
 class CianPageNotReadyError(RuntimeError):
     """Cian page stayed behind a challenge or never exposed listing content."""
 
@@ -766,6 +808,7 @@ def fetch_cian_page(url, timeout_seconds=300):
 
             # --- Poll listing readiness and any manual challenge resolution ---
             poll_interval_ms = 500
+            poll_count = 0
             html = ""
             final_title = ""
             final_url = ""
@@ -775,6 +818,7 @@ def fetch_cian_page(url, timeout_seconds=300):
 
             while time.monotonic() < deadline:
                 page.wait_for_timeout(poll_interval_ms)
+                poll_count += 1
 
                 try:
                     html = page.content()
@@ -786,6 +830,19 @@ def fetch_cian_page(url, timeout_seconds=300):
                 ready, markers, last_debug = _cian_page_ready(
                     page, html, final_title, final_url
                 )
+                if poll_count == 1 or poll_count % 20 == 0:
+                    snapshot = _cian_page_diagnostic_snapshot(
+                        page, html, final_title, final_url
+                    )
+                    logger.info(
+                        "CIAN_POLL_SNAPSHOT poll=%s elapsed_sec=%.1f "
+                        "ready=%s markers=%s snapshot=%s",
+                        poll_count,
+                        time.time() - started_at,
+                        ready,
+                        markers,
+                        snapshot,
+                    )
                 if ready:
                     break
 
@@ -799,6 +856,15 @@ def fetch_cian_page(url, timeout_seconds=300):
                 print("CIAN DEBUG NETWORK ERRORS:", network_errors[-20:])
                 print("CIAN DEBUG JS ERRORS:", js_errors[-10:])
                 print("CIAN DEBUG CONSOLE ERRORS:", console_errors[-10:])
+                final_snapshot = _cian_page_diagnostic_snapshot(
+                    page, html, final_title, final_url
+                )
+                print("CIAN DEBUG DOCUMENT SNAPSHOT:", repr(final_snapshot))
+                logger.warning(
+                    "CIAN_FINAL_DOCUMENT_SNAPSHOT elapsed_sec=%.1f snapshot=%s",
+                    time.time() - started_at,
+                    final_snapshot,
+                )
                 try:
                     print(
                         "CIAN DEBUG BODY:",
@@ -849,8 +915,6 @@ def fetch_cian_page(url, timeout_seconds=300):
 
         finally:
             if page is not None and not keep_page:
-                # Avoid an extra Playwright wait during shutdown; it can mask the
-                # original interruption and delay clean Ctrl+C handling.
                 try:
                     page.close()
                 except Exception:
