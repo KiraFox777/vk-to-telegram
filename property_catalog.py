@@ -1155,6 +1155,7 @@ def mark_catalog_vk_delivery_sending(
                     SET vk_status = 'sending', vk_error = NULL,
                         updated_at = clock_timestamp()
                     WHERE id = %s
+                      AND (vk_status IN ('pending', 'error') OR vk_status = 'sent')
                     RETURNING id
                     """,
                     (row[0],),
