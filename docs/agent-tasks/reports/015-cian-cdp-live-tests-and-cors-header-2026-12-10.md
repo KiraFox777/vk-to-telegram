@@ -53,7 +53,7 @@ Console/network noise also included GTM connection closure, Yandex Metrika block
 - Playwright's `page.goto()` supports `wait_until="commit"`; this means the navigation wait completes when a network response is received and the document starts loading. It is an early navigation boundary, not a guarantee that the listing is ready. The current loader therefore continues its own content/challenge readiness polling.
 - Playwright documents that `page.set_extra_http_headers()` sends the extra headers with every request initiated by the page. A global custom header can consequently affect cross-origin telemetry and subresources.
 - MDN's CORS-safelisted request headers are limited to `Accept`, `Accept-Language`, `Content-Language`, `Content-Type`, and `Range`, subject to value restrictions. `Upgrade-Insecure-Requests` is not in that list. When a request is preflighted, the server must allow the requested non-safelisted headers.
-- The reported Playwright/Chromium redirect-interception issues are relevant background, but their reproduction conditions involve request routing/interception. The current Cian loader does not register `page.route()` or `context.route()`; those issues are not evidence of this project's root cause.
+- The reported Playwright/Chromium redirect-interception issues are relevant background, but their reproduction conditions involve DevTools Fetch interception/request routing. The current Cian loader does not register `page.route()` or `context.route()`; those issues are not evidence of this project's root cause. Issue #44117 also reports missing redirect linkage when Fetch interception is active with the feature disabled; this is another reason not to treat the manual feature flag as a universal fix. That reproduction also requires interception and has not been demonstrated in this loader.
 
 References:
 - [Playwright Python Page API](https://playwright.dev/python/docs/api/class-page)
@@ -62,6 +62,7 @@ References:
 - [MDN: Access-Control-Allow-Headers](https://developer.mozilla.org/en-US/docs/Web/HTTP/Reference/Headers/Access-Control-Allow-Headers)
 - [Playwright issue #43242](https://github.com/microsoft/playwright/issues/43242)
 - [Playwright issue #43332](https://github.com/microsoft/playwright/issues/43332)
+- [Playwright issue #44117](https://github.com/microsoft/playwright/issues/44117)
 
 ## Code and test state
 
