@@ -233,3 +233,89 @@ def test_outbox_managed_sender_executes_real_send_with_existing_claim(monkeypatc
     assert result["status"] == "sent"
     assert result["vk_message_ids"] == ["vk-message-1"]
 
+
+
+
+def test_outbox_repeat_edits_vk_publication_within_24_hours(monkeypatch):
+    from datetime import datetime, timedelta, timezone
+
+    monkeypatch.setenv("TEAM_BOT_QUEUE_ENABLED", "true")
+    monkeypatch.setenv("WORKER_VK_ACTIONS_ENABLED", "true")
+    monkeypatch.setattr(vk_database, "_refresh_catalog_from_database_draft", lambda draft: True)
+    monkeypatch.setattr(vk_database, "_token", lambda: "vk-token")
+    monkeypatch.setattr(vk_database, "VK_DB_GROUP_ID", "123")
+    monkeypatch.setattr(vk_database, "claim_source_listing_vk_delivery", lambda *a, **k: {
+        "claimed": True, "status": "sending", "error": None,
+    })
+    sent_at = (datetime.now(timezone.utc) - timedelta(hours=3)).isoformat()
+    monkeypatch.setattr(vk_database, "get_source_listing_vk_status", lambda *_: {
+        "status": "sent", "message_ids": [987654], "sent_at": sent_at,
+    })
+    edits = []
+    monkeypatch.setattr(
+        vk_database, "_edit_vk_message",
+        lambda token, message_id, text, attachments=None: edits.append(
+            (message_id, text, attachments),
+        ) or True,
+    )
+    monkeypatch.setattr(
+        vk_database, "_send_vk_message",
+        lambda *a, **k: pytest.fail("recent publication must be edited, not resent"),
+    )
+
+    result = vk_database.send_catalog_listing_to_vk({
+        "status": "editing", "title": "Дом после правки",
+        "property_id": "11111111-1111-4111-8111-111111111111",
+        "property_source_listing_id": "22222222-2222-4222-8222-222222222222",
+        "catalog_user_id": 7, "photos": [],
+        "_vk_preuploaded_attachments": [],
+        "_vk_photo_stats": {"expected": 0, "uploaded": 0, "failed": 0},
+        "_catalog_vk_outbox_managed": True,
+    })
+
+    assert len(edits) == 1
+    assert edits[0][0] == 987654
+    assert result["status"] == "sent"
+    assert result["publication_mode"] == "edit"
+    assert result["vk_message_ids"] == ["987654"]
+
+
+def test_outbox_repeat_sends_new_vk_publication_after_24_hours(monkeypatch):
+    from datetime import datetime, timedelta, timezone
+
+    monkeypatch.setenv("TEAM_BOT_QUEUE_ENABLED", "true")
+    monkeypatch.setenv("WORKER_VK_ACTIONS_ENABLED", "true")
+    monkeypatch.setattr(vk_database, "_refresh_catalog_from_database_draft", lambda draft: True)
+    monkeypatch.setattr(vk_database, "_token", lambda: "vk-token")
+    monkeypatch.setattr(vk_database, "VK_DB_GROUP_ID", "123")
+    monkeypatch.setattr(vk_database, "claim_source_listing_vk_delivery", lambda *a, **k: {
+        "claimed": True, "status": "sending", "error": None,
+    })
+    sent_at = (datetime.now(timezone.utc) - timedelta(hours=25)).isoformat()
+    monkeypatch.setattr(vk_database, "get_source_listing_vk_status", lambda *_: {
+        "status": "sent", "message_ids": [987654], "sent_at": sent_at,
+    })
+    sent = []
+    monkeypatch.setattr(
+        vk_database, "_send_vk_message",
+        lambda token, text, attachments=None: sent.append(text) or 123456,
+    )
+    monkeypatch.setattr(
+        vk_database, "_edit_vk_message",
+        lambda *a, **k: pytest.fail("publication older than 24h must not be edited"),
+    )
+
+    result = vk_database.send_catalog_listing_to_vk({
+        "status": "editing", "title": "Дом после суток",
+        "property_id": "11111111-1111-4111-8111-111111111111",
+        "property_source_listing_id": "22222222-2222-4222-8222-222222222222",
+        "catalog_user_id": 7, "photos": [],
+        "_vk_preuploaded_attachments": [],
+        "_vk_photo_stats": {"expected": 0, "uploaded": 0, "failed": 0},
+        "_catalog_vk_outbox_managed": True,
+    })
+
+    assert len(sent) == 1
+    assert result["status"] == "sent"
+    assert result["publication_mode"] == "send"
+    assert result["vk_message_ids"] == [123456]
