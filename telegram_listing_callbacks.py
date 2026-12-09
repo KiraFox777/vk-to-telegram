@@ -1691,20 +1691,9 @@ def handle_listing_callback(
             token, callback_id, draft_id, actor, str(field), payload,
         )
     if action in {"add", "add_db"}:
-        # A saved draft must not re-enter duplicate lookup/catalog upsert when
-        # an old Telegram button is tapped again or the client retries a callback.
-        if payload.get("catalog_status") == "saved" or payload.get("property_id"):
-            invalidate_listing_ui_session(draft_id, user_id=actor["id"])
-            _logger.info(
-                "LISTING_CALLBACK_ADD_ALREADY_SAVED draft_id=%s property_id=%s",
-                draft_id, payload.get("property_id") or "unknown",
-            )
-            _edit_control_message(
-                token, control,
-                "✅ Этот объект уже сохранён в базе. Повторное добавление не требуется.",
-                _main_keyboard(draft_id, include_add=False),
-            )
-            return True
+        # Repeated explicit add on a saved draft is an upsert + a new
+        # publication intent. Telegram callback claims still suppress retries
+        # of the same callback, while PostgreSQL keeps one object per URL.
         database_only = action == "add_db"
         rejected = payload.get("rejected_duplicate_property_ids") or []
         try:
