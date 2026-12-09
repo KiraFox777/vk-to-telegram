@@ -12,3 +12,9 @@ ALTER TABLE source_listings
 
 CREATE INDEX IF NOT EXISTS idx_catalog_vk_outbox_source_created
     ON catalog_vk_outbox(source_listing_id, created_at DESC);
+
+-- Only one unfinished/ambiguous delivery intent may exist for a source URL.
+-- Sent/error/blocked history rows remain unrestricted, allowing deliberate repeats.
+CREATE UNIQUE INDEX IF NOT EXISTS uq_catalog_vk_outbox_source_active
+    ON catalog_vk_outbox(source_listing_id)
+    WHERE status IN ('pending', 'processing', 'sending', 'unknown');
