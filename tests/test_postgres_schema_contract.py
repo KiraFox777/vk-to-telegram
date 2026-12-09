@@ -109,6 +109,7 @@ def test_migration_versions_are_unique_and_catalog_migrations_are_ordered():
         "006_property_foreigners_allowed.sql",
         "007_catalog_vk_outbox.sql",
         "008_property_duplicate_matching.sql",
+        "009_catalog_vk_repeat_publications.sql",
     ]
 
 
