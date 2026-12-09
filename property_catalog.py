@@ -639,7 +639,7 @@ def get_source_listing_vk_status(
         with db.cursor() as cursor:
             cursor.execute(
                 """
-                SELECT vk_status, vk_error, vk_message_ids
+                SELECT vk_status, vk_error, vk_message_ids, vk_sent_at
                 FROM source_listings WHERE id = %s
                 """,
                 (normalized_id,),
@@ -648,7 +648,10 @@ def get_source_listing_vk_status(
             if row is None:
                 return None
             ids = row[2] if isinstance(row[2], list) else json.loads(row[2] or "[]")
-            return {"status": row[0], "error": row[1], "message_ids": ids}
+            return {
+                "status": row[0], "error": row[1], "message_ids": ids,
+                "sent_at": row[3].isoformat() if row[3] else None,
+            }
 
     return _with_connection(connection, operation)
 
