@@ -435,7 +435,8 @@ def test_enqueue_catalog_vk_delivery_is_idempotent_and_stores_only_photo_file_id
         "id": str(delivery_id), "status": "pending", "attempts": 0, "created": True,
     }
     assert "RETURNING id, status, attempts" in cursor.queries[0]
-    assert "ON CONFLICT" not in cursor.queries[0]
+    assert "ON CONFLICT (source_listing_id)" in cursor.queries[0]
+    assert "status IN ('pending', 'processing', 'sending', 'unknown')" in cursor.queries[0]
     stored = json.loads(cursor.params[0][6])
     assert stored["telegram_photo_file_ids"] == ["telegram-file-1"]
     assert "photos" not in stored["listing"]
@@ -445,19 +446,19 @@ def test_enqueue_catalog_vk_delivery_is_idempotent_and_stores_only_photo_file_id
     assert initial_progress["vk_attachments"] == []
 
 
-def test_enqueue_catalog_vk_delivery_creates_new_intent_for_same_source():
+def test_enqueue_catalog_vk_delivery_reuses_an_active_intent_for_same_source():
     delivery_id = UUID("44444444-4444-4444-8444-444444444444")
-    cursor = Cursor([(delivery_id, "pending", 0)])
+    cursor = Cursor([None, (delivery_id, "sending", 1)])
     result = property_catalog.enqueue_catalog_vk_delivery(
         source_listing_id="22222222-2222-4222-8222-222222222222",
         property_id="11111111-1111-4111-8111-111111111111",
-        user_id=7, telegram_chat_id="123", draft_id="draft-repeat",
+        user_id=7, telegram_chat_id="123", draft_id="draft-double-click",
         listing={"title": "Квартира"}, connection=Database(cursor),
     )
     assert result == {
-        "id": str(delivery_id), "status": "pending", "attempts": 0, "created": True,
+        "id": str(delivery_id), "status": "sending", "attempts": 1, "created": False,
     }
-    assert len(cursor.queries) == 1
+    assert len(cursor.queries) == 2
 
 
 def test_claim_next_catalog_vk_delivery_uses_skip_locked_and_returns_payload():
