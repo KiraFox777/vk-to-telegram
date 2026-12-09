@@ -979,41 +979,41 @@ def _send_database_draft(tg_token, chat_id, draft_id, draft, *, notify=True, per
 
     if publication_mode == "send":
         for index, chunk in enumerate(chunks):
-        try:
-            response_id = _send_vk_message(
-                token, chunk, attachments if index == 0 else None,
-            )
-            message_ids.append(response_id)
-            sent_count += 1
-        except VKAPIError as exc:
-            if sent_count:
+            try:
+                response_id = _send_vk_message(
+                    token, chunk, attachments if index == 0 else None,
+                )
+                message_ids.append(response_id)
+                sent_count += 1
+            except VKAPIError as exc:
+                if sent_count:
+                    draft["status"] = "send_unknown"
+                    persist_status(
+                        draft, "unknown", error=str(exc), message_ids=message_ids,
+                    )
+                    return _database_send_result(
+                        notify, tg_token, chat_id, draft,
+                        "Часть текста уже отправлена, а следующий фрагмент отклонён VK.\n"
+                        "Повторная отправка заблокирована. Проверь чат «Домики 3.0» вручную.\n"
+                        f"Ошибка: {str(exc)[:300]}",
+                    )
+                draft["status"] = "editing"
+                persist_status(draft, "error", error=str(exc))
+                return _database_send_result(notify, tg_token, chat_id, draft, f"VK явно отклонил отправку: {str(exc)[:400]}\n"
+                    "Карточка PostgreSQL сохранена; VK-часть можно проверить и повторить.",
+                    _editor_keyboard(draft_id, draft),
+                )
+            except Exception as exc:
                 draft["status"] = "send_unknown"
                 persist_status(
-                    draft, "unknown", error=str(exc), message_ids=message_ids,
+                    draft, "unknown", error=f"{type(exc).__name__}: {str(exc)[:250]}",
+                    message_ids=message_ids,
                 )
-                return _database_send_result(
-                    notify, tg_token, chat_id, draft,
-                    "Часть текста уже отправлена, а следующий фрагмент отклонён VK.\n"
-                    "Повторная отправка заблокирована. Проверь чат «Домики 3.0» вручную.\n"
-                    f"Ошибка: {str(exc)[:300]}",
+                return _database_send_result(notify, tg_token, chat_id, draft, "Не удалось достоверно определить результат отправки в VK.\n"
+                    "Повторная отправка заблокирована, чтобы не создать дубль. "
+                    "Проверь чат «Домики 3.0» вручную.\n"
+                    f"Ошибка: {type(exc).__name__}: {str(exc)[:250]}",
                 )
-            draft["status"] = "editing"
-            persist_status(draft, "error", error=str(exc))
-            return _database_send_result(notify, tg_token, chat_id, draft, f"VK явно отклонил отправку: {str(exc)[:400]}\n"
-                "Карточка PostgreSQL сохранена; VK-часть можно проверить и повторить.",
-                _editor_keyboard(draft_id, draft),
-            )
-        except Exception as exc:
-            draft["status"] = "send_unknown"
-            persist_status(
-                draft, "unknown", error=f"{type(exc).__name__}: {str(exc)[:250]}",
-                message_ids=message_ids,
-            )
-            return _database_send_result(notify, tg_token, chat_id, draft, "Не удалось достоверно определить результат отправки в VK.\n"
-                "Повторная отправка заблокирована, чтобы не создать дубль. "
-                "Проверь чат «Домики 3.0» вручную.\n"
-                f"Ошибка: {type(exc).__name__}: {str(exc)[:250]}",
-            )
 
     draft["_vk_message_ids"] = message_ids
     draft["_vk_publication_mode"] = publication_mode
