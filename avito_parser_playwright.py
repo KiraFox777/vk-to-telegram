@@ -835,8 +835,7 @@ def fetch_cian_page(url, timeout_seconds=300):
                 page.set_extra_http_headers({
                     "Accept-Language": "ru-RU,ru;q=0.9,en-US;q=0.8,en;q=0.7",
                     "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,*/*;q=0.8",
-                    "Upgrade-Insecure-Requests": "1",
-                })
+                                    })
             except Exception as e:
                 logger.warning("CIAN_HEADERS_ERROR err=%r", e)
 
