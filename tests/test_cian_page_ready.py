@@ -338,3 +338,66 @@ def test_cian_document_snapshot_sanitizes_query_strings_and_fragments():
     assert snapshot["iframe_sources"] == ["https://example.test/captcha"]
     assert snapshot["ready_state"] == "complete"
     assert "secret" not in repr(snapshot)
+
+
+def test_cian_fetch_logs_servicepipe_failure_for_active_challenge():
+    page = FakeCianLoadPage()
+    manager, _context, _ = _fake_cdp(page)
+    failed_request = Mock(
+        url="https://servicepipe.tech/loaders/check.js?token=private",
+        resource_type="script",
+        failure="net::ERR_FAILED",
+    )
+    page.on.side_effect = (
+        lambda event, handler: handler(failed_request)
+        if event == "requestfailed"
+        else None
+    )
+
+    with (
+        patch.object(cian_loader, "sync_playwright", return_value=manager),
+        patch.object(
+            cian_loader,
+            "_cian_page_ready",
+            return_value=(
+                False,
+                ["active:js-challenge-loader"],
+                {"content_ready": False},
+            ),
+        ),
+        patch.object(
+            cian_loader,
+            "_cian_page_diagnostic_snapshot",
+            return_value={"ready_state": "complete", "html_length": 1000},
+        ),
+        patch.object(cian_loader.time, "monotonic", side_effect=[0.0, 0.5, 2.0]),
+        patch.object(cian_loader.logger, "warning") as warning_mock,
+    ):
+        try:
+            cian_loader.fetch_cian_page(
+                "https://penza.cian.ru/rent/flat/123/",
+                timeout_seconds=1,
+            )
+        except cian_loader.CianPageNotReadyError:
+            pass
+        else:
+            raise AssertionError("An unresolved challenge must time out")
+
+    diagnostic_calls = [
+        call
+        for call in warning_mock.call_args_list
+        if call.args
+        and call.args[0] == "CIAN_CHALLENGE_SERVICEPIPE_LOAD_FAILURE markers=%s failures=%s"
+    ]
+    assert len(diagnostic_calls) == 1
+    failures = diagnostic_calls[0].args[2]
+    assert failures == [
+        {
+            "url": "https://servicepipe.tech/loaders/check.js",
+            "resource_type": "script",
+            "failure": "net::ERR_FAILED",
+        }
+    ]
+    assert "private" not in repr(failures)
+    page.close.assert_not_called()
+
