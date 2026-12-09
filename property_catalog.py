@@ -817,6 +817,9 @@ def _insert_catalog_vk_outbox(
             telegram_chat_id, draft_id, payload, status, result
         )
         VALUES (%s, %s, %s, %s, %s, %s, %s::jsonb, 'pending', %s::jsonb)
+        ON CONFLICT (source_listing_id)
+            WHERE status IN ('pending', 'processing', 'sending', 'unknown')
+        DO NOTHING
         RETURNING id, status, attempts
         """,
         (
@@ -827,9 +830,33 @@ def _insert_catalog_vk_outbox(
         ),
     )
     inserted = cursor.fetchone()
+    if inserted is not None:
+        return {
+            "id": str(inserted[0]), "status": inserted[1],
+            "attempts": inserted[2], "created": True,
+        }
+
+    # One active intent per source URL prevents rapid double-clicks or parallel
+    # callbacks from producing two posts. Completed intents remain in history.
+    cursor.execute(
+        """
+        SELECT id, status, attempts
+        FROM catalog_vk_outbox
+        WHERE source_listing_id = %s
+          AND status IN ('pending', 'processing', 'sending', 'unknown')
+        ORDER BY created_at DESC
+        LIMIT 1
+        """,
+        (source_listing_id,),
+    )
+    active = cursor.fetchone()
+    if active is None:
+        raise PropertyCatalogError(
+            "Catalog VK active delivery conflict was detected but its row is missing"
+        )
     return {
-        "id": str(inserted[0]), "status": inserted[1],
-        "attempts": inserted[2], "created": True,
+        "id": str(active[0]), "status": active[1],
+        "attempts": active[2], "created": False,
     }
 
 
