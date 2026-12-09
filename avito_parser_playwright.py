@@ -759,6 +759,12 @@ def fetch_cian_page(url, timeout_seconds=300):
             markers = []
             last_debug = {}
             ready = False
+            # A user may solve a Cian challenge in another tab of the same
+            # Chrome context. Remember only tabs where a challenge was
+            # actually observed; once that tab becomes a real listing, reload
+            # the original URL so it can use the updated browser session.
+            challenged_other_tabs = set()
+            reloaded_after_other_tab_challenge = False
 
             while time.monotonic() < deadline:
                 page.wait_for_timeout(poll_interval_ms)
@@ -775,6 +781,45 @@ def fetch_cian_page(url, timeout_seconds=300):
                 )
                 if ready:
                     break
+
+                if not reloaded_after_other_tab_challenge:
+                    try:
+                        other_pages = tuple(context.pages)
+                    except Exception:
+                        other_pages = ()
+
+                    for other_page in other_pages:
+                        if other_page is page:
+                            continue
+                        try:
+                            other_url = other_page.url or ""
+                            other_host = (urlsplit(other_url).hostname or "").lower()
+                            if not (other_host == "cian.ru" or other_host.endswith(".cian.ru")):
+                                continue
+                            other_html = other_page.content()
+                            other_title = other_page.title() or ""
+                            other_ready, other_markers, _other_debug = _cian_page_ready(
+                                other_page, other_html, other_title, other_url
+                            )
+                            other_page_id = id(other_page)
+                            if other_markers:
+                                challenged_other_tabs.add(other_page_id)
+                            elif other_ready and other_page_id in challenged_other_tabs:
+                                logger.info(
+                                    "CIAN_EXTERNAL_TAB_CHALLENGE_RESOLVED "
+                                    "action=reload_original_listing"
+                                )
+                                page.reload(
+                                    wait_until="domcontentloaded",
+                                    timeout=min(timeout_seconds * 1000, 100000),
+                                )
+                                reloaded_after_other_tab_challenge = True
+                                break
+                        except Exception as other_page_error:
+                            logger.debug(
+                                "CIAN_OTHER_TAB_CHECK_ERROR error_type=%s",
+                                type(other_page_error).__name__,
+                            )
 
             if not ready:
                 keep_page = True
