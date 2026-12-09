@@ -890,9 +890,16 @@ def _process_catalog_vk_delivery_one_step(worker: str) -> bool:
             return False
         return True
 
-    if not mark_catalog_vk_delivery_sending(
-        delivery_id, worker_id=worker, lease_seconds=300,
-    ):
+    try:
+        sending_claimed = mark_catalog_vk_delivery_sending(
+            delivery_id, worker_id=worker, lease_seconds=300,
+        )
+    except RuntimeError as exc:
+        # A competing source or unresolved prior delivery is a definitive
+        # policy block, not a transient worker crash. Close this intent safely.
+        finish("blocked", error=str(exc)[:1000], result=progress)
+        return True
+    if not sending_claimed:
         return False
 
     listing.update({
