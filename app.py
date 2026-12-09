@@ -142,12 +142,29 @@ def _configure_frankfurt_staging_telegram_webhook():
         identity_response = requests.get(f"{api_base}/getMe", timeout=(5, 10))
         identity_body = identity_response.json() if identity_response.ok else {}
         identity = identity_body.get("result") if isinstance(identity_body, dict) else None
-        if not (
+        actual_username = identity.get("username") if isinstance(identity, dict) else None
+        identity_ok = (
             isinstance(identity_body, dict)
             and identity_body.get("ok") is True
-            and isinstance(identity, dict)
-            and identity.get("username") == expected_username
-        ):
+            and isinstance(actual_username, str)
+            and bool(actual_username)
+        )
+        print(
+            "STAGING_TELEGRAM_BOT_IDENTITY "
+            f"api_ok={identity_ok} actual_username=@{actual_username or '[unavailable]'} "
+            f"expected_username=@{expected_username}",
+            flush=True,
+        )
+        diagnostics_only = os.getenv(
+            "STAGING_TELEGRAM_WEBHOOK_DIAGNOSTICS_ONLY", "false"
+        ).strip().lower() in {"1", "true", "yes", "on"}
+        if diagnostics_only:
+            print(
+                "STAGING_TELEGRAM_WEBHOOK_SETUP skipped reason=diagnostics_only webhook_unchanged=true",
+                flush=True,
+            )
+            return False
+        if not (identity_ok and actual_username == expected_username):
             print("STAGING_TELEGRAM_WEBHOOK_SETUP skipped reason=bot_identity_mismatch", flush=True)
             return False
 
