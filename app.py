@@ -372,199 +372,190 @@ def find_phone_number(obj):
 # Отправка поста VK в Telegram
 # ============================================================
 
+def _split_telegram_text(text, limit):
+    """Split plain text into Telegram-sized chunks without dropping characters."""
+    remaining = str(text or "")
+    chunks = []
+
+    while len(remaining) > limit:
+        split_at = remaining.rfind("\n", 0, limit + 1)
+        if split_at < limit // 2:
+            split_at = remaining.rfind(" ", 0, limit + 1)
+        end = split_at + 1 if split_at >= limit // 2 else limit
+        if end <= 0:
+            end = limit
+        chunks.append(remaining[:end])
+        remaining = remaining[end:]
+
+    if remaining:
+        chunks.append(remaining)
+    return chunks
+
+
 def send_to_tg(post):
 
-    raw_text = post.get(
-        "text",
-        ""
-    )
+    raw_text = post.get("text", "")
+    # VK post text is plain text. Keep it plain in Telegram too, so literal
+    # angle brackets and ampersands cannot break HTML entity parsing.
+    text = clean_text(raw_text) + FOOTER.replace("<b>", "").replace("</b>", "")
 
-    text = (
-        clean_text(raw_text)
-        + FOOTER
-    )
-
-    attachments = post.get(
-        "attachments",
-        []
-    )
-
+    attachments = post.get("attachments", [])
     photos = []
 
     for att in attachments:
-
         if att.get("type") != "photo":
             continue
-
-        sizes = (
-            att.get(
-                "photo",
-                {}
-            ).get(
-                "sizes",
-                []
-            )
-        )
-
+        sizes = att.get("photo", {}).get("sizes", [])
         if sizes:
-            photos.append(
-                sizes[-1]["url"]
-            )
+            photos.append(sizes[-1]["url"])
 
-    print(
-        "VK PHOTOS:",
-        len(photos)
-    )
+    print("VK PHOTOS:", len(photos))
 
     try:
+        files = []
+        media = []
+        for i, photo_url in enumerate(photos[:10]):
+            print(f"Скачиваем фото {i + 1}/{min(len(photos), 10)}")
+            photo_response = None
 
-        if photos:
-
-            media = []
-            files = []
-
-            selected_photos = photos[:10]
-
-            for i, photo_url in enumerate(
-                selected_photos
-            ):
-
-                print(
-                    f"Скачиваем фото "
-                    f"{i + 1}/{len(selected_photos)}"
-                )
-
-                photo_response = None
-
-                for attempt in range(1, 4):
-                    try:
-                        response = requests.get(
-                            photo_url,
-                            timeout=(5, 10),
-                            headers={
-                                "User-Agent": "Mozilla/5.0"
-                            }
+            for attempt in range(1, 4):
+                try:
+                    response = requests.get(
+                        photo_url,
+                        timeout=(5, 10),
+                        headers={"User-Agent": "Mozilla/5.0"},
+                    )
+                    response.raise_for_status()
+                    content_type = response.headers.get("Content-Type", "").lower()
+                    if not content_type.startswith("image/"):
+                        raise ValueError(
+                            f"URL returned non-image content: {content_type}"
                         )
-                        response.raise_for_status()
-
-                        content_type = response.headers.get(
-                            "Content-Type", ""
-                        ).lower()
-
-                        if not content_type.startswith("image/"):
-                            raise ValueError(
-                                f"URL returned non-image content: {content_type}"
-                            )
-
-                        photo_response = response
-                        print(f"Фото {i + 1}: скачано успешно")
-                        break
-
-                    except Exception as photo_error:
-                        print(
-                            f"Фото {i + 1}, попытка {attempt}/3: "
-                            f"{repr(photo_error)}"
-                        )
-
-                        if attempt < 3:
-                            time.sleep(attempt)
-
-                if photo_response is None:
+                    photo_response = response
+                    print(f"Фото {i + 1}: скачано успешно")
+                    break
+                except Exception as photo_error:
                     print(
-                        f"Фото {i + 1}: пропускаем после 3 попыток"
+                        f"Фото {i + 1}, попытка {attempt}/3: "
+                        f"{repr(photo_error)}"
                     )
-                    continue
+                    if attempt < 3:
+                        time.sleep(attempt)
 
-                file_name = f"photo{len(files)}.jpg"
+            if photo_response is None:
+                print(f"Фото {i + 1}: пропускаем после 3 попыток")
+                continue
 
-                files.append(
-                    (
-                        f"photo{len(files)}",
-                        (
-                            file_name,
-                            photo_response.content,
-                            "image/jpeg"
-                        )
-                    )
-                )
+            photo_index = len(files)
+            files.append((
+                f"photo{photo_index}",
+                (
+                    f"photo{photo_index}.jpg",
+                    photo_response.content,
+                    "image/jpeg",
+                ),
+            ))
+            media.append({
+                "type": "photo",
+                "media": f"attach://photo{photo_index}",
+            })
 
-                item = {
-                    "type": "photo",
-                    "media": f"attach://photo{len(files) - 1}"
-                }
-
-                if not media:
-
-                    item["caption"] = text[:1024]
-                    item["parse_mode"] = "HTML"
-
-                media.append(item)
-
-            url = (
-                f"https://api.telegram.org/"
-                f"bot{TG_BOT_TOKEN}/sendMediaGroup"
-            )
-
+        if media:
+            caption_chunks = _split_telegram_text(text, 1024)
+            media[0]["caption"] = caption_chunks[0]
             payload = {
                 "chat_id": TG_CHANNEL_ID,
-                "media": json.dumps(media),
+                "media": json.dumps(media, ensure_ascii=False),
                 "reply_to_message_id": PINNED_MESSAGE_ID,
-                "allow_sending_without_reply": True
+                "allow_sending_without_reply": True,
             }
-
-            r = requests.post(
-                url,
+            response = requests.post(
+                f"https://api.telegram.org/bot{TG_BOT_TOKEN}/sendMediaGroup",
                 data=payload,
                 files=files,
-                timeout=120
+                timeout=120,
             )
+            try:
+                telegram_payload = response.json()
+            except ValueError:
+                telegram_payload = {}
+            if not response.ok or not telegram_payload.get("ok"):
+                raise RuntimeError(
+                    f"Telegram sendMediaGroup failed: HTTP {response.status_code}"
+                )
 
+            sent_messages = telegram_payload.get("result") or []
+            root_message_id = (
+                sent_messages[0].get("message_id")
+                if sent_messages and isinstance(sent_messages[0], dict)
+                else None
+            )
             print(
                 "sendMediaGroup:",
-                r.status_code
+                response.status_code,
+                "messages:",
+                len(sent_messages),
             )
 
-            print(
-                r.text
-            )
+            if len(caption_chunks) > 1 and root_message_id is None:
+                raise RuntimeError(
+                    "Telegram accepted media group without returning a message ID; "
+                    "text continuation was not sent"
+                )
 
+            for part_number, chunk in enumerate(caption_chunks[1:], start=2):
+                continuation = requests.post(
+                    f"https://api.telegram.org/bot{TG_BOT_TOKEN}/sendMessage",
+                    json={
+                        "chat_id": TG_CHANNEL_ID,
+                        "text": chunk,
+                        "reply_to_message_id": root_message_id,
+                        "allow_sending_without_reply": True,
+                    },
+                    timeout=60,
+                )
+                try:
+                    continuation_payload = continuation.json()
+                except ValueError:
+                    continuation_payload = {}
+                if not continuation.ok or not continuation_payload.get("ok"):
+                    raise RuntimeError(
+                        "Telegram text continuation failed: "
+                        f"part={part_number}, HTTP={continuation.status_code}"
+                    )
+                print(f"Telegram continuation sent: part={part_number}")
         else:
+            text_chunks = _split_telegram_text(text, 4096)
+            reply_to_message_id = PINNED_MESSAGE_ID
 
-            url = (
-                f"https://api.telegram.org/"
-                f"bot{TG_BOT_TOKEN}/sendMessage"
-            )
-
-            payload = {
-                "chat_id": TG_CHANNEL_ID,
-                "text": text[:4096],
-                "parse_mode": "HTML",
-                "reply_to_message_id": PINNED_MESSAGE_ID,
-                "allow_sending_without_reply": True
-            }
-
-            r = requests.post(
-                url,
-                data=payload,
-                timeout=60
-            )
-
-            print(
-                "sendMessage:",
-                r.status_code
-            )
-
-            print(
-                r.text
-            )
+            for part_number, chunk in enumerate(text_chunks, start=1):
+                response = requests.post(
+                    f"https://api.telegram.org/bot{TG_BOT_TOKEN}/sendMessage",
+                    json={
+                        "chat_id": TG_CHANNEL_ID,
+                        "text": chunk,
+                        "reply_to_message_id": reply_to_message_id,
+                        "allow_sending_without_reply": True,
+                    },
+                    timeout=60,
+                )
+                try:
+                    telegram_payload = response.json()
+                except ValueError:
+                    telegram_payload = {}
+                if not response.ok or not telegram_payload.get("ok"):
+                    raise RuntimeError(
+                        "Telegram sendMessage failed: "
+                        f"part={part_number}, HTTP={response.status_code}"
+                    )
+                sent_message = telegram_payload.get("result") or {}
+                reply_to_message_id = sent_message.get(
+                    "message_id", reply_to_message_id
+                )
+                print(f"sendMessage: {response.status_code}, part={part_number}")
 
     except Exception as e:
-
-        print(
-            "Ошибка TG:",
-            repr(e)
-        )
-
+        print("Ошибка TG:", repr(e))
 
 # ============================================================
 # VK Callback
