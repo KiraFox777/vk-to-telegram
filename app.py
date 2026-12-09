@@ -1982,7 +1982,51 @@ def telegram_webhook():
                     "============================"
                 )
 
+                event_key = None
+                event_claimed = False
+                event_sending = False
+                external_notification_attempted = False
                 try:
+                    sender_id = (message.get("from") or {}).get("id")
+                    if team_auth_enabled():
+                        update_id = data.get("update_id")
+                        message_id = message.get("message_id")
+                        if update_id is None and message_id is None:
+                            raise ValueError("Telegram Avito update does not contain a stable update/message ID")
+                        event_key = str(
+                            update_id if update_id is not None
+                            else f"message:{message_id}"
+                        )
+                        event_claimed = claim_incoming_event(
+                            "telegram", event_key, sender_id
+                        )
+                        if not event_claimed:
+                            app.logger.info(
+                                "Duplicate Telegram Avito event ignored: %s", event_key
+                            )
+                            return jsonify({"ok": True})
+
+                    if queue_enabled():
+                        job_id = enqueue_for_user(
+                            user=team_user, platform="telegram", sender_id=sender_id,
+                            peer_id=chat_id, source_url=resolved_url,
+                            event_key=event_key or str(data.get("update_id") or f"message:{message.get('message_id')}"),
+                            message_id=message.get("message_id"),
+                        )
+                    else:
+                        job_id = enqueue(resolved_url, chat_id)
+
+                    # Persist the sending state before any Telegram notification.
+                    # A duplicate update must never resend either the history notice
+                    # or the acceptance acknowledgement.
+                    if event_claimed:
+                        if not ensure_incoming_event_claim("telegram", event_key):
+                            finish_incoming_event("telegram", event_key, "unknown")
+                            return jsonify({"ok": True})
+                        if not begin_incoming_event_sending("telegram", event_key):
+                            return jsonify({"ok": True})
+                        event_sending = True
+
                     if queue_enabled():
                         try:
                             previous = get_previous_success(resolved_url)
@@ -1991,23 +2035,19 @@ def telegram_webhook():
                             app.logger.exception("Could not read previous Telegram Avito history")
                         notice = format_previous_notice(previous)
                         if notice:
-                            try:
-                                requests.post(
-                                    f"https://api.telegram.org/bot{TG_BOT_TOKEN}/sendMessage",
-                                    json={"chat_id": chat_id, "text": notice},
-                                    timeout=30,
-                                )
-                            except Exception:
-                                app.logger.exception("Could not send previous Avito notice to Telegram")
-                        sender_id = (message.get("from") or {}).get("id")
-                        event_key = str(data.get("update_id") or f"message:{message.get('message_id')}")
-                        job_id = enqueue_for_user(
-                            user=team_user, platform="telegram", sender_id=sender_id,
-                            peer_id=chat_id, source_url=resolved_url,
-                            event_key=event_key, message_id=message.get("message_id"),
-                        )
-                    else:
-                        job_id = enqueue(resolved_url, chat_id)
+                            external_notification_attempted = True
+                            notice_state, _ = _telegram_post_state(
+                                f"https://api.telegram.org/bot{TG_BOT_TOKEN}/sendMessage",
+                                json={"chat_id": chat_id, "text": notice},
+                                timeout=30,
+                            )
+                            if notice_state is None:
+                                if event_claimed:
+                                    finish_incoming_event("telegram", event_key, "unknown")
+                                app.logger.warning("AVITO_PREVIOUS_NOTICE_OUTCOME_UNKNOWN")
+                                return jsonify({"ok": True})
+
+                    external_notification_attempted = True
                     ack_state, ack_response = _telegram_post_state(
                         f"https://api.telegram.org/bot{TG_BOT_TOKEN}/sendMessage",
                         json={
@@ -2040,16 +2080,25 @@ def telegram_webhook():
                         )
                         print("AVITO QUEUED:", job_id, "TELEGRAM_ACK: unknown")
 
+                    if event_claimed:
+                        finish_incoming_event(
+                            "telegram", event_key,
+                            "unknown" if ack_state is None else "done",
+                        )
+
                 except Exception as e:
                     print("AVITO QUEUE ERROR:", repr(e))
-                    requests.post(
-                        f"https://api.telegram.org/bot{TG_BOT_TOKEN}/sendMessage",
-                        json={
-                            "chat_id": chat_id,
-                            "text": "Не удалось поставить объявление Avito в очередь."
-                        },
-                        timeout=30
-                    )
+                    if event_claimed:
+                        try:
+                            finish_incoming_event(
+                                "telegram", event_key,
+                                "unknown" if event_sending or external_notification_attempted else "error",
+                            )
+                        except Exception:
+                            app.logger.exception("Could not finalize Telegram Avito event claim")
+                    if not event_sending and not external_notification_attempted:
+                        return jsonify({"ok": False, "error": "avito_enqueue_failed"}), 503
+                    return jsonify({"ok": True})
 
 
             # ==================================================
