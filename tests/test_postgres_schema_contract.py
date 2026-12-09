@@ -163,6 +163,7 @@ def test_readonly_staging_audit_covers_property_catalog_and_new_indexes():
         "idx_catalog_vk_outbox_claim", "idx_catalog_vk_outbox_retry",
         "idx_catalog_vk_outbox_expired_lease",
         "idx_catalog_vk_outbox_source_created",
+        "uq_catalog_vk_outbox_source_active",
     } <= constants["EXPECTED_INDEXES"]
     assert {
         "district_learning_rules_pkey",
