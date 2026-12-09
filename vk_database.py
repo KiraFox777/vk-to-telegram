@@ -857,6 +857,28 @@ def _send_database_draft(tg_token, chat_id, draft_id, draft, *, notify=True, per
 
     source_listing_id = draft.get("property_source_listing_id")
     property_id = draft.get("property_id")
+    if property_id and source_listing_id and not draft.get("_catalog_vk_outbox_managed"):
+        try:
+            previous_publications = get_property_vk_publications(
+                property_id, exclude_source_listing_id=source_listing_id,
+            )
+        except Exception:
+            return _database_send_result(
+                notify, tg_token, chat_id, draft,
+                "Не удалось проверить существующие публикации объекта в VK. Повторную отправку не запускал.",
+            )
+        if previous_publications:
+            draft["status"] = "blocked"
+            persist_status(
+                draft, "blocked",
+                error="Another source listing for this property already has a VK publication",
+            )
+            return _database_send_result(
+                notify, tg_token, chat_id, draft,
+                "Для этой карточки уже есть публикация другого источника. "
+                "Чтобы не создать дубль, отправку остановил.",
+            )
+
     if not vk_actions_enabled():
         draft["status"] = "blocked"
         persist_status(
