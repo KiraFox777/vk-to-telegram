@@ -344,6 +344,8 @@ def test_cian_fetch_logs_servicepipe_failure_for_active_challenge():
     failed_request = Mock(
         url="https://servicepipe.tech/loaders/check.js?token=private",
         resource_type="script",
+        method="GET",
+        headers={},
         failure="net::ERR_FAILED",
     )
     page.on.side_effect = (
@@ -391,8 +393,10 @@ def test_cian_fetch_logs_servicepipe_failure_for_active_challenge():
     failures = diagnostic_calls[0].args[2]
     assert failures == [
         {
+            "method": "GET",
             "url": "https://servicepipe.tech/loaders/check.js",
             "resource_type": "script",
+            "headers": {},
             "failure": "net::ERR_FAILED",
         }
     ]
