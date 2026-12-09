@@ -728,18 +728,21 @@ def claim_source_listing_vk_delivery(
                     "SELECT pg_advisory_xact_lock(hashtext('catalog_vk_delivery'), hashtext(%s))",
                     (property_id,),
                 )
-                cursor.execute(
-                    """
-                    SELECT id, vk_status
-                    FROM source_listings
-                    WHERE property_id = %s AND id <> %s
-                      AND vk_status IN ('sent', 'sending', 'unknown')
-                    ORDER BY updated_at DESC
-                    LIMIT 1
-                    """,
-                    (property_id, normalized_id),
-                )
-                existing_publication = cursor.fetchone()
+                if not outbox_claimed:
+                    cursor.execute(
+                        """
+                        SELECT id, vk_status
+                        FROM source_listings
+                        WHERE property_id = %s AND id <> %s
+                          AND vk_status IN ('sent', 'sending', 'unknown')
+                        ORDER BY updated_at DESC
+                        LIMIT 1
+                        """,
+                        (property_id, normalized_id),
+                    )
+                    existing_publication = cursor.fetchone()
+                else:
+                    existing_publication = None
                 if existing_publication is not None:
                     reason = (
                         "Another source for this property already has a VK publication "
