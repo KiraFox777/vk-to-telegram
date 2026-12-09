@@ -434,7 +434,8 @@ def test_enqueue_catalog_vk_delivery_is_idempotent_and_stores_only_photo_file_id
     assert result == {
         "id": str(delivery_id), "status": "pending", "attempts": 0, "created": True,
     }
-    assert "ON CONFLICT (source_listing_id) DO NOTHING" in cursor.queries[0]
+    assert "RETURNING id, status, attempts" in cursor.queries[0]
+    assert "ON CONFLICT" not in cursor.queries[0]
     stored = json.loads(cursor.params[0][6])
     assert stored["telegram_photo_file_ids"] == ["telegram-file-1"]
     assert "photos" not in stored["listing"]
@@ -444,19 +445,19 @@ def test_enqueue_catalog_vk_delivery_is_idempotent_and_stores_only_photo_file_id
     assert initial_progress["vk_attachments"] == []
 
 
-def test_enqueue_catalog_vk_delivery_returns_existing_active_request():
+def test_enqueue_catalog_vk_delivery_creates_new_intent_for_same_source():
     delivery_id = UUID("44444444-4444-4444-8444-444444444444")
-    cursor = Cursor([None, None, (delivery_id, "sending", 1)])
+    cursor = Cursor([(delivery_id, "pending", 0)])
     result = property_catalog.enqueue_catalog_vk_delivery(
         source_listing_id="22222222-2222-4222-8222-222222222222",
         property_id="11111111-1111-4111-8111-111111111111",
-        user_id=7, telegram_chat_id="123", draft_id="draft-1",
+        user_id=7, telegram_chat_id="123", draft_id="draft-repeat",
         listing={"title": "Квартира"}, connection=Database(cursor),
     )
     assert result == {
-        "id": str(delivery_id), "status": "sending", "attempts": 1, "created": False,
+        "id": str(delivery_id), "status": "pending", "attempts": 0, "created": True,
     }
-    assert len(cursor.queries) == 3
+    assert len(cursor.queries) == 1
 
 
 def test_claim_next_catalog_vk_delivery_uses_skip_locked_and_returns_payload():
@@ -602,22 +603,22 @@ def test_update_catalog_vk_delivery_progress_releases_lease_for_next_photo():
 
 
 
-def test_enqueue_catalog_vk_delivery_retry_resets_photo_progress():
+def test_enqueue_catalog_vk_delivery_creates_fresh_photo_progress_for_repeat():
     delivery_id = UUID("44444444-4444-4444-8444-444444444444")
-    cursor = Cursor([None, (delivery_id, "pending", 0)])
+    cursor = Cursor([(delivery_id, "pending", 0)])
     result = property_catalog.enqueue_catalog_vk_delivery(
         source_listing_id="22222222-2222-4222-8222-222222222222",
         property_id="11111111-1111-4111-8111-111111111111",
-        user_id=7, telegram_chat_id="123", draft_id="draft-1",
+        user_id=7, telegram_chat_id="123", draft_id="draft-repeat",
         listing={"title": "Дом"},
         telegram_photo_file_ids=["photo-a", "photo-b"],
         connection=Database(cursor),
     )
 
     assert result["status"] == "pending"
-    assert result["created"] is False
-    assert "result = %s::jsonb" in cursor.queries[1]
-    reset_progress = json.loads(cursor.params[1][5])
+    assert result["created"] is True
+    assert len(cursor.queries) == 1
+    reset_progress = json.loads(cursor.params[0][7])
     assert reset_progress["photo_count"] == 2
     assert reset_progress["next_photo_index"] == 0
     assert reset_progress["vk_attachments"] == []
