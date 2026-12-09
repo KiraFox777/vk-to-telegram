@@ -157,7 +157,7 @@ def resolve_render_url(environ=None) -> str:
             )
             if approved_url is None or raw_url != approved_url:
                 raise ValueError(
-                    "Staging Render service URL must match its exact service identity"
+                    "Staging worker may connect only to an approved staging Render service matching its exact service identity"
                 )
         elif raw_url not in STAGING_RENDER_URLS:
             raise ValueError("Staging worker may connect only to an approved staging Render service")
