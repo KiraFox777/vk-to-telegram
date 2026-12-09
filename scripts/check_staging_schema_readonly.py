@@ -95,6 +95,7 @@ EXPECTED_COLUMNS = {
         "payload": ("jsonb", "NO"), "media_status": ("text", "NO"),
         "vk_status": ("text", "NO"), "vk_error": ("text", "YES"),
         "vk_message_ids": ("jsonb", "NO"),
+        "vk_sent_at": ("timestamp with time zone", "YES"),
         "first_seen_at": ("timestamp with time zone", "NO"),
         "last_seen_at": ("timestamp with time zone", "NO"),
         "created_at": ("timestamp with time zone", "NO"),
@@ -151,7 +152,7 @@ EXPECTED_CONSTRAINTS = {
     "properties_pkey", "source_listings_pkey", "property_media_pkey",
     "property_events_pkey", "properties_created_by_fkey",
     "district_learning_rules_pkey", "district_learning_rules_created_by_fkey",
-    "catalog_vk_outbox_pkey", "catalog_vk_outbox_source_listing_id_key",
+    "catalog_vk_outbox_pkey",
     "catalog_vk_outbox_source_listing_id_fkey", "catalog_vk_outbox_property_id_fkey",
     "catalog_vk_outbox_user_id_fkey", "catalog_vk_outbox_status_check",
     "catalog_vk_outbox_attempts_check",
@@ -183,7 +184,7 @@ EXPECTED_INDEXES = {
     "idx_district_learning_rules_district",
     "catalog_vk_outbox_source_listing_id_key",
     "idx_catalog_vk_outbox_claim", "idx_catalog_vk_outbox_retry",
-    "idx_catalog_vk_outbox_expired_lease",
+    "idx_catalog_vk_outbox_expired_lease", "idx_catalog_vk_outbox_source_created",
 }
 
 # Required semantic fragments from the migration contract. PostgreSQL may add
