@@ -11,6 +11,11 @@ STAGING_RENDER_URL = "https://vk-to-telegram-test-fra.onrender.com"
 STAGING_OREGON_RENDER_URL = "https://vk-to-telegram-test.onrender.com"
 STAGING_ACCEPTANCE_RENDER_URL = "https://kiraf-add-object-acceptance-fra.onrender.com"
 STAGING_RENDER_URLS = frozenset({STAGING_RENDER_URL, STAGING_OREGON_RENDER_URL, STAGING_ACCEPTANCE_RENDER_URL})
+STAGING_RENDER_URL_BY_SERVICE_ID = {
+    "srv-dbv15mgm7kps739u5lh0": STAGING_OREGON_RENDER_URL,
+    "srv-dc7loojm8hqs738499bg": STAGING_RENDER_URL,
+    "srv-dcc5cr6q1p3s738efk3g": STAGING_ACCEPTANCE_RENDER_URL,
+}
 PRODUCTION_RENDER_SERVICE_ID = "srv-d90ja4btqb8s73ft58a0"
 STAGING_RENDER_SERVICE_IDS = {
     "srv-dbv15mgm7kps739u5lh0",
@@ -145,7 +150,15 @@ def resolve_render_url(environ=None) -> str:
     environment = resolve_database_environment(env)
     allow_production = _enabled(env, "ALLOW_PRODUCTION_WORKER")
     if environment == "staging":
-        if raw_url not in STAGING_RENDER_URLS:
+        if is_render:
+            approved_url = STAGING_RENDER_URL_BY_SERVICE_ID.get(
+                str(env.get("RENDER_SERVICE_ID", "")).strip()
+            )
+            if approved_url is None or raw_url != approved_url:
+                raise ValueError(
+                    "Staging Render service URL must match its exact service identity"
+                )
+        elif raw_url not in STAGING_RENDER_URLS:
             raise ValueError("Staging worker may connect only to an approved staging Render service")
         if allow_production:
             raise ValueError("ALLOW_PRODUCTION_WORKER must be disabled in staging")
