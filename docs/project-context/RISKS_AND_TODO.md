@@ -1,3 +1,12 @@
+## 2026-12-10 — Cian initial challenge remains under investigation
+
+- Confirmed: page-wide `Upgrade-Insecure-Requests: 1` caused a Cian telemetry CORS preflight rejection; removed in PR #209 and covered by a focused regression assertion.
+- Not confirmed: the root cause of initial blank documents / ServicePipe challenge failures. The Chromium feature flag did not consistently prevent them; after manual browser refresh and user CAPTCHA resolution, listing fetches succeeded quickly.
+- Keep CAPTCHA manual and keep production Chrome/Worker/Render/database untouched. Do not treat the header fix as a complete challenge fix.
+- Full evidence and remaining diagnostic steps: [Task 015 — Cian live diagnostics and CORS header](../agent-tasks/reports/015-cian-cdp-live-tests-and-cors-header-2026-12-10.md).
+
+---
+
 ## 2026-11-30 — актуальное сетевое правило Avito/Cian
 
 VPN всегда должен оставаться включённым при проверках Avito и Cian. Это правило имеет приоритет над любыми более старыми историческими инструкциями ниже. Реальные E2E — только в отдельно согласованное окно; CAPTCHA решается вручную, обход антибот-защиты не автоматизируется.
