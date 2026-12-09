@@ -143,32 +143,30 @@ def test_listing_add_callback_routes_to_database_confirmation_workflow(monkeypat
     assert scheduled == ["catalog-7"]
 
 
-def test_listing_add_callback_is_terminal_after_catalog_save(monkeypatch):
+def test_saved_listing_add_runs_upsert_and_new_publication_intent(monkeypatch):
     payload = {
         "title": "Дом",
         "property_id": "property-1",
         "catalog_status": "saved",
         "telegram_control": {"chat_id": "123", "message_id": "456"},
     }
-    edits = []
+    calls = []
+    prepared = {"vk_delivery": {"id": "delivery-repeat", "status": "pending"}}
     monkeypatch.setattr(callbacks, "claim_listing_callback_for_telegram", lambda *a, **k: {
         "duplicate": False, "payload": payload, "status": "draft",
         "actor": {"id": 7, "role": "member", "display_name": "Test", "is_active": True},
     })
     monkeypatch.setattr(callbacks, "_answer_callback", lambda *a, **k: None)
-    monkeypatch.setattr(callbacks, "invalidate_listing_ui_session", lambda *a, **k: None)
-    monkeypatch.setattr(callbacks, "_edit_control_message", lambda *a: edits.append(a))
-    monkeypatch.setattr(
-        callbacks, "find_duplicate_candidates",
-        lambda **kwargs: pytest.fail("saved object must not enter duplicate lookup again"),
-    )
+    monkeypatch.setattr(callbacks, "find_duplicate_candidates", lambda **kwargs: [])
+    monkeypatch.setattr(callbacks, "_prepare_property_catalog_add", lambda **kwargs: calls.append(kwargs) or prepared)
+    monkeypatch.setattr(callbacks, "_schedule_catalog_vk_delivery_if_queued", lambda *a: None)
 
     assert callbacks.handle_listing_callback(
         _callback(action="add"), {"id": 7, "telegram_user_id": 123}, "bot-token"
-    ) is True
-    assert "уже сохранён" in edits[0][2]
-    buttons = [button for row in edits[0][3] for button in row]
-    assert all(button["callback_data"].split("|")[1] != "add" for button in buttons)
+    ) == prepared
+    assert len(calls) == 1
+    assert calls[0]["payload"]["catalog_status"] == "saved"
+    assert calls[0]["send_to_vk"] is True
 
 
 def test_listing_callback_duplicate_does_not_repeat_external_action(monkeypatch):
