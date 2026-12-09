@@ -165,6 +165,48 @@ def test_youla_acceptance_ack_does_not_retry_uncertain_telegram_send(monkeypatch
     assert len(calls) == 1
 
 
+def test_staging_bot_identity_diagnostic_does_not_change_webhook(monkeypatch, capsys):
+    from types import SimpleNamespace
+
+    monkeypatch.setenv("STAGING_TELEGRAM_WEBHOOK_SET_ON_START", "true")
+    monkeypatch.setenv("STAGING_TELEGRAM_WEBHOOK_DIAGNOSTICS_ONLY", "true")
+    monkeypatch.setenv("RENDER_SERVICE_ID", "srv-isolated-test")
+    monkeypatch.setenv("STAGING_TELEGRAM_WEBHOOK_SERVICE_ID", "srv-isolated-test")
+    monkeypatch.setenv("STAGING_TELEGRAM_WEBHOOK_URL", "https://kiraf-add-object-acceptance-fra.onrender.com/telegram")
+    monkeypatch.setenv("STAGING_TELEGRAM_WEBHOOK_BOT_USERNAME", "KiraF_StagingBot")
+    monkeypatch.setenv("TEAM_BOT_QUEUE_ENABLED", "true")
+    monkeypatch.setenv("TEAM_BOT_AUTH_ENABLED", "true")
+    monkeypatch.setenv("TELEGRAM_WEBHOOK_SECRET", "diagnostic_secret")
+    monkeypatch.setattr(app_module, "TG_BOT_TOKEN", "diagnostic-token")
+
+    get_calls = []
+    post_calls = []
+
+    def fake_get(url, **kwargs):
+        get_calls.append(url)
+        return SimpleNamespace(
+            ok=True, status_code=200,
+            json=lambda: {"ok": True, "result": {"username": "KiraF_AcceptanceBot"}},
+        )
+
+    def fake_post(url, **kwargs):
+        post_calls.append(url)
+        return SimpleNamespace(ok=True, status_code=200, json=lambda: {"ok": True})
+
+    monkeypatch.setattr(app_module.requests, "get", fake_get)
+    monkeypatch.setattr(app_module.requests, "post", fake_post)
+
+    assert app_module._configure_frankfurt_staging_telegram_webhook() is False
+    assert len(get_calls) == 1 and get_calls[0].endswith("/getMe")
+    assert post_calls == []
+    output = capsys.readouterr().out
+    assert "actual_username=@KiraF_AcceptanceBot" in output
+    assert "expected_username=@KiraF_StagingBot" in output
+    assert "webhook_unchanged=true" in output
+    assert "diagnostic-token" not in output
+    assert "diagnostic_secret" not in output
+
+
 def test_frankfurt_staging_webhook_setup_sets_and_verifies_only_staging_bot(monkeypatch, capsys):
     from types import SimpleNamespace
 
