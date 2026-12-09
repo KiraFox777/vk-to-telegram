@@ -274,7 +274,7 @@ def test_outbox_repeat_edits_vk_publication_within_24_hours(monkeypatch):
     })
 
     assert len(edits) == 1
-    assert edits[0][0] == 987654
+    assert edits[0][0] == "987654"
     assert result["status"] == "sent"
     assert result["publication_mode"] == "edit"
     assert result["vk_message_ids"] == ["987654"]
