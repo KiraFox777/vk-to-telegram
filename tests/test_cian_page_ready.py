@@ -266,7 +266,6 @@ def test_cian_fetch_keeps_challenge_tab_open_after_timeout():
     context.add_cookies.assert_not_called()
 
 
-
 def test_cian_fetch_classifies_missing_listing_without_challenge_separately():
     page = FakeCianLoadPage()
     manager, _context, _ = _fake_cdp(page)
@@ -292,7 +291,6 @@ def test_cian_fetch_classifies_missing_listing_without_challenge_separately():
         else:
             raise AssertionError("A page without listing content must time out")
 
- 
 
 def test_cian_fetch_emits_document_snapshot_during_polling():
     page = FakeCianLoadPage()
