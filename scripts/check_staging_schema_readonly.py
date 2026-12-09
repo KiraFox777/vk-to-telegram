@@ -184,6 +184,7 @@ EXPECTED_INDEXES = {
     "idx_district_learning_rules_district",
     "idx_catalog_vk_outbox_claim", "idx_catalog_vk_outbox_retry",
     "idx_catalog_vk_outbox_expired_lease", "idx_catalog_vk_outbox_source_created",
+    "uq_catalog_vk_outbox_source_active",
 }
 
 # Required semantic fragments from the migration contract. PostgreSQL may add
