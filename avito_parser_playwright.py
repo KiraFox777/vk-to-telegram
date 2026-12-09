@@ -872,6 +872,19 @@ def fetch_cian_page(url, timeout_seconds=300):
                     )
                 except Exception as debug_error:
                     print("CIAN DEBUG BODY ERROR:", repr(debug_error))
+                servicepipe_failures = [
+                    item
+                    for item in network_errors
+                    if "servicepipe.tech" in item.get("url", "").lower()
+                    and item.get("failure")
+                ]
+                if "active:js-challenge-loader" in markers and servicepipe_failures:
+                    logger.warning(
+                        "CIAN_CHALLENGE_SERVICEPIPE_LOAD_FAILURE markers=%s failures=%s",
+                        ["active:js-challenge-loader"],
+                        servicepipe_failures[-20:],
+                    )
+
                 challenge_detected = any(
                     marker.startswith(("active:", "visible:", "iframe_captcha", "text:"))
                     for marker in markers
