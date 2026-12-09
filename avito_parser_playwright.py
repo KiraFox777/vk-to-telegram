@@ -721,6 +721,38 @@ def fetch_cian_page(url, timeout_seconds=300):
                     str(value),
                 )[:1000]
 
+            def _selected_headers(headers, allowed_names):
+                try:
+                    return {
+                        name: str(headers.get(name, ""))[:300]
+                        for name in allowed_names
+                        if headers.get(name)
+                    }
+                except Exception:
+                    return {}
+
+            def _on_request(request):
+                try:
+                    if "servicepipe.tech" not in request.url:
+                        return
+                    item = {
+                        "method": getattr(request, "method", ""),
+                        "url": _safe_url(request.url),
+                        "resource_type": request.resource_type,
+                        "headers": _selected_headers(
+                            getattr(request, "headers", {}),
+                            (
+                                "origin",
+                                "access-control-request-method",
+                                "access-control-request-headers",
+                                "content-type",
+                            ),
+                        ),
+                    }
+                    logger.info("CIAN_SERVICEPIPE_REQUEST %s", item)
+                except Exception as exc:
+                    logger.debug("CIAN_SERVICEPIPE_REQUEST_HOOK_ERROR err=%r", exc)
+
             def _on_response(resp):
                 try:
                     resource_type = resp.request.resource_type
@@ -728,10 +760,22 @@ def fetch_cian_page(url, timeout_seconds=300):
                     is_servicepipe = "servicepipe.tech" in resp.url
                     if is_document or is_servicepipe or resp.status >= 400:
                         item = {
+                            "method": getattr(resp.request, "method", ""),
                             "url": _safe_url(resp.url),
                             "status": resp.status,
                             "resource_type": resource_type,
                         }
+                        if is_servicepipe:
+                            item["cors_headers"] = _selected_headers(
+                                resp.headers,
+                                (
+                                    "access-control-allow-origin",
+                                    "access-control-allow-methods",
+                                    "access-control-allow-headers",
+                                    "access-control-allow-credentials",
+                                    "vary",
+                                ),
+                            )
                         if is_servicepipe:
                             servicepipe_log.append(item)
                             del servicepipe_log[:-50]
@@ -742,8 +786,18 @@ def fetch_cian_page(url, timeout_seconds=300):
             def _on_request_failed(request):
                 try:
                     item = {
+                        "method": getattr(request, "method", ""),
                         "url": _safe_url(request.url),
                         "resource_type": request.resource_type,
+                        "headers": _selected_headers(
+                            getattr(request, "headers", {}),
+                            (
+                                "origin",
+                                "access-control-request-method",
+                                "access-control-request-headers",
+                                "content-type",
+                            ),
+                        ) if "servicepipe.tech" in request.url else {},
                         "failure": _safe_message(request.failure or "")[:300],
                     }
                     network_errors.append(item)
@@ -771,6 +825,7 @@ def fetch_cian_page(url, timeout_seconds=300):
                 except Exception as exc:
                     logger.debug("CIAN_CONSOLE_HOOK_ERROR err=%r", exc)
 
+            page.on("request", _on_request)
             page.on("response", _on_response)
             page.on("requestfailed", _on_request_failed)
             page.on("pageerror", _on_page_error)
