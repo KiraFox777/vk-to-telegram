@@ -726,6 +726,61 @@ def test_catalog_vk_photo_upload_step_persists_attachment_without_sending_post(c
 
 
 
+
+def test_catalog_vk_lease_heartbeat_stops_when_ownership_is_lost(monkeypatch):
+    calls = []
+
+    class StopAfterTwoWaits:
+        def __init__(self):
+            self.waits = 0
+
+        def wait(self, _seconds):
+            self.waits += 1
+            return self.waits >= 3
+
+    heartbeat = api._CatalogVKLeaseHeartbeat(
+        "44444444-4444-4444-8444-444444444444", "worker-test",
+    )
+    heartbeat._stop = StopAfterTwoWaits()
+    monkeypatch.setattr(
+        api, "renew_catalog_vk_delivery_lease",
+        lambda *args, **kwargs: calls.append(kwargs) or False,
+    )
+
+    heartbeat._run()
+
+    assert len(calls) == 1
+    assert heartbeat.lease_lost is True
+
+
+def test_catalog_vk_lease_heartbeat_retries_transient_database_error(monkeypatch):
+    calls = []
+
+    class StopAfterThreeWaits:
+        def __init__(self):
+            self.waits = 0
+
+        def wait(self, _seconds):
+            self.waits += 1
+            return self.waits >= 3
+
+    heartbeat = api._CatalogVKLeaseHeartbeat(
+        "44444444-4444-4444-8444-444444444444", "worker-test",
+    )
+    heartbeat._stop = StopAfterThreeWaits()
+
+    def renew(*args, **kwargs):
+        calls.append(kwargs)
+        if len(calls) == 1:
+            raise TimeoutError("temporary database timeout")
+        return True
+
+    monkeypatch.setattr(api, "renew_catalog_vk_delivery_lease", renew)
+    heartbeat._run()
+
+    assert len(calls) == 2
+    assert heartbeat.lease_lost is False
+
 def test_catalog_vk_unexpected_sender_failure_is_marked_unknown(client, monkeypatch):
     import telegram_listing_callbacks
     import vk_database

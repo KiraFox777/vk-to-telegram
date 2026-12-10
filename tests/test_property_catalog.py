@@ -543,6 +543,30 @@ def test_mark_catalog_vk_delivery_sending_requires_live_owned_lease():
     assert "lease_owner = %s AND lease_until > clock_timestamp()" in cursor.queries[0]
 
 
+def test_renew_catalog_vk_delivery_lease_requires_live_sending_owner():
+    delivery_id = UUID("44444444-4444-4444-8444-444444444444")
+    cursor = Cursor([(delivery_id,)])
+    renewed = property_catalog.renew_catalog_vk_delivery_lease(
+        str(delivery_id), worker_id="worker-test", lease_seconds=300,
+        connection=Database(cursor),
+    )
+    assert renewed is True
+    query = cursor.queries[0]
+    assert "status IN ('processing', 'sending')" in query
+    assert "lease_owner = %s" in query
+    assert "lease_until > clock_timestamp()" in query
+    assert "lease_until = clock_timestamp()" in query
+    assert cursor.params[0] == (300, str(delivery_id), "worker-test")
+
+
+def test_renew_catalog_vk_delivery_lease_rejects_invalid_worker():
+    with pytest.raises(ValueError, match="worker_id"):
+        property_catalog.renew_catalog_vk_delivery_lease(
+            "44444444-4444-4444-8444-444444444444",
+            worker_id="",
+            connection=Database(Cursor([])),
+        )
+
 @pytest.mark.parametrize("status", ["sent", "partial", "error", "unknown", "blocked"])
 def test_finish_catalog_vk_delivery_persists_terminal_or_retryable_state(status):
     delivery_id = UUID("44444444-4444-4444-8444-444444444444")

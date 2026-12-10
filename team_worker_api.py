@@ -15,7 +15,7 @@ from property_catalog import (
     claim_next_catalog_vk_delivery, finish_catalog_vk_delivery,
     recover_expired_catalog_vk_deliveries,
     mark_catalog_vk_delivery_sending, set_catalog_vk_delivery_source_status,
-    update_catalog_vk_delivery_progress,
+    renew_catalog_vk_delivery_lease, update_catalog_vk_delivery_progress,
 )
 from team_jobs import (
     claim_next_job, complete_job, fail_job, get_job, mark_job_sending,
@@ -37,6 +37,52 @@ from vk_action_policy import vk_actions_enabled
 team_worker_api = Blueprint("team_worker_api", __name__)
 logger = logging.getLogger(__name__)
 _catalog_vk_executor_lock = threading.Lock()
+
+
+class _CatalogVKLeaseHeartbeat:
+    """Keep a long-running VK send fenced by a renewable PostgreSQL lease."""
+
+    def __init__(self, delivery_id: str, worker_id: str, *, interval_seconds: int = 45):
+        self.delivery_id = delivery_id
+        self.worker_id = worker_id
+        self.interval_seconds = max(5, int(interval_seconds))
+        self._stop = threading.Event()
+        self._thread = threading.Thread(
+            target=self._run,
+            name="catalog-vk-lease-heartbeat",
+            daemon=True,
+        )
+        self.lease_lost = False
+
+    def start(self):
+        self._thread.start()
+
+    def stop(self):
+        self._stop.set()
+        if self._thread.is_alive():
+            self._thread.join(timeout=10)
+
+    def _run(self):
+        while not self._stop.wait(self.interval_seconds):
+            try:
+                renewed = renew_catalog_vk_delivery_lease(
+                    self.delivery_id,
+                    worker_id=self.worker_id,
+                    lease_seconds=300,
+                )
+            except Exception as exc:
+                logger.warning(
+                    "CATALOG_VK_LEASE_RENEW_FAILED id=%s error_type=%s",
+                    self.delivery_id, type(exc).__name__,
+                )
+                continue
+            if not renewed:
+                self.lease_lost = True
+                logger.warning(
+                    "CATALOG_VK_LEASE_LOST id=%s worker=%s",
+                    self.delivery_id, self.worker_id,
+                )
+                return
 
 
 def _log_telegram_delivery_stage(stage: str, started_at: float) -> None:
@@ -867,39 +913,45 @@ def _process_catalog_vk_delivery_one_step(worker: str) -> bool:
         return True
 
     if next_photo_index < photo_count:
+        heartbeat = _CatalogVKLeaseHeartbeat(delivery_id, worker)
+        heartbeat.start()
         try:
-            from telegram_listing_callbacks import _load_draft_photos
-            photos, photo_error = _load_draft_photos(
-                {
-                    "telegram_photo_file_ids": [photo_file_ids[next_photo_index]],
-                    "photos_count": 1,
-                },
-                token,
-            )
-        except Exception as exc:
-            photos, photo_error = None, f"Photo restore failed: {type(exc).__name__}"
-
-        photo_number = next_photo_index + 1
-        if photo_error or not photos:
-            photo_stats["failed"] = int(photo_stats.get("failed") or 0) + 1
-            logger.warning(
-                "CATALOG_VK_PHOTO_RESTORE_FAILED id=%s photo=%s",
-                delivery_id, photo_number,
-            )
-        else:
             try:
-                from vk_database import _upload_message_photo
-                attachment = _upload_message_photo(vk_token, photos[0], photo_number)
-                attachments.append(attachment)
-                photo_stats["uploaded"] = int(photo_stats.get("uploaded") or 0) + 1
+                from telegram_listing_callbacks import _load_draft_photos
+                photos, photo_error = _load_draft_photos(
+                    {
+                        "telegram_photo_file_ids": [photo_file_ids[next_photo_index]],
+                        "photos_count": 1,
+                    },
+                    token,
+                )
             except Exception as exc:
-                # A failed photo upload cannot publish a duplicate listing.
-                # Continue with remaining photos and report a partial result.
+                photos, photo_error = None, f"Photo restore failed: {type(exc).__name__}"
+
+            photo_number = next_photo_index + 1
+            if photo_error or not photos:
                 photo_stats["failed"] = int(photo_stats.get("failed") or 0) + 1
                 logger.warning(
-                    "CATALOG_VK_PHOTO_UPLOAD_FAILED id=%s photo=%s error_type=%s",
-                    delivery_id, photo_number, type(exc).__name__,
+                    "CATALOG_VK_PHOTO_RESTORE_FAILED id=%s photo=%s",
+                    delivery_id, photo_number,
                 )
+            else:
+                try:
+                    from vk_database import _upload_message_photo
+                    attachment = _upload_message_photo(vk_token, photos[0], photo_number)
+                    attachments.append(attachment)
+                    photo_stats["uploaded"] = int(photo_stats.get("uploaded") or 0) + 1
+                except Exception as exc:
+                    # A failed photo upload cannot publish a duplicate listing.
+                    # Continue with remaining photos and report a partial result.
+                    photo_stats["failed"] = int(photo_stats.get("failed") or 0) + 1
+                    logger.warning(
+                        "CATALOG_VK_PHOTO_UPLOAD_FAILED id=%s photo=%s error_type=%s",
+                        delivery_id, photo_number, type(exc).__name__,
+                    )
+        finally:
+            # Progress persistence releases the processing lease; stop first.
+            heartbeat.stop()
 
         progress.update({
             "photo_count": photo_count,
@@ -931,9 +983,15 @@ def _process_catalog_vk_delivery_one_step(worker: str) -> bool:
         "_catalog_vk_delivery_id": delivery_id,
         "_catalog_vk_worker_id": worker,
     })
+    heartbeat = _CatalogVKLeaseHeartbeat(delivery_id, worker)
+    heartbeat.start()
     try:
         from vk_database import send_catalog_listing_to_vk
-        outcome = send_catalog_listing_to_vk(listing)
+        try:
+            outcome = send_catalog_listing_to_vk(listing)
+        finally:
+            # Stop renewal before terminal finalization changes the outbox state.
+            heartbeat.stop()
         source_status = str(outcome.get("status") or "unknown").lower()
         if source_status not in {"sent", "error", "unknown", "blocked"}:
             source_status = "unknown"
@@ -979,6 +1037,8 @@ def _process_catalog_vk_delivery_one_step(worker: str) -> bool:
             delivery_id, safe_error,
         )
         return True
+    finally:
+        heartbeat.stop()
 
 
 def _run_catalog_vk_delivery_worker(worker: str) -> None:
