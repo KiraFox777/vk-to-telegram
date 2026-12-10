@@ -102,3 +102,9 @@ Read-only проверка Frankfurt Worker API (`vk-to-telegram-test-fra`, serv
 
 
 Текущий HEAD отчёта и PR `614d2dfd5322b100fd7bbbbcc069d4b52ebd0801` проверен GitHub Actions PR run [48443934228](https://github.com/KiraFox777/vk-to-telegram/actions/runs/48443934228): success — полный pytest и py_compile.
+
+## Follow-up hardening — bounded backoff for repeated claim/API failures
+
+При сопоставлении Render PostgreSQL pool timeout с локальным Worker обнаружено, что внешний цикл после необработанной ошибки claim повторял запрос через обычный polling interval (1–3 секунды). Во время длительной деградации API это могло создавать дополнительную нагрузку. Добавлен ограниченный экспоненциальный backoff только для ошибок внешнего цикла: базовая задержка удваивается до 30 секунд; любой успешный claim/empty poll возвращает обычный интервал. Нормальная частота polling и обработка задач после восстановления не меняются. Добавлены unit-тесты для роста задержки и верхней границы.
+
+Это профилактика нагрузки, не доказанное исправление Aiven connection root cause. Изменение не затрагивает очередь, lease, webhook, Render runtime или внешнюю доставку.
