@@ -128,6 +128,28 @@ def _pooled_connection(database_url: str, timeout: int):
 
 
 
+def warm_database_drivers() -> None:
+    """Import configured PostgreSQL drivers synchronously during app startup.
+
+    The staging dependency probe runs in a background thread. Importing the
+    drivers before starting that thread prevents the first webhook request
+    from blocking on Python's module import lock while the probe imports them.
+    This performs no network or database operation.
+    """
+    import psycopg  # noqa: F401
+
+    try:
+        environment = resolve_database_environment()
+    except ValueError:
+        return
+
+    pool_enabled = os.getenv("DATABASE_POOL_ENABLED", "false").strip().lower() in {
+        "1", "true", "yes", "on",
+    }
+    if environment == "staging" and pool_enabled:
+        from psycopg_pool import ConnectionPool  # noqa: F401
+
+
 def get_database_url() -> str:
     return os.getenv("DATABASE_URL", "").strip()
 
