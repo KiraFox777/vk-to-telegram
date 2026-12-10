@@ -328,3 +328,5 @@ VPN всегда должен оставаться включённым при �
 - Render acceptance logs on 2026-12-09 recorded LISTING_CALLBACK_DB_CLAIM_FAILED action=add_db with ValueError: unsupported listing callback action. The callback was acknowledged, but the persistent atomic claim rejected the action before the catalog save path could run.
 - The deployed acceptance branch later added add_db to the allowed action set in commit b4d2f5c (live 19:41:58Z). The separate PR #210 / feature-postgres-foundation branch did not contain that addition at audit time.
 - PR #214 ports the one-item allowlist fix and adds a regression test for the atomic Telegram claim. No live database or messaging operation was used to validate it.
+
+- Read-only logs after the 19:41:58Z deploy show add_db callback claims succeeding at 19:43:25Z and 19:45:00Z (atomic claim outcome=claimed). This confirms the live acceptance deployment contains the fix; PR #214 is a branch-port/regression guard, not an unverified claim that the current acceptance service is still broken.
