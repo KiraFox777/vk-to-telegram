@@ -377,3 +377,18 @@ def test_replace_listing_draft_media_metadata_rejects_mismatched_references():
             message_ids=[101], file_ids=[],
             connection=FakeDatabase(FakeCursor(row=(draft_id,))),
         )
+
+
+def test_atomic_telegram_database_only_add_callback_action_is_allowed():
+    cursor = FakeCursor(row=({}, "draft", 7, "admin", "Алексей", True))
+    claimed = listing_drafts.claim_listing_callback_for_telegram(
+        "12345678-1234-5678-1234-567812345678",
+        telegram_user_id="987654",
+        callback_id="callback-add-db",
+        action="add_db",
+        expected_chat_id="123",
+        expected_message_id="456",
+        connection=FakeDatabase(cursor),
+    )
+    assert claimed["duplicate"] is False
+    assert len(cursor.queries) == 1
