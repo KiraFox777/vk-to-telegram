@@ -85,3 +85,13 @@ def test_preflight_blocks_preexisting_notification_table_with_pending_010() -> N
     source = SCRIPT.read_text(encoding="utf-8")
     assert "catalog_vk_notification_outbox already exists" in source
     assert "notification_outbox" in source
+
+
+def test_migration_010_fk_preflight_rejects_composite_unique_keys() -> None:
+    source = SCRIPT.read_text(encoding="utf-8")
+    query_start = source.index("SELECT EXISTS (")
+    query_end = source.index("if not cursor.fetchone()[0]:", query_start)
+    query = source[query_start:query_end]
+    assert "HAVING count(*) = 1" in query
+    assert "bool_or(kcu.column_name = 'id')" in query
+    assert "AND kcu.column_name = 'id'" not in query
