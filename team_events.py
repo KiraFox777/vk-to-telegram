@@ -307,7 +307,15 @@ def finish_incoming_event(platform, event_key, outcome: str) -> bool:
         raise ValueError("invalid incoming event identity")
     if outcome not in OUTCOMES:
         raise ValueError("invalid incoming event outcome")
+    # A definite rejection after entering sending is retryable too. The caller
+    # may use outcome="error" from sending only when the external API explicitly
+    # rejected the operation, never when its result is ambiguous.
     required_state = "processing" if outcome == "error" else "sending"
+    allowed_states_sql = (
+        "outcome IN ('processing', 'sending')"
+        if outcome == "error"
+        else "outcome = 'sending'"
+    )
     key = (platform, event_key)
     with _claim_lock:
         claim_token = _claim_tokens.get(key)
@@ -317,7 +325,7 @@ def finish_incoming_event(platform, event_key, outcome: str) -> bool:
         with connect() as db:
             with db.transaction():
                 with db.cursor() as cursor:
-                    if required_state == "sending":
+                    if required_state == "sending" or outcome == "error":
                         cursor.execute(
                             """
                             UPDATE incoming_events
@@ -340,13 +348,13 @@ def finish_incoming_event(platform, event_key, outcome: str) -> bool:
                             UPDATE incoming_events
                             SET processed_at = NOW(), outcome = %s
                             WHERE platform = %s AND event_key = %s
-                              AND claim_token = %s::uuid AND outcome = %s
+                              AND claim_token = %s::uuid AND ${allowed_states_sql}
                               AND received_at > NOW() - (%s * INTERVAL '1 second')
                             RETURNING event_key
                             """,
                             (
                                 outcome, platform, event_key, claim_token,
-                                required_state, EVENT_LEASE_SECONDS,
+                                EVENT_LEASE_SECONDS,
                             ),
                         )
                         finished = cursor.fetchone() is not None
