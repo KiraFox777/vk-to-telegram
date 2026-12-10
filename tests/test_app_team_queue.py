@@ -1232,3 +1232,45 @@ def test_vk_youla_begin_sending_commit_failure_is_released_as_retryable(monkeypa
     assert response.status_code == 503
     assert response.get_data(as_text=True) == "retry"
     assert outcomes == ["error"]
+
+
+def test_vk_youla_active_processing_duplicate_requests_callback_retry(monkeypatch):
+    monkeypatch.setattr(app_module, "VK_SECRET", "secret")
+    monkeypatch.setattr(app_module, "queue_enabled", lambda: False)
+    monkeypatch.setattr(app_module, "team_auth_enabled", lambda: True)
+    monkeypatch.setattr(app_module, "authorize_vk_update", lambda update: {"id": 14})
+    monkeypatch.setattr(app_module, "resolve_url", lambda url: "https://youla.ru/item/42")
+    monkeypatch.setattr(app_module, "claim_incoming_event", lambda *args: None)
+    monkeypatch.setattr(
+        app_module, "_prepare_youla_listing",
+        lambda url: pytest.fail("active duplicate must not parse concurrently"),
+    )
+
+    response = app_module.app.test_client().post("/", json={
+        "type": "message_new", "secret": "secret", "event_id": "vk-active-processing",
+        "object": {"message": {"from_id": 7654321, "peer_id": 7654321,
+        "id": 994, "text": "https://youla.ru/item/42"}},
+    })
+
+    assert response.status_code == 503
+    assert response.get_data(as_text=True) == "retry"
+
+
+def test_telegram_youla_active_processing_duplicate_requests_retry(monkeypatch):
+    monkeypatch.setattr(app_module, "queue_enabled", lambda: True)
+    monkeypatch.setattr(app_module, "team_auth_enabled", lambda: True)
+    monkeypatch.setattr(app_module, "authorize_telegram_update", lambda update: {"id": 8})
+    monkeypatch.setattr(app_module, "claim_incoming_event", lambda *args: None)
+    monkeypatch.setattr(
+        app_module, "_prepare_youla_listing",
+        lambda url: pytest.fail("active duplicate must not parse concurrently"),
+    )
+
+    response = app_module.app.test_client().post("/telegram", json={
+        "update_id": 560,
+        "message": {"message_id": 93, "from": {"id": 123456},
+        "chat": {"id": 123456, "type": "private"}, "text": "https://youla.ru/item/42"},
+    })
+
+    assert response.status_code == 503
+    assert response.json == {"ok": False, "error": "event_processing"}
