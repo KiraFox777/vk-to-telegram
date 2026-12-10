@@ -713,3 +713,34 @@ def test_vk_send_to_tg_checks_claim_before_media_and_text_fallback():
     assert checks == ["owned", "owned"]
     assert send.call_count == 2
 
+
+
+def test_vk_wall_post_idempotency_key_is_scoped_by_group(monkeypatch):
+    monkeypatch.setattr(server, "VK_SECRET", "test-secret")
+    claimed_keys = []
+    def claim(platform, event_key, group_id):
+        claimed_keys.append((platform, event_key, group_id))
+        return True
+    monkeypatch.setattr(server, "claim_incoming_event", claim)
+    monkeypatch.setattr(server, "ensure_incoming_event_claim", lambda *args: True)
+    monkeypatch.setattr(server, "begin_incoming_event_sending", lambda *args: True)
+    monkeypatch.setattr(server, "finish_incoming_event", lambda *args: True)
+    event = {
+        "type": "wall_post_new",
+        "secret": "test-secret",
+        "group_id": 77,
+        "object": {"post_type": "post", "id": 998, "text": "Новое объявление"},
+    }
+    with patch.object(server, "send_to_tg", return_value=True) as send:
+        first = server.app.test_client().post("/", json=event)
+        event["group_id"] = 78
+        second = server.app.test_client().post("/", json=event)
+
+    assert first.status_code == 200
+    assert second.status_code == 200
+    assert claimed_keys == [
+        ("vk", "wall_post_new:77:998", 77),
+        ("vk", "wall_post_new:78:998", 78),
+    ]
+    assert send.call_count == 2
+
