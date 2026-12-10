@@ -420,7 +420,9 @@ def test_enqueue_catalog_vk_delivery_is_idempotent_and_stores_only_photo_file_id
     assert result == {
         "id": str(delivery_id), "status": "pending", "attempts": 0, "created": True,
     }
-    assert "ON CONFLICT (source_listing_id) DO NOTHING" in cursor.queries[0]
+    assert "ON CONFLICT (source_listing_id)" in cursor.queries[0]
+    assert "WHERE status IN ('pending', 'processing', 'sending', 'unknown')" in cursor.queries[0]
+    assert "DO NOTHING" in cursor.queries[0]
     stored = json.loads(cursor.params[0][6])
     assert stored["telegram_photo_file_ids"] == ["telegram-file-1"]
     assert "photos" not in stored["listing"]
