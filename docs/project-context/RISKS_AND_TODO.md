@@ -286,3 +286,11 @@ VPN всегда должен оставаться включённым при �
 - Последний live deploy остаётся d06ef5e822c1b8a4b915c64fde4c42b93812cd17 от 2026-11-19. Сервис не перезапускался и всё ещё работает на прежнем артефакте.
 - Открытые PR #98, #64, #63, #62, #60, #59 и #58, использующие feature/postgres-foundation как base, сохранены; часть теперь имеет mergeable=false. Их head branches и commits не удалялись. PR #98 не сливать вслепую: в нём устаревшие утверждения о Cian launcher; полезные Task 014 runtime findings уже отражены в main docs.
 - Следующий gate: безопасно подтвердить Render DATABASE_URL target (Aiven staging defaultdb) и отсутствие production Telegram credentials на test service; настроить только staging flags/secrets, затем создать/подключить второй Telegram-бот. До этого не запускать deploy, webhook mutation, migrations, Worker или реальные парсеры.
+
+## Документационные расхождения, найденные при аудите main — 2026-12-10
+
+- Историческая запись от 2026-11-20 ниже утверждает, что второй staging Telegram bot ещё не создан. Более поздний read-only аудит Render (отчёт Task016 в PR #209) обнаружил у acceptance service диагностический bot username `@KiraF_StagingBot`. Поэтому формулировка «бот ещё не создан» устарела как описание текущего состояния; при этом webhook owner, token/secret wiring и разрешённость live E2E требуют отдельной проверки. Не изменять webhook.
+- `docs/project-context/QUEUE_WORKER.md` на main датирован 2026-11-12 и описывает старую in-memory очередь `avito_queue.py`. В PostgreSQL foundation / PR #210 уже существует отдельный team queue с lease/claim lifecycle. Не использовать main-версию старого queue guide для диагностики новой team queue; актуальную реализацию сверять с кодом и документами ветки PR #210.
+- `docs/project-context/LOCAL_SETUP.md` содержит исторические локальные пути, версии Python и инструкции запуска. Они не подтверждают текущее состояние пользовательской Windows-машины. Не запускать команды stop/start и не предполагать, что исторические CDP endpoints доступны.
+
+Это документальные несоответствия, а не основание автоматически менять runtime. Полная синхронизация этих руководств должна выполняться после review/merge соответствующего кода, чтобы не описать в main ещё не интегрированную архитектуру как действующую.
