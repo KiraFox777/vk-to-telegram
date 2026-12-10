@@ -200,16 +200,19 @@ def test_finish_incoming_event_persists_only_current_claim(monkeypatch):
     assert cursor.params[3]
 
 
-def test_pre_delivery_error_can_only_finish_processing_claim(monkeypatch):
+@pytest.mark.parametrize("stage", ["processing", "sending"])
+def test_definitive_pre_delivery_or_rejection_error_finishes_active_claim(monkeypatch, stage):
     cursor = FakeCursor()
     monkeypatch.setattr(team_events, "connect", lambda: FakeConnection(cursor))
     _disable_heartbeat(monkeypatch)
 
-    assert team_events.claim_incoming_event("telegram", "parse-error", "12345") is True
-    assert team_events.finish_incoming_event("telegram", "parse-error", "error") is True
-    assert "outcome = %s" in cursor.query
+    assert team_events.claim_incoming_event("telegram", f"parse-error-{stage}", "12345") is True
+    if stage == "sending":
+        assert team_events.begin_incoming_event_sending("telegram", f"parse-error-{stage}") is True
+    assert team_events.finish_incoming_event("telegram", f"parse-error-{stage}", "error") is True
+    assert "outcome IN ('processing', 'sending')" in cursor.query
     assert cursor.params[0] == "error"
-    assert cursor.params[4] == "processing"
+    assert cursor.params[4] == team_events.EVENT_LEASE_SECONDS
 
 
 def test_unknown_finishes_only_sending_claim(monkeypatch):
