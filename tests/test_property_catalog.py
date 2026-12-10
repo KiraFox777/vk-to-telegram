@@ -350,11 +350,31 @@ def test_catalog_vk_source_status_update_requires_live_owned_outbox_lease():
     assert "lease_until > clock_timestamp()" in cursor.queries[0]
     assert "FOR UPDATE" in cursor.queries[0]
     assert "UPDATE source_listings" in cursor.queries[1]
+    assert "CASE" in cursor.queries[1]
+    assert "ELSE vk_message_ids" in cursor.queries[1]
     assert cursor.params[0] == (
         str(delivery_id), str(listing_id), ["sending"], "worker-test",
     )
     assert cursor.params[1] == (
-        "unknown", "test", '["123"]', str(listing_id),
+        "unknown", "test", '["123"]', '["123"]', str(listing_id),
+    )
+
+
+def test_catalog_vk_source_status_update_preserves_message_ids_when_omitted():
+    delivery_id = UUID("44444444-4444-4444-8444-444444444444")
+    listing_id = UUID("22222222-2222-4222-8222-222222222222")
+    cursor = Cursor([(delivery_id,), (listing_id,)])
+    changed = property_catalog.set_catalog_vk_delivery_source_status(
+        str(delivery_id), "worker-test", str(listing_id),
+        status="unknown", error="sender outcome uncertain",
+        expected_outbox_statuses=["sending"],
+        connection=Database(cursor),
+    )
+
+    assert changed is True
+    assert "ELSE vk_message_ids" in cursor.queries[1]
+    assert cursor.params[1] == (
+        "unknown", "sender outcome uncertain", "[]", "[]", str(listing_id),
     )
 
 
