@@ -143,10 +143,11 @@ def main() -> int:
                 if "008_property_duplicate_matching.sql" in pending and properties:
                     cursor.execute(
                         "SELECT count(*) FROM public.properties "
-                        "WHERE address IS NOT NULL AND btrim(address) <> ''"
+                        "WHERE normalized_address IS NOT NULL OR "
+                        "(address IS NOT NULL AND btrim(address) <> '')"
                     )
                     affected = cursor.fetchone()[0]
-                    print(f"IMPACT migration_008_address_rows={affected}")
+                    print(f"IMPACT migration_008_candidate_rows={affected}")
 
                 if "009_catalog_vk_repeat_publications.sql" in pending:
                     if not outbox:
