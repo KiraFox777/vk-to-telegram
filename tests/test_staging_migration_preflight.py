@@ -37,8 +37,36 @@ def test_preflight_has_no_migration_runner_call_or_write_statement() -> None:
  
 def test_migration_009_conflict_query_excludes_null_source_ids() -> None:
     source = SCRIPT.read_text(encoding="utf-8")
-    query_start = source.index("SELECT count(*) FROM (", source.index('if "009_catalog_vk_repeat_publications.sql" in pending:'))
+    query_start = source.index("SELECT count(*) FROM (")
     query_end = source.index(") AS duplicate_active_sources", query_start)
     query = source[query_start:query_end]
     assert "source_listing_id IS NOT NULL" in query
     assert "status IN ('pending', 'processing', 'sending', 'unknown')" in query
+
+ 
+
+def test_missing_required_columns_are_reported_by_table() -> None:
+    available = {("properties", "address"), ("properties", "status")}
+    required = {"properties": {"address", "normalized_address", "updated_at"}}
+    assert MODULE.missing_required_columns(available, required) == {
+        "properties": ["normalized_address", "updated_at"]
+    }
+
+
+def test_migration_prerequisite_column_contract_covers_008_to_010() -> None:
+    required = MODULE.REQUIRED_COLUMNS_BY_MIGRATION
+    assert required["008_property_duplicate_matching.sql"]["properties"] == {
+        "address", "normalized_address", "status", "updated_at"
+    }
+    assert required["009_catalog_vk_repeat_publications.sql"]["catalog_vk_outbox"] == {
+        "source_listing_id", "status", "created_at"
+    }
+    assert required["010_catalog_vk_notification_outbox.sql"]["catalog_vk_outbox"] == {"id"}
+
+
+def test_preflight_checks_information_schema_before_impact_queries() -> None:
+    source = SCRIPT.read_text(encoding="utf-8")
+    assert "information_schema.columns" in source
+    assert source.index("information_schema.columns") < source.index("IMPACT migration_008_candidate_rows")
+    assert 'columns_ready.get("008_property_duplicate_matching.sql", False)' in source
+    assert 'columns_ready.get("009_catalog_vk_repeat_publications.sql", False)' in source

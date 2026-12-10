@@ -57,6 +57,30 @@ def compare_migration_ledger(expected: dict[str, str], recorded: dict[str, str])
     mismatched = sorted(name for name in set(recorded) & set(expected) if recorded[name] != expected[name])
     return unknown, pending, mismatched
 
+REQUIRED_COLUMNS_BY_MIGRATION = {
+    "008_property_duplicate_matching.sql": {
+        "properties": {"address", "normalized_address", "status", "updated_at"},
+    },
+    "009_catalog_vk_repeat_publications.sql": {
+        "catalog_vk_outbox": {"source_listing_id", "status", "created_at"},
+    },
+    "010_catalog_vk_notification_outbox.sql": {
+        "catalog_vk_outbox": {"id"},
+    },
+}
+
+
+def missing_required_columns(
+    available: set[tuple[str, str]], required: dict[str, set[str]]
+) -> dict[str, list[str]]:
+    """Return absent prerequisite columns grouped by table."""
+    return {
+        table: sorted(columns - {column for found_table, column in available if found_table == table})
+        for table, columns in required.items()
+        if columns - {column for found_table, column in available if found_table == table}
+    }
+
+
 def main() -> int:
     load_approved_staging_environment()
     migration_files = sorted(
@@ -143,8 +167,43 @@ def main() -> int:
                 if "009_catalog_vk_repeat_publications.sql" in pending and not listings:
                     problems.append("migration 009 prerequisite source_listings is absent")
 
+                # Check required columns before issuing impact queries. A table-only
+                # check is insufficient: older/incomplete schemas may lack columns.
+                required_tables = {
+                    table
+                    for migration in pending
+                    for table in REQUIRED_COLUMNS_BY_MIGRATION.get(migration, {})
+                }
+                available_columns: set[tuple[str, str]] = set()
+                if required_tables:
+                    cursor.execute(
+                        """
+                        SELECT table_name, column_name
+                        FROM information_schema.columns
+                        WHERE table_schema = 'public'
+                          AND table_name = ANY(%s)
+                        """,
+                        (sorted(required_tables),),
+                    )
+                    available_columns = set(cursor.fetchall())
+
+                columns_ready: dict[str, bool] = {}
+                for migration in pending:
+                    required = REQUIRED_COLUMNS_BY_MIGRATION.get(migration, {})
+                    missing = missing_required_columns(available_columns, required)
+                    columns_ready[migration] = not missing
+                    for table, columns in missing.items():
+                        problems.append(
+                            f"migration {migration[:3]} prerequisite columns "
+                            f"missing on {table}: {', '.join(columns)}"
+                        )
+
                 # Read-only impact checks for migrations that can touch populated data.
-                if "008_property_duplicate_matching.sql" in pending and properties:
+                if (
+                    "008_property_duplicate_matching.sql" in pending
+                    and properties
+                    and columns_ready.get("008_property_duplicate_matching.sql", False)
+                ):
                     cursor.execute(
                         "SELECT count(*) FROM public.properties "
                         "WHERE normalized_address IS NOT NULL OR "
@@ -153,7 +212,10 @@ def main() -> int:
                     affected = cursor.fetchone()[0]
                     print(f"IMPACT migration_008_candidate_rows={affected}")
 
-                if "009_catalog_vk_repeat_publications.sql" in pending:
+                if (
+                    "009_catalog_vk_repeat_publications.sql" in pending
+                    and columns_ready.get("009_catalog_vk_repeat_publications.sql", False)
+                ):
                     if not outbox:
                         problems.append("migration 009 prerequisite catalog_vk_outbox is absent")
                     else:
