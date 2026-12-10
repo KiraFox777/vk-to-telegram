@@ -330,5 +330,8 @@ VPN всегда должен оставаться включённым при �
 - PR #218 corrects retry accounting: an attempt already counted when all photo preparation is complete is not counted again when a processing lease expires or a pre-send error is finalized.
 - CI on PR #217: 637 passed, 38 subtests passed; compile passed. CI on PR #218: 637 passed, 38 subtests passed; compile passed. Both remain Draft and unmerged.
 - The separate PR #205 branch contains a broader atomic outbox/source-listing implementation, but it is based on `feature/postgres-foundation` and is substantially diverged from the #210 → #215 → #216 stack (119 commits ahead / 76 behind at comparison). Do not merge or retarget it blindly; reconcile the targeted outbox changes deliberately.
-- The VK sender stage receives a bounded 300-second lease. If the lease expires while the external outcome is uncertain, recovery marks the delivery `unknown`; automatic resend remains prohibited to avoid duplicate publication. Long-running-send heartbeat/reconciliation remains a follow-up.
+- The VK sender stage receives a bounded 300-second lease. PR #219 renews it every 45 seconds while the external VK send is active, only while the same worker still owns an unexpired `sending` lease. Transient renewal errors are retried on the next heartbeat; confirmed lease loss is fail-closed. If the lease expires while the external outcome is uncertain, recovery marks the delivery `unknown`; automatic resend remains prohibited to avoid duplicate publication. This is a lease-liveness safeguard, not remote-outcome reconciliation.
 - No database writes, queue claims, VK/Telegram publication, webhook changes, Render changes, deployments, or production/staging runtime operations were performed during this code audit.
+
+
+- PR #219 adds the catalog VK sending lease heartbeat. CI run `48540842493`: 641 passed, 38 subtests passed; `py_compile` passed. Draft, unmerged. No live operations were performed.
