@@ -786,16 +786,17 @@ def _process_catalog_vk_delivery_one_step(worker: str) -> bool:
                 "CATALOG_VK_OUTBOX_FINISH_CONFLICT id=%s status=%s",
                 delivery_id, status,
             )
-        try:
-            update_listing_draft(
-                delivery["draft_id"], user_id=delivery["user_id"],
-                changes={"vk_status": status},
-            )
-        except Exception as exc:
-            logger.warning(
-                "CATALOG_VK_DRAFT_STATUS_UPDATE_FAILED id=%s error_type=%s",
-                delivery_id, type(exc).__name__,
-            )
+        if saved:
+            try:
+                update_listing_draft(
+                    delivery["draft_id"], user_id=delivery["user_id"],
+                    changes={"vk_status": status},
+                )
+            except Exception as exc:
+                logger.warning(
+                    "CATALOG_VK_DRAFT_STATUS_UPDATE_FAILED id=%s error_type=%s",
+                    delivery_id, type(exc).__name__,
+                )
         status_text = {
             "sent": "VK: объявление опубликовано в «Домики 3.0».",
             "partial": "VK: текст опубликован, но часть фотографий загрузить не удалось.",
