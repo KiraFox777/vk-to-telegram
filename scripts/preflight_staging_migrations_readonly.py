@@ -138,6 +138,10 @@ def main() -> int:
                 )
                 if "010_catalog_vk_notification_outbox.sql" in pending and not outbox:
                     problems.append("migration 010 prerequisite catalog_vk_outbox is absent")
+                if "008_property_duplicate_matching.sql" in pending and not properties:
+                    problems.append("migration 008 prerequisite properties is absent")
+                if "009_catalog_vk_repeat_publications.sql" in pending and not listings:
+                    problems.append("migration 009 prerequisite source_listings is absent")
 
                 # Read-only impact checks for migrations that can touch populated data.
                 if "008_property_duplicate_matching.sql" in pending and properties:
