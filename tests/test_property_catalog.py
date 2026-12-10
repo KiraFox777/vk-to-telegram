@@ -525,9 +525,12 @@ def test_claim_next_catalog_vk_delivery_uses_skip_locked_and_returns_payload():
     assert "attempts = attempts + CASE" in expired_processing_recovery
     assert "next_photo_index" in expired_processing_recovery
     assert "photo_count" in expired_processing_recovery
-    assert "WHEN attempts + CASE" in expired_processing_recovery
+    assert "attempts + CASE" in expired_processing_recovery
     assert "THEN 1 ELSE 0" in expired_processing_recovery
-    assert cursor.params[0] == (3, 3, 3)
+    assert "END < %s" in expired_processing_recovery
+    assert "SET status = 'pending'" in expired_processing_recovery
+    assert "SET status = 'error'" not in expired_processing_recovery
+    assert cursor.params[0] == (3, 3)
     assert any("status = 'pending'" in query for query in cursor.queries)
     assert any("status = 'processing'" in query for query in cursor.queries)
 
