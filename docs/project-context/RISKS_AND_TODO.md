@@ -89,7 +89,7 @@ VPN всегда должен оставаться включённым при �
 - Tests использовали transaction rollback или explicit cleanup; workflow не запускал migrations. Это не live external delivery и не production verification.
 - `TEAM_BOT_QUEUE_ENABLED` и `TEAM_BOT_AUTH_ENABLED` остаются выключенными; не включать без отдельного решения после полного staging review.
 - Не выполнялись Render deploy, production DB операции, live Telegram/VK API, парсеры, Chrome или Worker loop.
-- Остаётся риск публичного VK wall-post dedup: process-local `PROCESSED_POSTS` / `UNCERTAIN_POSTS` теряются при перезапуске.
+- Публичный VK wall-post dedup переведён на durable `incoming_events` в Draft PR #242; до merge/deploy production всё ещё использует текущую версию с process-local `PROCESSED_POSTS` / `UNCERTAIN_POSTS`.
 - Следующий приоритет: разобрать staging результаты и проверить схему/миграции read-only; затем отдельно согласовать дальнейшую staging rollout-последовательность. Flags не включать автоматически.
 - VPN для Avito/Cian всегда оставлять включённым.
 - Полный отчёт: [STAGING_AIVEN_INTEGRATION_2026-11-20.md](STAGING_AIVEN_INTEGRATION_2026-11-20.md).
