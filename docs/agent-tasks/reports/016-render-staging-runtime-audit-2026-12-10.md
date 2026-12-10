@@ -72,3 +72,8 @@ This audit was read-only. It did not:
 - touch production credentials, profiles, databases, or bot.
 
 The user's approval covers a controlled staging E2E test, but the preconditions above are not yet verified. Do not equate approval with permission to bypass those safety gates.
+
+
+## Local one-command preflight helper
+
+Added `scripts/staging_preflight.ps1` on the PR branch. It performs only read-only local checks, hides all secret values, verifies the approved staging Aiven endpoint and isolated profiles, probes Frankfurt `/health` and CDP 9224, checks for existing Worker processes, and runs focused tests. It deliberately does not start Chrome/Worker or claim any queued jobs.
