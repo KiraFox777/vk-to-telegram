@@ -151,10 +151,11 @@ def main() -> int:
                     """
                     SELECT to_regclass('public.catalog_vk_outbox') IS NOT NULL,
                            to_regclass('public.source_listings') IS NOT NULL,
-                           to_regclass('public.properties') IS NOT NULL
+                           to_regclass('public.properties') IS NOT NULL,
+                           to_regclass('public.catalog_vk_notification_outbox') IS NOT NULL
                     """
                 )
-                outbox, listings, properties = cursor.fetchone()
+                outbox, listings, properties, notification_outbox = cursor.fetchone()
                 print(
                     "PREREQUISITES "
                     f"catalog_vk_outbox={outbox} source_listings={listings} "
