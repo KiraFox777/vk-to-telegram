@@ -162,7 +162,8 @@ def main() -> int:
                             SELECT count(*) FROM (
                                 SELECT source_listing_id
                                 FROM public.catalog_vk_outbox
-                                WHERE status IN ('pending', 'processing', 'sending', 'unknown')
+                                WHERE source_listing_id IS NOT NULL
+                                  AND status IN ('pending', 'processing', 'sending', 'unknown')
                                 GROUP BY source_listing_id
                                 HAVING count(*) > 1
                             ) AS duplicate_active_sources
