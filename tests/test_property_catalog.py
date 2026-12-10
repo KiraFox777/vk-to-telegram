@@ -859,3 +859,14 @@ def test_finish_catalog_vk_notification_is_lease_fenced(status):
     assert "lease_until > clock_timestamp()" in query
     assert cursor.params[0][0] == status
     assert cursor.params[0][1] == status
+
+def test_finish_catalog_vk_notification_preserves_long_server_retry_after():
+    notice_id = UUID("55555555-5555-4555-8555-555555555555")
+    cursor = Cursor([(notice_id,)])
+    changed = property_catalog.finish_catalog_vk_notification(
+        str(notice_id), worker_id="worker-test", status="error",
+        retry_after_seconds=7200, connection=Database(cursor),
+    )
+    assert changed is True
+    assert cursor.params[0][2] == 7200
+
