@@ -537,7 +537,7 @@ def test_mark_catalog_vk_delivery_sending_requires_live_owned_lease():
     )
     assert changed is True
     assert "status = 'processing'" in cursor.queries[0]
-    assert "lease_owner = %s AND lease_until > NOW()" in cursor.queries[0]
+    assert "lease_owner = %s AND lease_until > clock_timestamp()" in cursor.queries[0]
 
 
 @pytest.mark.parametrize("status", ["sent", "partial", "error", "unknown", "blocked"])
