@@ -31,6 +31,7 @@ class _TelegramNoticeResponse:
     [
         (_TelegramNoticeResponse(), True),
         (_TelegramNoticeResponse(ok=False, status_code=503), False),
+        (_TelegramNoticeResponse(status_code=302), False),
         (_TelegramNoticeResponse(body={"ok": False}), False),
         (_TelegramNoticeResponse(body={"ok": "true"}), False),
         (_TelegramNoticeResponse(body=[]), False),
