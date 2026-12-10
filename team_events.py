@@ -344,11 +344,11 @@ def finish_incoming_event(platform, event_key, outcome: str) -> bool:
                         finished = None
                     if finished is not False:
                         cursor.execute(
-                            """
+                            f"""
                             UPDATE incoming_events
                             SET processed_at = NOW(), outcome = %s
                             WHERE platform = %s AND event_key = %s
-                              AND claim_token = %s::uuid AND ${allowed_states_sql}
+                              AND claim_token = %s::uuid AND {allowed_states_sql}
                               AND received_at > NOW() - (%s * INTERVAL '1 second')
                             RETURNING event_key
                             """,
