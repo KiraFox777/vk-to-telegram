@@ -120,8 +120,8 @@ After adding the queue safety check to the local preflight, the latest PR and pu
 
 ### GitHub validation
 
-- PR #209 remains open, draft, and mergeable at head `1058f4019c688397fc0336e359eee117d8e339aa`.
-- Both the push and pull-request GitHub Actions runs for that head completed successfully (run IDs `48438328595` and `48438335519`).
+- PR #209 remains open, draft, and mergeable. The prior code-bearing head `1058f4019c688397fc0336e359eee117d8e339aa` passed both CI workflows (run IDs `48438328595` and `48438335519`).
+- This follow-up report is committed at `8cae635de03089087201e9a9c47e878b6da61747`; both push and pull-request CI runs for it passed (run IDs `48440836861` and `48440845933`).
 
 ### Current gate
 
