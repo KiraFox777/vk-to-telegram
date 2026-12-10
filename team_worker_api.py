@@ -772,10 +772,11 @@ def _process_catalog_vk_delivery_one_step(worker: str) -> bool:
         return False
 
     for expired in recovered:
+        recovered_status = str(expired.get("status") or "unknown")
         try:
             update_listing_draft(
                 expired["draft_id"], user_id=expired["user_id"],
-                changes={"vk_status": "unknown"},
+                changes={"vk_status": recovered_status},
             )
         except Exception as exc:
             logger.warning(
@@ -785,11 +786,17 @@ def _process_catalog_vk_delivery_one_step(worker: str) -> bool:
         if notification_token and expired.get("telegram_chat_id"):
             try:
                 from vk_database import _telegram_send
-                _telegram_send(
-                    notification_token, expired["telegram_chat_id"],
-                    "VK: результат отправки неизвестен после сбоя обработчика. "
-                    "Автоматический повтор запрещён; проверьте чат «Домики 3.0».",
-                )
+                if recovered_status == "error":
+                    notice = (
+                        "VK: подготовка фотографий исчерпала лимит попыток до публикации. "
+                        "Объявление не отправлено; проверьте фотографии и повторите позже."
+                    )
+                else:
+                    notice = (
+                        "VK: результат отправки неизвестен после сбоя обработчика. "
+                        "Автоматический повтор запрещён; проверьте чат «Домики 3.0»."
+                    )
+                _telegram_send(notification_token, expired["telegram_chat_id"], notice)
             except Exception as exc:
                 logger.warning(
                     "CATALOG_VK_RECOVERY_NOTICE_FAILED id=%s error_type=%s",
