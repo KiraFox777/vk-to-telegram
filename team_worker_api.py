@@ -981,7 +981,11 @@ def _process_catalog_vk_delivery_one_step(worker: str) -> bool:
     heartbeat.start()
     try:
         from vk_database import send_catalog_listing_to_vk
-        outcome = send_catalog_listing_to_vk(listing)
+        try:
+            outcome = send_catalog_listing_to_vk(listing)
+        finally:
+            # Stop renewal before terminal finalization changes the outbox state.
+            heartbeat.stop()
         source_status = str(outcome.get("status") or "unknown").lower()
         if source_status not in {"sent", "error", "unknown", "blocked"}:
             source_status = "unknown"
