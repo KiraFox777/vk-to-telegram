@@ -597,6 +597,21 @@ def test_finish_catalog_vk_delivery_persists_terminal_or_retryable_state(status)
     assert json.loads(cursor.params[1][2]) == ["vk-message-1"]
 
 
+def test_finish_catalog_vk_delivery_does_not_touch_source_after_lease_conflict():
+    cursor = Cursor([None])
+    changed = property_catalog.finish_catalog_vk_delivery(
+        "44444444-4444-4444-8444-444444444444",
+        worker_id="stale-worker", status="unknown",
+        result={"vk_message_ids": ["vk-message-1"]},
+        connection=Database(cursor),
+    )
+    assert changed is False
+    assert len(cursor.queries) == 1
+    assert "RETURNING source_listing_id" in cursor.queries[0]
+    # The source update must not run when the lease-fenced outbox update lost.
+    assert not any("UPDATE source_listings" in query for query in cursor.queries)
+
+
 def test_finish_catalog_vk_delivery_rejects_non_outbox_status():
     with pytest.raises(ValueError, match="status"):
         property_catalog.finish_catalog_vk_delivery(
