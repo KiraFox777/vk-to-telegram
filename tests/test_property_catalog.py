@@ -686,6 +686,8 @@ def test_recover_expired_catalog_vk_delivery_marks_source_and_outbox_unknown():
     assert "FOR UPDATE SKIP LOCKED" in cursor.queries[0]
     assert "UPDATE source_listings" in cursor.queries[1]
     assert "vk_status = 'unknown'" in cursor.queries[1]
+    assert "WHERE id = ANY(%s::uuid[])" in cursor.queries[1]
+    assert "vk_status = 'sending'" not in cursor.queries[1]
     assert "UPDATE catalog_vk_outbox" in cursor.queries[2]
     assert "status = 'unknown'" in cursor.queries[2]
 
