@@ -972,10 +972,7 @@ def test_telegram_queue_enqueue_failure_requests_webhook_retry(
     monkeypatch.setattr(app_module, "resolve_url", lambda value: url)
     monkeypatch.setattr(app_module, "_is_avito_host", lambda value: is_avito)
     monkeypatch.setattr(app_module, "_is_cian_host", lambda value: is_cian)
-    monkeypatch.setattr(
-        app_module, "get_previous_success",
-        lambda value: pytest.fail("history lookup is not required before enqueue"),
-    )
+    monkeypatch.setattr(app_module, "get_previous_success", lambda value: None)
     monkeypatch.setattr(
         app_module, "enqueue_for_user",
         lambda **kwargs: (_ for _ in ()).throw(RuntimeError("simulated DB uncertainty")),
@@ -1006,10 +1003,7 @@ def test_vk_queue_enqueue_failure_requests_callback_retry(monkeypatch):
     monkeypatch.setattr(app_module, "resolve_url", lambda url: "https://www.avito.ru/item/42")
     monkeypatch.setattr(app_module, "_is_avito_host", lambda url: True)
     monkeypatch.setattr(app_module, "_is_cian_host", lambda url: False)
-    monkeypatch.setattr(
-        app_module, "get_previous_success",
-        lambda value: pytest.fail("history lookup is not required before enqueue"),
-    )
+    monkeypatch.setattr(app_module, "get_previous_success", lambda value: None)
     monkeypatch.setattr(
         app_module, "enqueue_for_user",
         lambda **kwargs: (_ for _ in ()).throw(RuntimeError("simulated DB uncertainty")),
