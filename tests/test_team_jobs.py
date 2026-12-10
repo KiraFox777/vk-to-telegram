@@ -7,8 +7,9 @@ import team_jobs
 
 
 class FakeCursor:
-    def __init__(self, row=None, rowcount=0):
+    def __init__(self, row=None, rowcount=0, fetch_rows=None):
         self.row = row
+        self.fetch_rows = list(fetch_rows) if fetch_rows is not None else None
         self.rowcount = rowcount
         self.query = ""
         self.params = None
@@ -26,6 +27,8 @@ class FakeCursor:
         self.statements.append((self.query, params))
 
     def fetchone(self):
+        if self.fetch_rows is not None:
+            return self.fetch_rows.pop(0) if self.fetch_rows else None
         return self.row
 
     def fetchall(self):
@@ -131,7 +134,7 @@ def test_claim_uses_atomic_skip_locked_and_assigns_worker_lease():
         "vk-event-55", "https://www.cian.ru/rent/flat/1/", "cian",
         "processing", 1, None, "worker-a",
     )
-    cursor = FakeCursor(row=row)
+    cursor = FakeCursor(fetch_rows=[None, row])
     job = team_jobs.claim_next_job(
         worker_id="worker-a",
         lease_seconds=240,
@@ -148,6 +151,31 @@ def test_claim_uses_atomic_skip_locked_and_assigns_worker_lease():
     assert job["lease_owner"] == "worker-a"
 
 
+def test_claim_returns_existing_active_job_after_lost_claim_response():
+    expected = UUID("12345678-1234-5678-1234-567812345678")
+    row = (
+        expected, 5, "telegram", "123456", "telegram", "123456", "77",
+        "tg-event-77", "https://www.avito.ru/item/1", "avito",
+        "processing", 2, None, "worker-retry",
+    )
+    cursor = FakeCursor(row=row)
+
+    job = team_jobs.claim_next_job(
+        worker_id="worker-retry",
+        lease_seconds=900,
+        connection=FakeDatabase(cursor),
+    )
+
+    assert cursor.statements[0][0].startswith("SELECT pg_advisory_xact_lock")
+    assert "status = 'processing'" in cursor.statements[1][0]
+    assert "lease_until > NOW()" in cursor.statements[1][0]
+    assert cursor.statements[1][1] == ("worker-retry",)
+    assert len(cursor.statements) == 2
+    assert job["id"] == str(expected)
+    assert job["attempts"] == 2
+    assert job["lease_owner"] == "worker-retry"
+
+
 def test_claim_retries_an_expired_processing_lease_below_attempt_limit():
     expected = UUID("12345678-1234-5678-1234-567812345678")
     row = (
@@ -155,14 +183,14 @@ def test_claim_retries_an_expired_processing_lease_below_attempt_limit():
         "vk-event-55", "https://www.cian.ru/rent/flat/1/", "cian",
         "processing", 2, None, "worker-b",
     )
-    cursor = FakeCursor(row=row)
+    cursor = FakeCursor(fetch_rows=[None, row])
     team_jobs.claim_next_job(
         worker_id="worker-b",
         max_attempts=3,
         connection=FakeDatabase(cursor),
     )
 
-    claim_query, params = cursor.statements[2]
+    claim_query, params = cursor.statements[4]
     assert "status = 'processing' AND lease_until <= NOW()" in claim_query
     assert "attempts < %s" in claim_query
     assert "attempts = job.attempts + 1" in claim_query
@@ -171,15 +199,15 @@ def test_claim_retries_an_expired_processing_lease_below_attempt_limit():
 
 
 def test_claim_moves_exhausted_jobs_to_terminal_error_before_selection():
-    cursor = FakeCursor(row=None)
+    cursor = FakeCursor(fetch_rows=[None, None])
     team_jobs.claim_next_job(
         worker_id="worker-c",
         max_attempts=2,
         connection=FakeDatabase(cursor),
     )
 
-    terminal_query, terminal_params = cursor.statements[1]
-    claim_query, claim_params = cursor.statements[2]
+    terminal_query, terminal_params = cursor.statements[3]
+    claim_query, claim_params = cursor.statements[4]
     assert "SET status = 'error'" in terminal_query
     assert "attempts >= %s" in terminal_query
     assert "completed_at = NOW()" in terminal_query
@@ -263,14 +291,14 @@ def test_claim_marks_expired_sending_jobs_unknown_before_claiming():
         "tg-event-77", "https://www.avito.ru/item/1", "avito",
         "processing", 2, None, "worker-b",
     )
-    cursor = FakeCursor(row=row)
+    cursor = FakeCursor(fetch_rows=[None, row])
     team_jobs.claim_next_job(
         worker_id="worker-b",
         connection=FakeDatabase(cursor),
     )
-    assert "status = 'unknown'" in cursor.statements[0][0]
-    assert "status = 'sending' AND lease_until <= NOW()" in cursor.statements[0][0]
-    assert "FOR UPDATE SKIP LOCKED" in cursor.statements[2][0]
+    assert "status = 'unknown'" in cursor.statements[2][0]
+    assert "status = 'sending' AND lease_until <= NOW()" in cursor.statements[2][0]
+    assert "FOR UPDATE SKIP LOCKED" in cursor.statements[4][0]
 
 
 def test_get_job_returns_normalized_job_snapshot():
