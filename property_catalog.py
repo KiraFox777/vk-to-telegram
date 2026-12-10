@@ -984,14 +984,26 @@ def claim_next_catalog_vk_delivery(
                     """
                     UPDATE catalog_vk_outbox
                     SET status = CASE
-                            WHEN attempts + 1 >= %s THEN 'error'
+                            WHEN attempts + CASE
+                                WHEN COALESCE((result->>'next_photo_index')::integer, 0)
+                                     < COALESCE((result->>'photo_count')::integer, 0)
+                                THEN 1 ELSE 0
+                            END >= %s THEN 'error'
                             ELSE 'pending'
                         END,
-                        attempts = attempts + 1,
+                        attempts = attempts + CASE
+                            WHEN COALESCE((result->>'next_photo_index')::integer, 0)
+                                 < COALESCE((result->>'photo_count')::integer, 0)
+                            THEN 1 ELSE 0
+                        END,
                         lease_until = NULL, lease_owner = NULL,
                         error = COALESCE(error, 'Worker lease expired before VK sending began'),
                         completed_at = CASE
-                            WHEN attempts + 1 >= %s THEN NOW()
+                            WHEN attempts + CASE
+                                WHEN COALESCE((result->>'next_photo_index')::integer, 0)
+                                     < COALESCE((result->>'photo_count')::integer, 0)
+                                THEN 1 ELSE 0
+                            END >= %s THEN NOW()
                             ELSE NULL
                         END,
                         updated_at = NOW()
@@ -1230,14 +1242,18 @@ def finish_catalog_vk_delivery(
                     SET status = %s, result = %s::jsonb, error = %s,
                         lease_until = NULL, lease_owner = NULL,
                         attempts = attempts + CASE
-                            WHEN %s = 'error' AND status = 'processing' THEN 1
-                            ELSE 0
+                            WHEN %s = 'error' AND status = 'processing'
+                                 AND COALESCE((result->>'next_photo_index')::integer, 0)
+                                     < COALESCE((result->>'photo_count')::integer, 0)
+                            THEN 1 ELSE 0
                         END,
                         completed_at = CASE
                             WHEN %s IN ('sent', 'partial', 'unknown', 'blocked')
                                  OR attempts + CASE
-                                     WHEN %s = 'error' AND status = 'processing' THEN 1
-                                     ELSE 0
+                                     WHEN %s = 'error' AND status = 'processing'
+                                          AND COALESCE((result->>'next_photo_index')::integer, 0)
+                                              < COALESCE((result->>'photo_count')::integer, 0)
+                                     THEN 1 ELSE 0
                                  END >= 3 THEN NOW()
                             ELSE NULL
                         END,
