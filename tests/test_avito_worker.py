@@ -2,7 +2,7 @@ import socket
 
 import pytest
 import requests
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 import avito_worker as worker
 
@@ -309,7 +309,7 @@ def test_lease_heartbeat_recovers_after_transient_render_503(monkeypatch):
     heartbeat = worker._LeaseHeartbeat("lease-retry-503")
     wait = _ImmediateRetryWait()
     heartbeat._stop = wait
-    monkeypatch.setattr(worker, "post", patch.Mock(side_effect=[unavailable, {"status": "ok"}]))
+    monkeypatch.setattr(worker, "post", Mock(side_effect=[unavailable, {"status": "ok"}]))
 
     assert heartbeat._renew_with_retries() is True
     assert heartbeat._lost.is_set() is False
@@ -321,7 +321,7 @@ def test_lease_heartbeat_recovers_after_transient_connection_error(monkeypatch):
     heartbeat = worker._LeaseHeartbeat("lease-retry-network")
     wait = _ImmediateRetryWait()
     heartbeat._stop = wait
-    post_mock = patch.Mock(
+    post_mock = Mock(
         side_effect=[requests.ConnectionError("temporary network failure"), {"status": "ok"}]
     )
     monkeypatch.setattr(worker, "post", post_mock)
@@ -339,7 +339,7 @@ def test_lease_heartbeat_fails_closed_on_permanent_http_error(monkeypatch, statu
     heartbeat = worker._LeaseHeartbeat(f"lease-permanent-{status_code}")
     wait = _ImmediateRetryWait()
     heartbeat._stop = wait
-    post_mock = patch.Mock(side_effect=error)
+    post_mock = Mock(side_effect=error)
     monkeypatch.setattr(worker, "post", post_mock)
 
     assert heartbeat._renew_with_retries() is False
@@ -356,7 +356,7 @@ def test_lease_heartbeat_guard_blocks_delivery_after_permanent_renewal_failure(m
     monkeypatch.setattr(
         worker,
         "post",
-        patch.Mock(side_effect=requests.HTTPError("lease lost", response=response)),
+        Mock(side_effect=requests.HTTPError("lease lost", response=response)),
     )
 
     assert heartbeat._renew_with_retries() is False
