@@ -150,7 +150,7 @@ def test_expired_sending_is_quarantined_with_its_exact_token_before_duplicate_cl
     assert team_events.claim_incoming_event("vk", "expired-send", 12345) is False
     quarantine = next(query for query, _ in cursor.queries if "SET outcome = 'unknown'" in query)
     params = next(params for query, params in cursor.queries if "SET outcome = 'unknown'" in query)
-    assert "claim_token = %s::uuid" in quarantine
+    assert "claim_token IS NOT DISTINCT FROM %s::uuid" in quarantine
     assert "outcome = 'sending'" in quarantine
     assert params == ("vk", "expired-send", "expired-token", team_events.EVENT_LEASE_SECONDS)
 
