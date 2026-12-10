@@ -300,3 +300,10 @@ VPN всегда должен оставаться включённым при �
 - Frankfurt staging is LIVE at commit `715f0bf8357a3bff0c3633c1a0560cd047a25d6f`; Auto Deploy remains OFF.
 - Oregon test service, Oregon Key Value and Oregon Render Postgres are not approved for deletion yet. Verify webhook/Worker/env dependencies and export any needed data first. No resources were deleted.
 - Next priority: staging acceptance of the unified PostgreSQL catalog + VK «Домики 3.0» Add Object action; then Cloud.ru Evolution Object Storage/local media sync. Keep production untouched.
+
+
+## 2026-12-10 — Cian response status must not be inferred
+
+- Fixed `fetch_cian_page()`: a ready DOM after a timed-out `page.goto()` is not proof that the main-document HTTP response was captured. Missing response is represented as status `0`, which becomes `access=http_error` in `parse_cian_html()`.
+- Regression assertion added to the navigation-commit-timeout test. Await current-head CI before treating the hardening as validated.
+- This does not fix or explain the initial blank page / ServicePipe challenge.
