@@ -113,7 +113,36 @@ if (Test-Path -LiteralPath $python -PathType Leaf) {
         & $python -m pytest -q tests/test_cian_page_ready.py tests/test_worker_config.py tests/test_start_worker_staging_launcher.py
         if ($LASTEXITCODE -eq 0) { Pass "Focused CIAN/staging configuration tests passed" }
         else { Fail "Focused pytest suite failed with exit code $LASTEXITCODE" }
-    } catch { Fail "Could not run focused pytest suite: $($_.Exception.GetType().Name)" }
+
+        $dbCheck = @'
+import json, os, sys
+from dotenv import load_dotenv
+load_dotenv(".env.staging", override=True)
+os.environ["WORKER_ENVIRONMENT"] = "staging"
+os.environ["WORKER_ENV_FILE"] = os.path.abspath(".env.staging")
+try:
+    from database import connect
+    with connect() as connection:
+        with connection.transaction():
+            with connection.cursor() as cursor:
+                cursor.execute("SET TRANSACTION READ ONLY")
+                cursor.execute("SELECT status, COUNT(*) FROM jobs GROUP BY status ORDER BY status")
+                counts = {str(status): int(count) for status, count in cursor.fetchall()}
+    print("QUEUE_STATUS " + json.dumps(counts, sort_keys=True))
+    busy = sum(counts.get(key, 0) for key in ("pending", "processing", "sending"))
+    if busy:
+        print("QUEUE_NOT_EMPTY: do not start staging Worker; existing jobs need reconciliation")
+        sys.exit(2)
+    print("QUEUE_EMPTY: no pending/processing/sending jobs")
+except Exception as exc:
+    print("QUEUE_CHECK_FAILED: " + type(exc).__name__ + " (details hidden)")
+    sys.exit(1)
+'@
+        & $python -c $dbCheck
+        if ($LASTEXITCODE -eq 0) { Pass "Staging Aiven database is reachable and queue is empty (read-only query)" }
+        elseif ($LASTEXITCODE -eq 2) { Fail "Staging queue contains pending/processing/sending jobs; Worker start is blocked" }
+        else { Fail "Could not safely verify staging queue state; Worker start is blocked" }
+    } catch { Fail "Could not run local tests/database preflight: $($_.Exception.GetType().Name)" }
     finally { Pop-Location }
 }
 
