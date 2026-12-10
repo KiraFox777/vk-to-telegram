@@ -52,6 +52,20 @@ app = Flask(__name__)
 app.logger.setLevel(logging.INFO)
 app.register_blueprint(team_worker_api)
 
+def _telegram_queue_event_key(update: dict, message: dict) -> str:
+    """Return a stable Telegram event key, scoped safely when update_id is absent."""
+    update_id = update.get("update_id")
+    if update_id is not None and str(update_id).strip():
+        return str(update_id).strip()
+
+    message_id = message.get("message_id")
+    chat = message.get("chat") or {}
+    chat_id = chat.get("id") if isinstance(chat, dict) else None
+    if message_id is None or chat_id is None:
+        raise ValueError("Telegram update does not contain a stable update/message ID")
+    return f"message:{chat_id}:{message_id}"
+
+
 def _team_vk_keyboard(user):
     rows = [
         [vk_callback_button("Мой профиль", {"action": "profile"}, color="primary")],
@@ -1862,7 +1876,7 @@ def telegram_webhook():
                             except Exception:
                                 app.logger.exception("Could not send previous Cian notice to Telegram")
                         sender_id = (message.get("from") or {}).get("id")
-                        event_key = str(data.get("update_id") or f"message:{message.get('message_id')}")
+                        event_key = _telegram_queue_event_key(data, message)
                         job_id = enqueue_for_user(
                             user=team_user, platform="telegram", sender_id=sender_id,
                             peer_id=chat_id, source_url=resolved_url,
@@ -1947,7 +1961,7 @@ def telegram_webhook():
                             except Exception:
                                 app.logger.exception("Could not send previous Avito notice to Telegram")
                         sender_id = (message.get("from") or {}).get("id")
-                        event_key = str(data.get("update_id") or f"message:{message.get('message_id')}")
+                        event_key = _telegram_queue_event_key(data, message)
                         job_id = enqueue_for_user(
                             user=team_user, platform="telegram", sender_id=sender_id,
                             peer_id=chat_id, source_url=resolved_url,
