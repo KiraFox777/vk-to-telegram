@@ -791,7 +791,9 @@ def _insert_catalog_vk_outbox(
             telegram_chat_id, draft_id, payload, status, result
         )
         VALUES (%s, %s, %s, %s, %s, %s, %s::jsonb, 'pending', %s::jsonb)
-        ON CONFLICT (source_listing_id) DO NOTHING
+        ON CONFLICT (source_listing_id)
+        WHERE status IN ('pending', 'processing', 'sending', 'unknown')
+        DO NOTHING
         RETURNING id, status, attempts
         """,
         (
