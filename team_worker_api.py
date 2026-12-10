@@ -92,6 +92,20 @@ def _log_telegram_delivery_stage(stage: str, started_at: float) -> None:
     )
 
 
+def _telegram_notice_accepted(response) -> bool:
+    """Return true only for a confirmed successful Telegram Bot API response."""
+    if response is None:
+        return False
+    status_code = getattr(response, "status_code", None)
+    if not isinstance(status_code, int) or not 200 <= status_code < 300:
+        return False
+    try:
+        body = response.json()
+    except (ValueError, AttributeError, TypeError):
+        return False
+    return isinstance(body, dict) and body.get("ok") is True
+
+
 def _warm_telegram_listing_ui_session(
     draft_id: str, *, user_id: int, chat_id: str | int,
     control_message_id: str | int, payload: dict,
@@ -796,7 +810,14 @@ def _process_catalog_vk_delivery_one_step(worker: str) -> bool:
                         "VK: результат отправки неизвестен после сбоя обработчика. "
                         "Автоматический повтор запрещён; проверьте чат «Домики 3.0»."
                     )
-                _telegram_send(notification_token, expired["telegram_chat_id"], notice)
+                notice_response = _telegram_send(
+                    notification_token, expired["telegram_chat_id"], notice,
+                )
+                if not _telegram_notice_accepted(notice_response):
+                    logger.warning(
+                        "CATALOG_VK_RECOVERY_NOTICE_REJECTED id=%s http_status=%s",
+                        expired["id"], getattr(notice_response, "status_code", None),
+                    )
             except Exception as exc:
                 logger.warning(
                     "CATALOG_VK_RECOVERY_NOTICE_FAILED id=%s error_type=%s",
@@ -860,7 +881,15 @@ def _process_catalog_vk_delivery_one_step(worker: str) -> bool:
         if saved and token and delivery.get("telegram_chat_id"):
             try:
                 from vk_database import _telegram_send
-                _telegram_send(token, delivery["telegram_chat_id"], status_text)
+                notice_response = _telegram_send(
+                    token, delivery["telegram_chat_id"], status_text,
+                )
+                if not _telegram_notice_accepted(notice_response):
+                    logger.warning(
+                        "CATALOG_VK_TELEGRAM_NOTICE_REJECTED id=%s status=%s http_status=%s",
+                        delivery_id, status,
+                        getattr(notice_response, "status_code", None),
+                    )
             except Exception as exc:
                 logger.warning(
                     "CATALOG_VK_TELEGRAM_NOTICE_FAILED id=%s error_type=%s",

@@ -16,6 +16,32 @@ def client(monkeypatch):
     return app.test_client()
 
 
+class _TelegramNoticeResponse:
+    def __init__(self, *, ok=True, body=None, status_code=200):
+        self.ok = ok
+        self.status_code = status_code
+        self._body = {"ok": True} if body is None else body
+
+    def json(self):
+        return self._body
+
+
+@pytest.mark.parametrize(
+    ("response", "accepted"),
+    [
+        (_TelegramNoticeResponse(), True),
+        (_TelegramNoticeResponse(ok=False, status_code=503), False),
+        (_TelegramNoticeResponse(status_code=302), False),
+        (_TelegramNoticeResponse(body={"ok": False}), False),
+        (_TelegramNoticeResponse(body={"ok": "true"}), False),
+        (_TelegramNoticeResponse(body=[]), False),
+        (None, False),
+    ],
+)
+def test_telegram_notice_requires_confirmed_bot_api_success(response, accepted):
+    assert api._telegram_notice_accepted(response) is accepted
+
+
 def test_claim_returns_job_in_worker_compatible_shape(client, monkeypatch):
     expected = {
         "id": "job-1",
