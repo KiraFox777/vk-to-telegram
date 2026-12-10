@@ -83,3 +83,19 @@ Read-only Render logs Frankfurt Worker API (`srv-dc7loojm8hqs738499bg`) за 202
 ### Защита от потерянного ответа claim
 
 Добавлен транзакционный advisory lock и повторный поиск активной задачи, уже принадлежащей тому же Worker instance ID. Если сервер успел закоммитить claim, но HTTP-ответ потерялся, повторный запрос вернёт ту же активную задачу, а не захватит следующую. Добавлен тест `test_claim_returns_existing_active_job_after_lost_claim_response`. Истёкшие lease не продлеваются, `sending` не затрагивается.
+
+
+## Дополнительная проверка Render Free cold start — 2026-12-10
+
+Read-only проверка Frankfurt Worker API (`vk-to-telegram-test-fra`, service `srv-dc7loojm8hqs738499bg`) показала:
+- текущий compute plan сервиса — Free;
+- Gunicorn стартовал в 00:19:47Z, PostgreSQL probe прошёл в 00:20:08Z;
+- в 00:37:39Z Render отправил SIGTERM, после чего pool закрылся и Gunicorn завершился.
+
+Интервал после последней startup/DB активности до остановки составляет около 17,5 минут. Это согласуется с документированным поведением Render Free web services: spin down после 15 минут без входящего HTTP/WebSocket трафика; следующий запрос запускает сервис примерно за минуту ([официальная документация Render](https://render.com/docs/free)). Сам факт SIGTERM не является доказательством единственной причины остановки, но Free-plan idle spin-down — отдельный подтверждённый платформенный фактор.
+
+Важно разделять две причины:
+1. В 18:44Z были конкретные PostgreSQL pool/connect timeouts, совпавшие по времени с локальными HTTP 503.
+2. В 00:37Z наблюдалась остановка Free web service после периода без видимой активности; следующий запрос после сна может столкнуться с cold start.
+
+Не менял тариф, не создавал keep-alive ping, не запускал деплой и не менял настройки Render. Переход на платный always-on план потребует отдельного решения по расходам.
