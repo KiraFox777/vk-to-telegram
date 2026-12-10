@@ -224,9 +224,9 @@ def main() -> int:
                             WHERE tc.table_schema = 'public'
                               AND tc.table_name = 'catalog_vk_outbox'
                               AND tc.constraint_type IN ('PRIMARY KEY', 'UNIQUE')
-                              AND kcu.column_name = 'id'
                             GROUP BY tc.constraint_name
                             HAVING count(*) = 1
+                               AND bool_or(kcu.column_name = 'id')
                         )
                         """
                     )
