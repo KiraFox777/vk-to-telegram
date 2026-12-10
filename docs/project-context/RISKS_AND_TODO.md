@@ -321,3 +321,10 @@ VPN всегда должен оставаться включённым при �
 - Fixed `fetch_cian_page()`: a ready DOM after a timed-out `page.goto()` is not proof that the main-document HTTP response was captured. Missing response is represented as status `0`, which becomes `access=http_error` in `parse_cian_html()`.
 - Regression assertion added to the navigation-commit-timeout test. Await current-head CI before treating the hardening as validated.
 - This does not fix or explain the initial blank page / ServicePipe challenge.
+
+
+## 2026-12-10 — Telegram database-only add callback allowlist
+
+- Render acceptance logs on 2026-12-09 recorded LISTING_CALLBACK_DB_CLAIM_FAILED action=add_db with ValueError: unsupported listing callback action. The callback was acknowledged, but the persistent atomic claim rejected the action before the catalog save path could run.
+- The deployed acceptance branch later added add_db to the allowed action set in commit b4d2f5c (live 19:41:58Z). The separate PR #210 / feature-postgres-foundation branch did not contain that addition at audit time.
+- PR #214 ports the one-item allowlist fix and adds a regression test for the atomic Telegram claim. No live database or messaging operation was used to validate it.
