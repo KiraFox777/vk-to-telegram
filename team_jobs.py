@@ -190,7 +190,7 @@ def claim_next_job(
                         error = COALESCE(error, 'Delivery result unknown after worker lease expired'),
                         lease_until = NULL, lease_owner = NULL,
                         completed_at = NOW(), updated_at = NOW()
-                    WHERE status = 'sending' AND lease_until <= NOW()
+                    WHERE status = 'sending' AND (lease_until IS NULL OR lease_until <= NOW())
                     """
                 )
                 cursor.execute(
@@ -211,7 +211,7 @@ def claim_next_job(
                     WHERE attempts >= %s
                       AND (
                           status = 'pending'
-                          OR (status = 'processing' AND lease_until <= NOW())
+                          OR (status = 'processing' AND (lease_until IS NULL OR lease_until <= NOW()))
                       )
                     """,
                     (attempts_limit, attempts_limit),
@@ -224,7 +224,7 @@ def claim_next_job(
                         WHERE attempts < %s
                           AND (
                               status = 'pending'
-                              OR (status = 'processing' AND lease_until <= NOW())
+                              OR (status = 'processing' AND (lease_until IS NULL OR lease_until <= NOW()))
                           )
                         ORDER BY created_at, id
                         FOR UPDATE SKIP LOCKED
@@ -445,7 +445,7 @@ def mark_expired_sending_unknown(*, connection=None) -> int:
                         error = COALESCE(error, 'Delivery result unknown after worker lease expired'),
                         lease_until = NULL, lease_owner = NULL,
                         completed_at = NOW(), updated_at = NOW()
-                    WHERE status = 'sending' AND lease_until <= NOW()
+                    WHERE status = 'sending' AND (lease_until IS NULL OR lease_until <= NOW())
                     """
                 )
                 return cursor.rowcount
