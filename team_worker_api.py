@@ -788,8 +788,8 @@ def _process_catalog_vk_delivery_one_step(worker: str) -> bool:
                 from vk_database import _telegram_send
                 if recovered_status == "error":
                     notice = (
-                        "VK: подготовка фотографий исчерпала лимит попыток до публикации. "
-                        "Объявление не отправлено; проверьте фотографии и повторите позже."
+                        "VK: обработка объявления исчерпала лимит попыток до отправки. "
+                        "Объявление не опубликовано; проверьте данные и повторите позже."
                     )
                 else:
                     notice = (
