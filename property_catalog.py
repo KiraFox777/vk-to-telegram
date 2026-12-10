@@ -1095,7 +1095,7 @@ def recover_expired_catalog_vk_deliveries(connection=None) -> list[dict]:
                             'VK delivery outcome unknown after outbox sending lease expired'
                         ),
                         updated_at = NOW()
-                    WHERE id = ANY(%s::uuid[]) AND vk_status = 'sending'
+                    WHERE id = ANY(%s::uuid[])
                     """,
                     (source_ids,),
                 )
