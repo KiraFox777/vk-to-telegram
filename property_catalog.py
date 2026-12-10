@@ -1284,21 +1284,27 @@ def recover_expired_catalog_vk_deliveries(
                     """,
                     (delivery_ids,),
                 )
-                cursor.execute(
-                    """
-                    INSERT INTO catalog_vk_notification_outbox
-                        (id, delivery_id, telegram_chat_id, message_text)
-                    SELECT gen_random_uuid(), id, telegram_chat_id,
-                        CASE status
-                            WHEN 'error' THEN 'VK: обработка объявления исчерпала лимит попыток до отправки. Объявление не опубликовано; проверьте данные и повторите позже.'
-                            ELSE 'VK: результат отправки неизвестен после сбоя обработчика. Автоматический повтор запрещён; проверьте чат «Домики 3.0».'
-                        END
-                    FROM catalog_vk_outbox
-                    WHERE id = ANY(%s::uuid[])
-                    ON CONFLICT (delivery_id) DO NOTHING
-                    """,
-                    (delivery_ids,),
-                )
+                for row in recovered:
+                    recovered_status = str(row[4] or "unknown")
+                    if recovered_status == "error":
+                        notice_text = (
+                            "VK: обработка объявления исчерпала лимит попыток до отправки. "
+                            "Объявление не опубликовано; проверьте данные и повторите позже."
+                        )
+                    else:
+                        notice_text = (
+                            "VK: результат отправки неизвестен после сбоя обработчика. "
+                            "Автоматический повтор запрещён; проверьте чат «Домики 3.0»."
+                        )
+                    cursor.execute(
+                        """
+                        INSERT INTO catalog_vk_notification_outbox
+                            (id, delivery_id, telegram_chat_id, message_text)
+                        VALUES (%s, %s, %s, %s)
+                        ON CONFLICT (delivery_id) DO NOTHING
+                        """,
+                        (str(uuid4()), row[0], row[3], notice_text),
+                    )
                 return [
                     {
                         "id": str(row[0]), "draft_id": row[1],
