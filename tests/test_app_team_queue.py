@@ -1163,3 +1163,72 @@ def test_telegram_youla_explicit_delivery_rejection_requests_retry(monkeypatch):
     assert response.status_code == 503
     assert response.json == {"ok": False, "error": "delivery_rejected"}
     assert outcomes == ["error"]
+
+
+def test_vk_youla_parser_failure_requests_callback_retry(monkeypatch):
+    monkeypatch.setattr(app_module, "VK_SECRET", "secret")
+    monkeypatch.setattr(app_module, "queue_enabled", lambda: False)
+    monkeypatch.setattr(app_module, "team_auth_enabled", lambda: True)
+    monkeypatch.setattr(app_module, "authorize_vk_update", lambda update: {"id": 14})
+    monkeypatch.setattr(app_module, "resolve_url", lambda url: "https://youla.ru/item/42")
+    monkeypatch.setattr(app_module, "claim_incoming_event", lambda *args: True)
+    monkeypatch.setattr(
+        app_module, "_prepare_youla_listing",
+        lambda url: (_ for _ in ()).throw(RuntimeError("parser unavailable")),
+    )
+    outcomes = []
+    monkeypatch.setattr(
+        app_module, "finish_incoming_event",
+        lambda p, e, outcome: outcomes.append(outcome) or True,
+    )
+    monkeypatch.setattr(
+        app_module, "send_vk_message",
+        lambda *args, **kwargs: pytest.fail("no external message before parsing succeeds"),
+    )
+
+    response = app_module.app.test_client().post("/", json={
+        "type": "message_new", "secret": "secret", "event_id": "vk-parse-retry",
+        "object": {"message": {"from_id": 7654321, "peer_id": 7654321,
+        "id": 992, "text": "https://youla.ru/item/42"}},
+    })
+
+    assert response.status_code == 503
+    assert response.get_data(as_text=True) == "retry"
+    assert outcomes == ["error"]
+
+
+def test_vk_youla_begin_sending_commit_failure_is_released_as_retryable(monkeypatch):
+    monkeypatch.setattr(app_module, "VK_SECRET", "secret")
+    monkeypatch.setattr(app_module, "queue_enabled", lambda: False)
+    monkeypatch.setattr(app_module, "team_auth_enabled", lambda: True)
+    monkeypatch.setattr(app_module, "authorize_vk_update", lambda update: {"id": 14})
+    monkeypatch.setattr(app_module, "resolve_url", lambda url: "https://youla.ru/item/42")
+    monkeypatch.setattr(app_module, "claim_incoming_event", lambda *args: True)
+    monkeypatch.setattr(app_module, "ensure_incoming_event_claim", lambda *args: True)
+    monkeypatch.setattr(
+        app_module, "_prepare_youla_listing",
+        lambda url: ({"photos": []}, "result", None),
+    )
+    monkeypatch.setattr(
+        app_module, "begin_incoming_event_sending",
+        lambda *args: (_ for _ in ()).throw(RuntimeError("commit response lost")),
+    )
+    outcomes = []
+    monkeypatch.setattr(
+        app_module, "finish_incoming_event",
+        lambda p, e, outcome: outcomes.append(outcome) or True,
+    )
+    monkeypatch.setattr(
+        app_module, "send_vk_message",
+        lambda *args, **kwargs: pytest.fail("delivery must not start after failed sending transition"),
+    )
+
+    response = app_module.app.test_client().post("/", json={
+        "type": "message_new", "secret": "secret", "event_id": "vk-begin-retry",
+        "object": {"message": {"from_id": 7654321, "peer_id": 7654321,
+        "id": 993, "text": "https://youla.ru/item/42"}},
+    })
+
+    assert response.status_code == 503
+    assert response.get_data(as_text=True) == "retry"
+    assert outcomes == ["error"]
