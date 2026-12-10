@@ -924,7 +924,7 @@ def test_catalog_vk_exhausted_photo_preparation_updates_error_status(client, mon
     assert response.status_code == 200
     assert response.get_json()["scheduled"] is True
     assert updates[0][1]["changes"]["vk_status"] == "error"
-    assert "исчерпала лимит попыток" in notices[0][0][2]
+    assert "исчерпала лимит попыток до отправки" in notices[0][0][2]
 
 def test_catalog_vk_scheduler_is_single_flight_and_does_not_run_inline(monkeypatch):
     created = []
