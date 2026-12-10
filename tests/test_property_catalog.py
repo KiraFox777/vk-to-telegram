@@ -555,6 +555,39 @@ def test_claim_next_catalog_vk_delivery_uses_skip_locked_and_returns_payload():
     assert any("status = 'processing'" in query for query in cursor.queries)
 
 
+def test_claim_next_catalog_vk_delivery_blocks_existing_publication_for_same_property():
+    delivery_id = UUID("44444444-4444-4444-8444-444444444444")
+    listing_id = UUID("22222222-2222-4222-8222-222222222222")
+    property_id = UUID("11111111-1111-4111-8111-111111111111")
+    existing_listing_id = UUID("33333333-3333-4333-8333-333333333333")
+    cursor = Cursor([
+        (
+            delivery_id, listing_id, property_id, 7, "123", "draft-1",
+            {"listing": {"title": "Дубликат"}, "telegram_photo_file_ids": []},
+            1, {"photo_count": 0, "next_photo_index": 0},
+        ),
+        (existing_listing_id, "sent", "sent"),
+    ])
+
+    result = property_catalog.claim_next_catalog_vk_delivery(
+        worker_id="worker-test", connection=Database(cursor),
+    )
+
+    assert result is None
+    assert any("pg_advisory_xact_lock" in query for query in cursor.queries)
+    duplicate_check = next(
+        query for query in cursor.queries
+        if "FROM source_listings AS source" in query
+    )
+    assert "source.property_id = %s" in duplicate_check
+    assert "source.vk_status IN ('sent', 'sending', 'unknown')" in duplicate_check
+    assert "delivery.status IN ('processing', 'sending', 'sent', 'partial', 'unknown')" in duplicate_check
+    assert any("SET status = 'blocked'" in query for query in cursor.queries)
+    assert any("UPDATE source_listings" in query and "vk_status = 'blocked'" in query for query in cursor.queries)
+    assert any("UPDATE listing_drafts" in query and "'blocked'" in query for query in cursor.queries)
+    assert any("INSERT INTO catalog_vk_notification_outbox" in query for query in cursor.queries)
+
+
 def test_mark_catalog_vk_delivery_sending_requires_live_owned_lease():
     delivery_id = UUID("44444444-4444-4444-8444-444444444444")
     cursor = Cursor([(delivery_id,)])
