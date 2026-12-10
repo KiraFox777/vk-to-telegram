@@ -64,7 +64,7 @@ sending --release_send (confirmed external rejection)--> processing
 3. Для удалённого адреса обязателен HTTPS; HTTP допустим только для loopback.
 4. Production host блокируется, если явно не задан ALLOW_PRODUCTION_WORKER=true.
 5. Проверяет LOCAL_SERVER_SECRET.
-6. Каждые AVITO_WORKER_POLL_SECONDS секунд (default 10) вызывает POST /worker/claim.
+6. Каждые AVITO_WORKER_POLL_SECONDS секунд (по умолчанию 2; допустимый диапазон 1–3) вызывает POST /worker/claim.
 7. Выбирает parser по hostname.
 8. Собирает общий result JSON и до 10 фото в Base64.
 9. Вызывает POST /worker/complete/<job_id>.
