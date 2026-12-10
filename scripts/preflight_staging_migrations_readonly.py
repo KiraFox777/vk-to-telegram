@@ -50,6 +50,13 @@ def load_approved_staging_environment() -> None:
     validate_staging_database_url(os.environ.get("DATABASE_URL"))
 
 
+def compare_migration_ledger(expected: dict[str, str], recorded: dict[str, str]) -> tuple[list[str], list[str], list[str]]:
+    """Return unknown, pending, and checksum-mismatched migration names."""
+    unknown = sorted(set(recorded) - set(expected))
+    pending = sorted(set(expected) - set(recorded))
+    mismatched = sorted(name for name in set(recorded) & set(expected) if recorded[name] != expected[name])
+    return unknown, pending, mismatched
+
 def main() -> int:
     load_approved_staging_environment()
     migration_files = sorted(
@@ -102,12 +109,7 @@ def main() -> int:
                 )
                 recorded = dict(cursor.fetchall())
 
-                unknown = sorted(set(recorded) - set(expected))
-                pending = sorted(set(expected) - set(recorded))
-                mismatched = sorted(
-                    name for name in set(recorded) & set(expected)
-                    if recorded[name] != expected[name]
-                )
+                unknown, pending, mismatched = compare_migration_ledger(expected, recorded)
                 print(f"LEDGER recorded={len(recorded)} pending={len(pending)} "
                       f"unknown={len(unknown)} checksum_mismatches={len(mismatched)}")
                 for name in pending:
@@ -136,6 +138,38 @@ def main() -> int:
                 )
                 if "010_catalog_vk_notification_outbox.sql" in pending and not outbox:
                     problems.append("migration 010 prerequisite catalog_vk_outbox is absent")
+
+                # Read-only impact checks for migrations that can touch populated data.
+                if "008_property_duplicate_matching.sql" in pending and properties:
+                    cursor.execute(
+                        "SELECT count(*) FROM public.properties "
+                        "WHERE address IS NOT NULL AND btrim(address) <> ''"
+                    )
+                    affected = cursor.fetchone()[0]
+                    print(f"IMPACT migration_008_address_rows={affected}")
+
+                if "009_catalog_vk_repeat_publications.sql" in pending:
+                    if not outbox:
+                        problems.append("migration 009 prerequisite catalog_vk_outbox is absent")
+                    else:
+                        cursor.execute(
+                            """
+                            SELECT count(*) FROM (
+                                SELECT source_listing_id
+                                FROM public.catalog_vk_outbox
+                                WHERE status IN ('pending', 'processing', 'sending', 'unknown')
+                                GROUP BY source_listing_id
+                                HAVING count(*) > 1
+                            ) AS duplicate_active_sources
+                            """
+                        )
+                        conflicts = cursor.fetchone()[0]
+                        print(f"IMPACT migration_009_active_source_conflicts={conflicts}")
+                        if conflicts:
+                            problems.append(
+                                "migration 009 partial unique index would conflict "
+                                f"with {conflicts} source_listing_id group(s)"
+                            )
 
     if problems:
         for problem in problems:
