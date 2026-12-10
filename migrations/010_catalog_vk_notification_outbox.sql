@@ -4,7 +4,7 @@
 CREATE TABLE IF NOT EXISTS catalog_vk_notification_outbox (
     id UUID PRIMARY KEY,
     delivery_id UUID NOT NULL UNIQUE
-        REFERENCES catalog_vk_outbox(id) ON DELETE CASCADE,
+        REFERENCES catalog_vk_outbox(id) ON DELETE RESTRICT,
     telegram_chat_id TEXT NOT NULL,
     message_text TEXT NOT NULL,
     status TEXT NOT NULL DEFAULT 'pending'
