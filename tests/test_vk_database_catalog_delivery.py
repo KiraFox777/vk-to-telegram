@@ -122,6 +122,47 @@ def test_linked_property_with_existing_vk_post_blocks_duplicate_message(monkeypa
 
 
 
+def test_catalog_sender_stops_after_vk_acceptance_when_message_id_checkpoint_fails(monkeypatch):
+    monkeypatch.setenv("TEAM_BOT_QUEUE_ENABLED", "true")
+    monkeypatch.setenv("WORKER_VK_ACTIONS_ENABLED", "true")
+    monkeypatch.setattr(vk_database, "_refresh_catalog_from_database_draft", lambda draft: True)
+    monkeypatch.setattr(vk_database, "_token", lambda: "vk-token")
+    monkeypatch.setattr(vk_database, "VK_DB_GROUP_ID", "123")
+    monkeypatch.setattr(vk_database, "get_property_vk_publications", lambda *a, **k: [])
+    monkeypatch.setattr(
+        vk_database, "claim_source_listing_vk_delivery",
+        lambda source_id: {"claimed": True, "status": "sending", "error": None},
+    )
+    monkeypatch.setattr(vk_database, "_split_text", lambda text: ["first chunk", "second chunk"])
+    sent = []
+    monkeypatch.setattr(
+        vk_database, "_send_vk_message",
+        lambda token, text, attachments=None: sent.append(text) or "vk-message-1",
+    )
+    checkpoints = []
+    monkeypatch.setattr(
+        vk_database, "_persist_catalog_vk_status",
+        lambda draft, status, **kwargs: checkpoints.append((status, kwargs)) or False,
+    )
+
+    draft = {
+        "status": "editing",
+        "title": "Дом",
+        "property_id": "11111111-1111-4111-8111-111111111111",
+        "property_source_listing_id": "22222222-2222-4222-8222-222222222222",
+        "_vk_preuploaded_attachments": [],
+        "_vk_photo_stats": {"expected": 0, "uploaded": 0, "failed": 0},
+    }
+    result = vk_database._send_database_draft("", "", "draft-1", draft, notify=False)
+
+    assert len(sent) == 1
+    assert draft["status"] == "send_unknown"
+    assert draft["_vk_message_ids"] == ["vk-message-1"]
+    assert checkpoints == [("sending", {"message_ids": ["vk-message-1"], "expected_statuses": ["sending"]})]
+    assert result["status"] == "send_unknown"
+    assert "ID сообщения" in result["text"]
+
+
 def test_persistent_catalog_send_returns_status_without_extra_telegram_message(monkeypatch):
     draft = {
         "status": "editing",
