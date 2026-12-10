@@ -37,7 +37,7 @@ def test_preflight_has_no_migration_runner_call_or_write_statement() -> None:
  
 def test_migration_009_conflict_query_excludes_null_source_ids() -> None:
     source = SCRIPT.read_text(encoding="utf-8")
-    query_start = source.index("SELECT count(*) FROM (", source.index('if "009_catalog_vk_repeat_publications.sql" in pending:'))
+    query_start = source.index("SELECT count(*) FROM (")
     query_end = source.index(") AS duplicate_active_sources", query_start)
     query = source[query_start:query_end]
     assert "source_listing_id IS NOT NULL" in query
