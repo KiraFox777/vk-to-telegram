@@ -13,6 +13,7 @@ from flask import Blueprint, jsonify, request
 
 from property_catalog import (
     claim_next_catalog_vk_delivery, finish_catalog_vk_delivery,
+    claim_next_catalog_vk_notification, finish_catalog_vk_notification,
     recover_expired_catalog_vk_deliveries,
     mark_catalog_vk_delivery_sending, set_catalog_vk_delivery_source_status,
     renew_catalog_vk_delivery_lease, update_catalog_vk_delivery_progress,
@@ -772,10 +773,119 @@ def enqueue_for_user(
 
 
 
+def _process_catalog_vk_notification_one_step(worker: str) -> bool:
+    """Deliver one durable owner notice without ever retrying an ambiguous send."""
+    token = os.getenv("TG_BOT_TOKEN", "").strip()
+    if not token:
+        return False
+    try:
+        notice = claim_next_catalog_vk_notification(worker_id=worker)
+    except Exception as exc:
+        logger.warning(
+            "CATALOG_VK_NOTICE_CLAIM_FAILED error_type=%s", type(exc).__name__,
+        )
+        return False
+    if notice is None:
+        return False
+
+    try:
+        from vk_database import _telegram_send
+        response = _telegram_send(
+            token, notice["telegram_chat_id"], notice["message_text"],
+            allow_redirects=False,
+        )
+    except requests.exceptions.ConnectTimeout as exc:
+        # A connect timeout means no HTTP connection was established.
+        status = "error" if int(notice.get("attempts") or 0) < 5 else "failed"
+        error = "Telegram connection timed out before request delivery"
+        retry_after = min(3600, 30 * (2 ** max(0, int(notice.get("attempts") or 1) - 1)))
+    except Exception as exc:
+        # The request may have reached Telegram; do not resend automatically.
+        status = "unknown"
+        error = f"Telegram request outcome unknown ({type(exc).__name__})"
+        retry_after = 30
+    else:
+        status = None
+        error = None
+        retry_after = 30
+
+    if status is not None:
+        try:
+            saved = finish_catalog_vk_notification(
+                notice["id"], worker_id=worker, status=status,
+                error=error, retry_after_seconds=retry_after,
+            )
+        except Exception as exc:
+            logger.warning(
+                "CATALOG_VK_NOTICE_FINISH_FAILED id=%s error_type=%s",
+                notice["id"], type(exc).__name__,
+            )
+            return True
+        if not saved:
+            logger.warning("CATALOG_VK_NOTICE_FINISH_CONFLICT id=%s", notice["id"])
+        return True
+
+    try:
+        body = response.json()
+    except (ValueError, AttributeError, TypeError):
+        body = None
+    status_code = getattr(response, "status_code", None)
+    if (
+        isinstance(status_code, int) and 200 <= status_code < 300
+        and isinstance(body, dict) and body.get("ok") is True
+    ):
+        final_status = "sent"
+        error = None
+    elif (
+        isinstance(status_code, int) and 400 <= status_code < 500
+        and isinstance(body, dict) and body.get("ok") is False
+    ):
+        # Telegram 4xx with its Bot API error envelope explicitly rejected this notice.
+        final_status = "error" if int(notice.get("attempts") or 0) < 5 else "failed"
+        error = f"Telegram Bot API rejected notice (HTTP {status_code})"
+    else:
+        # Redirects, malformed payloads and transport/proxy anomalies are ambiguous.
+        final_status = "unknown"
+        error = f"Telegram notice outcome is unconfirmed (HTTP {status_code})"
+
+    attempts = max(1, int(notice.get("attempts") or 1))
+    retry_after = min(3600, 30 * (2 ** (attempts - 1)))
+    if final_status == "error" and isinstance(body, dict):
+        parameters = body.get("parameters")
+        server_retry_after = (
+            parameters.get("retry_after") if isinstance(parameters, dict) else None
+        )
+        if (
+            isinstance(server_retry_after, int)
+            and not isinstance(server_retry_after, bool)
+            and server_retry_after > 0
+        ):
+            # Telegram's 429 retry_after is a minimum wait, not a suggestion.
+            retry_after = max(retry_after, server_retry_after)
+    try:
+        saved = finish_catalog_vk_notification(
+            notice["id"], worker_id=worker, status=final_status,
+            error=error, retry_after_seconds=retry_after,
+        )
+    except Exception as exc:
+        logger.warning(
+            "CATALOG_VK_NOTICE_FINISH_FAILED id=%s error_type=%s",
+            notice["id"], type(exc).__name__,
+        )
+        return True
+    if not saved:
+        logger.warning("CATALOG_VK_NOTICE_FINISH_CONFLICT id=%s", notice["id"])
+    elif final_status != "sent":
+        logger.warning(
+            "CATALOG_VK_NOTICE_NOT_SENT id=%s status=%s error=%s",
+            notice["id"], final_status, error,
+        )
+    return True
+
+
 def _process_catalog_vk_delivery_one_step(worker: str) -> bool:
     """Process one bounded durable outbox step outside the HTTP request thread."""
 
-    notification_token = os.getenv("TG_BOT_TOKEN", "").strip()
     try:
         recovered = recover_expired_catalog_vk_deliveries()
     except Exception as exc:
@@ -797,32 +907,8 @@ def _process_catalog_vk_delivery_one_step(worker: str) -> bool:
                 "CATALOG_VK_RECOVERY_DRAFT_UPDATE_FAILED id=%s error_type=%s",
                 expired["id"], type(exc).__name__,
             )
-        if notification_token and expired.get("telegram_chat_id"):
-            try:
-                from vk_database import _telegram_send
-                if recovered_status == "error":
-                    notice = (
-                        "VK: обработка объявления исчерпала лимит попыток до отправки. "
-                        "Объявление не опубликовано; проверьте данные и повторите позже."
-                    )
-                else:
-                    notice = (
-                        "VK: результат отправки неизвестен после сбоя обработчика. "
-                        "Автоматический повтор запрещён; проверьте чат «Домики 3.0»."
-                    )
-                notice_response = _telegram_send(
-                    notification_token, expired["telegram_chat_id"], notice,
-                )
-                if not _telegram_notice_accepted(notice_response):
-                    logger.warning(
-                        "CATALOG_VK_RECOVERY_NOTICE_REJECTED id=%s http_status=%s",
-                        expired["id"], getattr(notice_response, "status_code", None),
-                    )
-            except Exception as exc:
-                logger.warning(
-                    "CATALOG_VK_RECOVERY_NOTICE_FAILED id=%s error_type=%s",
-                    expired["id"], type(exc).__name__,
-                )
+    if _process_catalog_vk_notification_one_step(worker):
+        return True
 
     try:
         delivery = claim_next_catalog_vk_delivery(
@@ -871,30 +957,8 @@ def _process_catalog_vk_delivery_one_step(worker: str) -> bool:
                     "CATALOG_VK_DRAFT_STATUS_UPDATE_FAILED id=%s error_type=%s",
                     delivery_id, type(exc).__name__,
                 )
-        status_text = {
-            "sent": "VK: объявление опубликовано в «Домики 3.0».",
-            "partial": "VK: текст опубликован, но часть фотографий загрузить не удалось.",
-            "error": "VK: отправка отклонена или не завершилась. Объект сохранён в PostgreSQL.",
-            "unknown": "VK: результат отправки неизвестен. Автоматический повтор запрещён; нужна ручная проверка.",
-            "blocked": "VK: отправка заблокирована настройкой безопасности или защитой от дублей.",
-        }.get(status, "VK: статус отправки обновлён.")
-        if saved and token and delivery.get("telegram_chat_id"):
-            try:
-                from vk_database import _telegram_send
-                notice_response = _telegram_send(
-                    token, delivery["telegram_chat_id"], status_text,
-                )
-                if not _telegram_notice_accepted(notice_response):
-                    logger.warning(
-                        "CATALOG_VK_TELEGRAM_NOTICE_REJECTED id=%s status=%s http_status=%s",
-                        delivery_id, status,
-                        getattr(notice_response, "status_code", None),
-                    )
-            except Exception as exc:
-                logger.warning(
-                    "CATALOG_VK_TELEGRAM_NOTICE_FAILED id=%s error_type=%s",
-                    delivery_id, type(exc).__name__,
-                )
+        if saved:
+            _process_catalog_vk_notification_one_step(worker)
         return saved
 
     if not isinstance(listing, dict):

@@ -110,6 +110,7 @@ def test_migration_versions_are_unique_and_catalog_migrations_are_ordered():
         "007_catalog_vk_outbox.sql",
         "008_property_duplicate_matching.sql",
         "009_catalog_vk_repeat_publications.sql",
+        "010_catalog_vk_notification_outbox.sql",
     ]
 
 
@@ -149,6 +150,7 @@ def test_readonly_staging_audit_covers_property_catalog_and_new_indexes():
     )
     assert "district_learning_rules" in constants["EXPECTED_COLUMNS"]
     assert "catalog_vk_outbox" in constants["EXPECTED_COLUMNS"]
+    assert "catalog_vk_notification_outbox" in constants["EXPECTED_COLUMNS"]
     assert {
         "uq_listing_drafts_job",
         "idx_listing_drafts_status_updated",
@@ -164,6 +166,7 @@ def test_readonly_staging_audit_covers_property_catalog_and_new_indexes():
         "idx_catalog_vk_outbox_expired_lease",
         "idx_catalog_vk_outbox_source_created",
         "uq_catalog_vk_outbox_source_active",
+        "idx_catalog_vk_notification_claim", "idx_catalog_vk_notification_expired",
     } <= constants["EXPECTED_INDEXES"]
     assert {
         "district_learning_rules_pkey",
@@ -174,6 +177,11 @@ def test_readonly_staging_audit_covers_property_catalog_and_new_indexes():
         "source_listings_platform_normalized_url_key",
         "catalog_vk_outbox_pkey",
         "catalog_vk_outbox_status_check", "catalog_vk_outbox_attempts_check",
+        "catalog_vk_notification_outbox_pkey",
+        "catalog_vk_notification_outbox_delivery_id_key",
+        "catalog_vk_notification_outbox_delivery_id_fkey",
+        "catalog_vk_notification_outbox_status_check",
+        "catalog_vk_notification_outbox_attempts_check",
     } <= constants["EXPECTED_CONSTRAINTS"]
 
 
@@ -215,3 +223,25 @@ def test_catalog_vk_outbox_migration_has_durable_lease_and_recovery_states():
     assert "idx_catalog_vk_outbox_claim" in migration
     assert "idx_catalog_vk_outbox_retry" in migration
     assert "idx_catalog_vk_outbox_expired_lease" in migration
+
+
+def test_catalog_vk_notification_outbox_schema_is_durable_and_lease_fenced():
+    migration = (
+        ROOT / "migrations" / "010_catalog_vk_notification_outbox.sql"
+    ).read_text(encoding="utf-8").lower()
+    assert "create table if not exists catalog_vk_notification_outbox" in migration
+    assert "delivery_id uuid not null unique" in migration
+    assert "references catalog_vk_outbox(id) on delete restrict" in migration
+    assert "status in ('pending', 'sending', 'sent', 'error', 'unknown', 'failed')" in migration
+    assert "attempts integer not null default 0" in migration
+    assert "idx_catalog_vk_notification_claim" in migration
+    assert "idx_catalog_vk_notification_expired" in migration
+
+def test_catalog_vk_notification_outbox_prevents_cascading_parent_deletion():
+    migration = (
+        ROOT / "migrations" / "010_catalog_vk_notification_outbox.sql"
+    ).read_text(encoding="utf-8").lower()
+    assert "references catalog_vk_outbox(id) on delete restrict" in migration
+    assert "on delete cascade" not in migration
+    assert "delivery_id uuid not null unique" in migration
+

@@ -766,17 +766,7 @@ def _prepare_property_catalog_add(
             user_id=actor["id"], draft=result,
             target_property_id=target_property_id,
             vk_delivery=vk_delivery_request,
-        )
-        update_listing_draft(
-            draft_id,
-            user_id=actor["id"],
-            changes={
-                "property_id": catalog["property_id"],
-                "source_listing_id": catalog["source_listing_id"],
-                "catalog_status": "saved",
-                "duplicate_candidate": None,
-                "catalog_add_mode": None,
-            },
+            listing_draft_id=draft_id,
         )
         invalidate_listing_ui_session(draft_id, user_id=actor["id"])
     except Exception:
@@ -853,13 +843,18 @@ def _prepare_property_catalog_add(
                 "delivery_id": delivery["id"],
                 "text": delivery_text,
             }
-    update_listing_draft(
-        draft_id, user_id=actor["id"],
-        changes={
-            "vk_status": vk_result.get("status", "unknown"),
-            **({"vk_delivery_id": vk_result["delivery_id"]} if vk_result.get("delivery_id") else {}),
-        },
-    )
+    # A valid VK delivery request was linked to the persistent draft in the
+    # same transaction that inserted the outbox row. Do not write the initial
+    # status again here: a polling Worker may already have finalized the delivery
+    # and atomically stored a newer status before this callback resumes.
+    if not vk_enabled or vk_queue_error:
+        update_listing_draft(
+            draft_id, user_id=actor["id"],
+            changes={
+                "vk_status": vk_result.get("status", "unknown"),
+                **({"vk_delivery_id": vk_result["delivery_id"]} if vk_result.get("delivery_id") else {}),
+            },
+        )
     status_text = {
         "sent": "VK: объявление отправлено в «Домики 3.0».",
         "partial": "VK: текст опубликован, но часть фотографий не загрузилась.",

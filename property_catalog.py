@@ -243,7 +243,8 @@ def _update_property_fields(cursor, property_id, property_fields, attributes):
 
 def create_or_update_property_from_draft(
     *, user_id: int, draft: dict, target_property_id: str | None = None,
-    vk_delivery: dict | None = None, connection=None,
+    vk_delivery: dict | None = None, listing_draft_id: str | None = None,
+    connection=None,
 ) -> dict:
     if isinstance(user_id, bool) or not isinstance(user_id, int) or user_id <= 0:
         raise ValueError("user_id must be a positive internal user ID")
@@ -279,6 +280,14 @@ def create_or_update_property_from_draft(
     except (TypeError, ValueError) as exc:
         raise ValueError("photos_count must be an integer") from exc
     media_status = "pending_upload" if photos_count else "none"
+
+    normalized_draft_id = None
+    if listing_draft_id is not None:
+        from uuid import UUID
+        try:
+            normalized_draft_id = str(UUID(str(listing_draft_id)))
+        except (ValueError, TypeError, AttributeError) as exc:
+            raise ValueError("listing_draft_id must be a valid UUID") from exc
 
     normalized_target = None
     if target_property_id is not None:
@@ -467,6 +476,37 @@ def create_or_update_property_from_draft(
                 if vk_delivery is not None:
                     result["vk_delivery"] = outbox
                     result["vk_delivery_error"] = delivery_error
+                if normalized_draft_id is not None:
+                    draft_changes = {
+                        "property_id": result["property_id"],
+                        "source_listing_id": result["source_listing_id"],
+                        "catalog_status": "saved",
+                        "duplicate_candidate": None,
+                        "catalog_add_mode": None,
+                    }
+                    if vk_delivery_request is not None:
+                        draft_changes["vk_status"] = (
+                            outbox["status"] if outbox else "error"
+                        )
+                        if outbox and outbox.get("id"):
+                            draft_changes["vk_delivery_id"] = outbox["id"]
+                    cursor.execute(
+                        """
+                        UPDATE listing_drafts
+                        SET payload = (payload - 'publish_preview_token') || %s::jsonb,
+                            updated_at = NOW()
+                        WHERE id = %s AND user_id = %s AND status = 'draft'
+                        RETURNING id
+                        """,
+                        (
+                            json.dumps(draft_changes, ensure_ascii=False),
+                            normalized_draft_id, user_id,
+                        ),
+                    )
+                    if cursor.fetchone() is None:
+                        raise PropertyCatalogError(
+                            "Persistent listing draft could not be linked to saved catalog object"
+                        )
                 return result
 
     return _with_connection(connection, operation)
@@ -686,11 +726,18 @@ def set_catalog_vk_delivery_source_status(
                     """
                     UPDATE source_listings
                     SET vk_status = %s, vk_error = %s,
-                        vk_message_ids = %s::jsonb, updated_at = NOW()
+                        vk_message_ids = CASE
+                            WHEN %s::jsonb <> '[]'::jsonb THEN %s::jsonb
+                            ELSE vk_message_ids
+                        END,
+                        updated_at = NOW()
                     WHERE id = %s
                     RETURNING id
                     """,
-                    (normalized_status, safe_error, encoded_ids, normalized_listing_id),
+                    (
+                        normalized_status, safe_error, encoded_ids,
+                        encoded_ids, normalized_listing_id,
+                    ),
                 )
                 return cursor.fetchone() is not None
 
@@ -779,8 +826,12 @@ def claim_source_listing_vk_delivery(source_listing_id: str, *, connection=None)
     def operation(db):
         with db.transaction():
             with db.cursor() as cursor:
+                # Read the property key without taking the source-row lock.
+                # All claim paths acquire the property advisory lock before any
+                # source-listing row lock; reversing that order can deadlock with
+                # the durable outbox claimer (outbox row -> advisory -> source row).
                 cursor.execute(
-                    "SELECT property_id FROM source_listings WHERE id = %s FOR UPDATE",
+                    "SELECT property_id FROM source_listings WHERE id = %s",
                     (normalized_id,),
                 )
                 source = cursor.fetchone()
@@ -788,12 +839,21 @@ def claim_source_listing_vk_delivery(source_listing_id: str, *, connection=None)
                     return None
                 property_id = str(source[0])
 
-                # Different source URLs can refer to the same property. Serialize
-                # their VK claims so two callbacks cannot publish duplicate cards.
                 cursor.execute(
                     "SELECT pg_advisory_xact_lock(hashtext('catalog_vk_delivery'), hashtext(%s))",
                     (property_id,),
                 )
+                cursor.execute(
+                    "SELECT property_id FROM source_listings WHERE id = %s FOR UPDATE",
+                    (normalized_id,),
+                )
+                locked_source = cursor.fetchone()
+                if locked_source is None:
+                    return None
+                # A concurrent relink may have changed the property between the
+                # initial read and lock acquisition. Fail closed; caller can retry.
+                if str(locked_source[0]) != property_id:
+                    return None
                 cursor.execute(
                     """
                     SELECT id, vk_status
@@ -963,6 +1023,124 @@ def enqueue_catalog_vk_delivery(
     return _with_connection(connection, operation)
 
 
+def _catalog_vk_notification_text(status: str) -> str:
+    return {
+        "sent": "VK: объявление опубликовано в «Домики 3.0».",
+        "partial": "VK: текст опубликован, но часть фотографий загрузить не удалось.",
+        "error": "VK: отправка отклонена или не завершилась. Объект сохранён в PostgreSQL.",
+        "unknown": "VK: результат отправки неизвестен. Автоматический повтор запрещён; нужна ручная проверка.",
+        "blocked": "VK: отправка заблокирована настройкой безопасности или защитой от дублей.",
+    }.get(str(status or "").lower(), "VK: статус отправки обновлён.")
+
+
+def claim_next_catalog_vk_notification(
+    *, worker_id: str, lease_seconds: int = 90, connection=None,
+) -> dict | None:
+    """Claim one durable owner notice; expired sends become unknown, never resent."""
+    worker = str(worker_id or "").strip()
+    if not worker or len(worker) > 128:
+        raise ValueError("worker_id must be a non-empty string up to 128 characters")
+    lease = max(30, min(int(lease_seconds), 600))
+
+    def operation(db):
+        with db.transaction():
+            with db.cursor() as cursor:
+                cursor.execute(
+                    """
+                    UPDATE catalog_vk_notification_outbox
+                    SET status = 'unknown', lease_owner = NULL, lease_until = NULL,
+                        last_error = COALESCE(last_error, 'Notification send lease expired; remote outcome is unknown'),
+                        updated_at = NOW()
+                    WHERE status = 'sending' AND lease_until <= clock_timestamp()
+                    """
+                )
+                cursor.execute(
+                    """
+                    WITH candidate AS (
+                        SELECT id
+                        FROM catalog_vk_notification_outbox
+                        WHERE status IN ('pending', 'error')
+                          AND available_at <= clock_timestamp()
+                          AND attempts < 5
+                        ORDER BY available_at, created_at, id
+                        FOR UPDATE SKIP LOCKED
+                        LIMIT 1
+                    )
+                    UPDATE catalog_vk_notification_outbox AS notice
+                    SET status = 'sending', attempts = notice.attempts + 1,
+                        lease_owner = %s,
+                        lease_until = clock_timestamp() + (%s * INTERVAL '1 second'),
+                        updated_at = NOW()
+                    FROM candidate
+                    WHERE notice.id = candidate.id
+                    RETURNING notice.id, notice.delivery_id, notice.telegram_chat_id,
+                        notice.message_text, notice.attempts
+                    """,
+                    (worker, lease),
+                )
+                row = cursor.fetchone()
+                if row is None:
+                    return None
+                return {
+                    "id": str(row[0]), "delivery_id": str(row[1]),
+                    "telegram_chat_id": row[2], "message_text": row[3],
+                    "attempts": row[4],
+                }
+
+    return _with_connection(connection, operation)
+
+
+def finish_catalog_vk_notification(
+    notification_id: str,
+    *,
+    worker_id: str,
+    status: str,
+    error: str | None = None,
+    retry_after_seconds: int = 30,
+    connection=None,
+) -> bool:
+    from uuid import UUID
+    normalized_status = str(status or "").strip().lower()
+    if normalized_status not in {"sent", "error", "unknown", "failed"}:
+        raise ValueError("invalid catalog VK notification status")
+    worker = str(worker_id or "").strip()
+    if not worker or len(worker) > 128:
+        raise ValueError("worker_id must be a non-empty string up to 128 characters")
+    try:
+        normalized_id = str(UUID(str(notification_id)))
+    except (ValueError, TypeError, AttributeError) as exc:
+        raise ValueError("notification_id must be a valid UUID") from exc
+    retry_after = max(5, int(retry_after_seconds))
+    safe_error = str(error or "").strip()[:1000] or None
+
+    def operation(db):
+        with db.transaction():
+            with db.cursor() as cursor:
+                cursor.execute(
+                    """
+                    UPDATE catalog_vk_notification_outbox
+                    SET status = %s,
+                        available_at = CASE WHEN %s = 'error'
+                            THEN clock_timestamp() + (%s * INTERVAL '1 second')
+                            ELSE available_at END,
+                        lease_owner = NULL, lease_until = NULL,
+                        last_error = %s,
+                        sent_at = CASE WHEN %s = 'sent' THEN NOW() ELSE sent_at END,
+                        updated_at = NOW()
+                    WHERE id = %s AND status = 'sending'
+                      AND lease_owner = %s AND lease_until > clock_timestamp()
+                    RETURNING id
+                    """,
+                    (
+                        normalized_status, normalized_status, retry_after,
+                        safe_error, normalized_status, normalized_id, worker,
+                    ),
+                )
+                return cursor.fetchone() is not None
+
+    return _with_connection(connection, operation)
+
+
 def claim_next_catalog_vk_delivery(
     *,
     worker_id: str,
@@ -1043,6 +1221,80 @@ def claim_next_catalog_vk_delivery(
                 row = cursor.fetchone()
                 if row is None:
                     return None
+
+                # Serialize deliveries for the same property, including rows
+                # created from different source URLs. The advisory lock is held
+                # until this claim transaction commits, so a concurrent claimant
+                # re-checks after the first claim becomes visible.
+                cursor.execute(
+                    "SELECT pg_advisory_xact_lock(hashtext('catalog_vk_delivery'), hashtext(%s))",
+                    (str(row[2]),),
+                )
+                cursor.execute(
+                    """
+                    SELECT source.id, source.vk_status, delivery.status
+                    FROM source_listings AS source
+                    LEFT JOIN catalog_vk_outbox AS delivery
+                      ON delivery.source_listing_id = source.id
+                    WHERE source.property_id = %s
+                      AND source.id <> %s
+                      AND (
+                          source.vk_status IN ('sent', 'sending', 'unknown')
+                          OR delivery.status IN ('processing', 'sending', 'sent', 'partial', 'unknown')
+                      )
+                    ORDER BY source.updated_at DESC
+                    LIMIT 1
+                    """,
+                    (str(row[2]), str(row[1])),
+                )
+                existing_publication = cursor.fetchone()
+                if existing_publication is not None:
+                    reason = (
+                        "Another source for this property already has a VK publication "
+                        "or an unresolved delivery"
+                    )
+                    cursor.execute(
+                        """
+                        UPDATE catalog_vk_outbox
+                        SET status = 'blocked', error = %s,
+                            lease_owner = NULL, lease_until = NULL,
+                            completed_at = NOW(), updated_at = NOW()
+                        WHERE id = %s AND status = 'processing' AND lease_owner = %s
+                        """,
+                        (reason, row[0], worker),
+                    )
+                    cursor.execute(
+                        """
+                        UPDATE source_listings
+                        SET vk_status = 'blocked', vk_error = %s, updated_at = NOW()
+                        WHERE id = %s
+                        """,
+                        (reason, row[1]),
+                    )
+                    cursor.execute(
+                        """
+                        UPDATE listing_drafts
+                        SET payload = (payload - 'publish_preview_token')
+                                      || jsonb_build_object('vk_status', 'blocked'),
+                            updated_at = NOW()
+                        WHERE id = %s AND user_id = %s AND status = 'draft'
+                        """,
+                        (row[5], row[3]),
+                    )
+                    cursor.execute(
+                        """
+                        INSERT INTO catalog_vk_notification_outbox
+                            (id, delivery_id, telegram_chat_id, message_text)
+                        VALUES (%s, %s, %s, %s)
+                        ON CONFLICT (delivery_id) DO NOTHING
+                        """,
+                        (
+                            str(uuid4()), str(row[0]), row[4],
+                            _catalog_vk_notification_text("blocked"),
+                        ),
+                    )
+                    return None
+
                 keys = (
                     "id", "source_listing_id", "property_id", "user_id",
                     "telegram_chat_id", "draft_id", "payload", "attempts", "result",
@@ -1166,6 +1418,27 @@ def recover_expired_catalog_vk_deliveries(
                     """,
                     (delivery_ids,),
                 )
+                for row in recovered:
+                    recovered_status = str(row[4] or "unknown")
+                    if recovered_status == "error":
+                        notice_text = (
+                            "VK: обработка объявления исчерпала лимит попыток до отправки. "
+                            "Объявление не опубликовано; проверьте данные и повторите позже."
+                        )
+                    else:
+                        notice_text = (
+                            "VK: результат отправки неизвестен после сбоя обработчика. "
+                            "Автоматический повтор запрещён; проверьте чат «Домики 3.0»."
+                        )
+                    cursor.execute(
+                        """
+                        INSERT INTO catalog_vk_notification_outbox
+                            (id, delivery_id, telegram_chat_id, message_text)
+                        VALUES (%s, %s, %s, %s)
+                        ON CONFLICT (delivery_id) DO NOTHING
+                        """,
+                        (str(uuid4()), row[0], row[3], notice_text),
+                    )
                 return [
                     {
                         "id": str(row[0]), "draft_id": row[1],
@@ -1378,6 +1651,17 @@ def finish_catalog_vk_delivery(
                     WHERE id = %s AND user_id = %s AND status = 'draft'
                     """,
                     (normalized_status, finalized[1], finalized[2]),
+                )
+                cursor.execute(
+                    """
+                    INSERT INTO catalog_vk_notification_outbox
+                        (id, delivery_id, telegram_chat_id, message_text)
+                    SELECT %s, id, telegram_chat_id, %s
+                    FROM catalog_vk_outbox
+                    WHERE id = %s
+                    ON CONFLICT (delivery_id) DO NOTHING
+                    """,
+                    (str(uuid4()), _catalog_vk_notification_text(normalized_status), normalized_id),
                 )
                 return True
 

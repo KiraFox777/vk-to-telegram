@@ -60,7 +60,7 @@ def _token():
     )
 
 
-def _telegram_send(token, chat_id, text, keyboard=None):
+def _telegram_send(token, chat_id, text, keyboard=None, *, allow_redirects=True):
     payload = {"chat_id": chat_id, "text": text}
     if keyboard:
         payload["reply_markup"] = {"inline_keyboard": keyboard}
@@ -68,6 +68,7 @@ def _telegram_send(token, chat_id, text, keyboard=None):
         f"https://api.telegram.org/bot{token}/sendMessage",
         json=payload,
         timeout=30,
+        allow_redirects=allow_redirects,
     )
 
 
