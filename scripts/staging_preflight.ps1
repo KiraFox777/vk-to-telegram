@@ -117,30 +117,87 @@ if (Test-Path -LiteralPath $python -PathType Leaf) {
         $dbCheck = @'
 import json, os, sys
 from dotenv import load_dotenv
+
 load_dotenv(".env.staging", override=True)
 os.environ["WORKER_ENVIRONMENT"] = "staging"
 os.environ["WORKER_ENV_FILE"] = os.path.abspath(".env.staging")
+
 try:
+    from worker_config import validate_worker_environment
+    validate_worker_environment()
     from database import connect
+
     with connect() as connection:
         with connection.transaction():
             with connection.cursor() as cursor:
                 cursor.execute("SET TRANSACTION READ ONLY")
-                cursor.execute("SELECT status, COUNT(*) FROM jobs GROUP BY status ORDER BY status")
+                cursor.execute(
+                    "SELECT status, COUNT(*) FROM jobs GROUP BY status ORDER BY status"
+                )
                 counts = {str(status): int(count) for status, count in cursor.fetchall()}
+                cursor.execute(
+                    """
+                    SELECT id::text, source, source_platform, destination_platform,
+                           attempts, lease_owner, lease_until, created_at, updated_at,
+                           (lease_until > NOW()) AS lease_active,
+                           FLOOR(EXTRACT(EPOCH FROM (lease_until - NOW())))::bigint
+                               AS lease_remaining_seconds
+                    FROM jobs
+                    WHERE status = 'processing'
+                    ORDER BY updated_at DESC, id
+                    LIMIT 10
+                    """
+                )
+                rows = cursor.fetchall()
+
+    worker_id = os.getenv("TEAM_BOT_WORKER_ID", "").strip()
+    processing = []
+    for row in rows:
+        job_id, source, source_platform, destination_platform, attempts, lease_owner, lease_until, created_at, updated_at, lease_active, lease_remaining = row
+        owner = str(lease_owner or "")
+        processing.append({
+            "job_id": str(job_id),
+            "source": source,
+            "source_platform": source_platform,
+            "destination_platform": destination_platform,
+            "attempts": int(attempts),
+            "lease_owner": owner or None,
+            "lease_until": lease_until,
+            "created_at": created_at,
+            "updated_at": updated_at,
+            "lease_active": lease_active,
+            "lease_remaining_seconds": lease_remaining,
+            "owner_matches_staging_worker_id": bool(
+                worker_id and owner and
+                (owner == worker_id or owner.startswith(worker_id + "-"))
+            ),
+        })
+
+    print("STAGING_CONFIG_VALIDATED")
     print("QUEUE_STATUS " + json.dumps(counts, sort_keys=True))
+    print("PROCESSING_JOBS " + json.dumps(processing, sort_keys=True, default=str))
     busy = sum(counts.get(key, 0) for key in ("pending", "processing", "sending"))
     if busy:
-        print("QUEUE_NOT_EMPTY: do not start staging Worker; existing jobs need reconciliation")
+        print("QUEUE_NOT_EMPTY: do not start staging Worker; reconcile existing jobs first")
         sys.exit(2)
     print("QUEUE_EMPTY: no pending/processing/sending jobs")
 except Exception as exc:
     print("QUEUE_CHECK_FAILED: " + type(exc).__name__ + " (details hidden)")
     sys.exit(1)
 '@
-        & $python -c $dbCheck
-        if ($LASTEXITCODE -eq 0) { Pass "Staging Aiven database is reachable and queue is empty (read-only query)" }
-        elseif ($LASTEXITCODE -eq 2) { Fail "Staging queue contains pending/processing/sending jobs; Worker start is blocked" }
+        $dbCheckPath = Join-Path $env:TEMP ("KiraF-staging-db-check-" + [guid]::NewGuid().ToString("N") + ".py")
+        $dbExit = 1
+        try {
+            Set-Content -LiteralPath $dbCheckPath -Value $dbCheck -Encoding UTF8
+            & $python $dbCheckPath
+            $dbExit = $LASTEXITCODE
+        } finally {
+            if (Test-Path -LiteralPath $dbCheckPath) {
+                Remove-Item -LiteralPath $dbCheckPath -Force -ErrorAction SilentlyContinue
+            }
+        }
+        if ($dbExit -eq 0) { Pass "Staging Aiven database is reachable and queue is empty (read-only query)" }
+        elseif ($dbExit -eq 2) { Fail "Staging queue contains pending/processing/sending jobs; Worker start is blocked" }
         else { Fail "Could not safely verify staging queue state; Worker start is blocked" }
     } catch { Fail "Could not run local tests/database preflight: $($_.Exception.GetType().Name)" }
     finally { Pop-Location }
