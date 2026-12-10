@@ -552,7 +552,7 @@ def test_renew_catalog_vk_delivery_lease_requires_live_sending_owner():
     )
     assert renewed is True
     query = cursor.queries[0]
-    assert "status = 'sending'" in query
+    assert "status IN ('processing', 'sending')" in query
     assert "lease_owner = %s" in query
     assert "lease_until > clock_timestamp()" in query
     assert "lease_until = clock_timestamp()" in query
