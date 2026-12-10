@@ -597,6 +597,10 @@ def test_finish_catalog_vk_delivery_persists_terminal_or_retryable_state(status)
     assert json.loads(cursor.params[1][2]) == ["vk-message-1"]
     assert "UPDATE listing_drafts" in cursor.queries[2]
     assert cursor.params[2] == (status, "draft-1", 7)
+    assert "INSERT INTO catalog_vk_notification_outbox" in cursor.queries[3]
+    assert "ON CONFLICT (delivery_id) DO NOTHING" in cursor.queries[3]
+    assert cursor.params[3][1] == property_catalog._catalog_vk_notification_text(status)
+    assert cursor.params[3][2] == str(delivery_id)
 
 
 def test_finish_catalog_vk_delivery_does_not_touch_source_after_lease_conflict():
@@ -755,7 +759,10 @@ def test_recover_expired_catalog_vk_delivery_marks_source_and_outbox_unknown():
     assert "status = 'sending' THEN 'unknown' ELSE 'error'" in cursor.queries[2]
     assert "UPDATE listing_drafts AS draft" in cursor.queries[3]
     assert "jsonb_build_object('vk_status', delivery.status)" in cursor.queries[3]
+    assert "INSERT INTO catalog_vk_notification_outbox" in cursor.queries[4]
     assert "draft.user_id = delivery.user_id" in cursor.queries[3]
+    assert "INSERT INTO catalog_vk_notification_outbox" in cursor.queries[4]
+    assert "ON CONFLICT (delivery_id) DO NOTHING" in cursor.queries[4]
 
 
 def test_recover_expired_catalog_vk_processing_exhaustion_marks_error():
@@ -800,3 +807,41 @@ def test_recover_expired_catalog_vk_processing_exhaustion_marks_error():
     assert "UPDATE listing_drafts AS draft" in cursor.queries[3]
     assert "jsonb_build_object('vk_status', delivery.status)" in cursor.queries[3]
 
+
+
+def test_claim_catalog_vk_notification_uses_skip_locked_and_live_lease():
+    notice_id = UUID("55555555-5555-4555-8555-555555555555")
+    delivery_id = UUID("44444444-4444-4444-8444-444444444444")
+    cursor = Cursor([(
+        notice_id, delivery_id, "123", "VK: опубликовано", 2,
+    )])
+    notice = property_catalog.claim_next_catalog_vk_notification(
+        worker_id="worker-test", connection=Database(cursor),
+    )
+    assert notice == {
+        "id": str(notice_id), "delivery_id": str(delivery_id),
+        "telegram_chat_id": "123", "message_text": "VK: опубликовано",
+        "attempts": 2,
+    }
+    assert "FOR UPDATE SKIP LOCKED" in cursor.queries[1]
+    assert "status IN ('pending', 'error')" in cursor.queries[1]
+    assert "attempts < 5" in cursor.queries[1]
+    assert "lease_until =" in cursor.queries[1]
+
+
+@pytest.mark.parametrize("status", ["sent", "error", "unknown", "failed"])
+def test_finish_catalog_vk_notification_is_lease_fenced(status):
+    notification_id = UUID("55555555-5555-4555-8555-555555555555")
+    cursor = Cursor([(notification_id,)])
+    changed = property_catalog.finish_catalog_vk_notification(
+        str(notification_id), worker_id="worker-test", status=status,
+        error="test outcome", retry_after_seconds=60,
+        connection=Database(cursor),
+    )
+    assert changed is True
+    query = cursor.queries[0]
+    assert "status = 'sending'" in query
+    assert "lease_owner = %s" in query
+    assert "lease_until > clock_timestamp()" in query
+    assert cursor.params[0][0] == status
+    assert cursor.params[0][1] == status
