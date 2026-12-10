@@ -158,8 +158,17 @@ def main() -> int:
                 print(
                     "PREREQUISITES "
                     f"catalog_vk_outbox={outbox} source_listings={listings} "
-                    f"properties={properties}"
+                    f"properties={properties} "
+                    f"catalog_vk_notification_outbox={notification_outbox}"
                 )
+                if (
+                    "010_catalog_vk_notification_outbox.sql" in pending
+                    and notification_outbox
+                ):
+                    problems.append(
+                        "migration 010 target catalog_vk_notification_outbox already exists "
+                        "while its ledger entry is pending; inspect schema manually"
+                    )
                 if "010_catalog_vk_notification_outbox.sql" in pending and not outbox:
                     problems.append("migration 010 prerequisite catalog_vk_outbox is absent")
                 if "008_property_duplicate_matching.sql" in pending and not properties:
@@ -196,6 +205,34 @@ def main() -> int:
                         problems.append(
                             f"migration {migration[:3]} prerequisite columns "
                             f"missing on {table}: {', '.join(columns)}"
+                        )
+
+                if (
+                    "010_catalog_vk_notification_outbox.sql" in pending
+                    and outbox
+                    and columns_ready.get("010_catalog_vk_notification_outbox.sql", False)
+                ):
+                    cursor.execute(
+                        """
+                        SELECT EXISTS (
+                            SELECT 1
+                            FROM information_schema.table_constraints tc
+                            JOIN information_schema.key_column_usage kcu
+                              USING (constraint_catalog, constraint_schema,
+                                     constraint_name, table_schema, table_name)
+                            WHERE tc.table_schema = 'public'
+                              AND tc.table_name = 'catalog_vk_outbox'
+                              AND tc.constraint_type IN ('PRIMARY KEY', 'UNIQUE')
+                              AND kcu.column_name = 'id'
+                            GROUP BY tc.constraint_name
+                            HAVING count(*) = 1
+                        )
+                        """
+                    )
+                    if not cursor.fetchone()[0]:
+                        problems.append(
+                            "migration 010 prerequisite catalog_vk_outbox.id "
+                            "is not backed by a single-column primary/unique constraint"
                         )
 
                 # Read-only impact checks for migrations that can touch populated data.
