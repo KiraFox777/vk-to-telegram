@@ -213,9 +213,6 @@ def claim_incoming_event(platform, event_key, sender_platform_user_id) -> bool |
 
     A webhook retry must remain unacknowledged while the original handler is
     still parsing, so it can retry again if that handler crashes before sending.
-    """
-    """Claim once; retry explicit errors or stale processing claims.
-
     Expired sending claims are first quarantined as unknown. The claim UUID
     fences off stale workers, while heartbeat protects active processing/sends.
     """
