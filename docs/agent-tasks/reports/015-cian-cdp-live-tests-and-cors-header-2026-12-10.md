@@ -85,3 +85,10 @@ References:
 - Keep production Chrome profile, production launcher/port 9223, production Worker, Render, databases, and external delivery untouched unless separately approved.
 - Keep Cian CAPTCHA manual.
 - Do not close or redirect any of the user's existing Chrome sessions as part of this report.
+
+ 
+## Follow-up hardening — unknown main-document status
+
+- Fixed the fallback in `fetch_cian_page()`: if `page.goto()` times out and does not return a main-document response, the loader now passes status `0` (unknown) instead of fabricating HTTP `200`.
+- `parse_cian_html()` converts that sentinel into `access=http_error`, so the Worker cannot mistake a manually refreshed document with no captured response for a confirmed HTTP-success listing. A regression assertion covers the navigation-timeout path.
+- This is diagnostic correctness, not a proposed fix for the initial ServicePipe challenge. The focused CI suite must pass before considering the change validated.
