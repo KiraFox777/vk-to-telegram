@@ -321,16 +321,6 @@ VK_SECRET = os.getenv("VK_SECRET")
 
 
 # ============================================================
-# Защита от дублей
-# ============================================================
-
-PROCESSED_POSTS = set()
-# Media requests with a lost/ambiguous response must not be sent again when
-# VK retries the callback during this process lifetime.
-UNCERTAIN_POSTS = set()
-
-
-# ============================================================
 # Контакты
 # ============================================================
 
@@ -891,7 +881,7 @@ def find_phone_number(obj):
 # Отправка поста VK в Telegram
 # ============================================================
 
-def send_to_tg(post):
+def send_to_tg(post, claim_check=None):
     raw_text = post.get("text", "")
     text = html.escape(clean_text(raw_text)) + FOOTER
     photos = []
@@ -907,6 +897,8 @@ def send_to_tg(post):
 
     def send_text():
         try:
+            if claim_check:
+                claim_check()
             response = requests.post(
                 f"https://api.telegram.org/bot{TG_BOT_TOKEN}/sendMessage",
                 data={
@@ -919,6 +911,8 @@ def send_to_tg(post):
                 timeout=60,
             )
             return _telegram_delivery_state(response)
+        except _IncomingEventClaimLost:
+            raise
         except requests.exceptions.ConnectTimeout:
             print("VK TEXT DELIVERY NOT SENT: connection was not established")
             return False
@@ -976,6 +970,8 @@ def send_to_tg(post):
             delivery = send_text()
         else:
             try:
+                if claim_check:
+                    claim_check()
                 if len(media) == 1:
                     response = requests.post(
                         f"https://api.telegram.org/bot{TG_BOT_TOKEN}/sendPhoto",
@@ -1002,6 +998,8 @@ def send_to_tg(post):
                         timeout=120,
                     )
                 delivery = _telegram_delivery_state(response)
+            except _IncomingEventClaimLost:
+                raise
             except requests.exceptions.ConnectTimeout:
                 # No connection was established, so Telegram could not have
                 # accepted the media request. A text fallback is safe.
@@ -1022,6 +1020,8 @@ def send_to_tg(post):
         if delivery is False:
             print("VK TELEGRAM DELIVERY REJECTED")
         return delivery
+    except _IncomingEventClaimLost:
+        raise
     except Exception as error:
         print("VK TELEGRAM DELIVERY ERROR:", type(error).__name__)
         return False
@@ -1334,48 +1334,92 @@ def vk_callback():
 
             return "ok"
 
-        post_id = post.get(
-            "id"
-        )
-
-        # Защита от дублей
-        if post_id in PROCESSED_POSTS:
-
-            print(
-                f"⚠️ Дубликат записи "
-                f"{post_id}, пропускаем"
-            )
-
-            return "ok"
-
-        if post_id in UNCERTAIN_POSTS:
-            app.logger.error(
-                "VK post %s has an uncertain Telegram delivery result; "
-                "suppressing automatic resend",
-                post_id,
-            )
-            return "ok"
-
-        print(
-            f"✅ Передаём опубликованную "
-            f"запись {post_id} в Telegram"
-        )
-
-        delivery = send_to_tg(post)
-        if delivery is None:
-            UNCERTAIN_POSTS.add(post_id)
-            app.logger.error(
-                "VK post %s has an uncertain Telegram delivery result; "
-                "suppressing automatic retries",
-                post_id,
-            )
-            return "ok"
-        if delivery is False:
-            app.logger.error("VK post %s was not accepted by Telegram; allowing retry", post_id)
+        post_id = post.get("id")
+        group_id = data.get("group_id")
+        if post_id is None or not str(post_id).strip() or group_id is None or not str(group_id).strip():
+            app.logger.error("VK wall post lacks a stable group/post identity; requesting retry")
             return "retry", 503
 
-        PROCESSED_POSTS.add(post_id)
+        event_key = f"wall_post_new:{group_id}:{post_id}"
+        try:
+            claimed = claim_incoming_event("vk", event_key, group_id)
+        except Exception as exc:
+            app.logger.error(
+                "VK wall post durable claim failed error_type=%s", type(exc).__name__
+            )
+            return "retry", 503
 
+        if claimed is None:
+            app.logger.info("VK wall post is still processing; requesting retry: %s", event_key)
+            return "retry", 503
+        if not claimed:
+            app.logger.info("VK wall post duplicate suppressed by PostgreSQL: %s", event_key)
+            return "ok"
+
+        try:
+            if not ensure_incoming_event_claim("vk", event_key):
+                app.logger.warning("VK wall post claim lost before delivery: %s", event_key)
+                return "ok"
+            if not begin_incoming_event_sending("vk", event_key):
+                app.logger.warning("VK wall post could not enter sending: %s", event_key)
+                return "ok"
+        except Exception as exc:
+            try:
+                finish_incoming_event("vk", event_key, "error")
+            except Exception:
+                app.logger.exception("Could not persist pre-delivery VK wall post failure")
+            app.logger.error(
+                "VK wall post pre-delivery claim failed error_type=%s", type(exc).__name__
+            )
+            return "retry", 503
+
+        def require_wall_post_claim():
+            if not ensure_incoming_event_claim("vk", event_key):
+                raise _IncomingEventClaimLost(event_key)
+
+        print(f"Передаём опубликованную запись {post_id} в Telegram")
+        try:
+            delivery = send_to_tg(post, claim_check=require_wall_post_claim)
+        except _IncomingEventClaimLost:
+            app.logger.warning("VK wall post delivery stopped after claim loss: %s", event_key)
+            return "ok"
+        except Exception as exc:
+            try:
+                finish_incoming_event("vk", event_key, "unknown")
+            except Exception:
+                app.logger.exception("Could not persist unknown VK wall post outcome")
+            app.logger.error(
+                "VK wall post delivery raised error_type=%s; outcome treated as unknown",
+                type(exc).__name__,
+            )
+            return "ok"
+
+        if delivery is True:
+            try:
+                if not finish_incoming_event("vk", event_key, "done"):
+                    app.logger.warning("VK wall post claim was lost after confirmed delivery: %s", event_key)
+            except Exception:
+                # Telegram already accepted the post. Never ask VK to retry a
+                # potentially successful external send; lease recovery marks it unknown.
+                app.logger.exception("Could not persist confirmed VK wall post delivery")
+            return "ok"
+
+        if delivery is False:
+            try:
+                finish_incoming_event("vk", event_key, "error")
+            except Exception:
+                app.logger.exception("Could not persist rejected VK wall post delivery")
+            app.logger.error("VK wall post %s was explicitly rejected by Telegram", post_id)
+            return "retry", 503
+
+        try:
+            finish_incoming_event("vk", event_key, "unknown")
+        except Exception:
+            app.logger.exception("Could not persist unknown VK wall post delivery")
+        app.logger.error(
+            "VK wall post %s has an uncertain Telegram delivery result; suppressing automatic resend",
+            post_id,
+        )
         return "ok"
 
     return "ok"

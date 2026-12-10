@@ -708,3 +708,12 @@
 - Added route and repository regression tests for these cases.
 
 - Active incoming-event duplicates now return a distinct busy result (`None`) instead of being conflated with terminal/sending duplicates. Telegram and VK keep webhook delivery retryable while another handler is still in the pre-send processing stage; this prevents an immediate duplicate callback from acknowledging an event whose first handler may have crashed. Sending/done/unknown duplicates remain acknowledged to avoid duplicate external delivery.
+
+
+## 2026-12-11 — durable idempotency for public VK wall posts (Draft PR #242)
+
+- Replaced process-local `PROCESSED_POSTS` / `UNCERTAIN_POSTS` with PostgreSQL `incoming_events` claims scoped by VK group and wall post ID.
+- Public wall-post sends now enter `sending` before Telegram delivery. Confirmed success becomes `done`; explicit rejection becomes retryable `error` and returns VK 503; ambiguous results become durable `unknown` and are never automatically resent.
+- Active processing duplicates remain retryable; terminal/sending duplicates are acknowledged without a second Telegram send.
+- Added claim fencing immediately before Telegram media/text requests and regression coverage for confirmed, rejected, ambiguous, duplicate, active, missing-identity and database-failure paths.
+- Uses the existing `incoming_events` schema and claim-token migration; no new migration was added. Production behavior is unchanged until the Draft PR is reviewed, merged and deployed.
