@@ -167,3 +167,22 @@ See [Task 016 — Render staging runtime audit](../agent-tasks/reports/016-rende
 - claims one eligible job and assigns a lease.
 
 Therefore, never call `/team-worker/claim` merely to test API connectivity or confirm that the database is reachable. Use a read-only PostgreSQL transaction to inspect queue counts and, when any row is `processing`, its job ID, attempt count, lease owner, lease expiry, and age. Do not reset a `processing` row manually: an unexpired lease may belong to a live Worker, while an expired lease can be safely reclaimed only by the guarded queue logic after the owning Worker is confirmed inactive. Treat `sending` as a separate reconciliation case and never auto-retry it after lease expiry.
+
+
+## 2026-12-10 — восстановление heartbeat после временных ошибок Render
+
+Team Worker получает lease на 900 секунд. Ранее heartbeat при первом исключении из `POST /team-worker/renew/<job_id>` немедленно помечал lease потерянным, даже если причиной был кратковременный HTTP 503, timeout или разрыв соединения. Это могло оставить job в `processing` до истечения lease, хотя сам Worker продолжал работать.
+
+Теперь heartbeat:
+- повторяет только временные транспортные ошибки (`ConnectionError`, `Timeout`) и HTTP 5xx;
+- использует ограниченный экспоненциальный backoff (по умолчанию 5, 10, 20, 30 секунд) в пределах окна восстановления 180 секунд;
+- завершает восстановление после успешного renew и пишет `JOB_LEASE_RENEW_RECOVERED`;
+- немедленно fail-closed при HTTP 401/403/404/409 и других неповторяемых ошибках;
+- после исчерпания окна восстановления помечает lease потерянным; `ensure_owned()` по-прежнему запрещает отправку результата.
+
+Параметры локального Worker:
+- `AVITO_WORKER_LEASE_RENEW_SECONDS` — интервал обычного heartbeat, default 60;
+- `AVITO_WORKER_LEASE_RETRY_WINDOW_SECONDS` — максимальное окно восстановления, default 180, clamp 30–300;
+- `AVITO_WORKER_LEASE_RETRY_DELAY_SECONDS` — начальная задержка повторов, default 5, clamp 1–30.
+
+Важно: retry renew не продлевает lease сам по себе и не восстанавливает уже истёкший lease. Серверный SQL требует `lease_until > NOW()`; ответ 409 означает потерю владения и не повторяется. Никаких автоматических повторов Telegram-доставки это изменение не добавляет. Подробности и тесты — Task 017.
