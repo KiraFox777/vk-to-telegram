@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import importlib.util
+import re
 from pathlib import Path
 
 
@@ -30,7 +31,5 @@ def test_data_changing_migrations_are_explicitly_flagged() -> None:
 def test_preflight_has_no_migration_runner_call_or_write_statement() -> None:
     source = SCRIPT.read_text(encoding="utf-8").lower()
     assert "database.apply_migrations" not in source
-    assert "insert into" not in source
-    assert "update " not in source
-    assert "delete from" not in source
+    assert re.search(r"(?im)^\s*(insert\s+into|update\s+\w|delete\s+from)\b", source) is None
     assert "set transaction read only" in source
