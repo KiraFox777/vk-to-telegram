@@ -82,13 +82,15 @@ def test_claim_incoming_event_uses_atomic_insert_stale_recovery_and_claim_token(
     _disable_heartbeat(monkeypatch)
 
     assert team_events.claim_incoming_event("vk", "event-1", 12345) is True
-    assert "ON CONFLICT (platform, event_key) DO UPDATE" in cursor.query
-    assert "INTERVAL '1 second'" in cursor.query
-    assert cursor.params[-1] == team_events.EVENT_LEASE_SECONDS
-    assert "claim_token = EXCLUDED.claim_token" in cursor.query
-    assert "RETURNING event_key, claim_token" in cursor.query
-    assert cursor.params[:3] == ("vk", "event-1", "12345")
-    assert cursor.params[3]
+    insert_query = next(query for query, _ in cursor.queries if "INSERT INTO incoming_events" in query)
+    insert_params = next(params for query, params in cursor.queries if "INSERT INTO incoming_events" in query)
+    assert "ON CONFLICT (platform, event_key) DO UPDATE" in insert_query
+    assert "INTERVAL '1 second'" in insert_query
+    assert insert_params[-1] == team_events.EVENT_LEASE_SECONDS
+    assert "claim_token = EXCLUDED.claim_token" in insert_query
+    assert "RETURNING event_key, claim_token" in insert_query
+    assert insert_params[:3] == ("vk", "event-1", "12345")
+    assert insert_params[3]
     token = team_events._claim_tokens[("vk", "event-1")]
     assert team_events.claim_incoming_event("vk", "event-1", 12345) is None
     team_events._stop_heartbeat("vk", "event-1", token)
@@ -100,10 +102,12 @@ def test_claim_incoming_event_returns_false_for_duplicate(monkeypatch):
     _disable_heartbeat(monkeypatch)
 
     assert team_events.claim_incoming_event("telegram", "42", "12345") is False
-    assert "incoming_events.outcome = 'error'" in cursor.query
-    assert "incoming_events.outcome = 'processing'" in cursor.query
-    assert "outcome = 'sending'" not in cursor.query
-    assert "outcome = 'unknown'" not in cursor.query
+    insert_query = next(query for query, _ in cursor.queries if "INSERT INTO incoming_events" in query)
+    assert "incoming_events.outcome = 'error'" in insert_query
+    assert "incoming_events.outcome = 'processing'" in insert_query
+    assert "outcome = 'sending'" not in insert_query
+    assert "outcome = 'unknown'" not in insert_query
+    assert any("SELECT outcome FROM incoming_events" in query for query, _ in cursor.queries)
 
 
 
@@ -182,10 +186,12 @@ def test_fresh_sending_is_not_claimed_by_a_duplicate_webhook(monkeypatch):
     cursor.returned = False  # represents a second process with no local token
 
     assert team_events.claim_incoming_event("vk", "fresh-send", 12345) is False
-    assert "incoming_events.outcome = 'error'" in cursor.query
-    assert "incoming_events.outcome = 'processing'" in cursor.query
-    assert "incoming_events.outcome = 'sending'" not in cursor.query
-    assert "incoming_events.outcome = 'unknown'" not in cursor.query
+    insert_query = next(query for query, _ in cursor.queries if "INSERT INTO incoming_events" in query)
+    assert "incoming_events.outcome = 'error'" in insert_query
+    assert "incoming_events.outcome = 'processing'" in insert_query
+    assert "incoming_events.outcome = 'sending'" not in insert_query
+    assert "incoming_events.outcome = 'unknown'" not in insert_query
+    assert any("SELECT outcome FROM incoming_events" in query for query, _ in cursor.queries)
 
 
 def test_finish_incoming_event_persists_only_current_claim(monkeypatch):
