@@ -54,3 +54,15 @@ GitHub Actions PR run [48442900652](https://github.com/KiraFox777/vk-to-telegram
 - Нет deployment, restart, webhook mutation, DB writes, queue claims или Telegram/VK delivery.
 - Локальные Windows worktrees и открытые Chrome профили не затрагивались.
 - Изменение не устраняет первопричину первоначальной белой страницы ЦИАН и не гарантирует автоматическое прохождение challenge. Оно снижает риск потери активной задачи при кратковременных сетевых сбоях Worker ↔ Render.
+
+
+## Дополнительная проверка ручного обновления Chrome
+
+При чтении навигационного кода найден пограничный сценарий: `page.goto(wait_until="commit")` может завершиться таймаутом без возвращённого Response, после чего пользователь вручную обновляет вкладку Chrome. Сама страница может стать готовой, но локальная переменная ответа `page.goto` останется пустой, и парсер ошибочно сохранит HTTP status 0.
+
+Исправление в `avito_parser_playwright.py`:
+- обработчик `response` теперь сохраняет последний HTTP-ответ именно главного frame document;
+- после readiness polling статус берётся из этого ответа, включая ручное обновление страницы;
+- если ни `page.goto`, ни response event не дали HTTP-ответ, status 0 остаётся корректным unknown sentinel.
+
+Добавлен тест `test_cian_fetch_uses_main_document_response_after_manual_refresh`, который моделирует таймаут начальной навигации и HTTP 200 после ручного refresh. Это исправляет классификацию успешного ручного восстановления, но не устраняет первопричину challenge/ServicePipe.
