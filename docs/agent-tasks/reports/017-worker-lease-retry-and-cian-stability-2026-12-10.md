@@ -108,3 +108,17 @@ Read-only проверка Frankfurt Worker API (`vk-to-telegram-test-fra`, serv
 При сопоставлении Render PostgreSQL pool timeout с локальным Worker обнаружено, что внешний цикл после необработанной ошибки claim повторял запрос через обычный polling interval (1–3 секунды). Во время длительной деградации API это могло создавать дополнительную нагрузку. Добавлен ограниченный экспоненциальный backoff только для ошибок внешнего цикла: базовая задержка удваивается до 30 секунд; любой успешный claim/empty poll возвращает обычный интервал. Нормальная частота polling и обработка задач после восстановления не меняются. Добавлены unit-тесты для роста задержки и верхней границы.
 
 Это профилактика нагрузки, не доказанное исправление Aiven connection root cause. Изменение не затрагивает очередь, lease, webhook, Render runtime или внешнюю доставку.
+
+
+## Operator clarification — current local Worker and staging queue (2026-12-10)
+
+The operator confirmed in the project conversation:
+- only one local Worker is currently running, and it is configured for production only;
+- no Telegram message was observed as delivered for the stale staging job discussed in the handoff;
+- the operator believes the project uses one database.
+
+These are operator-provided runtime observations, not independently verified process or delivery telemetry. The earlier snapshot reporting two Worker PIDs is historical and must not be interpreted as the current process count. The production Worker must not be stopped, reconfigured, or used for staging validation.
+
+Database topology still requires precise wording: the checked-in staging validator (worker_config.py) explicitly accepts the Aiven staging host/port/database, while the Render workspace separately lists a Free Render PostgreSQL resource named vk-to-telegram-staging-pg. The two are distinct database resources in the available configuration/inventory. A Free plan does not establish that they are the same database. Actual service DATABASE_URL values were not read, so whether webhook-owner and Worker API point to the same Aiven database remains unverified. Do not change database targets or infer identity from plan tier.
+
+The operator's report that no Telegram message was delivered reduces one uncertainty but does not authorize an automatic queue reset or claim. The stale row must still be inspected read-only for its current status, attempts, lease owner/expiry, and delivery state. No queue mutation, Worker start, or external send was performed as part of this follow-up.
