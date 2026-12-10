@@ -208,9 +208,11 @@ def _stop_heartbeat(platform: str, event_key: str, claim_token: str) -> None:
         active[1].join(timeout=2)
 
 
-def claim_incoming_event(platform, event_key, sender_platform_user_id) -> bool:
-    """Claim once; retry explicit errors or stale processing claims.
+def claim_incoming_event(platform, event_key, sender_platform_user_id) -> bool | None:
+    """Claim once; return None while another handler owns active processing.
 
+    A webhook retry must remain unacknowledged while the original handler is
+    still parsing, so it can retry again if that handler crashes before sending.
     Expired sending claims are first quarantined as unknown. The claim UUID
     fences off stale workers, while heartbeat protects active processing/sends.
     """
@@ -222,7 +224,7 @@ def claim_incoming_event(platform, event_key, sender_platform_user_id) -> bool:
     # still-running handler, even if its DB heartbeat is temporarily delayed.
     with _claim_lock:
         if key in _claim_tokens:
-            return False
+            return None
     claim_token = str(uuid4())
     with connect() as db:
         with db.transaction():
@@ -253,6 +255,21 @@ def claim_incoming_event(platform, event_key, sender_platform_user_id) -> bool:
                     (platform, event_key, sender_id, claim_token, EVENT_LEASE_SECONDS),
                 )
                 claimed = cursor.fetchone() is not None
+                if not claimed:
+                    # Distinguish an active parse/processing lease from a
+                    # terminal or already-sending duplicate. Active processing
+                    # must receive a retryable webhook response; otherwise a
+                    # failed first handler can be acknowledged and lost.
+                    cursor.execute(
+                        """
+                        SELECT outcome FROM incoming_events
+                        WHERE platform = %s AND event_key = %s
+                        """,
+                        (platform, event_key),
+                    )
+                    existing = cursor.fetchone()
+                    if existing and existing[0] == "processing":
+                        claimed = None
     if claimed:
         with _claim_lock:
             _claim_tokens[key] = claim_token
@@ -307,7 +324,15 @@ def finish_incoming_event(platform, event_key, outcome: str) -> bool:
         raise ValueError("invalid incoming event identity")
     if outcome not in OUTCOMES:
         raise ValueError("invalid incoming event outcome")
+    # A definite rejection after entering sending is retryable too. The caller
+    # may use outcome="error" from sending only when the external API explicitly
+    # rejected the operation, never when its result is ambiguous.
     required_state = "processing" if outcome == "error" else "sending"
+    allowed_states_sql = (
+        "outcome IN ('processing', 'sending')"
+        if outcome == "error"
+        else "outcome = 'sending'"
+    )
     key = (platform, event_key)
     with _claim_lock:
         claim_token = _claim_tokens.get(key)
@@ -317,7 +342,7 @@ def finish_incoming_event(platform, event_key, outcome: str) -> bool:
         with connect() as db:
             with db.transaction():
                 with db.cursor() as cursor:
-                    if required_state == "sending":
+                    if required_state == "sending" or outcome == "error":
                         cursor.execute(
                             """
                             UPDATE incoming_events
@@ -336,17 +361,17 @@ def finish_incoming_event(platform, event_key, outcome: str) -> bool:
                         finished = None
                     if finished is not False:
                         cursor.execute(
-                            """
+                            f"""
                             UPDATE incoming_events
                             SET processed_at = NOW(), outcome = %s
                             WHERE platform = %s AND event_key = %s
-                              AND claim_token = %s::uuid AND outcome = %s
+                              AND claim_token = %s::uuid AND {allowed_states_sql}
                               AND received_at > NOW() - (%s * INTERVAL '1 second')
                             RETURNING event_key
                             """,
                             (
                                 outcome, platform, event_key, claim_token,
-                                required_state, EVENT_LEASE_SECONDS,
+                                EVENT_LEASE_SECONDS,
                             ),
                         )
                         finished = cursor.fetchone() is not None

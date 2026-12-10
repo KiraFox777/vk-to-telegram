@@ -1171,23 +1171,51 @@ def vk_callback():
                     str(vk_event_id) if vk_event_id
                     else f"message:{message.get('from_id')}:{vk_message_id}"
                 )
-                event_claimed = claim_incoming_event(
-                    "vk", event_key, message.get("from_id")
-                )
+                try:
+                    event_claimed = claim_incoming_event(
+                        "vk", event_key, message.get("from_id")
+                    )
+                except Exception as exc:
+                    app.logger.error(
+                        "VK Youla event claim failed error_type=%s", type(exc).__name__
+                    )
+                    return "retry", 503
+                if event_claimed is None:
+                    app.logger.info("VK Youla event is still processing; requesting retry: %s", event_key)
+                    return "retry", 503
                 if not event_claimed:
                     app.logger.info("Duplicate VK Youla event ignored: %s", event_key)
                     return "ok"
                 try:
                     youla_data, youla_answer, _owner_phone = _prepare_youla_listing(resolved_url)
-                except Exception:
-                    finish_incoming_event("vk", event_key, "error")
-                    raise
-                if not ensure_incoming_event_claim("vk", event_key):
-                    app.logger.warning("VK Youla event claim lost before delivery: %s", event_key)
-                    return "ok"
-                if not begin_incoming_event_sending("vk", event_key):
-                    app.logger.warning("VK Youla event could not enter sending: %s", event_key)
-                    return "ok"
+                except Exception as exc:
+                    try:
+                        finish_incoming_event("vk", event_key, "error")
+                    except Exception:
+                        app.logger.exception("Could not persist pre-delivery VK Youla parse failure")
+                    app.logger.error(
+                        "VK Youla parse failed before delivery error_type=%s", type(exc).__name__
+                    )
+                    return "retry", 503
+                try:
+                    if not ensure_incoming_event_claim("vk", event_key):
+                        app.logger.warning("VK Youla event claim lost before delivery: %s", event_key)
+                        return "ok"
+                    if not begin_incoming_event_sending("vk", event_key):
+                        app.logger.warning("VK Youla event could not enter sending: %s", event_key)
+                        return "ok"
+                except Exception as exc:
+                    try:
+                        # No VK delivery has started yet, so even an uncertain
+                        # sending-state commit can be safely returned to retryable error.
+                        finish_incoming_event("vk", event_key, "error")
+                    except Exception:
+                        app.logger.exception("Could not persist pre-delivery VK Youla claim failure")
+                    app.logger.error(
+                        "VK Youla pre-delivery claim check failed error_type=%s",
+                        type(exc).__name__,
+                    )
+                    return "retry", 503
                 def require_vk_claim():
                     # This narrows the race; VK does not accept our DB claim token,
                     # so ownership can still change after this check and before HTTP.
@@ -1586,6 +1614,12 @@ def telegram_webhook():
                     event_claimed = claim_incoming_event(
                         "telegram", event_key, sender_id
                     )
+                    if event_claimed is None:
+                        app.logger.info(
+                            "Telegram Youla event is still processing; requesting retry: %s",
+                            event_key,
+                        )
+                        return jsonify({"ok": False, "error": "event_processing"}), 503
                     if not event_claimed:
                         app.logger.info("Duplicate Telegram Youla event ignored: %s", event_key)
                         return jsonify({"ok": True})
@@ -1655,19 +1689,24 @@ def telegram_webhook():
                         []
                     )
 
-                    if event_claimed and not ensure_incoming_event_claim("telegram", event_key):
-                        app.logger.warning(
-                            "Telegram Youla event claim lost before delivery: %s", event_key
-                        )
-                        finish_incoming_event("telegram", event_key, "unknown")
-                        return jsonify({"ok": True})
-                    if event_claimed and not begin_incoming_event_sending(
-                        "telegram", event_key
-                    ):
-                        app.logger.warning(
-                            "Telegram Youla event could not enter sending: %s", event_key
-                        )
-                        return jsonify({"ok": True})
+                    try:
+                        if event_claimed and not ensure_incoming_event_claim("telegram", event_key):
+                            app.logger.warning(
+                                "Telegram Youla event claim lost before delivery: %s", event_key
+                            )
+                            finish_incoming_event("telegram", event_key, "unknown")
+                            return jsonify({"ok": True})
+                        if event_claimed and not begin_incoming_event_sending(
+                            "telegram", event_key
+                        ):
+                            app.logger.warning(
+                                "Telegram Youla event could not enter sending: %s", event_key
+                            )
+                            return jsonify({"ok": True})
+                    except Exception:
+                        # This is still pre-delivery. The event can safely return
+                        # to error and Telegram must retry rather than acknowledge loss.
+                        raise
                     if event_claimed:
                         youla_stage = "delivery"
 
@@ -1810,6 +1849,9 @@ def telegram_webhook():
                         app.logger.error(
                             "YOULA Telegram delivery was rejected; no VK preparation actions were sent"
                         )
+                        # Telegram explicitly rejected the send, so the event is
+                        # retryable; finish(error) releases the sending claim.
+                        return jsonify({"ok": False, "error": "delivery_rejected"}), 503
 
                 except Exception as e:
                     if event_claimed:
@@ -1848,6 +1890,11 @@ def telegram_webhook():
                 # Youla manages its own delivery response; do not fall through
                 # to the generic Telegram `r.status_code` logger, because no
                 # response object exists after a handled delivery exception.
+                if event_claimed and youla_stage == "parse":
+                    # The parser/claim stage has no listing-delivery side effect.
+                    # Returning 503 is essential: HTTP 200 would permanently ack
+                    # the webhook even though the event is explicitly retryable.
+                    return jsonify({"ok": False, "error": "youla_pre_delivery_failed"}), 503
                 return jsonify({"ok": True})
 
             # ==================================================

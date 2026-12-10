@@ -4,11 +4,12 @@ import team_events
 
 
 class FakeCursor:
-    def __init__(self, returned=True, rowcount=1, expired_token=None, expired_row=False):
+    def __init__(self, returned=True, rowcount=1, expired_token=None, expired_row=False, existing_outcome="done"):
         self.returned = returned and rowcount != 0
         self.rowcount = rowcount
         self.expired_token = expired_token
         self.expired_row = expired_row
+        self.existing_outcome = existing_outcome
         self.query = ""
         self.params = None
         self.queries = []
@@ -35,6 +36,8 @@ class FakeCursor:
             self.rowcount = 1 if self.returned else 0
 
     def fetchone(self):
+        if "SELECT outcome FROM incoming_events" in self.query:
+            return (self.existing_outcome,)
         if "SELECT claim_token" in self.query:
             return (self.expired_token,) if self.expired_row or self.expired_token is not None else None
         if "RETURNING event_key, claim_token" in self.query:
@@ -79,15 +82,17 @@ def test_claim_incoming_event_uses_atomic_insert_stale_recovery_and_claim_token(
     _disable_heartbeat(monkeypatch)
 
     assert team_events.claim_incoming_event("vk", "event-1", 12345) is True
-    assert "ON CONFLICT (platform, event_key) DO UPDATE" in cursor.query
-    assert "INTERVAL '1 second'" in cursor.query
-    assert cursor.params[-1] == team_events.EVENT_LEASE_SECONDS
-    assert "claim_token = EXCLUDED.claim_token" in cursor.query
-    assert "RETURNING event_key, claim_token" in cursor.query
-    assert cursor.params[:3] == ("vk", "event-1", "12345")
-    assert cursor.params[3]
+    insert_query = next(query for query, _ in cursor.queries if "INSERT INTO incoming_events" in query)
+    insert_params = next(params for query, params in cursor.queries if "INSERT INTO incoming_events" in query)
+    assert "ON CONFLICT (platform, event_key) DO UPDATE" in insert_query
+    assert "INTERVAL '1 second'" in insert_query
+    assert insert_params[-1] == team_events.EVENT_LEASE_SECONDS
+    assert "claim_token = EXCLUDED.claim_token" in insert_query
+    assert "RETURNING event_key, claim_token" in insert_query
+    assert insert_params[:3] == ("vk", "event-1", "12345")
+    assert insert_params[3]
     token = team_events._claim_tokens[("vk", "event-1")]
-    assert team_events.claim_incoming_event("vk", "event-1", 12345) is False
+    assert team_events.claim_incoming_event("vk", "event-1", 12345) is None
     team_events._stop_heartbeat("vk", "event-1", token)
 
 
@@ -97,10 +102,12 @@ def test_claim_incoming_event_returns_false_for_duplicate(monkeypatch):
     _disable_heartbeat(monkeypatch)
 
     assert team_events.claim_incoming_event("telegram", "42", "12345") is False
-    assert "incoming_events.outcome = 'error'" in cursor.query
-    assert "incoming_events.outcome = 'processing'" in cursor.query
-    assert "outcome = 'sending'" not in cursor.query
-    assert "outcome = 'unknown'" not in cursor.query
+    insert_query = next(query for query, _ in cursor.queries if "INSERT INTO incoming_events" in query)
+    assert "incoming_events.outcome = 'error'" in insert_query
+    assert "incoming_events.outcome = 'processing'" in insert_query
+    assert "outcome = 'sending'" not in insert_query
+    assert "outcome = 'unknown'" not in insert_query
+    assert any("SELECT outcome FROM incoming_events" in query for query, _ in cursor.queries)
 
 
 
@@ -179,10 +186,12 @@ def test_fresh_sending_is_not_claimed_by_a_duplicate_webhook(monkeypatch):
     cursor.returned = False  # represents a second process with no local token
 
     assert team_events.claim_incoming_event("vk", "fresh-send", 12345) is False
-    assert "incoming_events.outcome = 'error'" in cursor.query
-    assert "incoming_events.outcome = 'processing'" in cursor.query
-    assert "incoming_events.outcome = 'sending'" not in cursor.query
-    assert "incoming_events.outcome = 'unknown'" not in cursor.query
+    insert_query = next(query for query, _ in cursor.queries if "INSERT INTO incoming_events" in query)
+    assert "incoming_events.outcome = 'error'" in insert_query
+    assert "incoming_events.outcome = 'processing'" in insert_query
+    assert "incoming_events.outcome = 'sending'" not in insert_query
+    assert "incoming_events.outcome = 'unknown'" not in insert_query
+    assert any("SELECT outcome FROM incoming_events" in query for query, _ in cursor.queries)
 
 
 def test_finish_incoming_event_persists_only_current_claim(monkeypatch):
@@ -200,16 +209,19 @@ def test_finish_incoming_event_persists_only_current_claim(monkeypatch):
     assert cursor.params[3]
 
 
-def test_pre_delivery_error_can_only_finish_processing_claim(monkeypatch):
+@pytest.mark.parametrize("stage", ["processing", "sending"])
+def test_definitive_pre_delivery_or_rejection_error_finishes_active_claim(monkeypatch, stage):
     cursor = FakeCursor()
     monkeypatch.setattr(team_events, "connect", lambda: FakeConnection(cursor))
     _disable_heartbeat(monkeypatch)
 
-    assert team_events.claim_incoming_event("telegram", "parse-error", "12345") is True
-    assert team_events.finish_incoming_event("telegram", "parse-error", "error") is True
-    assert "outcome = %s" in cursor.query
+    assert team_events.claim_incoming_event("telegram", f"parse-error-{stage}", "12345") is True
+    if stage == "sending":
+        assert team_events.begin_incoming_event_sending("telegram", f"parse-error-{stage}") is True
+    assert team_events.finish_incoming_event("telegram", f"parse-error-{stage}", "error") is True
+    assert "outcome IN ('processing', 'sending')" in cursor.query
     assert cursor.params[0] == "error"
-    assert cursor.params[4] == "processing"
+    assert cursor.params[4] == team_events.EVENT_LEASE_SECONDS
 
 
 def test_unknown_finishes_only_sending_claim(monkeypatch):
@@ -221,7 +233,8 @@ def test_unknown_finishes_only_sending_claim(monkeypatch):
     assert team_events.begin_incoming_event_sending("vk", "unknown-send") is True
     assert team_events.finish_incoming_event("vk", "unknown-send", "unknown") is True
     assert cursor.params[0] == "unknown"
-    assert cursor.params[4] == "sending"
+    assert "outcome = 'sending'" in cursor.query
+    assert cursor.params[-1] == team_events.EVENT_LEASE_SECONDS
 
 
 def test_begin_sending_requires_current_claim_token_and_processing_state(monkeypatch):
@@ -489,3 +502,26 @@ def test_finishing_unknown_stops_the_active_heartbeat(monkeypatch):
     assert stop.is_set()
     assert key not in team_events._claim_tokens
     assert key not in team_events._heartbeat_threads
+
+
+@pytest.mark.parametrize(
+    "existing_outcome,expected",
+    [("processing", None), ("sending", False), ("done", False), ("unknown", False)],
+)
+def test_duplicate_incoming_event_distinguishes_active_processing_from_other_states(
+    monkeypatch, existing_outcome, expected
+):
+    cursor = FakeCursor(returned=False, existing_outcome=existing_outcome)
+    monkeypatch.setattr(team_events, "connect", lambda: FakeConnection(cursor))
+    _disable_heartbeat(monkeypatch)
+
+    result = team_events.claim_incoming_event("telegram", "duplicate-state", "12345")
+
+    assert result is expected
+    assert any("SELECT outcome FROM incoming_events" in query for query, _ in cursor.queries)
+
+
+def test_same_process_duplicate_claim_is_reported_as_active_processing(monkeypatch):
+    key = ("telegram", "local-busy")
+    monkeypatch.setattr(team_events, "_claim_tokens", {key: "owned-token"})
+    assert team_events.claim_incoming_event(*key, "12345") is None
