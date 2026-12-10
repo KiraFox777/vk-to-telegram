@@ -1521,7 +1521,7 @@ def finish_catalog_vk_delivery(
                     WHERE id = %s
                     ON CONFLICT (delivery_id) DO NOTHING
                     """,
-                    (str(uuid4()), normalized_id, _catalog_vk_notification_text(normalized_status)),
+                    (str(uuid4()), _catalog_vk_notification_text(normalized_status), normalized_id),
                 )
                 return True
 
