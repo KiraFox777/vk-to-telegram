@@ -155,7 +155,21 @@ def test_vk_status_update_is_bound_to_source_listing_id():
         connection=Database(cursor),
     )
     assert changed is True
-    assert cursor.params[0] == ("sent", None, '["123", "124"]', str(listing_id))
+    assert cursor.params[0] == (
+        "sent", None, '["123", "124"]', str(listing_id), None, None,
+    )
+
+
+def test_vk_status_update_can_require_current_sending_state():
+    listing_id = UUID("22222222-2222-4222-8222-222222222222")
+    cursor = Cursor([])
+    changed = property_catalog.set_source_listing_vk_status(
+        str(listing_id), status="sent", message_ids=[123],
+        expected_statuses=["sending"], connection=Database(cursor),
+    )
+    assert changed is False
+    assert "vk_status = ANY(%s::text[])" in cursor.queries[0]
+    assert cursor.params[0][-2:] == (["sending"], ["sending"])
 
 
 def test_vk_status_rejects_unknown_state():

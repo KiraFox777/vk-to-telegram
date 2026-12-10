@@ -760,7 +760,9 @@ def _send_vk_message(token, text, attachments=None):
 
     return result["response"]
 
-def _persist_catalog_vk_status(draft, status, *, error=None, message_ids=None):
+def _persist_catalog_vk_status(
+    draft, status, *, error=None, message_ids=None, expected_statuses=None,
+):
     source_listing_id = draft.get("property_source_listing_id")
     if not source_listing_id:
         return True
@@ -768,6 +770,7 @@ def _persist_catalog_vk_status(draft, status, *, error=None, message_ids=None):
         return set_source_listing_vk_status(
             source_listing_id, status=status, error=error,
             message_ids=message_ids or [],
+            expected_statuses=expected_statuses,
         )
     except Exception:
         print("PROPERTY CATALOG VK STATUS UPDATE FAILED:", status)
@@ -952,6 +955,7 @@ def _send_database_draft(tg_token, chat_id, draft_id, draft, *, notify=True):
                 draft["status"] = "send_unknown"
                 _persist_catalog_vk_status(
                     draft, "unknown", error=str(exc), message_ids=message_ids,
+                    expected_statuses=["sending"],
                 )
                 return _database_send_result(
                     notify, tg_token, chat_id, draft,
@@ -960,7 +964,9 @@ def _send_database_draft(tg_token, chat_id, draft_id, draft, *, notify=True):
                     f"Ошибка: {str(exc)[:300]}",
                 )
             draft["status"] = "editing"
-            _persist_catalog_vk_status(draft, "error", error=str(exc))
+            _persist_catalog_vk_status(
+                draft, "error", error=str(exc), expected_statuses=["sending"],
+            )
             return _database_send_result(notify, tg_token, chat_id, draft, f"VK явно отклонил отправку: {str(exc)[:400]}\n"
                 "Карточка PostgreSQL сохранена; VK-часть можно проверить и повторить.",
                 _editor_keyboard(draft_id, draft),
@@ -969,7 +975,7 @@ def _send_database_draft(tg_token, chat_id, draft_id, draft, *, notify=True):
             draft["status"] = "send_unknown"
             _persist_catalog_vk_status(
                 draft, "unknown", error=f"{type(exc).__name__}: {str(exc)[:250]}",
-                message_ids=message_ids,
+                message_ids=message_ids, expected_statuses=["sending"],
             )
             return _database_send_result(notify, tg_token, chat_id, draft, "Не удалось достоверно определить результат отправки в VK.\n"
                 "Повторная отправка заблокирована, чтобы не создать дубль. "
@@ -977,7 +983,9 @@ def _send_database_draft(tg_token, chat_id, draft_id, draft, *, notify=True):
                 f"Ошибка: {type(exc).__name__}: {str(exc)[:250]}",
             )
 
-    if not _persist_catalog_vk_status(draft, "sent", message_ids=message_ids):
+    if not _persist_catalog_vk_status(
+        draft, "sent", message_ids=message_ids, expected_statuses=["sending"],
+    ):
         draft["status"] = "send_unknown"
         return _database_send_result(notify, tg_token, chat_id, draft, "VK принял объявление, но не удалось записать итоговый статус в PostgreSQL. "
             "Повторную отправку не запускай; проверь чат «Домики 3.0».",

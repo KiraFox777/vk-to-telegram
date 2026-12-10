@@ -587,12 +587,19 @@ def find_duplicate_candidates(
 
 def set_source_listing_vk_status(
     source_listing_id: str, *, status: str, error: str | None = None,
-    message_ids: list[int | str] | None = None, connection=None,
+    message_ids: list[int | str] | None = None,
+    expected_statuses: list[str] | tuple[str, ...] | None = None,
+    connection=None,
 ) -> bool:
     allowed = {"pending", "sending", "sent", "error", "unknown", "blocked"}
     normalized_status = str(status or "").strip().lower()
     if normalized_status not in allowed:
         raise ValueError("unsupported VK delivery status")
+    expected = None
+    if expected_statuses is not None:
+        expected = [str(value or "").strip().lower() for value in expected_statuses]
+        if not expected or any(value not in allowed for value in expected):
+            raise ValueError("unsupported expected VK delivery status")
     safe_error = str(error or "").strip()[:1000] or None
     encoded_ids = json.dumps([str(value) for value in (message_ids or [])])
     from uuid import UUID
@@ -610,9 +617,13 @@ def set_source_listing_vk_status(
                     SET vk_status = %s, vk_error = %s,
                         vk_message_ids = %s::jsonb, updated_at = NOW()
                     WHERE id = %s
+                      AND (%s::text[] IS NULL OR vk_status = ANY(%s::text[]))
                     RETURNING id
                     """,
-                    (normalized_status, safe_error, encoded_ids, normalized_id),
+                    (
+                        normalized_status, safe_error, encoded_ids, normalized_id,
+                        expected, expected,
+                    ),
                 )
                 return cursor.fetchone() is not None
 

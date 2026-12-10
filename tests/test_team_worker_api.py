@@ -870,3 +870,48 @@ def test_catalog_vk_scheduler_is_single_flight_and_does_not_run_inline(monkeypat
     assert calls == ["worker-test"]
     assert api._catalog_vk_executor_lock.locked() is False
 
+
+
+
+def test_catalog_vk_finish_lease_conflict_does_not_overwrite_recovered_draft(client, monkeypatch):
+    import telegram_listing_callbacks
+    import vk_database
+
+    delivery = _catalog_delivery_fixture()
+    draft_updates = []
+    notices = []
+    monkeypatch.setenv("TG_BOT_TOKEN", "test-telegram-token")
+    monkeypatch.setattr(vk_database, "_token", lambda: "test-vk-token")
+    monkeypatch.setattr(api, "recover_expired_catalog_vk_deliveries", lambda: [])
+    monkeypatch.setattr(api, "schedule_catalog_vk_delivery", lambda worker: (api._process_catalog_vk_delivery_one_step(worker), True)[1])
+    monkeypatch.setattr(api, "claim_next_catalog_vk_delivery", lambda **kwargs: delivery)
+    monkeypatch.setattr(api, "vk_actions_enabled", lambda: True)
+    monkeypatch.setattr(api, "_require_production_vk_delivery", lambda: None)
+    monkeypatch.setattr(api, "mark_catalog_vk_delivery_sending", lambda *a, **k: True)
+    monkeypatch.setattr(
+        telegram_listing_callbacks, "_load_draft_photos",
+        lambda payload, token: ([], None),
+    )
+    monkeypatch.setattr(
+        vk_database, "send_catalog_listing_to_vk",
+        lambda listing: {
+            "status": "sent", "vk_message_ids": ["123"], "photo_stats": {"failed": 0},
+        },
+    )
+    # Simulate lease expiry/recovery winning the race after VK accepted the post.
+    monkeypatch.setattr(api, "finish_catalog_vk_delivery", lambda *a, **k: False)
+    monkeypatch.setattr(
+        api, "update_listing_draft",
+        lambda *a, **k: draft_updates.append((a, k)) or True,
+    )
+    monkeypatch.setattr(
+        vk_database, "_telegram_send",
+        lambda *a, **k: notices.append((a, k)) or "sent",
+    )
+
+    response = client.post("/catalog-vk/process-next")
+
+    assert response.status_code == 200
+    assert response.get_json()["scheduled"] is True
+    assert draft_updates == []
+    assert notices == []
