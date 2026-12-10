@@ -208,7 +208,12 @@ def _stop_heartbeat(platform: str, event_key: str, claim_token: str) -> None:
         active[1].join(timeout=2)
 
 
-def claim_incoming_event(platform, event_key, sender_platform_user_id) -> bool:
+def claim_incoming_event(platform, event_key, sender_platform_user_id) -> bool | None:
+    """Claim once; return None while another handler owns active processing.
+
+    A webhook retry must remain unacknowledged while the original handler is
+    still parsing, so it can retry again if that handler crashes before sending.
+    """
     """Claim once; retry explicit errors or stale processing claims.
 
     Expired sending claims are first quarantined as unknown. The claim UUID
@@ -222,7 +227,7 @@ def claim_incoming_event(platform, event_key, sender_platform_user_id) -> bool:
     # still-running handler, even if its DB heartbeat is temporarily delayed.
     with _claim_lock:
         if key in _claim_tokens:
-            return False
+            return None
     claim_token = str(uuid4())
     with connect() as db:
         with db.transaction():
@@ -253,6 +258,21 @@ def claim_incoming_event(platform, event_key, sender_platform_user_id) -> bool:
                     (platform, event_key, sender_id, claim_token, EVENT_LEASE_SECONDS),
                 )
                 claimed = cursor.fetchone() is not None
+                if not claimed:
+                    # Distinguish an active parse/processing lease from a
+                    # terminal or already-sending duplicate. Active processing
+                    # must receive a retryable webhook response; otherwise a
+                    # failed first handler can be acknowledged and lost.
+                    cursor.execute(
+                        """
+                        SELECT outcome FROM incoming_events
+                        WHERE platform = %s AND event_key = %s
+                        """,
+                        (platform, event_key),
+                    )
+                    existing = cursor.fetchone()
+                    if existing and existing[0] == "processing":
+                        claimed = None
     if claimed:
         with _claim_lock:
             _claim_tokens[key] = claim_token
