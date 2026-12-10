@@ -68,3 +68,18 @@ GitHub Actions PR run [48442900652](https://github.com/KiraFox777/vk-to-telegram
 - если ни `page.goto`, ни response event не дали HTTP-ответ, status 0 остаётся корректным unknown sentinel.
 
 Добавлен тест `test_cian_fetch_uses_main_document_response_after_manual_refresh`, который моделирует таймаут начальной навигации и HTTP 200 после ручного refresh. Это исправляет классификацию успешного ручного восстановления, но не устраняет первопричину challenge/ServicePipe.
+
+
+## Дополнительная диагностика Render PostgreSQL — 2026-12-10
+
+Read-only Render logs Frankfurt Worker API (`srv-dc7loojm8hqs738499bg`) за 2026-12-09 подтвердили прямую корреляцию с локальными `RENDER_CONNECTION_ERROR`:
+- в 18:44:22Z, 18:44:30Z и далее API получил `psycopg_pool.PoolTimeout: couldn't get a connection after 5.00 sec`;
+- рядом записаны `error connecting in 'pool-1': connection timeout expired`;
+- локальный `render_transfer.log` в то же время (UTC+3) показывает ReadTimeout и повторные HTTP 503 для `/team-worker/claim`;
+- в 18:44:47Z Render снова зафиксировал успешный checkout соединения.
+
+Это подтверждает, что как минимум часть HTTP 503 была ответом самого Worker API на недоступность PostgreSQL pool, а не доказанным внешним отказом Render edge или VPN. Первопричина временных отказов соединения с Aiven ещё не установлена.
+
+### Защита от потерянного ответа claim
+
+Добавлен транзакционный advisory lock и повторный поиск активной задачи, уже принадлежащей тому же Worker instance ID. Если сервер успел закоммитить claim, но HTTP-ответ потерялся, повторный запрос вернёт ту же активную задачу, а не захватит следующую. Добавлен тест `test_claim_returns_existing_active_job_after_lost_claim_response`. Истёкшие lease не продлеваются, `sending` не затрагивается.
