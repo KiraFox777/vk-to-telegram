@@ -1208,6 +1208,80 @@ def claim_next_catalog_vk_delivery(
                 row = cursor.fetchone()
                 if row is None:
                     return None
+
+                # Serialize deliveries for the same property, including rows
+                # created from different source URLs. The advisory lock is held
+                # until this claim transaction commits, so a concurrent claimant
+                # re-checks after the first claim becomes visible.
+                cursor.execute(
+                    "SELECT pg_advisory_xact_lock(hashtext('catalog_vk_delivery'), hashtext(%s))",
+                    (str(row[2]),),
+                )
+                cursor.execute(
+                    """
+                    SELECT source.id, source.vk_status, delivery.status
+                    FROM source_listings AS source
+                    LEFT JOIN catalog_vk_outbox AS delivery
+                      ON delivery.source_listing_id = source.id
+                    WHERE source.property_id = %s
+                      AND source.id <> %s
+                      AND (
+                          source.vk_status IN ('sent', 'sending', 'unknown')
+                          OR delivery.status IN ('processing', 'sending', 'sent', 'partial', 'unknown')
+                      )
+                    ORDER BY source.updated_at DESC
+                    LIMIT 1
+                    """,
+                    (str(row[2]), str(row[1])),
+                )
+                existing_publication = cursor.fetchone()
+                if existing_publication is not None:
+                    reason = (
+                        "Another source for this property already has a VK publication "
+                        "or an unresolved delivery"
+                    )
+                    cursor.execute(
+                        """
+                        UPDATE catalog_vk_outbox
+                        SET status = 'blocked', error = %s,
+                            lease_owner = NULL, lease_until = NULL,
+                            completed_at = NOW(), updated_at = NOW()
+                        WHERE id = %s AND status = 'processing' AND lease_owner = %s
+                        """,
+                        (reason, row[0], worker),
+                    )
+                    cursor.execute(
+                        """
+                        UPDATE source_listings
+                        SET vk_status = 'blocked', vk_error = %s, updated_at = NOW()
+                        WHERE id = %s
+                        """,
+                        (reason, row[1]),
+                    )
+                    cursor.execute(
+                        """
+                        UPDATE listing_drafts
+                        SET payload = (payload - 'publish_preview_token')
+                                      || jsonb_build_object('vk_status', 'blocked'),
+                            updated_at = NOW()
+                        WHERE id = %s AND user_id = %s AND status = 'draft'
+                        """,
+                        (row[5], row[3]),
+                    )
+                    cursor.execute(
+                        """
+                        INSERT INTO catalog_vk_notification_outbox
+                            (id, delivery_id, telegram_chat_id, message_text)
+                        VALUES (%s, %s, %s, %s)
+                        ON CONFLICT (delivery_id) DO NOTHING
+                        """,
+                        (
+                            str(uuid4()), str(row[0]), row[4],
+                            _catalog_vk_notification_text("blocked"),
+                        ),
+                    )
+                    return None
+
                 keys = (
                     "id", "source_listing_id", "property_id", "user_id",
                     "telegram_chat_id", "draft_id", "payload", "attempts", "result",
