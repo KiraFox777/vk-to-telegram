@@ -522,7 +522,9 @@ def test_claim_next_catalog_vk_delivery_uses_skip_locked_and_returns_payload():
     assert any("FOR UPDATE SKIP LOCKED" in query for query in cursor.queries)
     assert any("next_photo_index" in query and "attempts = CASE" in query for query in cursor.queries)
     expired_processing_recovery = cursor.queries[0]
-    assert "attempts = attempts + 1" in expired_processing_recovery
+    assert "attempts = attempts + CASE" in expired_processing_recovery
+    assert "next_photo_index" in expired_processing_recovery
+    assert "photo_count" in expired_processing_recovery
     assert "WHEN attempts + 1 >= %s THEN 'error'" in expired_processing_recovery
     assert cursor.params[0] == (3, 3, 3)
     assert any("status = 'pending'" in query for query in cursor.queries)
@@ -537,7 +539,7 @@ def test_mark_catalog_vk_delivery_sending_requires_live_owned_lease():
     )
     assert changed is True
     assert "status = 'processing'" in cursor.queries[0]
-    assert "lease_owner = %s AND lease_until > NOW()" in cursor.queries[0]
+    assert "lease_owner = %s AND lease_until > clock_timestamp()" in cursor.queries[0]
 
 
 @pytest.mark.parametrize("status", ["sent", "partial", "error", "unknown", "blocked"])
@@ -553,6 +555,8 @@ def test_finish_catalog_vk_delivery_persists_terminal_or_retryable_state(status)
     assert "status IN ('processing', 'sending')" in cursor.queries[0]
     assert "lease_owner = %s" in cursor.queries[0]
     assert "lease_until > clock_timestamp()" in cursor.queries[0]
+    assert "next_photo_index" in cursor.queries[0]
+    assert "photo_count" in cursor.queries[0]
     assert cursor.params[0][0] == status
     assert json.loads(cursor.params[0][1]) == {"photos_uploaded": 2}
 
