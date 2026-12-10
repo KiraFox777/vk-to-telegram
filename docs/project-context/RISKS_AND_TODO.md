@@ -334,4 +334,4 @@ VPN всегда должен оставаться включённым при �
 - No database writes, queue claims, VK/Telegram publication, webhook changes, Render changes, deployments, or production/staging runtime operations were performed during this code audit.
 
 
-- PR #219 adds the catalog VK sending lease heartbeat. CI run `48540842493`: 641 passed, 38 subtests passed; `py_compile` passed. Draft, unmerged. No live operations were performed.
+- PR #219 adds the catalog VK sending lease heartbeat. CI run `48541296435` (processing and sending heartbeat): 641 passed, 38 subtests passed; `py_compile` passed. Draft, unmerged. No live operations were performed.
