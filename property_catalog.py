@@ -983,14 +983,7 @@ def claim_next_catalog_vk_delivery(
                 cursor.execute(
                     """
                     UPDATE catalog_vk_outbox
-                    SET status = CASE
-                            WHEN attempts + CASE
-                                WHEN COALESCE((result->>'next_photo_index')::integer, 0)
-                                     < COALESCE((result->>'photo_count')::integer, 0)
-                                THEN 1 ELSE 0
-                            END >= %s THEN 'error'
-                            ELSE 'pending'
-                        END,
+                    SET status = 'pending',
                         attempts = attempts + CASE
                             WHEN COALESCE((result->>'next_photo_index')::integer, 0)
                                  < COALESCE((result->>'photo_count')::integer, 0)
@@ -998,30 +991,17 @@ def claim_next_catalog_vk_delivery(
                         END,
                         lease_until = NULL, lease_owner = NULL,
                         error = COALESCE(error, 'Worker lease expired before VK sending began'),
-                        completed_at = CASE
-                            WHEN attempts + CASE
-                                WHEN COALESCE((result->>'next_photo_index')::integer, 0)
-                                     < COALESCE((result->>'photo_count')::integer, 0)
-                                THEN 1 ELSE 0
-                            END >= %s THEN NOW()
-                            ELSE NULL
-                        END,
+                        completed_at = NULL,
                         updated_at = NOW()
                     WHERE status = 'processing' AND lease_until <= clock_timestamp()
                       AND attempts < %s
+                      AND attempts + CASE
+                          WHEN COALESCE((result->>'next_photo_index')::integer, 0)
+                               < COALESCE((result->>'photo_count')::integer, 0)
+                          THEN 1 ELSE 0
+                      END < %s
                     """,
-                    (attempts_limit, attempts_limit, attempts_limit),
-                )
-                cursor.execute(
-                    """
-                    UPDATE catalog_vk_outbox
-                    SET status = 'error', lease_until = NULL, lease_owner = NULL,
-                        error = COALESCE(error, 'Maximum VK delivery attempts reached'),
-                        completed_at = NOW(), updated_at = NOW()
-                    WHERE status = 'processing' AND lease_until <= clock_timestamp()
-                      AND attempts >= %s
-                    """,
-                    (attempts_limit,),
+                    (attempts_limit, attempts_limit),
                 )
                 cursor.execute(
                     """
