@@ -525,9 +525,12 @@ def test_claim_next_catalog_vk_delivery_uses_skip_locked_and_returns_payload():
     assert "attempts = attempts + CASE" in expired_processing_recovery
     assert "next_photo_index" in expired_processing_recovery
     assert "photo_count" in expired_processing_recovery
-    assert "WHEN attempts + CASE" in expired_processing_recovery
+    assert "attempts + CASE" in expired_processing_recovery
     assert "THEN 1 ELSE 0" in expired_processing_recovery
-    assert cursor.params[0] == (3, 3, 3)
+    assert "END < %s" in expired_processing_recovery
+    assert "SET status = 'pending'" in expired_processing_recovery
+    assert "SET status = 'error'" not in expired_processing_recovery
+    assert cursor.params[0] == (3, 3)
     assert any("status = 'pending'" in query for query in cursor.queries)
     assert any("status = 'processing'" in query for query in cursor.queries)
 
@@ -570,11 +573,11 @@ def test_renew_catalog_vk_delivery_lease_rejects_invalid_worker():
 @pytest.mark.parametrize("status", ["sent", "partial", "error", "unknown", "blocked"])
 def test_finish_catalog_vk_delivery_persists_terminal_or_retryable_state(status):
     delivery_id = UUID("44444444-4444-4444-8444-444444444444")
-    cursor = Cursor([(delivery_id,)])
+    cursor = Cursor([(delivery_id, "draft-1", 7)])
     changed = property_catalog.finish_catalog_vk_delivery(
         str(delivery_id), worker_id="worker-test", status=status,
-        result={"photos_uploaded": 2}, error="test error",
-        connection=Database(cursor),
+        result={"photos_uploaded": 2, "vk_message_ids": ["vk-message-1"]},
+        error="test error", connection=Database(cursor),
     )
     assert changed is True
     assert "status IN ('processing', 'sending')" in cursor.queries[0]
@@ -582,8 +585,33 @@ def test_finish_catalog_vk_delivery_persists_terminal_or_retryable_state(status)
     assert "lease_until > clock_timestamp()" in cursor.queries[0]
     assert "next_photo_index" in cursor.queries[0]
     assert "photo_count" in cursor.queries[0]
+    assert "RETURNING source_listing_id" in cursor.queries[0]
     assert cursor.params[0][0] == status
-    assert json.loads(cursor.params[0][1]) == {"photos_uploaded": 2}
+    assert json.loads(cursor.params[0][1]) == {
+        "photos_uploaded": 2, "vk_message_ids": ["vk-message-1"],
+    }
+    assert "UPDATE source_listings" in cursor.queries[1]
+    expected_source_status = "sent" if status == "partial" else status
+    assert cursor.params[1][0] == expected_source_status
+    assert cursor.params[1][1] == "test error"
+    assert json.loads(cursor.params[1][2]) == ["vk-message-1"]
+    assert "UPDATE listing_drafts" in cursor.queries[2]
+    assert cursor.params[2] == (status, "draft-1", 7)
+
+
+def test_finish_catalog_vk_delivery_does_not_touch_source_after_lease_conflict():
+    cursor = Cursor([None])
+    changed = property_catalog.finish_catalog_vk_delivery(
+        "44444444-4444-4444-8444-444444444444",
+        worker_id="stale-worker", status="unknown",
+        result={"vk_message_ids": ["vk-message-1"]},
+        connection=Database(cursor),
+    )
+    assert changed is False
+    assert len(cursor.queries) == 1
+    assert "RETURNING source_listing_id" in cursor.queries[0]
+    # The source update must not run when the lease-fenced outbox update lost.
+    assert not any("UPDATE source_listings" in query for query in cursor.queries)
 
 
 def test_finish_catalog_vk_delivery_rejects_non_outbox_status():
@@ -725,6 +753,9 @@ def test_recover_expired_catalog_vk_delivery_marks_source_and_outbox_unknown():
     assert "ELSE 'error'" in cursor.queries[1]
     assert "UPDATE catalog_vk_outbox" in cursor.queries[2]
     assert "status = 'sending' THEN 'unknown' ELSE 'error'" in cursor.queries[2]
+    assert "UPDATE listing_drafts AS draft" in cursor.queries[3]
+    assert "jsonb_build_object('vk_status', delivery.status)" in cursor.queries[3]
+    assert "draft.user_id = delivery.user_id" in cursor.queries[3]
 
 
 def test_recover_expired_catalog_vk_processing_exhaustion_marks_error():
@@ -766,4 +797,6 @@ def test_recover_expired_catalog_vk_processing_exhaustion_marks_error():
     assert "vk_status = CASE" in cursor.queries[1]
     assert "ELSE 'error'" in cursor.queries[1]
     assert "attempts = attempts + CASE" in cursor.queries[2]
+    assert "UPDATE listing_drafts AS draft" in cursor.queries[3]
+    assert "jsonb_build_object('vk_status', delivery.status)" in cursor.queries[3]
 

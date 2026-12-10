@@ -983,14 +983,7 @@ def claim_next_catalog_vk_delivery(
                 cursor.execute(
                     """
                     UPDATE catalog_vk_outbox
-                    SET status = CASE
-                            WHEN attempts + CASE
-                                WHEN COALESCE((result->>'next_photo_index')::integer, 0)
-                                     < COALESCE((result->>'photo_count')::integer, 0)
-                                THEN 1 ELSE 0
-                            END >= %s THEN 'error'
-                            ELSE 'pending'
-                        END,
+                    SET status = 'pending',
                         attempts = attempts + CASE
                             WHEN COALESCE((result->>'next_photo_index')::integer, 0)
                                  < COALESCE((result->>'photo_count')::integer, 0)
@@ -998,30 +991,17 @@ def claim_next_catalog_vk_delivery(
                         END,
                         lease_until = NULL, lease_owner = NULL,
                         error = COALESCE(error, 'Worker lease expired before VK sending began'),
-                        completed_at = CASE
-                            WHEN attempts + CASE
-                                WHEN COALESCE((result->>'next_photo_index')::integer, 0)
-                                     < COALESCE((result->>'photo_count')::integer, 0)
-                                THEN 1 ELSE 0
-                            END >= %s THEN NOW()
-                            ELSE NULL
-                        END,
+                        completed_at = NULL,
                         updated_at = NOW()
                     WHERE status = 'processing' AND lease_until <= clock_timestamp()
                       AND attempts < %s
+                      AND attempts + CASE
+                          WHEN COALESCE((result->>'next_photo_index')::integer, 0)
+                               < COALESCE((result->>'photo_count')::integer, 0)
+                          THEN 1 ELSE 0
+                      END < %s
                     """,
-                    (attempts_limit, attempts_limit, attempts_limit),
-                )
-                cursor.execute(
-                    """
-                    UPDATE catalog_vk_outbox
-                    SET status = 'error', lease_until = NULL, lease_owner = NULL,
-                        error = COALESCE(error, 'Maximum VK delivery attempts reached'),
-                        completed_at = NOW(), updated_at = NOW()
-                    WHERE status = 'processing' AND lease_until <= clock_timestamp()
-                      AND attempts >= %s
-                    """,
-                    (attempts_limit,),
+                    (attempts_limit, attempts_limit),
                 )
                 cursor.execute(
                     """
@@ -1168,6 +1148,24 @@ def recover_expired_catalog_vk_deliveries(
                     (attempts_limit, delivery_ids),
                 )
                 recovered = cursor.fetchall()
+                # Persist the Telegram draft's VK status in this same recovery
+                # transaction. Otherwise a transient draft-update failure after
+                # recovery would leave a stale UI state forever: the terminal
+                # outbox row is no longer eligible for recovery on the next pass.
+                cursor.execute(
+                    """
+                    UPDATE listing_drafts AS draft
+                    SET payload = (draft.payload - 'publish_preview_token')
+                                  || jsonb_build_object('vk_status', delivery.status),
+                        updated_at = NOW()
+                    FROM catalog_vk_outbox AS delivery
+                    WHERE delivery.id = ANY(%s::uuid[])
+                      AND draft.id = delivery.draft_id
+                      AND draft.user_id = delivery.user_id
+                      AND draft.status = 'draft'
+                    """,
+                    (delivery_ids,),
+                )
                 return [
                     {
                         "id": str(row[0]), "draft_id": row[1],
@@ -1339,7 +1337,7 @@ def finish_catalog_vk_delivery(
                         updated_at = NOW()
                     WHERE id = %s AND status IN ('processing', 'sending')
                       AND lease_owner = %s AND lease_until > clock_timestamp()
-                    RETURNING id
+                    RETURNING source_listing_id, draft_id, user_id
                     """,
                     (
                         normalized_status, encoded_result, safe_error,
@@ -1347,6 +1345,40 @@ def finish_catalog_vk_delivery(
                         normalized_id, worker,
                     ),
                 )
-                return cursor.fetchone() is not None
+                finalized = cursor.fetchone()
+                if finalized is None:
+                    return False
+
+                # Keep source listing and persistent Telegram draft aligned with
+                # the outbox in this same transaction. A partial publication means
+                # the VK text exists even though some photos failed.
+                source_status = "sent" if normalized_status == "partial" else normalized_status
+                message_ids = (result or {}).get("vk_message_ids") or []
+                encoded_ids = json.dumps([str(value) for value in message_ids])
+                cursor.execute(
+                    """
+                    UPDATE source_listings
+                    SET vk_status = %s,
+                        vk_error = %s,
+                        vk_message_ids = CASE
+                            WHEN %s::jsonb <> '[]'::jsonb THEN %s::jsonb
+                            ELSE vk_message_ids
+                        END,
+                        updated_at = NOW()
+                    WHERE id = %s
+                    """,
+                    (source_status, safe_error, encoded_ids, encoded_ids, finalized[0]),
+                )
+                cursor.execute(
+                    """
+                    UPDATE listing_drafts
+                    SET payload = (payload - 'publish_preview_token')
+                                  || jsonb_build_object('vk_status', %s),
+                        updated_at = NOW()
+                    WHERE id = %s AND user_id = %s AND status = 'draft'
+                    """,
+                    (normalized_status, finalized[1], finalized[2]),
+                )
+                return True
 
     return _with_connection(connection, operation)
