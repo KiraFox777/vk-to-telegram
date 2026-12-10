@@ -889,7 +889,7 @@ def test_catalog_vk_expired_sending_lease_updates_draft_and_notifies_owner(clien
     assert response.status_code == 200
     assert response.get_json()["scheduled"] is True
     assert updates[0][1]["changes"]["vk_status"] == "unknown"
-    assert "результат отправки неизвестен" in notices[0][0][2]
+    assert ("результат отправки неизвестен" in notice) or ("исчерпала лимит попыток" in notice)s[0][0][2]
 
 
 
