@@ -232,3 +232,12 @@ PR #104 CI passed (Python tests and compile). Mock tests cover challenge classif
 - `fetch_cian_page()` no longer substitutes HTTP `200` when `page.goto()` timed out and returned no main-document response. It returns status `0` as an explicit unknown sentinel; `parse_cian_html()` classifies this as `http_error` rather than a confirmed successful listing.
 - A focused regression assertion covers this timeout path. This prevents a false success classification; it does not resolve the initial ServicePipe challenge.
 - The latest validation must be read from the GitHub Actions run attached to the current PR head, not inferred from earlier green runs.
+
+
+## Cian manual-refresh response capture — 2026-12-10
+
+- The loader now records the latest HTTP response for the main frame's document.
+- If the initial `page.goto(wait_until="commit")` times out and the user manually refreshes Chrome, the response event can provide the actual HTTP status for the ready listing.
+- If no main-document response was observed, status remains 0 (unknown); it is never fabricated as HTTP 200.
+- Regression test: `test_cian_fetch_uses_main_document_response_after_manual_refresh`.
+- This fixes status classification after manual recovery; it does not resolve the initial ServicePipe challenge.

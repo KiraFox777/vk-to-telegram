@@ -1,5 +1,9 @@
 # vk-to-telegram
 
+## Актуальная контрольная точка — 2026-12-10
+
+Текущая разработка парсера/Worker ведётся в трёх открытых Draft PR: [#208](https://github.com/KiraFox777/vk-to-telegram/pull/208) → [#209](https://github.com/KiraFox777/vk-to-telegram/pull/209) → [#210](https://github.com/KiraFox777/vk-to-telegram/pull/210). Все последние проверенные CI runs зелёные; PR не слиты и runtime не обновлялся. CIAN initial ServicePipe challenge и staging E2E gate остаются открытыми задачами. Подробный актуальный handoff и ограничения: [docs/project-context/README.md](docs/project-context/README.md).
+
 Автоматизация обработки объявлений недвижимости с Youla, Avito и Cian, Telegram и VK.
 
 ## Актуальная контрольная точка — main интегрирован

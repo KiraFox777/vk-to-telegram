@@ -1,6 +1,6 @@
 # Очередь, Render API и локальный worker
 
-Дата актуализации: **2026-11-12**. Текущий код — GitHub main, commit 59df5d5.
+Историческая базовая документация legacy in-memory Worker на 2026-11-12 (main commit 59df5d5). **Не использовать этот вводный snapshot как описание текущей архитектуры.** Текущий PostgreSQL team queue, lease/claim semantics и ограничения staging описаны в актуальных разделах ниже и в [контрольной точке проекта](README.md).
 
 ## Компоненты
 
@@ -167,3 +167,40 @@ See [Task 016 — Render staging runtime audit](../agent-tasks/reports/016-rende
 - claims one eligible job and assigns a lease.
 
 Therefore, never call `/team-worker/claim` merely to test API connectivity or confirm that the database is reachable. Use a read-only PostgreSQL transaction to inspect queue counts and, when any row is `processing`, its job ID, attempt count, lease owner, lease expiry, and age. Do not reset a `processing` row manually: an unexpired lease may belong to a live Worker, while an expired lease can be safely reclaimed only by the guarded queue logic after the owning Worker is confirmed inactive. Treat `sending` as a separate reconciliation case and never auto-retry it after lease expiry.
+
+
+## 2026-12-10 — восстановление heartbeat после временных ошибок Render
+
+Team Worker получает lease на 900 секунд. Ранее heartbeat при первом исключении из `POST /team-worker/renew/<job_id>` немедленно помечал lease потерянным, даже если причиной был кратковременный HTTP 503, timeout или разрыв соединения. Это могло оставить job в `processing` до истечения lease, хотя сам Worker продолжал работать.
+
+Теперь heartbeat:
+- повторяет только временные транспортные ошибки (`ConnectionError`, `Timeout`) и HTTP 5xx;
+- использует ограниченный экспоненциальный backoff (по умолчанию 5, 10, 20, 30 секунд) в пределах окна восстановления 180 секунд;
+- завершает восстановление после успешного renew и пишет `JOB_LEASE_RENEW_RECOVERED`;
+- немедленно fail-closed при HTTP 401/403/404/409 и других неповторяемых ошибках;
+- после исчерпания окна восстановления помечает lease потерянным; `ensure_owned()` по-прежнему запрещает отправку результата.
+
+Параметры локального Worker:
+- `AVITO_WORKER_LEASE_RENEW_SECONDS` — интервал обычного heartbeat, default 60;
+- `AVITO_WORKER_LEASE_RETRY_WINDOW_SECONDS` — максимальное окно восстановления, default 180, clamp 30–300;
+- `AVITO_WORKER_LEASE_RETRY_DELAY_SECONDS` — начальная задержка повторов, default 5, clamp 1–30.
+
+Важно: retry renew не продлевает lease сам по себе и не восстанавливает уже истёкший lease. Серверный SQL требует `lease_until > NOW()`; ответ 409 означает потерю владения и не повторяется. Никаких автоматических повторов Telegram-доставки это изменение не добавляет. Подробности и тесты — Task 017.
+
+
+## 2026-12-10 — идемпотентный claim после потерянного HTTP-ответа
+
+Если PostgreSQL успел зафиксировать `claim_next_job()`, но HTTP-ответ Worker не дошёл до локального процесса, Worker повторяет `POST /team-worker/claim`. Без защиты повторный запрос мог забрать другую задачу, оставив первую в `processing` с lease, но без локального обработчика.
+
+Теперь `claim_next_job()`:
+- сериализует запросы claim одного worker через транзакционный PostgreSQL advisory lock;
+- сначала ищет уже принадлежащую этому worker активную задачу `processing` с `lease_until > NOW()`;
+- возвращает её без увеличения attempts и без повторного claim;
+- только если такой задачи нет, выполняет обычное истечение/claim flow.
+
+Истёкший lease не возвращается как активный и не продлевается этим путём. После expiry применяется прежняя ограниченная логика reclaim/terminal handling. Состояние `sending` не переотправляется и не восстанавливается этим механизмом. Это делает повторный claim после потерянного ответа идемпотентным для одного уникального Worker instance ID.
+
+
+## 2026-12-10 — ограничение нагрузки при повторных ошибках Worker API
+
+В локальном Worker повторные ошибки claim/API ранее приводили к новому запросу каждые 1–3 секунды. Во время PostgreSQL pool timeout это могло создавать лишнюю нагрузку на уже деградировавший API. Теперь только после необработанной ошибки соединения/claim применяется ограниченный backoff: базовый интервал polling → удвоение до 30 секунд. Успешный claim или пустой ответ сразу возвращает обычный polling interval. Успешная обработка задач и heartbeat не замедляются. Это ограничивает шторм повторных запросов, но само по себе не исправляет первопричину Aiven pool/connect timeout.

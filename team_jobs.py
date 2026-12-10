@@ -147,6 +147,42 @@ def claim_next_job(
     def operation(db):
         with db.transaction():
             with db.cursor() as cursor:
+                # A claim request can commit in PostgreSQL while its HTTP response
+                # is lost. Serialize claims per worker, then return its active job
+                # before selecting another one so the client retry is idempotent.
+                cursor.execute(
+                    "SELECT pg_advisory_xact_lock(193710, hashtext(%s))",
+                    (worker,),
+                )
+                cursor.execute(
+                    """
+                    SELECT
+                        id, user_id, source_platform, sender_platform_user_id,
+                        destination_platform, destination_peer_id, original_message_id,
+                        external_event_key, source_url, source, status, attempts,
+                        result, lease_owner
+                    FROM jobs
+                    WHERE status = 'processing'
+                      AND lease_owner = %s
+                      AND lease_until > NOW()
+                    ORDER BY updated_at DESC, id
+                    LIMIT 1
+                    FOR UPDATE
+                    """,
+                    (worker,),
+                )
+                row = cursor.fetchone()
+                if row is not None:
+                    keys = (
+                        "id", "user_id", "source_platform", "sender_platform_user_id",
+                        "destination_platform", "destination_peer_id", "original_message_id",
+                        "external_event_key", "source_url", "source", "status", "attempts",
+                        "result", "lease_owner",
+                    )
+                    result = dict(zip(keys, row))
+                    result["id"] = str(result["id"])
+                    return result
+
                 cursor.execute(
                     """
                     UPDATE jobs

@@ -2,7 +2,7 @@ import socket
 
 import pytest
 import requests
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 import avito_worker as worker
 
@@ -287,4 +287,88 @@ def test_catalog_vk_outbox_poll_is_disabled_outside_team_queue_mode(monkeypatch)
     )
 
     assert worker.poll_catalog_vk_delivery() is False
+
+
+
+class _ImmediateRetryWait:
+    def __init__(self):
+        self.waits = []
+
+    def wait(self, seconds):
+        self.waits.append(seconds)
+        return False
+
+    def is_set(self):
+        return False
+
+
+def test_lease_heartbeat_recovers_after_transient_render_503(monkeypatch):
+    response = requests.Response()
+    response.status_code = 503
+    unavailable = requests.HTTPError("Render unavailable", response=response)
+    heartbeat = worker._LeaseHeartbeat("lease-retry-503")
+    wait = _ImmediateRetryWait()
+    heartbeat._stop = wait
+    monkeypatch.setattr(worker, "post", Mock(side_effect=[unavailable, {"status": "ok"}]))
+
+    assert heartbeat._renew_with_retries() is True
+    assert heartbeat._lost.is_set() is False
+    assert len(wait.waits) == 1
+    assert wait.waits[0] == heartbeat.retry_delay
+
+
+def test_lease_heartbeat_recovers_after_transient_connection_error(monkeypatch):
+    heartbeat = worker._LeaseHeartbeat("lease-retry-network")
+    wait = _ImmediateRetryWait()
+    heartbeat._stop = wait
+    post_mock = Mock(
+        side_effect=[requests.ConnectionError("temporary network failure"), {"status": "ok"}]
+    )
+    monkeypatch.setattr(worker, "post", post_mock)
+
+    assert heartbeat._renew_with_retries() is True
+    assert post_mock.call_count == 2
+    assert heartbeat._lost.is_set() is False
+
+
+@pytest.mark.parametrize("status_code", [401, 403, 404, 409])
+def test_lease_heartbeat_fails_closed_on_permanent_http_error(monkeypatch, status_code):
+    response = requests.Response()
+    response.status_code = status_code
+    error = requests.HTTPError(f"HTTP {status_code}", response=response)
+    heartbeat = worker._LeaseHeartbeat(f"lease-permanent-{status_code}")
+    wait = _ImmediateRetryWait()
+    heartbeat._stop = wait
+    post_mock = Mock(side_effect=error)
+    monkeypatch.setattr(worker, "post", post_mock)
+
+    assert heartbeat._renew_with_retries() is False
+    assert heartbeat._lost.is_set() is True
+    assert post_mock.call_count == 1
+    assert wait.waits == []
+
+
+def test_lease_heartbeat_guard_blocks_delivery_after_permanent_renewal_failure(monkeypatch):
+    response = requests.Response()
+    response.status_code = 409
+    heartbeat = worker._LeaseHeartbeat("lease-lost-guard")
+    heartbeat._stop = _ImmediateRetryWait()
+    monkeypatch.setattr(
+        worker,
+        "post",
+        Mock(side_effect=requests.HTTPError("lease lost", response=response)),
+    )
+
+    assert heartbeat._renew_with_retries() is False
+    with pytest.raises(RuntimeError, match="lease.*lost"):
+        heartbeat.ensure_owned()
+
+@pytest.mark.parametrize(
+    ("current_delay", "base_delay", "expected"),
+    [(2, 2, 4), (4, 2, 8), (16, 2, 30), (30, 2, 30), (1, 3, 3)],
+)
+def test_render_connection_backoff_grows_to_cap(current_delay, base_delay, expected):
+    assert worker._next_render_connection_backoff(
+        current_delay, base_delay
+    ) == expected
 

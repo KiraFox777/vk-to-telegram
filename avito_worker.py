@@ -301,12 +301,16 @@ def poll_catalog_vk_delivery():
 
 
 class _LeaseHeartbeat:
-    """Keep a PostgreSQL queue lease alive while a listing is being parsed."""
+    """Keep a PostgreSQL queue lease alive, recovering from brief API outages."""
 
     def __init__(self, job_id):
         self.job_id = str(job_id)
         interval = int(os.getenv("AVITO_WORKER_LEASE_RENEW_SECONDS", "60"))
         self.interval = max(10, min(interval, 300))
+        retry_window = int(os.getenv("AVITO_WORKER_LEASE_RETRY_WINDOW_SECONDS", "180"))
+        self.retry_window = max(30, min(retry_window, 300))
+        retry_delay = int(os.getenv("AVITO_WORKER_LEASE_RETRY_DELAY_SECONDS", "5"))
+        self.retry_delay = max(1, min(retry_delay, 30))
         self._stop = threading.Event()
         self._lost = threading.Event()
         self._thread = threading.Thread(
@@ -315,19 +319,79 @@ class _LeaseHeartbeat:
             daemon=True,
         )
 
+    @staticmethod
+    def _is_retryable_renew_error(exc):
+        if isinstance(exc, (requests.ConnectionError, requests.Timeout)):
+            return True
+        if isinstance(exc, requests.HTTPError):
+            response = getattr(exc, "response", None)
+            status_code = getattr(response, "status_code", None)
+            return status_code is not None and status_code >= 500
+        return False
+
     def start(self):
         self._thread.start()
 
+    def _renew_with_retries(self):
+        deadline = time.monotonic() + self.retry_window
+        delay = self.retry_delay
+        attempt = 0
+
+        while not self._stop.is_set():
+            attempt += 1
+            try:
+                post(f"/team-worker/renew/{self.job_id}", timeout=20)
+                if attempt > 1:
+                    transfer_logger.info(
+                        "JOB_LEASE_RENEW_RECOVERED id=%s attempts=%s",
+                        self.job_id,
+                        attempt,
+                    )
+                return True
+            except Exception as exc:
+                if not self._is_retryable_renew_error(exc):
+                    self._lost.set()
+                    transfer_logger.error(
+                        "JOB_LEASE_RENEW_PERMANENT_FAILURE id=%s attempt=%s "
+                        "error_type=%s; result delivery will be stopped",
+                        self.job_id,
+                        attempt,
+                        type(exc).__name__,
+                        exc_info=True,
+                    )
+                    return False
+
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
+                    self._lost.set()
+                    transfer_logger.error(
+                        "JOB_LEASE_RENEW_RETRY_EXHAUSTED id=%s attempts=%s "
+                        "window_sec=%s; result delivery will be stopped",
+                        self.job_id,
+                        attempt,
+                        self.retry_window,
+                        exc_info=True,
+                    )
+                    return False
+
+                wait_seconds = min(delay, remaining)
+                transfer_logger.warning(
+                    "JOB_LEASE_RENEW_RETRY id=%s attempt=%s wait_sec=%.1f "
+                    "error_type=%s",
+                    self.job_id,
+                    attempt,
+                    wait_seconds,
+                    type(exc).__name__,
+                )
+                if self._stop.wait(wait_seconds):
+                    return False
+                delay = min(delay * 2, 30)
+
+        return False
+
     def _run(self):
         while not self._stop.wait(self.interval):
-            try:
-                post(f"/team-worker/renew/{self.job_id}")
-            except Exception:
-                self._lost.set()
-                transfer_logger.exception(
-                    "JOB_LEASE_RENEW_FAILED id=%s; result delivery will be stopped",
-                    self.job_id,
-                )
+            if not self._renew_with_retries():
                 return
 
     def ensure_owned(self):
@@ -567,6 +631,11 @@ def process_job(job, lease_guard=None):
     print(f"[Avito Worker] RENDER ПОДТВЕРДИЛ ПРИЁМ: id={job_id}", flush=True)
 
 
+def _next_render_connection_backoff(current_delay, base_delay, max_delay=30):
+    """Increase retry delay after API/claim failures without slowing healthy polling."""
+    return min(max_delay, max(base_delay, current_delay * 2))
+
+
 def main():
     initialize_worker()
     if not WORKER_SECRET:
@@ -576,6 +645,8 @@ def main():
     print(f"Polling interval: {POLL_SECONDS}s")
     print(f"Queue mode: {'PostgreSQL team queue' if TEAM_QUEUE_MODE else 'legacy in-memory queue'}")
 
+    connection_backoff_seconds = POLL_SECONDS
+
     while True:
         try:
             # The same already-running local worker also drains the durable
@@ -584,6 +655,9 @@ def main():
 
             claim_path = "/team-worker/claim" if TEAM_QUEUE_MODE else "/worker/claim"
             data = post(claim_path)
+            # A successful claim/empty poll proves the API recovered. Keep the
+            # normal low-latency polling cadence after this point.
+            connection_backoff_seconds = POLL_SECONDS
             job = data.get("job")
             if not job:
                 time.sleep(POLL_SECONDS)
@@ -610,9 +684,18 @@ def main():
                     heartbeat.stop()
 
         except Exception:
-            transfer_logger.exception("RENDER_CONNECTION_ERROR")
-            print("Ошибка соединения с Render; повтор через", POLL_SECONDS, "сек.")
-            time.sleep(POLL_SECONDS)
+            retry_delay = connection_backoff_seconds
+            next_delay = _next_render_connection_backoff(
+                retry_delay, POLL_SECONDS
+            )
+            transfer_logger.exception(
+                "RENDER_CONNECTION_ERROR retry_delay_sec=%s next_delay_sec=%s",
+                retry_delay,
+                next_delay,
+            )
+            print("Ошибка соединения с Render; повтор через", retry_delay, "сек.")
+            time.sleep(retry_delay)
+            connection_backoff_seconds = next_delay
 
 
 if __name__ == "__main__":

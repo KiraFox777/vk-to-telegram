@@ -123,7 +123,11 @@ def test_servicepipe_script_alone_does_not_block_loaded_listing():
 class FakeCianLoadPage:
     def __init__(self):
         self.url = "https://penza.cian.ru/rent/flat/123/"
-        self.on = Mock()
+        self.main_frame = object()
+        self._event_handlers = {}
+        self.on = Mock(
+            side_effect=lambda event, handler: self._event_handlers.__setitem__(event, handler)
+        )
         self.set_extra_http_headers = Mock()
         self.goto = Mock(return_value=Mock(status=200))
         self.wait_for_timeout = Mock()
@@ -211,6 +215,41 @@ def test_cian_fetch_polls_when_navigation_commit_times_out():
     assert page.goto.call_args.kwargs["wait_until"] == "commit"
     assert page.goto.call_args.kwargs["timeout"] == 1000
     page.wait_for_timeout.assert_called_once_with(500)
+    page.close.assert_called_once()
+
+
+def test_cian_fetch_uses_main_document_response_after_manual_refresh():
+    page = FakeCianLoadPage()
+    page.goto.side_effect = cian_loader.PlaywrightTimeoutError(
+        "initial navigation commit timeout"
+    )
+    document_request = Mock(
+        resource_type="document",
+        frame=page.main_frame,
+        method="GET",
+    )
+    refreshed_response = Mock(
+        request=document_request,
+        status=200,
+        url=page.url,
+        headers={},
+    )
+    page.wait_for_timeout.side_effect = lambda _ms: page._event_handlers["response"](
+        refreshed_response
+    )
+    manager, _context, _playwright = _fake_cdp(page)
+
+    with (
+        patch.object(cian_loader, "sync_playwright", return_value=manager),
+        patch.object(cian_loader, "_cian_page_ready", return_value=(True, [], {})),
+        patch.object(cian_loader.time, "monotonic", side_effect=[0.0, 0.5]),
+    ):
+        result = cian_loader.fetch_cian_page(
+            "https://penza.cian.ru/rent/flat/123/", timeout_seconds=1
+        )
+
+    assert result[3] == 200
+    assert page.goto.call_args.kwargs["wait_until"] == "commit"
     page.close.assert_called_once()
 
 

@@ -1,3 +1,17 @@
+## 2026-12-10 — актуальные rollout blockers
+
+- PR #208 → #209 → #210 остаются открытыми Draft; кодовый CI для bounded Worker claim/API backoff завершился success (run [48444913284](https://github.com/KiraFox777/vk-to-telegram/actions/runs/48444913284)). Последующий HEAD содержит только документационные обновления; отдельный CI для него был запущен.
+- CIAN: удалён глобальный заголовок, вызвавший подтверждённую CORS preflight ошибку; захватывается реальный main-document response после ручного Chrome refresh. Первоначальный ServicePipe challenge/blank page всё ещё не имеет доказанной первопричины.
+- Worker: heartbeat retry и idempotent claim добавлены в PR #210. Новый backoff уменьшает частоту повторных claim после ошибок API, но не устраняет доказанную отдельно проблему Aiven PostgreSQL pool/connect timeout.
+- Последний read-only staging preflight: Aiven DB подключается; queue: 41 `done`, 1 просроченная `processing`, queue gate BLOCKED. Не подтверждены остановка владельца `local-listing-worker-staging-42ce820cd4be` и исход Telegram-доставки. Не сбрасывать запись и не запускать Worker до сверки.
+- Не доказано, что webhook-owner и Frankfurt Worker API смотрят в один и тот же Aiven database. Последний аудит также обнаружил два локальных MAIN Worker процесса и недоступный CDP 9224; перед E2E нужны read-only подтверждения актуального процесса, DB identity и CDP endpoint.
+- Второй staging Telegram bot и Frankfurt staging services уже существуют; старый пункт ниже о том, что второй бот ещё не создан, исторический и более не является актуальным blocker.
+- Запрещены merge/deploy/runtime mutations, queue/DB writes, webhook changes и внешняя доставка без отдельного согласования.
+
+Подробные доказательства: [Task 015](../agent-tasks/reports/015-cian-cdp-live-tests-and-cors-header-2026-12-10.md), [Task 016](../agent-tasks/reports/016-render-staging-runtime-audit-2026-12-10.md), [Task 017](../agent-tasks/reports/017-worker-lease-retry-and-cian-stability-2026-12-10.md).
+
+---
+
 ## 2026-12-10 — Cian initial challenge remains under investigation
 
 - Confirmed: page-wide `Upgrade-Insecure-Requests: 1` caused a Cian telemetry CORS preflight rejection; removed in PR #209 and covered by a focused regression assertion.
@@ -13,7 +27,7 @@ VPN всегда должен оставаться включённым при �
 
 ---
 
-## 2026-11-20 — принято решение: изолированный staging на втором Telegram-боте
+## Историческая запись 2026-11-20 — план изолированного staging на втором Telegram-боте (реализован позднее)
 
 - Фактическое состояние уточнено пользователем: сейчас **один Telegram-бот**, обслуживающий прежние функции через `vk-to-telegram-1`. Ранее записанное в документах предположение о уже существующем отдельном staging Telegram-боте было неверным; этот блок является актуальным решением и имеет приоритет.
 - Согласован безопасный план: создать **второго Telegram-бота** (итого два), использовать существующий `vk-to-telegram-test` и существующую staging Aiven `defaultdb`. Не создавать третий бот, новый Render service или новую БД.

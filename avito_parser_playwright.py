@@ -709,6 +709,7 @@ def fetch_cian_page(url, timeout_seconds=300):
             network_errors = []
             js_errors = []
             console_errors = []
+            main_document_response = {"response": None}
 
             def _safe_url(raw_url):
                 parts = urlsplit(raw_url)
@@ -758,6 +759,14 @@ def fetch_cian_page(url, timeout_seconds=300):
                     resource_type = resp.request.resource_type
                     is_document = resource_type == "document"
                     is_servicepipe = "servicepipe.tech" in resp.url
+                    if is_document:
+                        try:
+                            if resp.request.frame == page.main_frame:
+                                # Keep the latest main-frame response. This also captures
+                                # a manual Chrome refresh after the initial goto timed out.
+                                main_document_response["response"] = resp
+                        except Exception:
+                            pass
                     if is_document or is_servicepipe or resp.status >= 400:
                         item = {
                             "method": getattr(resp.request, "method", ""),
@@ -835,7 +844,7 @@ def fetch_cian_page(url, timeout_seconds=300):
                 page.set_extra_http_headers({
                     "Accept-Language": "ru-RU,ru;q=0.9,en-US;q=0.8,en;q=0.7",
                     "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,*/*;q=0.8",
-                                    })
+                })
             except Exception as e:
                 logger.warning("CIAN_HEADERS_ERROR err=%r", e)
 
@@ -957,7 +966,9 @@ def fetch_cian_page(url, timeout_seconds=300):
 
             # A timed-out navigation may still yield a ready page after manual refresh.
             # Do not invent HTTP 200 when Playwright never returned a main-document response.
-            status_code = response.status if response is not None else 0
+            captured_document_response = main_document_response.get("response")
+            effective_response = captured_document_response or response
+            status_code = effective_response.status if effective_response is not None else 0
 
             if len(html) < 1000:
                 keep_page = True
