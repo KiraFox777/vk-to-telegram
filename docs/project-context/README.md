@@ -1,4 +1,37 @@
-# Актуальная контрольная точка — 2026-12-07
+# Актуальная контрольная точка — 2026-12-10
+
+**Текущая рабочая ветка:** `feature/postgres-foundation`.  
+**Открытые Draft PR:** [#208](https://github.com/KiraFox777/vk-to-telegram/pull/208) → [#209](https://github.com/KiraFox777/vk-to-telegram/pull/209) → [#210](https://github.com/KiraFox777/vk-to-telegram/pull/210). Все три PR открыты, не слиты; #209 основан на #208, #210 — на #209. Не менять порядок интеграции без проверки актуальных base/head.
+
+## Проверенное состояние на 2026-12-10
+
+- PR #208 HEAD `83eb15f76dcae5dff874e252348b14ded9d35c35`: Python tests и Listing UI cache tests — success (runs [48401842105](https://github.com/KiraFox777/vk-to-telegram/actions/runs/48401842105), [48401841494](https://github.com/KiraFox777/vk-to-telegram/actions/runs/48401841494)).
+- PR #209 HEAD `c6ed900dc7560fac02a1d71a6e0c7881edb9294d`: Python tests — success ([run 48441095091](https://github.com/KiraFox777/vk-to-telegram/actions/runs/48441095091)).
+- PR #210 HEAD `15baa7d20b2dc60f716819f10a6f74fe901d2ee2`: Python tests — success ([run 48444072791](https://github.com/KiraFox777/vk-to-telegram/actions/runs/48444072791)).
+- Эти результаты относятся к указанным HEAD/CI runs; локальный полный набор тестов в этой проверке не запускался.
+- CIAN: удалён доказанно проблемный глобальный `Upgrade-Insecure-Requests`; добавлен захват настоящего main-document response после ручного refresh. Первоначальный ServicePipe challenge/blank page остаётся нерешённым; CAPTCHA только вручную.
+- Worker: heartbeat повторяет только временные network/timeout/5xx ошибки с ограниченным окном; постоянные ошибки и HTTP 409 fail-closed. Повторный claim тем же уникальным worker instance возвращает его активную задачу.
+- Render: часть HTTP 503 коррелировала с PostgreSQL pool timeout; Free idle spin-down — отдельный фактор. Первопричина Aiven connection failures не установлена.
+
+## Staging gate — не запускать Worker
+
+Последний предоставленный read-only preflight показал Aiven staging DB connected, 41 job в `done` и одну просроченную `processing` job. Её lease принадлежал `local-listing-worker-staging-42ce820cd4be`, но отсутствие живого владельца и итог Telegram-доставки не подтверждены. Очередь была помечена BLOCKED. Не сбрасывать эту job и не запускать staging Worker до подтверждения владельца/исхода доставки.
+
+Отдельно не доказано, что webhook-owner и Frankfurt Worker API используют один и тот же Aiven database identity. CDP 9224 не был доступен в последнем аудите; два локальных MAIN Worker процесса наблюдались ранее. Эти блокеры требуют read-only перепроверки перед контролируемым E2E.
+
+## Текущие правила безопасности
+
+- Никаких merge, deploy, restart, webhook changes, queue/DB writes или реальных Telegram/VK отправок без отдельного разрешения.
+- `POST /team-worker/claim` — мутация, не health check.
+- Истёкший `sending` нельзя автоматически повторять: результат внешней доставки может быть неизвестен.
+- CAPTCHA решается вручную в видимом Chrome; не автоматизировать обход защиты.
+- Сохранять локальные пользовательские изменения и открытые Chrome-профили.
+
+Подробности: [AVITO_CIAN.md](AVITO_CIAN.md), [QUEUE_WORKER.md](QUEUE_WORKER.md), [RISKS_AND_TODO.md](RISKS_AND_TODO.md), [Task 015](../agent-tasks/reports/015-cian-cdp-live-tests-and-cors-header-2026-12-10.md), [Task 016](../agent-tasks/reports/016-render-staging-runtime-audit-2026-12-10.md), [Task 017](../agent-tasks/reports/017-worker-lease-retry-and-cian-stability-2026-12-10.md).
+
+---
+
+# Историческая контрольная точка — 2026-12-07
 
 - [Task 016 — Render staging runtime audit](../agent-tasks/reports/016-render-staging-runtime-audit-2026-12-10.md) — current Render topology, staging logs, and E2E stop conditions.
 
