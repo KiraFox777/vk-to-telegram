@@ -236,3 +236,12 @@ def test_catalog_vk_notification_outbox_schema_is_durable_and_lease_fenced():
     assert "attempts integer not null default 0" in migration
     assert "idx_catalog_vk_notification_claim" in migration
     assert "idx_catalog_vk_notification_expired" in migration
+
+def test_catalog_vk_notification_outbox_prevents_cascading_parent_deletion():
+    migration = (
+        ROOT / "migrations" / "010_catalog_vk_notification_outbox.sql"
+    ).read_text(encoding="utf-8").lower()
+    assert "references catalog_vk_outbox(id) on delete restrict" in migration
+    assert "on delete cascade" not in migration
+    assert "delivery_id uuid not null unique" in migration
+\n
