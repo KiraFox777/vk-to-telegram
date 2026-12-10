@@ -706,3 +706,5 @@
 - Telegram Youla now returns HTTP 503 for retryable pre-delivery failures and for explicit Telegram delivery rejection instead of returning HTTP 200 after marking the event retryable.
 - `finish_incoming_event(..., "error")` can release the current claim from either `processing` or `sending`, but only while its lease is active. This supports a definitive external rejection without misclassifying ambiguous outcomes; `unknown` and `done` remain restricted to `sending`.
 - Added route and repository regression tests for these cases.
+
+- Active incoming-event duplicates now return a distinct busy result (`None`) instead of being conflated with terminal/sending duplicates. Telegram and VK keep webhook delivery retryable while another handler is still in the pre-send processing stage; this prevents an immediate duplicate callback from acknowledging an event whose first handler may have crashed. Sending/done/unknown duplicates remain acknowledged to avoid duplicate external delivery.
