@@ -6,6 +6,8 @@
 - Notification retries and terminal states are isolated from VK delivery state. A notification failure cannot enqueue or repeat a VK publication. Stale notification workers are lease-fenced.
 - Worker processes one notification step before claiming another VK delivery and immediately attempts the notice after a successful durable VK finalization. Pending retryable notices are picked up on subsequent Worker steps; a missing Telegram token leaves them pending.
 - Regression coverage checks transactional enqueue, idempotency, lease fencing, confirmed success, explicit rejection retry, ambiguous outcomes, and recovery enqueue. No live Telegram/VK delivery, database/queue writes, webhook changes, or Render operations.
+- Catalog-to-draft atomicity: `create_or_update_property_from_draft()` now links `listing_drafts` identifiers and initial VK state in the same PostgreSQL transaction as catalog persistence/outbox enqueue. A missing or mismatched draft aborts the catalog transaction; the callback no longer performs a second post-commit link write.
+- Notification HTTP requests explicitly disable redirect following. A 3xx response therefore remains visible to the notifier and is recorded as `unknown` rather than silently following a redirect and potentially misclassifying the remote outcome.
 - **Operational prerequisite:** migration 010 must be applied before this branch is deployed. The migration has not been run, and no deployment or runtime operation is authorized/performed. Existing PR #222 remains a parent Draft PR and must be considered when integrating this stacked branch.
 ---
 
