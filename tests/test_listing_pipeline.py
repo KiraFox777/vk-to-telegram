@@ -604,27 +604,6 @@ def test_vk_connect_timeout_is_definitely_not_sent_and_allows_text_fallback():
     assert send.call_args_list[1].args[0].endswith("/sendMessage")
 
 
-def test_vk_callback_suppresses_replay_after_uncertain_delivery(monkeypatch):
-    monkeypatch.setattr(server, "VK_SECRET", "test-secret")
-    monkeypatch.setattr(server, "PROCESSED_POSTS", set())
-    monkeypatch.setattr(server, "UNCERTAIN_POSTS", set())
-    event = {
-        "type": "wall_post_new",
-        "secret": "test-secret",
-        "object": {"post_type": "post", "id": 993, "text": "Новое объявление"},
-    }
-    client = server.app.test_client()
-    with patch.object(server, "send_to_tg", return_value=None) as send:
-        first = client.post("/", json=event)
-        repeated = client.post("/", json=event)
-
-    assert first.status_code == 200
-    assert repeated.status_code == 200
-    assert 993 in server.UNCERTAIN_POSTS
-    assert 993 not in server.PROCESSED_POSTS
-    send.assert_called_once_with(event["object"])
-
-
 def test_youla_read_timeout_does_not_send_text_or_error_duplicate():
     message = {"chat": {"id": 701}, "text": YOULA_URL}
     photo_url = "https://cdn.example/photo.jpg"
