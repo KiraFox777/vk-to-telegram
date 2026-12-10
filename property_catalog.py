@@ -826,8 +826,12 @@ def claim_source_listing_vk_delivery(source_listing_id: str, *, connection=None)
     def operation(db):
         with db.transaction():
             with db.cursor() as cursor:
+                # Read the property key without taking the source-row lock.
+                # All claim paths acquire the property advisory lock before any
+                # source-listing row lock; reversing that order can deadlock with
+                # the durable outbox claimer (outbox row -> advisory -> source row).
                 cursor.execute(
-                    "SELECT property_id FROM source_listings WHERE id = %s FOR UPDATE",
+                    "SELECT property_id FROM source_listings WHERE id = %s",
                     (normalized_id,),
                 )
                 source = cursor.fetchone()
@@ -835,12 +839,21 @@ def claim_source_listing_vk_delivery(source_listing_id: str, *, connection=None)
                     return None
                 property_id = str(source[0])
 
-                # Different source URLs can refer to the same property. Serialize
-                # their VK claims so two callbacks cannot publish duplicate cards.
                 cursor.execute(
                     "SELECT pg_advisory_xact_lock(hashtext('catalog_vk_delivery'), hashtext(%s))",
                     (property_id,),
                 )
+                cursor.execute(
+                    "SELECT property_id FROM source_listings WHERE id = %s FOR UPDATE",
+                    (normalized_id,),
+                )
+                locked_source = cursor.fetchone()
+                if locked_source is None:
+                    return None
+                # A concurrent relink may have changed the property between the
+                # initial read and lock acquisition. Fail closed; caller can retry.
+                if str(locked_source[0]) != property_id:
+                    return None
                 cursor.execute(
                     """
                     SELECT id, vk_status
