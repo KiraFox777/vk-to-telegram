@@ -204,4 +204,4 @@ A read-only PowerShell preflight is available at `scripts/staging_preflight.ps1`
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\staging_preflight.ps1
 ```
 
-It checks `.env.staging` without printing values, verifies the staging-only endpoint/database/profile settings, checks the Frankfurt `/health` endpoint and local Cian CDP port 9224, warns about any existing Worker process, and runs the focused CIAN/staging configuration tests. It does not start Chrome or Worker, claim queue jobs, send Telegram messages, or call VK.
+It checks `.env.staging` without printing values, verifies the staging-only endpoint/database/profile settings, checks the Frankfurt `/health` endpoint and local Cian CDP port 9224, warns about any existing Worker process, and runs the focused CIAN/staging configuration tests. It also opens the approved staging Aiven database and performs a read-only count of job statuses; if pending/processing/sending jobs exist or the DB cannot be checked, it blocks Worker start. It does not start Chrome or Worker, claim queue jobs, send Telegram messages, or call VK.
