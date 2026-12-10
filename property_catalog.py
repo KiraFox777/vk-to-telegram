@@ -1120,7 +1120,6 @@ def recover_expired_catalog_vk_deliveries(
                 if not rows:
                     return []
                 delivery_ids = [row[0] for row in rows]
-                source_ids = [row[1] for row in rows]
                 cursor.execute(
                     """
                     UPDATE source_listings AS source
