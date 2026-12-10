@@ -305,16 +305,56 @@ def create_or_update_property_from_draft(
                     "SELECT pg_advisory_xact_lock(hashtext(%s), hashtext(%s))",
                     (source, normalized_url),
                 )
-                cursor.execute(
-                    """
-                    SELECT id, property_id, media_status, vk_status
-                    FROM source_listings
-                    WHERE platform = %s AND normalized_url = %s
-                    FOR UPDATE
-                    """,
-                    (source, normalized_url),
-                )
-                existing = cursor.fetchone()
+                if vk_delivery_request is not None:
+                    # Finalization/recovery lock the outbox row before the source
+                    # row. Follow the same order here when an existing listing
+                    # will enqueue/retry an outbox record, or concurrent save and
+                    # finish transactions can deadlock (source -> outbox vs outbox -> source).
+                    cursor.execute(
+                        """
+                        SELECT id, property_id, media_status, vk_status
+                        FROM source_listings
+                        WHERE platform = %s AND normalized_url = %s
+                        """,
+                        (source, normalized_url),
+                    )
+                    existing = cursor.fetchone()
+                    if existing is not None:
+                        cursor.execute(
+                            """
+                            SELECT id FROM catalog_vk_outbox
+                            WHERE source_listing_id = %s
+                            FOR UPDATE
+                            """,
+                            (existing[0],),
+                        )
+                        cursor.fetchone()
+                        cursor.execute(
+                            """
+                            SELECT id, property_id, media_status, vk_status
+                            FROM source_listings
+                            WHERE id = %s
+                            FOR UPDATE
+                            """,
+                            (existing[0],),
+                        )
+                        locked_existing = cursor.fetchone()
+                        if locked_existing is None:
+                            raise PropertyCatalogError(
+                                "Source listing changed during VK outbox enqueue; retry save"
+                            )
+                        existing = locked_existing
+                else:
+                    cursor.execute(
+                        """
+                        SELECT id, property_id, media_status, vk_status
+                        FROM source_listings
+                        WHERE platform = %s AND normalized_url = %s
+                        FOR UPDATE
+                        """,
+                        (source, normalized_url),
+                    )
+                    existing = cursor.fetchone()
                 is_new_property = False
                 is_new_listing = existing is None
                 old_property_id = None
