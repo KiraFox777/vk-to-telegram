@@ -1029,3 +1029,65 @@ def test_catalog_vk_finish_lease_conflict_does_not_overwrite_recovered_draft(cli
     assert response.get_json()["scheduled"] is True
     assert draft_updates == []
     assert notices == []
+
+
+@pytest.mark.parametrize(
+    ("response", "expected_status"),
+    [
+        (_TelegramNoticeResponse(), "sent"),
+        (_TelegramNoticeResponse(body={"ok": False}, status_code=429), "error"),
+        (_TelegramNoticeResponse(body={"unexpected": True}), "unknown"),
+        (_TelegramNoticeResponse(body={"ok": True}, status_code=302), "unknown"),
+    ],
+)
+def test_catalog_vk_notification_worker_classifies_telegram_responses(
+    monkeypatch, response, expected_status,
+):
+    import vk_database
+
+    finished = []
+    monkeypatch.setenv("TG_BOT_TOKEN", "test-token")
+    monkeypatch.setattr(
+        api, "claim_next_catalog_vk_notification",
+        lambda **kwargs: {
+            "id": "55555555-5555-4555-8555-555555555555",
+            "delivery_id": "44444444-4444-4444-8444-444444444444",
+            "telegram_chat_id": "123", "message_text": "VK result",
+            "attempts": 1,
+        },
+    )
+    monkeypatch.setattr(vk_database, "_telegram_send", lambda *a, **k: response)
+    monkeypatch.setattr(
+        api, "finish_catalog_vk_notification",
+        lambda *a, **k: finished.append(k) or True,
+    )
+
+    assert api._process_catalog_vk_notification_one_step("worker-test") is True
+    assert finished[0]["status"] == expected_status
+
+
+def test_catalog_vk_notification_worker_never_retries_ambiguous_exception(monkeypatch):
+    import requests
+    import vk_database
+
+    finished = []
+    monkeypatch.setenv("TG_BOT_TOKEN", "test-token")
+    monkeypatch.setattr(
+        api, "claim_next_catalog_vk_notification",
+        lambda **kwargs: {
+            "id": "55555555-5555-4555-8555-555555555555",
+            "delivery_id": "44444444-4444-4444-8444-444444444444",
+            "telegram_chat_id": "123", "message_text": "VK result",
+            "attempts": 1,
+        },
+    )
+    def ambiguous_send(*args, **kwargs):
+        raise requests.exceptions.ReadTimeout("response lost")
+    monkeypatch.setattr(vk_database, "_telegram_send", ambiguous_send)
+    monkeypatch.setattr(
+        api, "finish_catalog_vk_notification",
+        lambda *a, **k: finished.append(k) or True,
+    )
+
+    assert api._process_catalog_vk_notification_one_step("worker-test") is True
+    assert finished[0]["status"] == "unknown"
