@@ -333,7 +333,7 @@ def test_new_source_listing_can_be_linked_to_user_selected_existing_property():
 def test_catalog_vk_source_status_update_requires_live_owned_outbox_lease():
     delivery_id = UUID("44444444-4444-4444-8444-444444444444")
     listing_id = UUID("22222222-2222-4222-8222-222222222222")
-    cursor = Cursor([(listing_id,)])
+    cursor = Cursor([(delivery_id,), (listing_id,)])
     changed = property_catalog.set_catalog_vk_delivery_source_status(
         str(delivery_id), "worker-test", str(listing_id),
         status="unknown", error="test", message_ids=["123"],
@@ -342,16 +342,19 @@ def test_catalog_vk_source_status_update_requires_live_owned_outbox_lease():
     )
 
     assert changed is True
-    query = cursor.queries[0]
-    assert "UPDATE source_listings AS source" in query
-    assert "FROM catalog_vk_outbox AS delivery" in query
-    assert "delivery.source_listing_id = source.id" in query
-    assert "delivery.status = ANY(%s::text[])" in query
-    assert "delivery.lease_owner = %s" in query
-    assert "delivery.lease_until > clock_timestamp()" in query
+    assert "SELECT id" in cursor.queries[0]
+    assert "FROM catalog_vk_outbox" in cursor.queries[0]
+    assert "source_listing_id = %s" in cursor.queries[0]
+    assert "status = ANY(%s::text[])" in cursor.queries[0]
+    assert "lease_owner = %s" in cursor.queries[0]
+    assert "lease_until > clock_timestamp()" in cursor.queries[0]
+    assert "FOR UPDATE" in cursor.queries[0]
+    assert "UPDATE source_listings" in cursor.queries[1]
     assert cursor.params[0] == (
-        "unknown", "test", '["123"]', str(listing_id), str(delivery_id),
-        ["sending"], "worker-test",
+        str(delivery_id), str(listing_id), ["sending"], "worker-test",
+    )
+    assert cursor.params[1] == (
+        "unknown", "test", '["123"]', str(listing_id),
     )
 
 
