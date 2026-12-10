@@ -835,8 +835,11 @@ def _process_catalog_vk_notification_one_step(worker: str) -> bool:
     ):
         final_status = "sent"
         error = None
-    elif isinstance(body, dict) and body.get("ok") is False:
-        # Telegram explicitly rejected this notice; bounded retry is safe.
+    elif (
+        isinstance(status_code, int) and 400 <= status_code < 500
+        and isinstance(body, dict) and body.get("ok") is False
+    ):
+        # Telegram 4xx with its Bot API error envelope explicitly rejected this notice.
         final_status = "error" if int(notice.get("attempts") or 0) < 5 else "failed"
         error = f"Telegram Bot API rejected notice (HTTP {status_code})"
     else:
