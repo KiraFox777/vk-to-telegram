@@ -150,6 +150,7 @@ def test_readonly_staging_audit_covers_property_catalog_and_new_indexes():
     )
     assert "district_learning_rules" in constants["EXPECTED_COLUMNS"]
     assert "catalog_vk_outbox" in constants["EXPECTED_COLUMNS"]
+    assert "catalog_vk_notification_outbox" in constants["EXPECTED_COLUMNS"]
     assert {
         "uq_listing_drafts_job",
         "idx_listing_drafts_status_updated",
@@ -165,6 +166,7 @@ def test_readonly_staging_audit_covers_property_catalog_and_new_indexes():
         "idx_catalog_vk_outbox_expired_lease",
         "idx_catalog_vk_outbox_source_created",
         "uq_catalog_vk_outbox_source_active",
+        "idx_catalog_vk_notification_claim", "idx_catalog_vk_notification_expired",
     } <= constants["EXPECTED_INDEXES"]
     assert {
         "district_learning_rules_pkey",
@@ -175,6 +177,11 @@ def test_readonly_staging_audit_covers_property_catalog_and_new_indexes():
         "source_listings_platform_normalized_url_key",
         "catalog_vk_outbox_pkey",
         "catalog_vk_outbox_status_check", "catalog_vk_outbox_attempts_check",
+        "catalog_vk_notification_outbox_pkey",
+        "catalog_vk_notification_outbox_delivery_id_key",
+        "catalog_vk_notification_outbox_delivery_id_fkey",
+        "catalog_vk_notification_outbox_status_check",
+        "catalog_vk_notification_outbox_attempts_check",
     } <= constants["EXPECTED_CONSTRAINTS"]
 
 
