@@ -666,28 +666,31 @@ def set_catalog_vk_delivery_source_status(
     def operation(db):
         with db.transaction():
             with db.cursor() as cursor:
+                # Lock the outbox row first so recovery/finalization cannot race
+                # a stale source-listing status write.
                 cursor.execute(
                     """
-                    UPDATE source_listings AS source
+                    SELECT id
+                    FROM catalog_vk_outbox
+                    WHERE id = %s AND source_listing_id = %s
+                      AND status = ANY(%s::text[])
+                      AND lease_owner = %s
+                      AND lease_until > clock_timestamp()
+                    FOR UPDATE
+                    """,
+                    (normalized_delivery_id, normalized_listing_id, expected, worker),
+                )
+                if cursor.fetchone() is None:
+                    return False
+                cursor.execute(
+                    """
+                    UPDATE source_listings
                     SET vk_status = %s, vk_error = %s,
                         vk_message_ids = %s::jsonb, updated_at = NOW()
-                    WHERE source.id = %s
-                      AND EXISTS (
-                          SELECT 1
-                          FROM catalog_vk_outbox AS delivery
-                          WHERE delivery.id = %s
-                            AND delivery.source_listing_id = source.id
-                            AND delivery.status = ANY(%s::text[])
-                            AND delivery.lease_owner = %s
-                            AND delivery.lease_until > clock_timestamp()
-                      )
-                    RETURNING source.id
+                    WHERE id = %s
+                    RETURNING id
                     """,
-                    (
-                        normalized_status, safe_error, encoded_ids,
-                        normalized_listing_id, normalized_delivery_id,
-                        expected, worker,
-                    ),
+                    (normalized_status, safe_error, encoded_ids, normalized_listing_id),
                 )
                 return cursor.fetchone() is not None
 
