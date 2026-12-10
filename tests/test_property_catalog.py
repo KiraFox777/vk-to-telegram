@@ -942,3 +942,54 @@ def test_finish_catalog_vk_notification_preserves_long_server_retry_after():
     assert changed is True
     assert cursor.params[0][2] == 7200
 
+
+
+def test_catalog_save_locks_existing_outbox_before_source_listing() -> None:
+    delivery_id = UUID("44444444-4444-4444-8444-444444444444")
+    draft_id = "33333333-3333-4333-8333-333333333333"
+    property_id = UUID("11111111-1111-4111-8111-111111111111")
+    listing_id = UUID("22222222-2222-4222-8222-222222222222")
+    existing = (listing_id, property_id, "ready", "pending")
+    cursor = Cursor([
+        existing, None, existing,
+        ("ready", "pending"),
+        (delivery_id, "pending", 0),
+        (draft_id,),
+    ])
+    result = property_catalog.create_or_update_property_from_draft(
+        user_id=7,
+        listing_draft_id=draft_id,
+        draft={
+            "source_url": "https://www.avito.ru/item/atomic-outbox-existing",
+            "title": "Дом обновлён",
+            "photos_count": 0,
+        },
+        vk_delivery={
+            "telegram_chat_id": "123",
+            "draft_id": draft_id,
+            "listing": {"title": "Дом обновлён"},
+            "telegram_photo_file_ids": [],
+        },
+        connection=Database(cursor),
+    )
+    outbox_lock = next(
+        i for i, query in enumerate(cursor.queries)
+        if "FROM catalog_vk_outbox" in query and "FOR UPDATE" in query
+    )
+    source_lock = next(
+        i for i, query in enumerate(cursor.queries)
+        if "FROM source_listings" in query and "FOR UPDATE" in query
+    )
+    outbox_write = next(
+        i for i, query in enumerate(cursor.queries)
+        if "INSERT INTO catalog_vk_outbox" in query
+    )
+    assert outbox_lock < source_lock < outbox_write
+    assert result["source_listing_id"] == str(listing_id)
+    assert result["vk_delivery"]["id"] == str(delivery_id)
+
+
+def test_catalog_save_without_vk_enqueue_keeps_source_row_lock_path() -> None:
+    source = inspect.getsource(property_catalog.create_or_update_property_from_draft)
+    assert "if vk_delivery_request is not None:" in source
+    assert "FROM source_listings\n                        WHERE platform = %s AND normalized_url = %s\n                        FOR UPDATE" in source
