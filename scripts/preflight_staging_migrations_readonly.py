@@ -1,0 +1,156 @@
+"""Read-only migration preflight for the approved staging PostgreSQL target.
+
+This script never creates schema_migrations, applies SQL, or writes rows.
+It reports the database fingerprint, recorded checksums, and pending migration
+files so an operator can review data-changing migrations before any apply step.
+"""
+from __future__ import annotations
+
+import hashlib
+import os
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+
+import database
+
+
+DATA_CHANGING_MIGRATIONS = {
+    "008_property_duplicate_matching.sql": (
+        "DATA UPDATE: rewrites properties.normalized_address for existing rows; "
+        "review row count, lock duration, and backup first."
+    ),
+    "009_catalog_vk_repeat_publications.sql": (
+        "CONSTRAINT CHANGE: drops the old source_listing uniqueness constraint "
+        "and creates a partial unique index; inspect duplicates/conflicts first."
+    ),
+}
+
+
+def load_approved_staging_environment() -> None:
+    from worker_config import validate_staging_database_url
+
+    os.environ["WORKER_ENVIRONMENT"] = "staging"
+    if os.environ.get("GITHUB_ACTIONS", "").lower() == "true":
+        validate_staging_database_url(os.environ.get("DATABASE_URL"))
+        return
+
+    from dotenv import load_dotenv
+    from worker_config import resolve_worker_env_file
+
+    os.environ["WORKER_ENV_FILE"] = str(ROOT / ".env.staging")
+    env_file = resolve_worker_env_file(project_dir=ROOT)
+    if env_file is None:
+        raise RuntimeError("Dedicated staging environment file is required")
+    load_dotenv(dotenv_path=env_file, override=True)
+    os.environ["WORKER_ENVIRONMENT"] = "staging"
+    os.environ["WORKER_ENV_FILE"] = str(env_file)
+    validate_staging_database_url(os.environ.get("DATABASE_URL"))
+
+
+def main() -> int:
+    load_approved_staging_environment()
+    migration_files = sorted(
+        database.DEFAULT_MIGRATIONS_DIR.glob("[0-9][0-9][0-9]_*.sql")
+    )
+    expected = {
+        path.name: hashlib.sha256(
+            path.read_text(encoding="utf-8").encode("utf-8")
+        ).hexdigest()
+        for path in migration_files
+    }
+    if not expected:
+        raise RuntimeError("No migration files found")
+
+    problems: list[str] = []
+    print("Connecting to approved staging target; credentials are suppressed")
+    with database.connect() as connection:
+        with connection.transaction():
+            with connection.cursor() as cursor:
+                cursor.execute("SET TRANSACTION READ ONLY")
+                cursor.execute(
+                    """
+                    SELECT current_database(), current_schema(),
+                           current_setting('transaction_read_only'),
+                           current_setting('server_version_num'),
+                           inet_server_addr()::text, inet_server_port()
+                    """
+                )
+                db, schema, read_only, version, address, port = cursor.fetchone()
+                if db != "defaultdb" or schema != "public" or read_only != "on":
+                    raise RuntimeError("Database identity or READ ONLY guard mismatch")
+                print(
+                    "TARGET database=defaultdb schema=public READ_ONLY=on "
+                    f"server_version_num={version} server_port={port} "
+                    f"server_address_present={bool(address)}"
+                )
+
+                cursor.execute(
+                    "SELECT to_regclass('public.schema_migrations') IS NOT NULL"
+                )
+                ledger_exists = cursor.fetchone()[0]
+                if not ledger_exists:
+                    print("LEDGER: schema_migrations table is absent")
+                    print("STOP: do not run the generic migration runner; it would "
+                          "create the ledger and apply every migration from 001.")
+                    return 2
+
+                cursor.execute(
+                    "SELECT version, checksum FROM public.schema_migrations ORDER BY version"
+                )
+                recorded = dict(cursor.fetchall())
+
+                unknown = sorted(set(recorded) - set(expected))
+                pending = sorted(set(expected) - set(recorded))
+                mismatched = sorted(
+                    name for name in set(recorded) & set(expected)
+                    if recorded[name] != expected[name]
+                )
+                print(f"LEDGER recorded={len(recorded)} pending={len(pending)} "
+                      f"unknown={len(unknown)} checksum_mismatches={len(mismatched)}")
+                for name in pending:
+                    risk = DATA_CHANGING_MIGRATIONS.get(name, "DDL migration; inspect SQL.")
+                    print(f"PENDING {name}: {risk}")
+                for name in mismatched:
+                    print(f"CHECKSUM_MISMATCH {name}")
+                for name in unknown:
+                    print(f"UNKNOWN_RECORDED_VERSION {name}")
+
+                if pending or unknown or mismatched:
+                    problems.append("migration ledger does not match this checkout")
+
+                cursor.execute(
+                    """
+                    SELECT to_regclass('public.catalog_vk_outbox') IS NOT NULL,
+                           to_regclass('public.source_listings') IS NOT NULL,
+                           to_regclass('public.properties') IS NOT NULL
+                    """
+                )
+                outbox, listings, properties = cursor.fetchone()
+                print(
+                    "PREREQUISITES "
+                    f"catalog_vk_outbox={outbox} source_listings={listings} "
+                    f"properties={properties}"
+                )
+                if "010_catalog_vk_notification_outbox.sql" in pending and not outbox:
+                    problems.append("migration 010 prerequisite catalog_vk_outbox is absent")
+
+    if problems:
+        for problem in problems:
+            print(f"PREFLIGHT_BLOCKED: {problem}")
+        return 2
+    print("PREFLIGHT_PASS: ledger matches repository; this does not authorize migration.")
+    return 0
+
+
+if __name__ == "__main__":
+    try:
+        raise SystemExit(main())
+    except SystemExit:
+        raise
+    except Exception as exc:
+        # Never print exception details; they may contain connection material.
+        print(f"PREFLIGHT_FAILED: {type(exc).__name__}")
+        raise SystemExit(1)
