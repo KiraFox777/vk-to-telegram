@@ -191,11 +191,34 @@ def test_claim_retries_an_expired_processing_lease_below_attempt_limit():
     )
 
     claim_query, params = cursor.statements[4]
-    assert "status = 'processing' AND lease_until <= NOW()" in claim_query
+    assert "status = 'processing' AND (lease_until IS NULL OR lease_until <= NOW())" in claim_query
     assert "attempts < %s" in claim_query
     assert "attempts = job.attempts + 1" in claim_query
     assert "FOR UPDATE SKIP LOCKED" in claim_query
     assert params == (3, 180, "worker-b")
+
+
+def test_claim_treats_null_processing_lease_as_recoverable():
+    cursor = FakeCursor(fetch_rows=[None, None])
+    team_jobs.claim_next_job(
+        worker_id="worker-null-lease",
+        connection=FakeDatabase(cursor),
+    )
+
+    terminal_query = cursor.statements[3][0]
+    claim_query = cursor.statements[4][0]
+    assert "status = 'processing' AND (lease_until IS NULL OR lease_until <= NOW())" in terminal_query
+    assert "status = 'processing' AND (lease_until IS NULL OR lease_until <= NOW())" in claim_query
+
+
+def test_claim_quarantines_sending_rows_with_null_lease_as_unknown():
+    cursor = FakeCursor(fetch_rows=[None, None])
+    team_jobs.claim_next_job(
+        worker_id="worker-null-send-lease",
+        connection=FakeDatabase(cursor),
+    )
+    recovery_query = cursor.statements[2][0]
+    assert "status = 'sending' AND (lease_until IS NULL OR lease_until <= NOW())" in recovery_query
 
 
 def test_claim_moves_exhausted_jobs_to_terminal_error_before_selection():
@@ -214,7 +237,7 @@ def test_claim_moves_exhausted_jobs_to_terminal_error_before_selection():
     assert "lease_owner = NULL" in terminal_query
     assert terminal_params == (2, 2)
     assert "attempts < %s" in claim_query
-    assert "status = 'processing' AND lease_until <= NOW()" in claim_query
+    assert "status = 'processing' AND (lease_until IS NULL OR lease_until <= NOW())" in claim_query
     assert "FOR UPDATE SKIP LOCKED" in claim_query
     assert claim_params == (2, 180, "worker-c")
 
@@ -297,7 +320,7 @@ def test_claim_marks_expired_sending_jobs_unknown_before_claiming():
         connection=FakeDatabase(cursor),
     )
     assert "status = 'unknown'" in cursor.statements[2][0]
-    assert "status = 'sending' AND lease_until <= NOW()" in cursor.statements[2][0]
+    assert "status = 'sending' AND (lease_until IS NULL OR lease_until <= NOW())" in cursor.statements[2][0]
     assert "FOR UPDATE SKIP LOCKED" in cursor.statements[4][0]
 
 
@@ -336,7 +359,7 @@ def test_expired_sending_cleanup_marks_unknown_without_retry():
     )
     assert changed == 2
     assert "status = 'unknown'" in cursor.statements[0][0]
-    assert "status = 'sending' AND lease_until <= NOW()" in cursor.query
+    assert "status = 'sending' AND (lease_until IS NULL OR lease_until <= NOW())" in cursor.query
     assert "completed_at = NOW()" in cursor.query
 
 
