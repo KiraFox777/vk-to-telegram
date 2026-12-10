@@ -157,3 +157,13 @@ See [Task 016 — Render staging runtime audit](../agent-tasks/reports/016-rende
 - `.env.staging.example` and `worker_config.py` require the staging Aiven PostgreSQL host/port/database. A separate Render PostgreSQL instance named `vk-to-telegram-staging-pg` exists in Oregon, but it is not the target accepted by the staging validator. Do not switch databases without a planned migration.
 - Read-only Render logs showed PostgreSQL pool checkout timeouts on `vk-to-telegram-test-fra`, plus webhook/Gunicorn timeout and callback DB-claim errors on `kiraf-add-object-acceptance-fra`. These require diagnosis before live queue processing.
 - Do not start the local staging Worker until the Aiven staging queue has been checked for stale pending/processing jobs. The Render database connector could not query the separate Render PostgreSQL because its external IP allowlist is empty; no allowlist change was made.
+
+
+## Safety note — PostgreSQL team queue inspection
+
+`POST /team-worker/claim` is a mutating operation, not a health check. Before selecting a job, `claim_next_job()` also:
+- changes expired `sending` jobs to terminal `unknown` (delivery may already have reached Telegram);
+- moves exhausted `pending` or expired `processing` jobs to terminal `error`;
+- claims one eligible job and assigns a lease.
+
+Therefore, never call `/team-worker/claim` merely to test API connectivity or confirm that the database is reachable. Use a read-only PostgreSQL transaction to inspect queue counts and, when any row is `processing`, its job ID, attempt count, lease owner, lease expiry, and age. Do not reset a `processing` row manually: an unexpired lease may belong to a live Worker, while an expired lease can be safely reclaimed only by the guarded queue logic after the owning Worker is confirmed inactive. Treat `sending` as a separate reconciliation case and never auto-retry it after lease expiry.
