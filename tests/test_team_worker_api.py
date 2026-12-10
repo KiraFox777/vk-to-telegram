@@ -750,7 +750,7 @@ def test_catalog_vk_unexpected_sender_failure_is_marked_unknown(client, monkeypa
         lambda *a, **k: (_ for _ in ()).throw(TimeoutError("ambiguous send")),
     )
     monkeypatch.setattr(
-        api, "set_source_listing_vk_status",
+        api, "set_catalog_vk_delivery_source_status",
         lambda *a, **k: statuses.append((a, k)) or True,
     )
     monkeypatch.setattr(
@@ -786,7 +786,7 @@ def test_catalog_vk_outbox_respects_production_only_delivery_guard(client, monke
         lambda: (_ for _ in ()).throw(api._DeliveryBlocked("VK delivery is disabled outside production")),
     )
     monkeypatch.setattr(
-        api, "set_source_listing_vk_status",
+        api, "set_catalog_vk_delivery_source_status",
         lambda *a, **k: statuses.append((a, k)) or True,
     )
     monkeypatch.setattr(

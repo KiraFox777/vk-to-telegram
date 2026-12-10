@@ -631,6 +631,72 @@ def set_source_listing_vk_status(
 
 
 
+def set_catalog_vk_delivery_source_status(
+    delivery_id: str,
+    worker_id: str,
+    source_listing_id: str,
+    *,
+    status: str,
+    error: str | None = None,
+    message_ids: list[int | str] | None = None,
+    expected_outbox_statuses: list[str] | tuple[str, ...] = ("processing", "sending"),
+    connection=None,
+) -> bool:
+    """Update a source status only while this worker owns a live outbox lease."""
+    allowed_source = {"pending", "sending", "sent", "error", "unknown", "blocked"}
+    allowed_outbox = {"processing", "sending"}
+    normalized_status = str(status or "").strip().lower()
+    expected = [str(value or "").strip().lower() for value in expected_outbox_statuses]
+    if normalized_status not in allowed_source:
+        raise ValueError("unsupported VK delivery status")
+    if not expected or any(value not in allowed_outbox for value in expected):
+        raise ValueError("unsupported expected outbox status")
+    worker = str(worker_id or "").strip()
+    if not worker or len(worker) > 128:
+        raise ValueError("worker_id must be a non-empty string up to 128 characters")
+    from uuid import UUID
+    try:
+        normalized_delivery_id = str(UUID(str(delivery_id)))
+        normalized_listing_id = str(UUID(str(source_listing_id)))
+    except (ValueError, TypeError, AttributeError) as exc:
+        raise ValueError("delivery_id and source_listing_id must be valid UUIDs") from exc
+    safe_error = str(error or "").strip()[:1000] or None
+    encoded_ids = json.dumps([str(value) for value in (message_ids or [])])
+
+    def operation(db):
+        with db.transaction():
+            with db.cursor() as cursor:
+                # Lock the outbox row first so recovery/finalization cannot race
+                # a stale source-listing status write.
+                cursor.execute(
+                    """
+                    SELECT id
+                    FROM catalog_vk_outbox
+                    WHERE id = %s AND source_listing_id = %s
+                      AND status = ANY(%s::text[])
+                      AND lease_owner = %s
+                      AND lease_until > clock_timestamp()
+                    FOR UPDATE
+                    """,
+                    (normalized_delivery_id, normalized_listing_id, expected, worker),
+                )
+                if cursor.fetchone() is None:
+                    return False
+                cursor.execute(
+                    """
+                    UPDATE source_listings
+                    SET vk_status = %s, vk_error = %s,
+                        vk_message_ids = %s::jsonb, updated_at = NOW()
+                    WHERE id = %s
+                    RETURNING id
+                    """,
+                    (normalized_status, safe_error, encoded_ids, normalized_listing_id),
+                )
+                return cursor.fetchone() is not None
+
+    return _with_connection(connection, operation)
+
+
 def get_source_listing_vk_status(
     source_listing_id: str, *, connection=None,
 ) -> dict | None:
@@ -929,7 +995,7 @@ def claim_next_catalog_vk_delivery(
                             ELSE NULL
                         END,
                         updated_at = NOW()
-                    WHERE status = 'processing' AND lease_until <= NOW()
+                    WHERE status = 'processing' AND lease_until <= clock_timestamp()
                       AND attempts < %s
                     """,
                     (attempts_limit, attempts_limit, attempts_limit),
@@ -940,7 +1006,7 @@ def claim_next_catalog_vk_delivery(
                     SET status = 'error', lease_until = NULL, lease_owner = NULL,
                         error = COALESCE(error, 'Maximum VK delivery attempts reached'),
                         completed_at = NOW(), updated_at = NOW()
-                    WHERE status = 'processing' AND lease_until <= NOW()
+                    WHERE status = 'processing' AND lease_until <= clock_timestamp()
                       AND attempts >= %s
                     """,
                     (attempts_limit,),
@@ -971,7 +1037,7 @@ def claim_next_catalog_vk_delivery(
                             THEN delivery.attempts + 1
                             ELSE delivery.attempts
                         END,
-                        lease_until = NOW() + (%s * INTERVAL '1 second'),
+                        lease_until = clock_timestamp() + (%s * INTERVAL '1 second'),
                         lease_owner = %s, updated_at = NOW()
                     FROM candidate
                     WHERE delivery.id = candidate.id
@@ -1012,7 +1078,7 @@ def recover_expired_catalog_vk_deliveries(connection=None) -> list[dict]:
                     """
                     SELECT id, source_listing_id, draft_id, user_id, telegram_chat_id
                     FROM catalog_vk_outbox
-                    WHERE status = 'sending' AND lease_until <= NOW()
+                    WHERE status = 'sending' AND lease_until <= clock_timestamp()
                     ORDER BY lease_until, id
                     FOR UPDATE SKIP LOCKED
                     LIMIT 50
@@ -1032,7 +1098,7 @@ def recover_expired_catalog_vk_deliveries(connection=None) -> list[dict]:
                             'VK delivery outcome unknown after outbox sending lease expired'
                         ),
                         updated_at = NOW()
-                    WHERE id = ANY(%s::uuid[]) AND vk_status = 'sending'
+                    WHERE id = ANY(%s::uuid[])
                     """,
                     (source_ids,),
                 )
@@ -1044,7 +1110,7 @@ def recover_expired_catalog_vk_deliveries(connection=None) -> list[dict]:
                         lease_until = NULL, lease_owner = NULL,
                         completed_at = NOW(), updated_at = NOW()
                     WHERE id = ANY(%s::uuid[]) AND status = 'sending'
-                      AND lease_until <= NOW()
+                      AND lease_until <= clock_timestamp()
                     RETURNING id, draft_id, user_id, telegram_chat_id
                     """,
                     (delivery_ids,),
@@ -1089,7 +1155,7 @@ def update_catalog_vk_delivery_progress(
                         error = NULL, lease_until = NULL, lease_owner = NULL,
                         updated_at = NOW()
                     WHERE id = %s AND status = 'processing'
-                      AND lease_owner = %s AND lease_until > NOW()
+                      AND lease_owner = %s AND lease_until > clock_timestamp()
                     RETURNING id
                     """,
                     (encoded_result, normalized_id, worker),
@@ -1119,10 +1185,10 @@ def mark_catalog_vk_delivery_sending(
                     """
                     UPDATE catalog_vk_outbox
                     SET status = 'sending',
-                        lease_until = NOW() + (%s * INTERVAL '1 second'),
+                        lease_until = clock_timestamp() + (%s * INTERVAL '1 second'),
                         updated_at = NOW()
                     WHERE id = %s AND status = 'processing'
-                      AND lease_owner = %s AND lease_until > NOW()
+                      AND lease_owner = %s AND lease_until > clock_timestamp()
                     RETURNING id
                     """,
                     (lease, normalized_id, worker),
@@ -1177,7 +1243,7 @@ def finish_catalog_vk_delivery(
                         END,
                         updated_at = NOW()
                     WHERE id = %s AND status IN ('processing', 'sending')
-                      AND lease_owner = %s
+                      AND lease_owner = %s AND lease_until > clock_timestamp()
                     RETURNING id
                     """,
                     (

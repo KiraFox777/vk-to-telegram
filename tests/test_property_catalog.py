@@ -329,6 +329,46 @@ def test_new_source_listing_can_be_linked_to_user_selected_existing_property():
 
 
 
+
+def test_catalog_vk_source_status_update_requires_live_owned_outbox_lease():
+    delivery_id = UUID("44444444-4444-4444-8444-444444444444")
+    listing_id = UUID("22222222-2222-4222-8222-222222222222")
+    cursor = Cursor([(delivery_id,), (listing_id,)])
+    changed = property_catalog.set_catalog_vk_delivery_source_status(
+        str(delivery_id), "worker-test", str(listing_id),
+        status="unknown", error="test", message_ids=["123"],
+        expected_outbox_statuses=["sending"],
+        connection=Database(cursor),
+    )
+
+    assert changed is True
+    assert "SELECT id" in cursor.queries[0]
+    assert "FROM catalog_vk_outbox" in cursor.queries[0]
+    assert "source_listing_id = %s" in cursor.queries[0]
+    assert "status = ANY(%s::text[])" in cursor.queries[0]
+    assert "lease_owner = %s" in cursor.queries[0]
+    assert "lease_until > clock_timestamp()" in cursor.queries[0]
+    assert "FOR UPDATE" in cursor.queries[0]
+    assert "UPDATE source_listings" in cursor.queries[1]
+    assert cursor.params[0] == (
+        str(delivery_id), str(listing_id), ["sending"], "worker-test",
+    )
+    assert cursor.params[1] == (
+        "unknown", "test", '["123"]', str(listing_id),
+    )
+
+
+def test_catalog_vk_source_status_update_rejects_invalid_outbox_status():
+    with pytest.raises(ValueError, match="expected outbox status"):
+        property_catalog.set_catalog_vk_delivery_source_status(
+            "44444444-4444-4444-8444-444444444444",
+            "worker-test",
+            "22222222-2222-4222-8222-222222222222",
+            status="unknown",
+            expected_outbox_statuses=["unknown"],
+            connection=Database(Cursor([])),
+        )
+
 def test_get_property_vk_publications_excludes_current_source_listing():
     property_id = UUID("11111111-1111-4111-8111-111111111111")
     current_listing = UUID("22222222-2222-4222-8222-222222222222")
@@ -497,7 +537,7 @@ def test_mark_catalog_vk_delivery_sending_requires_live_owned_lease():
     )
     assert changed is True
     assert "status = 'processing'" in cursor.queries[0]
-    assert "lease_owner = %s AND lease_until > NOW()" in cursor.queries[0]
+    assert "lease_owner = %s AND lease_until > clock_timestamp()" in cursor.queries[0]
 
 
 @pytest.mark.parametrize("status", ["sent", "partial", "error", "unknown", "blocked"])
@@ -512,6 +552,7 @@ def test_finish_catalog_vk_delivery_persists_terminal_or_retryable_state(status)
     assert changed is True
     assert "status IN ('processing', 'sending')" in cursor.queries[0]
     assert "lease_owner = %s" in cursor.queries[0]
+    assert "lease_until > clock_timestamp()" in cursor.queries[0]
     assert cursor.params[0][0] == status
     assert json.loads(cursor.params[0][1]) == {"photos_uploaded": 2}
 
@@ -542,7 +583,7 @@ def test_update_catalog_vk_delivery_progress_releases_lease_for_next_photo():
     assert changed is True
     assert "status = 'pending'" in cursor.queries[0]
     assert "status = 'processing'" in cursor.queries[0]
-    assert "lease_until > NOW()" in cursor.queries[0]
+    assert "lease_until > clock_timestamp()" in cursor.queries[0]
     assert json.loads(cursor.params[0][0]) == progress
 
 
@@ -648,6 +689,8 @@ def test_recover_expired_catalog_vk_delivery_marks_source_and_outbox_unknown():
     assert "FOR UPDATE SKIP LOCKED" in cursor.queries[0]
     assert "UPDATE source_listings" in cursor.queries[1]
     assert "vk_status = 'unknown'" in cursor.queries[1]
+    assert "WHERE id = ANY(%s::uuid[])" in cursor.queries[1]
+    assert "vk_status = 'sending'" not in cursor.queries[1]
     assert "UPDATE catalog_vk_outbox" in cursor.queries[2]
     assert "status = 'unknown'" in cursor.queries[2]
 

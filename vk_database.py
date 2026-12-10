@@ -13,7 +13,7 @@ import requests
 from property_catalog import (
     create_or_update_property_from_draft, get_property_vk_publications,
     claim_source_listing_vk_delivery, get_source_listing_vk_status,
-    set_source_listing_vk_status,
+    set_source_listing_vk_status, set_catalog_vk_delivery_source_status,
 )
 from vk_action_policy import vk_actions_enabled
 from listing_format import extract_rooms, filter_characteristics, format_rooms
@@ -767,6 +767,14 @@ def _persist_catalog_vk_status(
     if not source_listing_id:
         return True
     try:
+        delivery_id = draft.get("_catalog_vk_delivery_id")
+        worker_id = draft.get("_catalog_vk_worker_id")
+        if delivery_id and worker_id:
+            return set_catalog_vk_delivery_source_status(
+                delivery_id, worker_id, source_listing_id,
+                status=status, error=error, message_ids=message_ids or [],
+                expected_outbox_statuses=["sending"],
+            )
         return set_source_listing_vk_status(
             source_listing_id, status=status, error=error,
             message_ids=message_ids or [],
