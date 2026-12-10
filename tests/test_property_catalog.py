@@ -543,8 +543,6 @@ def test_mark_catalog_vk_delivery_sending_requires_live_owned_lease():
     assert "lease_owner = %s AND lease_until > clock_timestamp()" in cursor.queries[0]
 
 
-@pytest.mark.parametrize("status", ["sent", "partial", "error", "unknown", "blocked"])
-
 def test_renew_catalog_vk_delivery_lease_requires_live_sending_owner():
     delivery_id = UUID("44444444-4444-4444-8444-444444444444")
     cursor = Cursor([(delivery_id,)])
@@ -569,6 +567,7 @@ def test_renew_catalog_vk_delivery_lease_rejects_invalid_worker():
             connection=Database(Cursor([])),
         )
 
+@pytest.mark.parametrize("status", ["sent", "partial", "error", "unknown", "blocked"])
 def test_finish_catalog_vk_delivery_persists_terminal_or_retryable_state(status):
     delivery_id = UUID("44444444-4444-4444-8444-444444444444")
     cursor = Cursor([(delivery_id,)])
