@@ -47,7 +47,7 @@ Compare the fingerprint from both services. If they do not match, or the databas
 
 - Confirm the exact target is the intended staging Aiven `defaultdb`, not production and not the unused Render PostgreSQL resource.
 - Confirm webhook owner and Worker API share the same database identity.
-- Run `scripts/check_staging_schema_readonly.py` against the approved staging target before migration. It must report no missing/unknown migrations, checksum mismatches, missing columns, constraints, or indexes.
+- Run `scripts/preflight_staging_migrations_readonly.py` and `scripts/check_staging_schema_readonly.py` against the approved staging target before migration. The preflight must report no unknown/pending migrations or checksum mismatches; the schema checker must report no missing columns, constraints, or indexes. Both are read-only and neither authorizes migration.
 - Confirm migrations 001–009 are present in the ledger with matching checksums and the `catalog_vk_outbox` table is valid.
 - Review migration 010 checksum and SQL against the PR head.
 - Confirm staging-only bot token and service credentials are present in their intended services without reading or displaying values.
