@@ -136,7 +136,9 @@ def test_listing_add_callback_routes_to_database_confirmation_workflow(monkeypat
     }
     assert catalog_calls[0]["user_id"] == 7
     assert catalog_calls[0]["draft"]["title"] == "Дом"
-    assert draft_updates[0][1]["changes"]["property_id"] == "property-1"
+    assert catalog_calls[0]["listing_draft_id"] == "12345678-1234-5678-1234-567812345678"
+    assert draft_updates[0][1]["changes"]["vk_status"] == "pending"
+    assert "property_id" not in draft_updates[0][1]["changes"]
     assert catalog_calls[0]["vk_delivery"]["telegram_chat_id"] == "123"
     assert catalog_calls[0]["vk_delivery"]["draft_id"] == "12345678-1234-5678-1234-567812345678"
     assert catalog_calls[0]["vk_delivery"]["listing"]["title"] == "Дом"
