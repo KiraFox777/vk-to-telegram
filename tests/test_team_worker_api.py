@@ -886,28 +886,42 @@ def test_catalog_vk_outbox_respects_production_only_delivery_guard(client, monke
 
 
 
-def test_catalog_vk_expired_sending_lease_updates_draft_and_notifies_owner(client, monkeypatch):
-    import vk_database
-
+def test_catalog_vk_expired_sending_lease_updates_draft_and_queues_owner_notice(client, monkeypatch):
     recovered = [{
         "id": "44444444-4444-4444-8444-444444444444",
         "draft_id": "33333333-3333-4333-8333-333333333333",
         "user_id": 7,
         "telegram_chat_id": "123",
+        "status": "unknown",
     }]
     updates = []
-    notices = []
+    sends = []
+    finishes = []
     monkeypatch.setenv("TG_BOT_TOKEN", "test-telegram-token")
     monkeypatch.setattr(api, "recover_expired_catalog_vk_deliveries", lambda: recovered)
     monkeypatch.setattr(api, "schedule_catalog_vk_delivery", lambda worker: (api._process_catalog_vk_delivery_one_step(worker), True)[1])
     monkeypatch.setattr(api, "claim_next_catalog_vk_delivery", lambda **kwargs: None)
     monkeypatch.setattr(
+        api, "claim_next_catalog_vk_notification",
+        lambda **kwargs: {
+            "id": "55555555-5555-4555-8555-555555555555",
+            "delivery_id": recovered[0]["id"], "telegram_chat_id": "123",
+            "message_text": "VK: результат отправки неизвестен после сбоя обработчика.",
+            "attempts": 1,
+        },
+    )
+    monkeypatch.setattr(
+        api, "finish_catalog_vk_notification",
+        lambda *a, **k: finishes.append(k) or True,
+    )
+    monkeypatch.setattr(
         api, "update_listing_draft",
         lambda *a, **k: updates.append((a, k)) or True,
     )
+    import vk_database
     monkeypatch.setattr(
         vk_database, "_telegram_send",
-        lambda *a, **k: notices.append((a, k)) or "sent",
+        lambda *a, **k: sends.append((a, k)) or _TelegramNoticeResponse(),
     )
 
     response = client.post("/catalog-vk/process-next")
@@ -915,14 +929,11 @@ def test_catalog_vk_expired_sending_lease_updates_draft_and_notifies_owner(clien
     assert response.status_code == 200
     assert response.get_json()["scheduled"] is True
     assert updates[0][1]["changes"]["vk_status"] == "unknown"
-    assert "результат отправки неизвестен" in notices[0][0][2]
+    assert "результат отправки неизвестен" in sends[0][0][2]
+    assert finishes[0]["status"] == "sent"
 
 
-
-
-def test_catalog_vk_exhausted_photo_preparation_updates_error_status(client, monkeypatch):
-    import vk_database
-
+def test_catalog_vk_exhausted_photo_preparation_queues_error_notice(client, monkeypatch):
     recovered = [{
         "id": "44444444-4444-4444-8444-444444444444",
         "draft_id": "33333333-3333-4333-8333-333333333333",
@@ -931,18 +942,33 @@ def test_catalog_vk_exhausted_photo_preparation_updates_error_status(client, mon
         "status": "error",
     }]
     updates = []
-    notices = []
+    sends = []
+    finishes = []
     monkeypatch.setenv("TG_BOT_TOKEN", "test-telegram-token")
     monkeypatch.setattr(api, "recover_expired_catalog_vk_deliveries", lambda: recovered)
     monkeypatch.setattr(api, "schedule_catalog_vk_delivery", lambda worker: (api._process_catalog_vk_delivery_one_step(worker), True)[1])
     monkeypatch.setattr(api, "claim_next_catalog_vk_delivery", lambda **kwargs: None)
     monkeypatch.setattr(
+        api, "claim_next_catalog_vk_notification",
+        lambda **kwargs: {
+            "id": "55555555-5555-4555-8555-555555555555",
+            "delivery_id": recovered[0]["id"], "telegram_chat_id": "123",
+            "message_text": "VK: обработка объявления исчерпала лимит попыток до отправки.",
+            "attempts": 1,
+        },
+    )
+    monkeypatch.setattr(
+        api, "finish_catalog_vk_notification",
+        lambda *a, **k: finishes.append(k) or True,
+    )
+    monkeypatch.setattr(
         api, "update_listing_draft",
         lambda *a, **k: updates.append((a, k)) or True,
     )
+    import vk_database
     monkeypatch.setattr(
         vk_database, "_telegram_send",
-        lambda *a, **k: notices.append((a, k)) or "sent",
+        lambda *a, **k: sends.append((a, k)) or _TelegramNoticeResponse(),
     )
 
     response = client.post("/catalog-vk/process-next")
@@ -950,7 +976,9 @@ def test_catalog_vk_exhausted_photo_preparation_updates_error_status(client, mon
     assert response.status_code == 200
     assert response.get_json()["scheduled"] is True
     assert updates[0][1]["changes"]["vk_status"] == "error"
-    assert "исчерпала лимит попыток до отправки" in notices[0][0][2]
+    assert "исчерпала лимит попыток до отправки" in sends[0][0][2]
+    assert finishes[0]["status"] == "sent"
+
 
 def test_catalog_vk_scheduler_is_single_flight_and_does_not_run_inline(monkeypatch):
     created = []
