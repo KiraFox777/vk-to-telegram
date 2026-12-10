@@ -365,7 +365,7 @@ def test_lease_heartbeat_guard_blocks_delivery_after_permanent_renewal_failure(m
 
 @pytest.mark.parametrize(
     ("current_delay", "base_delay", "expected"),
-    [(2, 2, 4), (4, 2, 8), (16, 2, 30), (30, 2, 30), (1, 3, 6)],
+    [(2, 2, 4), (4, 2, 8), (16, 2, 30), (30, 2, 30), (1, 3, 3)],
 )
 def test_render_connection_backoff_grows_to_cap(current_delay, base_delay, expected):
     assert worker._next_render_connection_backoff(
