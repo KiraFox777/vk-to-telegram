@@ -913,39 +913,45 @@ def _process_catalog_vk_delivery_one_step(worker: str) -> bool:
         return True
 
     if next_photo_index < photo_count:
+        heartbeat = _CatalogVKLeaseHeartbeat(delivery_id, worker)
+        heartbeat.start()
         try:
-            from telegram_listing_callbacks import _load_draft_photos
-            photos, photo_error = _load_draft_photos(
-                {
-                    "telegram_photo_file_ids": [photo_file_ids[next_photo_index]],
-                    "photos_count": 1,
-                },
-                token,
-            )
-        except Exception as exc:
-            photos, photo_error = None, f"Photo restore failed: {type(exc).__name__}"
-
-        photo_number = next_photo_index + 1
-        if photo_error or not photos:
-            photo_stats["failed"] = int(photo_stats.get("failed") or 0) + 1
-            logger.warning(
-                "CATALOG_VK_PHOTO_RESTORE_FAILED id=%s photo=%s",
-                delivery_id, photo_number,
-            )
-        else:
             try:
-                from vk_database import _upload_message_photo
-                attachment = _upload_message_photo(vk_token, photos[0], photo_number)
-                attachments.append(attachment)
-                photo_stats["uploaded"] = int(photo_stats.get("uploaded") or 0) + 1
+                from telegram_listing_callbacks import _load_draft_photos
+                photos, photo_error = _load_draft_photos(
+                    {
+                        "telegram_photo_file_ids": [photo_file_ids[next_photo_index]],
+                        "photos_count": 1,
+                    },
+                    token,
+                )
             except Exception as exc:
-                # A failed photo upload cannot publish a duplicate listing.
-                # Continue with remaining photos and report a partial result.
+                photos, photo_error = None, f"Photo restore failed: {type(exc).__name__}"
+
+            photo_number = next_photo_index + 1
+            if photo_error or not photos:
                 photo_stats["failed"] = int(photo_stats.get("failed") or 0) + 1
                 logger.warning(
-                    "CATALOG_VK_PHOTO_UPLOAD_FAILED id=%s photo=%s error_type=%s",
-                    delivery_id, photo_number, type(exc).__name__,
+                    "CATALOG_VK_PHOTO_RESTORE_FAILED id=%s photo=%s",
+                    delivery_id, photo_number,
                 )
+            else:
+                try:
+                    from vk_database import _upload_message_photo
+                    attachment = _upload_message_photo(vk_token, photos[0], photo_number)
+                    attachments.append(attachment)
+                    photo_stats["uploaded"] = int(photo_stats.get("uploaded") or 0) + 1
+                except Exception as exc:
+                    # A failed photo upload cannot publish a duplicate listing.
+                    # Continue with remaining photos and report a partial result.
+                    photo_stats["failed"] = int(photo_stats.get("failed") or 0) + 1
+                    logger.warning(
+                        "CATALOG_VK_PHOTO_UPLOAD_FAILED id=%s photo=%s error_type=%s",
+                        delivery_id, photo_number, type(exc).__name__,
+                    )
+        finally:
+            # Progress persistence releases the processing lease; stop first.
+            heartbeat.stop()
 
         progress.update({
             "photo_count": photo_count,
