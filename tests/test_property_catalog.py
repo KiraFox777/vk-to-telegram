@@ -994,3 +994,40 @@ def test_catalog_save_without_vk_enqueue_keeps_source_row_lock_path() -> None:
     source = inspect.getsource(property_catalog.create_or_update_property_from_draft)
     assert "if vk_delivery_request is not None:" in source
     assert "FROM source_listings\n                        WHERE platform = %s AND normalized_url = %s\n                        FOR UPDATE" in source
+
+
+def test_catalog_save_survives_missing_outbox_schema_when_lock_preflight_fails() -> None:
+    property_id = UUID("11111111-1111-4111-8111-111111111111")
+    listing_id = UUID("22222222-2222-4222-8222-222222222222")
+    existing = (listing_id, property_id, "ready", "pending")
+
+    class MissingOutboxCursor(Cursor):
+        def execute(self, query, params=None):
+            if "FROM catalog_vk_outbox" in query and "FOR UPDATE" in query:
+                self.queries.append(query)
+                self.params.append(params)
+                raise RuntimeError("optional outbox schema unavailable")
+            super().execute(query, params)
+
+    cursor = MissingOutboxCursor([existing, existing, ("ready", "pending")])
+    result = property_catalog.create_or_update_property_from_draft(
+        user_id=7,
+        draft={
+            "source_url": "https://www.avito.ru/item/outbox-schema-missing",
+            "title": "Дом",
+            "photos_count": 0,
+        },
+        vk_delivery={
+            "telegram_chat_id": "123",
+            "draft_id": "33333333-3333-4333-8333-333333333333",
+            "listing": {"title": "Дом"},
+            "telegram_photo_file_ids": [],
+        },
+        connection=Database(cursor),
+    )
+
+    assert result["source_listing_id"] == str(listing_id)
+    assert result["vk_delivery"] is None
+    assert result["vk_delivery_error"] == "RuntimeError"
+    assert any("ROLLBACK TO SAVEPOINT catalog_vk_outbox_lock" in q for q in cursor.queries)
+    assert not any("INSERT INTO catalog_vk_outbox" in q for q in cursor.queries)
