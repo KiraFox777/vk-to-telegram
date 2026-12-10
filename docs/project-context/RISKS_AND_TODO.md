@@ -321,3 +321,13 @@ VPN всегда должен оставаться включённым при �
 - Fixed `fetch_cian_page()`: a ready DOM after a timed-out `page.goto()` is not proof that the main-document HTTP response was captured. Missing response is represented as status `0`, which becomes `access=http_error` in `parse_cian_html()`.
 - Regression assertion added to the navigation-commit-timeout test. Await current-head CI before treating the hardening as validated.
 - This does not fix or explain the initial blank page / ServicePipe challenge.
+
+
+## 2026-12-10 — Render webhook timeout: PostgreSQL driver import race
+
+- Read-only Render acceptance logs from 2026-12-09 show repeated Gunicorn WORKER TIMEOUT while handling /telegram. The stack ends in database.connect() at import psycopg, inside Python's module import lock.
+- The same app startup launches _start_staging_dependency_probe() in a background thread; that thread calls check_database_connection() and performs the first lazy psycopg import. A first webhook request can concurrently try to import the same module and wait on the import lock. The evidence supports a startup import race, not a slow SQL query as the immediate cause of these specific traces.
+- Telegram retried some timed-out webhook updates. Logs show repeated delivery of the same listing event resolving to the same job UUID, consistent with the external_event_key idempotency constraint preventing duplicate queue rows.
+- PR #213 warms psycopg (and psycopg_pool when staging pooling is enabled) synchronously before starting the background probe. This is a code-level mitigation with regression tests; it is not considered live-fixed until a separately approved staging deploy and controlled test confirm it.
+- Separate issue: Frankfurt Worker API logs also show intermittent Aiven pool connection timeouts on 2026-12-09. Warming the Python driver does not fix those network/pool connection failures; continue treating them as a separate availability issue.
+- No Render settings, webhook, database, queue, service process, or deployment were changed during this audit.
