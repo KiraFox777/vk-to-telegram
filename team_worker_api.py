@@ -60,7 +60,7 @@ class _CatalogVKLeaseHeartbeat:
     def stop(self):
         self._stop.set()
         if self._thread.is_alive():
-            self._thread.join(timeout=2)
+            self._thread.join(timeout=10)
 
     def _run(self):
         while not self._stop.wait(self.interval_seconds):
