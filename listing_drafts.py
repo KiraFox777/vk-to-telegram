@@ -326,7 +326,7 @@ def claim_listing_callback(
     if not callback or len(callback) > 256:
         raise ValueError("callback_id must be a non-empty string up to 256 characters")
     if normalized_action not in {
-        "publish", "edit", "add", "field", "pick", "district_page", "district_select",
+        "publish", "edit", "add", "add_db", "field", "pick", "district_page", "district_select",
         "edit_replace", "edit_append", "edit_prepend", "back", "photos_add",
         "photos_done", "photos_remove", "photo_remove",
         "photos_clear_q", "photos_clear_confirm", "photos_clear", "photos_clear_cancel",
