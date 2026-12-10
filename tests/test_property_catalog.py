@@ -952,7 +952,7 @@ def test_catalog_save_locks_existing_outbox_before_source_listing() -> None:
     listing_id = UUID("22222222-2222-4222-8222-222222222222")
     existing = (listing_id, property_id, "ready", "pending")
     cursor = Cursor([
-        existing, None, existing,
+        existing, (delivery_id,), existing,
         ("ready", "pending"),
         (delivery_id, "pending", 0),
         (draft_id,),
