@@ -955,7 +955,9 @@ def fetch_cian_page(url, timeout_seconds=300):
                     title=final_title,
                 )
 
-            status_code = response.status if response else 200
+            # A timed-out navigation may still yield a ready page after manual refresh.
+            # Do not invent HTTP 200 when Playwright never returned a main-document response.
+            status_code = response.status if response is not None else 0
 
             if len(html) < 1000:
                 keep_page = True
