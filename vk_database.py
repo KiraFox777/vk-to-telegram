@@ -60,15 +60,21 @@ def _token():
     )
 
 
-def _telegram_send(token, chat_id, text, keyboard=None):
+def _telegram_send(token, chat_id, text, keyboard=None, *, require_success=False):
     payload = {"chat_id": chat_id, "text": text}
     if keyboard:
         payload["reply_markup"] = {"inline_keyboard": keyboard}
-    return requests.post(
+    response = requests.post(
         f"https://api.telegram.org/bot{token}/sendMessage",
         json=payload,
         timeout=30,
     )
+    if require_success:
+        response.raise_for_status()
+        body = response.json()
+        if not isinstance(body, dict) or body.get("ok") is not True:
+            raise RuntimeError("Telegram sendMessage was not acknowledged as successful")
+    return response
 
 
 def _button(text, data):
