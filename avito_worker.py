@@ -631,6 +631,11 @@ def process_job(job, lease_guard=None):
     print(f"[Avito Worker] RENDER ПОДТВЕРДИЛ ПРИЁМ: id={job_id}", flush=True)
 
 
+def _next_render_connection_backoff(current_delay, base_delay, max_delay=30):
+    """Increase retry delay after API/claim failures without slowing healthy polling."""
+    return min(max_delay, max(base_delay, current_delay * 2))
+
+
 def main():
     initialize_worker()
     if not WORKER_SECRET:
@@ -640,6 +645,8 @@ def main():
     print(f"Polling interval: {POLL_SECONDS}s")
     print(f"Queue mode: {'PostgreSQL team queue' if TEAM_QUEUE_MODE else 'legacy in-memory queue'}")
 
+    connection_backoff_seconds = POLL_SECONDS
+
     while True:
         try:
             # The same already-running local worker also drains the durable
@@ -648,6 +655,9 @@ def main():
 
             claim_path = "/team-worker/claim" if TEAM_QUEUE_MODE else "/worker/claim"
             data = post(claim_path)
+            # A successful claim/empty poll proves the API recovered. Keep the
+            # normal low-latency polling cadence after this point.
+            connection_backoff_seconds = POLL_SECONDS
             job = data.get("job")
             if not job:
                 time.sleep(POLL_SECONDS)
@@ -674,9 +684,18 @@ def main():
                     heartbeat.stop()
 
         except Exception:
-            transfer_logger.exception("RENDER_CONNECTION_ERROR")
-            print("Ошибка соединения с Render; повтор через", POLL_SECONDS, "сек.")
-            time.sleep(POLL_SECONDS)
+            retry_delay = connection_backoff_seconds
+            next_delay = _next_render_connection_backoff(
+                retry_delay, POLL_SECONDS
+            )
+            transfer_logger.exception(
+                "RENDER_CONNECTION_ERROR retry_delay_sec=%s next_delay_sec=%s",
+                retry_delay,
+                next_delay,
+            )
+            print("Ошибка соединения с Render; повтор через", retry_delay, "сек.")
+            time.sleep(retry_delay)
+            connection_backoff_seconds = next_delay
 
 
 if __name__ == "__main__":
