@@ -963,6 +963,124 @@ def enqueue_catalog_vk_delivery(
     return _with_connection(connection, operation)
 
 
+def _catalog_vk_notification_text(status: str) -> str:
+    return {
+        "sent": "VK: объявление опубликовано в «Домики 3.0».",
+        "partial": "VK: текст опубликован, но часть фотографий загрузить не удалось.",
+        "error": "VK: отправка отклонена или не завершилась. Объект сохранён в PostgreSQL.",
+        "unknown": "VK: результат отправки неизвестен. Автоматический повтор запрещён; нужна ручная проверка.",
+        "blocked": "VK: отправка заблокирована настройкой безопасности или защитой от дублей.",
+    }.get(str(status or "").lower(), "VK: статус отправки обновлён.")
+
+
+def claim_next_catalog_vk_notification(
+    *, worker_id: str, lease_seconds: int = 90, connection=None,
+) -> dict | None:
+    """Claim one durable owner notice; expired sends become unknown, never resent."""
+    worker = str(worker_id or "").strip()
+    if not worker or len(worker) > 128:
+        raise ValueError("worker_id must be a non-empty string up to 128 characters")
+    lease = max(30, min(int(lease_seconds), 600))
+
+    def operation(db):
+        with db.transaction():
+            with db.cursor() as cursor:
+                cursor.execute(
+                    """
+                    UPDATE catalog_vk_notification_outbox
+                    SET status = 'unknown', lease_owner = NULL, lease_until = NULL,
+                        last_error = COALESCE(last_error, 'Notification send lease expired; remote outcome is unknown'),
+                        updated_at = NOW()
+                    WHERE status = 'sending' AND lease_until <= clock_timestamp()
+                    """
+                )
+                cursor.execute(
+                    """
+                    WITH candidate AS (
+                        SELECT id
+                        FROM catalog_vk_notification_outbox
+                        WHERE status IN ('pending', 'error')
+                          AND available_at <= clock_timestamp()
+                          AND attempts < 5
+                        ORDER BY available_at, created_at, id
+                        FOR UPDATE SKIP LOCKED
+                        LIMIT 1
+                    )
+                    UPDATE catalog_vk_notification_outbox AS notice
+                    SET status = 'sending', attempts = notice.attempts + 1,
+                        lease_owner = %s,
+                        lease_until = clock_timestamp() + (%s * INTERVAL '1 second'),
+                        updated_at = NOW()
+                    FROM candidate
+                    WHERE notice.id = candidate.id
+                    RETURNING notice.id, notice.delivery_id, notice.telegram_chat_id,
+                        notice.message_text, notice.attempts
+                    """,
+                    (worker, lease),
+                )
+                row = cursor.fetchone()
+                if row is None:
+                    return None
+                return {
+                    "id": str(row[0]), "delivery_id": str(row[1]),
+                    "telegram_chat_id": row[2], "message_text": row[3],
+                    "attempts": row[4],
+                }
+
+    return _with_connection(connection, operation)
+
+
+def finish_catalog_vk_notification(
+    notification_id: str,
+    *,
+    worker_id: str,
+    status: str,
+    error: str | None = None,
+    retry_after_seconds: int = 30,
+    connection=None,
+) -> bool:
+    from uuid import UUID
+    normalized_status = str(status or "").strip().lower()
+    if normalized_status not in {"sent", "error", "unknown", "failed"}:
+        raise ValueError("invalid catalog VK notification status")
+    worker = str(worker_id or "").strip()
+    if not worker or len(worker) > 128:
+        raise ValueError("worker_id must be a non-empty string up to 128 characters")
+    try:
+        normalized_id = str(UUID(str(notification_id)))
+    except (ValueError, TypeError, AttributeError) as exc:
+        raise ValueError("notification_id must be a valid UUID") from exc
+    retry_after = max(5, min(int(retry_after_seconds), 3600))
+    safe_error = str(error or "").strip()[:1000] or None
+
+    def operation(db):
+        with db.transaction():
+            with db.cursor() as cursor:
+                cursor.execute(
+                    """
+                    UPDATE catalog_vk_notification_outbox
+                    SET status = %s,
+                        available_at = CASE WHEN %s = 'error'
+                            THEN clock_timestamp() + (%s * INTERVAL '1 second')
+                            ELSE available_at END,
+                        lease_owner = NULL, lease_until = NULL,
+                        last_error = %s,
+                        sent_at = CASE WHEN %s = 'sent' THEN NOW() ELSE sent_at END,
+                        updated_at = NOW()
+                    WHERE id = %s AND status = 'sending'
+                      AND lease_owner = %s AND lease_until > clock_timestamp()
+                    RETURNING id
+                    """,
+                    (
+                        normalized_status, normalized_status, retry_after,
+                        safe_error, normalized_status, normalized_id, worker,
+                    ),
+                )
+                return cursor.fetchone() is not None
+
+    return _with_connection(connection, operation)
+
+
 def claim_next_catalog_vk_delivery(
     *,
     worker_id: str,
@@ -1163,6 +1281,21 @@ def recover_expired_catalog_vk_deliveries(
                       AND draft.id = delivery.draft_id
                       AND draft.user_id = delivery.user_id
                       AND draft.status = 'draft'
+                    """,
+                    (delivery_ids,),
+                )
+                cursor.execute(
+                    """
+                    INSERT INTO catalog_vk_notification_outbox
+                        (id, delivery_id, telegram_chat_id, message_text)
+                    SELECT gen_random_uuid(), id, telegram_chat_id,
+                        CASE status
+                            WHEN 'error' THEN 'VK: обработка объявления исчерпала лимит попыток до отправки. Объявление не опубликовано; проверьте данные и повторите позже.'
+                            ELSE 'VK: результат отправки неизвестен после сбоя обработчика. Автоматический повтор запрещён; проверьте чат «Домики 3.0».'
+                        END
+                    FROM catalog_vk_outbox
+                    WHERE id = ANY(%s::uuid[])
+                    ON CONFLICT (delivery_id) DO NOTHING
                     """,
                     (delivery_ids,),
                 )
@@ -1378,6 +1511,17 @@ def finish_catalog_vk_delivery(
                     WHERE id = %s AND user_id = %s AND status = 'draft'
                     """,
                     (normalized_status, finalized[1], finalized[2]),
+                )
+                cursor.execute(
+                    """
+                    INSERT INTO catalog_vk_notification_outbox
+                        (id, delivery_id, telegram_chat_id, message_text)
+                    SELECT %s, id, telegram_chat_id, %s
+                    FROM catalog_vk_outbox
+                    WHERE id = %s
+                    ON CONFLICT (delivery_id) DO NOTHING
+                    """,
+                    (str(uuid4()), normalized_id, _catalog_vk_notification_text(normalized_status)),
                 )
                 return True
 
