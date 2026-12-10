@@ -238,7 +238,7 @@ EXPECTED_CONSTRAINT_FRAGMENTS = {
     "catalog_vk_outbox_user_id_fkey": ("user_id", "users", "id", "set null"),
     "catalog_vk_notification_outbox_status_check": ("status", "'pending'", "'sending'", "'sent'", "'error'", "'unknown'", "'failed'"),
     "catalog_vk_notification_outbox_attempts_check": ("attempts", "0"),
-    "catalog_vk_notification_outbox_delivery_id_fkey": ("delivery_id", "catalog_vk_outbox", "id", "cascade"),
+    "catalog_vk_notification_outbox_delivery_id_fkey": ("delivery_id", "catalog_vk_outbox", "id", "restrict"),
     "properties_created_by_fkey": ("created_by", "users", "id", "set null"),
     "source_listings_property_id_fkey": ("property_id", "properties", "id", "cascade"),
     "property_media_property_id_fkey": ("property_id", "properties", "id", "cascade"),
