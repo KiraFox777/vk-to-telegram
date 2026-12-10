@@ -110,6 +110,7 @@ def test_migration_versions_are_unique_and_catalog_migrations_are_ordered():
         "007_catalog_vk_outbox.sql",
         "008_property_duplicate_matching.sql",
         "009_catalog_vk_repeat_publications.sql",
+        "010_catalog_vk_notification_outbox.sql",
     ]
 
 
@@ -215,3 +216,16 @@ def test_catalog_vk_outbox_migration_has_durable_lease_and_recovery_states():
     assert "idx_catalog_vk_outbox_claim" in migration
     assert "idx_catalog_vk_outbox_retry" in migration
     assert "idx_catalog_vk_outbox_expired_lease" in migration
+
+
+def test_catalog_vk_notification_outbox_schema_is_durable_and_lease_fenced():
+    migration = (
+        ROOT / "migrations" / "010_catalog_vk_notification_outbox.sql"
+    ).read_text(encoding="utf-8").lower()
+    assert "create table if not exists catalog_vk_notification_outbox" in migration
+    assert "delivery_id uuid not null unique" in migration
+    assert "references catalog_vk_outbox(id) on delete cascade" in migration
+    assert "status in ('pending', 'sending', 'sent', 'error', 'unknown', 'failed')" in migration
+    assert "attempts integer not null default 0" in migration
+    assert "idx_catalog_vk_notification_claim" in migration
+    assert "idx_catalog_vk_notification_expired" in migration
