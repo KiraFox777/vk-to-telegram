@@ -957,7 +957,20 @@ def _send_database_draft(tg_token, chat_id, draft_id, draft, *, notify=True):
                 token, chunk, attachments if index == 0 else None,
             )
             message_ids.append(response_id)
+            draft["_vk_message_ids"] = list(message_ids)
             sent_count += 1
+            # Checkpoint each accepted VK message immediately. If a later chunk
+            # or the process fails, recovery can retain IDs for manual review.
+            if not _persist_catalog_vk_status(
+                draft, "sending", message_ids=message_ids,
+                expected_statuses=["sending"],
+            ):
+                draft["status"] = "send_unknown"
+                return _database_send_result(
+                    notify, tg_token, chat_id, draft,
+                    "VK принял часть публикации, но не удалось сохранить ID сообщения. "
+                    "Повтор заблокирован; проверь чат «Домики 3.0» вручную.",
+                )
         except VKAPIError as exc:
             if sent_count:
                 draft["status"] = "send_unknown"
