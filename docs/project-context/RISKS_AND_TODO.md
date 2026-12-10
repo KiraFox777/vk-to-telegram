@@ -1,10 +1,12 @@
-## 2026-12-10 — Telegram owner-notice acknowledgement
+## 2026-12-10 — Durable Telegram owner-notification outbox
 
-- VK outbox finalization is lease-fenced and persists outbox/source-listing/Telegram-draft status transactionally before attempting an owner notice. A stale worker that loses the lease does not send a completion notice.
-- Follow-up hardening validates the Telegram Bot API response (HTTP 2xx and JSON `ok: true`) for normal and recovery notices. HTTP/API rejections are now logged explicitly instead of being silently treated as successful notifications.
-- **Remaining limitation:** owner notices are still best-effort, not a durable notification outbox. If Telegram is unavailable after the delivery status transaction commits, the owner may not receive the notice; this does not trigger a VK resend. A durable retry queue needs a separate schema migration and explicit handling of ambiguous Telegram outcomes (to avoid duplicate notices), and is not included in this change.
-- Regression coverage checks HTTP failures, Bot API `ok: false`, malformed responses, and confirmed success. No live Telegram, VK, database, queue, webhook, or Render operations.
-
+- New migration `010_catalog_vk_notification_outbox.sql` creates a separate notification queue linked one-to-one with each VK outbox delivery. It is an explicit migration; do not deploy the code until migration 010 has been applied to the intended production PostgreSQL database through the approved migration procedure.
+- Normal VK finalization inserts the owner notice in the same PostgreSQL transaction as the lease-fenced outbox, source-listing, and persistent Telegram-draft status updates. Expired VK lease recovery inserts its notice in the same transaction as recovery status reconciliation. Unique `delivery_id` plus `ON CONFLICT DO NOTHING` makes enqueue idempotent.
+- Notification sending has its own short lease and attempts counter. Only a confirmed Telegram Bot API `ok: true` is marked `sent`. Explicit Bot API `ok: false` is safe to retry with exponential delay, capped at five attempts. A connect timeout before HTTP connection can be retried. Read timeout, malformed response, redirect, lost acknowledgement, or expired notification lease becomes terminal `unknown`; it is never resent automatically because Telegram may already have accepted it.
+- Notification retries and terminal states are isolated from VK delivery state. A notification failure cannot enqueue or repeat a VK publication. Stale notification workers are lease-fenced.
+- Worker processes one notification step before claiming another VK delivery and immediately attempts the notice after a successful durable VK finalization. Pending retryable notices are picked up on subsequent Worker steps; a missing Telegram token leaves them pending.
+- Regression coverage checks transactional enqueue, idempotency, lease fencing, confirmed success, explicit rejection retry, ambiguous outcomes, and recovery enqueue. No live Telegram/VK delivery, database/queue writes, webhook changes, or Render operations.
+- **Operational prerequisite:** migration 010 must be applied before this branch is deployed. The migration has not been run, and no deployment or runtime operation is authorized/performed. Existing PR #222 remains a parent Draft PR and must be considered when integrating this stacked branch.
 ---
 
 ## 2026-12-10 — актуальные rollout blockers
