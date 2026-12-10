@@ -4,10 +4,11 @@ import team_events
 
 
 class FakeCursor:
-    def __init__(self, returned=True, rowcount=1, expired_token=None):
+    def __init__(self, returned=True, rowcount=1, expired_token=None, expired_row=False):
         self.returned = returned and rowcount != 0
         self.rowcount = rowcount
         self.expired_token = expired_token
+        self.expired_row = expired_row
         self.query = ""
         self.params = None
         self.queries = []
@@ -23,7 +24,7 @@ class FakeCursor:
         self.params = params
         self.queries.append((query, params))
         if "SET outcome = 'unknown'" in query:
-            self.rowcount = 1 if self.expired_token else 0
+            self.rowcount = 1 if self.expired_row or self.expired_token is not None else 0
         elif "received_at <= NOW()" in query:
             self.rowcount = 0
         elif (
@@ -35,7 +36,7 @@ class FakeCursor:
 
     def fetchone(self):
         if "SELECT claim_token" in self.query:
-            return (self.expired_token,) if self.expired_token else None
+            return (self.expired_token,) if self.expired_row or self.expired_token is not None else None
         if "RETURNING event_key, claim_token" in self.query:
             return (self.params[1], self.params[3]) if self.returned else None
         if "RETURNING event_key" in self.query:
@@ -152,6 +153,19 @@ def test_expired_sending_is_quarantined_with_its_exact_token_before_duplicate_cl
     assert "claim_token = %s::uuid" in quarantine
     assert "outcome = 'sending'" in quarantine
     assert params == ("vk", "expired-send", "expired-token", team_events.EVENT_LEASE_SECONDS)
+
+
+def test_expired_legacy_sending_without_claim_token_is_quarantined(monkeypatch):
+    cursor = FakeCursor(returned=False, expired_row=True)
+    monkeypatch.setattr(team_events, "connect", lambda: FakeConnection(cursor))
+    _disable_heartbeat(monkeypatch)
+
+    assert team_events.claim_incoming_event("vk", "legacy-expired-send", 12345) is False
+    quarantine = next(query for query, _ in cursor.queries if "SET outcome = 'unknown'" in query)
+    params = next(params for query, params in cursor.queries if "SET outcome = 'unknown'" in query)
+    assert "claim_token IS NOT DISTINCT FROM %s::uuid" in quarantine
+    assert "outcome = 'sending'" in quarantine
+    assert params == ("vk", "legacy-expired-send", None, team_events.EVENT_LEASE_SECONDS)
 
 
 def test_fresh_sending_is_not_claimed_by_a_duplicate_webhook(monkeypatch):
