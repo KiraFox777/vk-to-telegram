@@ -1040,7 +1040,7 @@ def test_telegram_youla_fallback_event_key_is_scoped_by_chat(monkeypatch):
     claims = []
     monkeypatch.setattr(
         app_module, "claim_incoming_event",
-        lambda platform, event_key, sender_id: claims.append((platform, event_key, sender_id)) and False,
+        lambda platform, event_key, sender_id: (claims.append((platform, event_key, sender_id)), False)[1],
     )
 
     client = app_module.app.test_client()
