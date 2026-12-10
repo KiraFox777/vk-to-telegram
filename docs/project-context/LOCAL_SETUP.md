@@ -194,3 +194,14 @@ Worker создаёт:
 Production clone `D:\БОТ\GITgabClone\vk-to-telegram-main` имеет отдельную защитную контрольную точку и локальные незакоммиченные изменения в Cian-файлах и BAT-файлах; её не переключать, не очищать и не использовать для staging-разработки. Старая папка `D:\БОТ\GITgabClone\vk-to-telegram` остаётся резервной копией.
 
 После 2026-12-01 успешный реальный E2E Avito → PostgreSQL queue → local staging Worker → Telegram описан в [STAGING_E2E_AND_HANDOFF_2026-12-01.md](STAGING_E2E_AND_HANDOFF_2026-12-01.md).
+
+
+## One-command staging preflight — 2026-12-10
+
+A read-only PowerShell preflight is available at `scripts/staging_preflight.ps1`. From the project root, run:
+
+```powershell
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\staging_preflight.ps1
+```
+
+It checks `.env.staging` without printing values, verifies the staging-only endpoint/database/profile settings, checks the Frankfurt `/health` endpoint and local Cian CDP port 9224, warns about any existing Worker process, and runs the focused CIAN/staging configuration tests. It also opens the approved staging Aiven database and performs a read-only count of job statuses; if pending/processing/sending jobs exist or the DB cannot be checked, it blocks Worker start. It does not start Chrome or Worker, claim queue jobs, send Telegram messages, or call VK.

@@ -1,7 +1,6 @@
 import re
 import logging
 import time
-import random
 import os
 from pathlib import Path
 from bs4 import BeautifulSoup
@@ -619,6 +618,48 @@ def _cian_page_ready(page, html: str, title: str, url: str):
     return ready, markers, debug
 
 
+def _cian_page_diagnostic_snapshot(page, html: str, title: str, url: str):
+    """Capture a bounded, sanitized snapshot of a stalled Cian document."""
+    from urllib.parse import urlsplit, urlunsplit
+
+    def safe_url(raw_url):
+        try:
+            parts = urlsplit(str(raw_url or ""))
+            return urlunsplit((parts.scheme, parts.netloc, parts.path, "", ""))[:500]
+        except Exception:
+            return ""
+
+    snapshot = {
+        "url": safe_url(url),
+        "title": (title or "")[:200],
+        "html_length": len(html or ""),
+    }
+    try:
+        state = page.evaluate(
+            """() => {
+                const body = document.body;
+                const relevant = (value) => /captcha|challenge|servicepipe|qrator|ddos/i.test(value || "");
+                return {
+                    ready_state: document.readyState,
+                    body_text_length: body ? (body.innerText || "").length : 0,
+                    body_html_length: body ? (body.innerHTML || "").length : 0,
+                    h1_count: document.querySelectorAll("h1").length,
+                    script_sources: Array.from(document.scripts).map((item) => item.src).filter(relevant).slice(0, 20),
+                    iframe_sources: Array.from(document.querySelectorAll("iframe")).map((item) => item.src).filter(relevant).slice(0, 20)
+                };
+            }"""
+        )
+        if isinstance(state, dict):
+            for key, value in state.items():
+                if key in {"script_sources", "iframe_sources"} and isinstance(value, list):
+                    snapshot[key] = [safe_url(item) for item in value[:20]]
+                elif key in {"ready_state", "body_text_length", "body_html_length", "h1_count"}:
+                    snapshot[key] = value
+    except Exception as exc:
+        snapshot["snapshot_error"] = repr(exc)[:300]
+    return snapshot
+
+
 class CianPageNotReadyError(RuntimeError):
     """Cian page stayed behind a challenge or never exposed listing content."""
 
@@ -680,6 +721,38 @@ def fetch_cian_page(url, timeout_seconds=300):
                     str(value),
                 )[:1000]
 
+            def _selected_headers(headers, allowed_names):
+                try:
+                    return {
+                        name: str(headers.get(name, ""))[:300]
+                        for name in allowed_names
+                        if headers.get(name)
+                    }
+                except Exception:
+                    return {}
+
+            def _on_request(request):
+                try:
+                    if "servicepipe.tech" not in request.url:
+                        return
+                    item = {
+                        "method": getattr(request, "method", ""),
+                        "url": _safe_url(request.url),
+                        "resource_type": request.resource_type,
+                        "headers": _selected_headers(
+                            getattr(request, "headers", {}),
+                            (
+                                "origin",
+                                "access-control-request-method",
+                                "access-control-request-headers",
+                                "content-type",
+                            ),
+                        ),
+                    }
+                    logger.info("CIAN_SERVICEPIPE_REQUEST %s", item)
+                except Exception as exc:
+                    logger.debug("CIAN_SERVICEPIPE_REQUEST_HOOK_ERROR err=%r", exc)
+
             def _on_response(resp):
                 try:
                     resource_type = resp.request.resource_type
@@ -687,10 +760,22 @@ def fetch_cian_page(url, timeout_seconds=300):
                     is_servicepipe = "servicepipe.tech" in resp.url
                     if is_document or is_servicepipe or resp.status >= 400:
                         item = {
+                            "method": getattr(resp.request, "method", ""),
                             "url": _safe_url(resp.url),
                             "status": resp.status,
                             "resource_type": resource_type,
                         }
+                        if is_servicepipe:
+                            item["cors_headers"] = _selected_headers(
+                                resp.headers,
+                                (
+                                    "access-control-allow-origin",
+                                    "access-control-allow-methods",
+                                    "access-control-allow-headers",
+                                    "access-control-allow-credentials",
+                                    "vary",
+                                ),
+                            )
                         if is_servicepipe:
                             servicepipe_log.append(item)
                             del servicepipe_log[:-50]
@@ -701,8 +786,18 @@ def fetch_cian_page(url, timeout_seconds=300):
             def _on_request_failed(request):
                 try:
                     item = {
+                        "method": getattr(request, "method", ""),
                         "url": _safe_url(request.url),
                         "resource_type": request.resource_type,
+                        "headers": _selected_headers(
+                            getattr(request, "headers", {}),
+                            (
+                                "origin",
+                                "access-control-request-method",
+                                "access-control-request-headers",
+                                "content-type",
+                            ),
+                        ) if "servicepipe.tech" in request.url else {},
                         "failure": _safe_message(request.failure or "")[:300],
                     }
                     network_errors.append(item)
@@ -730,6 +825,7 @@ def fetch_cian_page(url, timeout_seconds=300):
                 except Exception as exc:
                     logger.debug("CIAN_CONSOLE_HOOK_ERROR err=%r", exc)
 
+            page.on("request", _on_request)
             page.on("response", _on_response)
             page.on("requestfailed", _on_request_failed)
             page.on("pageerror", _on_page_error)
@@ -739,8 +835,7 @@ def fetch_cian_page(url, timeout_seconds=300):
                 page.set_extra_http_headers({
                     "Accept-Language": "ru-RU,ru;q=0.9,en-US;q=0.8,en;q=0.7",
                     "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,*/*;q=0.8",
-                    "Upgrade-Insecure-Requests": "1",
-                })
+                                    })
             except Exception as e:
                 logger.warning("CIAN_HEADERS_ERROR err=%r", e)
 
@@ -766,6 +861,7 @@ def fetch_cian_page(url, timeout_seconds=300):
 
             # --- Poll listing readiness and any manual challenge resolution ---
             poll_interval_ms = 500
+            poll_count = 0
             html = ""
             final_title = ""
             final_url = ""
@@ -775,6 +871,7 @@ def fetch_cian_page(url, timeout_seconds=300):
 
             while time.monotonic() < deadline:
                 page.wait_for_timeout(poll_interval_ms)
+                poll_count += 1
 
                 try:
                     html = page.content()
@@ -786,6 +883,19 @@ def fetch_cian_page(url, timeout_seconds=300):
                 ready, markers, last_debug = _cian_page_ready(
                     page, html, final_title, final_url
                 )
+                if poll_count == 1 or poll_count % 20 == 0:
+                    snapshot = _cian_page_diagnostic_snapshot(
+                        page, html, final_title, final_url
+                    )
+                    logger.info(
+                        "CIAN_POLL_SNAPSHOT poll=%s elapsed_sec=%.1f "
+                        "ready=%s markers=%s snapshot=%s",
+                        poll_count,
+                        time.time() - started_at,
+                        ready,
+                        markers,
+                        snapshot,
+                    )
                 if ready:
                     break
 
@@ -799,6 +909,15 @@ def fetch_cian_page(url, timeout_seconds=300):
                 print("CIAN DEBUG NETWORK ERRORS:", network_errors[-20:])
                 print("CIAN DEBUG JS ERRORS:", js_errors[-10:])
                 print("CIAN DEBUG CONSOLE ERRORS:", console_errors[-10:])
+                final_snapshot = _cian_page_diagnostic_snapshot(
+                    page, html, final_title, final_url
+                )
+                print("CIAN DEBUG DOCUMENT SNAPSHOT:", repr(final_snapshot))
+                logger.warning(
+                    "CIAN_FINAL_DOCUMENT_SNAPSHOT elapsed_sec=%.1f snapshot=%s",
+                    time.time() - started_at,
+                    final_snapshot,
+                )
                 try:
                     print(
                         "CIAN DEBUG BODY:",
@@ -806,6 +925,19 @@ def fetch_cian_page(url, timeout_seconds=300):
                     )
                 except Exception as debug_error:
                     print("CIAN DEBUG BODY ERROR:", repr(debug_error))
+                servicepipe_failures = [
+                    item
+                    for item in network_errors
+                    if "servicepipe.tech" in item.get("url", "").lower()
+                    and item.get("failure")
+                ]
+                if "active:js-challenge-loader" in markers and servicepipe_failures:
+                    logger.warning(
+                        "CIAN_CHALLENGE_SERVICEPIPE_LOAD_FAILURE markers=%s failures=%s",
+                        ["active:js-challenge-loader"],
+                        servicepipe_failures[-20:],
+                    )
+
                 challenge_detected = any(
                     marker.startswith(("active:", "visible:", "iframe_captcha", "text:"))
                     for marker in markers
@@ -823,7 +955,9 @@ def fetch_cian_page(url, timeout_seconds=300):
                     title=final_title,
                 )
 
-            status_code = response.status if response else 200
+            # A timed-out navigation may still yield a ready page after manual refresh.
+            # Do not invent HTTP 200 when Playwright never returned a main-document response.
+            status_code = response.status if response is not None else 0
 
             if len(html) < 1000:
                 keep_page = True
@@ -849,8 +983,6 @@ def fetch_cian_page(url, timeout_seconds=300):
 
         finally:
             if page is not None and not keep_page:
-                # Avoid an extra Playwright wait during shutdown; it can mask the
-                # original interruption and delay clean Ctrl+C handling.
                 try:
                     page.close()
                 except Exception:

@@ -215,3 +215,20 @@ PR #104 CI passed (Python tests and compile). Mock tests cover challenge classif
 - Запасное извлечение поля `description` теперь допускает пробелы и переносы между именем JSON-поля и двоеточием, как разрешает JSON.
 - Добавлен regression test для HTML без основного description-блока и meta description, где JSON содержит перенос строки перед двоеточием.
 - Изменение ограничено regex fallback и fixture test; browser/Worker/network/Render/DB не затрагиваются. Реальная разметка Avito и browser E2E не проверялись.
+
+
+## Cian CDP live diagnostics — 2026-12-10
+
+- В PR #208/#209 Cian loader использует bounded `wait_until="commit"` navigation и отдельный polling готовности; `commit` не считается признаком готовности объявления.
+- В тестах Chrome 157 / Playwright 1.62 после ручного прохождения challenge получен полный HTML объявления (примерно 395–470 KB, 1.2–3.4 секунды). Первичная загрузка в отдельных профилях оставалась пустой до ручного refresh/challenge; это поведение пока не объяснено полностью.
+- Из глобальных page headers удалён `Upgrade-Insecure-Requests: 1`, поскольку Cian telemetry preflight явно отклонял этот заголовок через `Access-Control-Allow-Headers`. Добавлен regression assertion в `tests/test_cian_page_ready.py`.
+- Это устраняет подтверждённую ошибку одного telemetry preflight, но не является доказательством полного исправления ServicePipe challenge. Chromium feature flag не доказан как root cause/fix.
+- CAPTCHA остаётся ручной. Нет solver, cookie injection, fingerprint spoofing, Worker E2E, production changes или deploy.
+- Полная матрица профилей и следующий план: [Task 015 — Cian live diagnostics and CORS header](../agent-tasks/reports/015-cian-cdp-live-tests-and-cors-header-2026-12-10.md).
+
+
+## Cian navigation status accuracy — 2026-12-10
+
+- `fetch_cian_page()` no longer substitutes HTTP `200` when `page.goto()` timed out and returned no main-document response. It returns status `0` as an explicit unknown sentinel; `parse_cian_html()` classifies this as `http_error` rather than a confirmed successful listing.
+- A focused regression assertion covers this timeout path. This prevents a false success classification; it does not resolve the initial ServicePipe challenge.
+- The latest validation must be read from the GitHub Actions run attached to the current PR head, not inferred from earlier green runs.

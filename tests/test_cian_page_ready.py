@@ -162,7 +162,7 @@ def test_cian_fetch_does_not_import_solver_or_modify_browser_fingerprint():
         patch.object(cian_loader, "sync_playwright", return_value=manager),
         patch.object(cian_loader, "_cian_page_ready", return_value=(True, [], {})),
         patch.object(cian_loader.time, "monotonic", side_effect=[0.0, 0.5]),
-        patch.object(cian_loader.random, "randint", return_value=0),
+
         patch("builtins.__import__", side_effect=track_import),
     ):
         result = cian_loader.fetch_cian_page(
@@ -180,6 +180,11 @@ def test_cian_fetch_does_not_import_solver_or_modify_browser_fingerprint():
     playwright.chromium.connect_over_cdp.assert_called_once_with(
         "http://127.0.0.1:9223"
     )
+    page.set_extra_http_headers.assert_called_once_with({
+        "Accept-Language": "ru-RU,ru;q=0.9,en-US;q=0.8,en;q=0.7",
+        "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,*/*;q=0.8",
+    })
+    assert "Upgrade-Insecure-Requests" not in page.set_extra_http_headers.call_args.args[0]
     page.close.assert_called_once()
 
 
@@ -194,13 +199,14 @@ def test_cian_fetch_polls_when_navigation_commit_times_out():
         patch.object(cian_loader, "sync_playwright", return_value=manager),
         patch.object(cian_loader, "_cian_page_ready", return_value=(True, [], {})),
         patch.object(cian_loader.time, "monotonic", side_effect=[0.0, 0.5]),
-        patch.object(cian_loader.random, "randint", return_value=0),
+
     ):
         result = cian_loader.fetch_cian_page(
             "https://penza.cian.ru/rent/flat/123/", timeout_seconds=1
         )
 
     assert result[1] == "Объявление Cian"
+    assert result[3] == 0  # unknown HTTP status must not be reported as 200
     page.goto.assert_called_once()
     assert page.goto.call_args.kwargs["wait_until"] == "commit"
     assert page.goto.call_args.kwargs["timeout"] == 1000
@@ -223,7 +229,7 @@ def test_cian_fetch_returns_listing_after_manual_challenge_resolution():
             ],
         ),
         patch.object(cian_loader.time, "monotonic", side_effect=[0.0, 0.5, 0.5]),
-        patch.object(cian_loader.random, "randint", return_value=0),
+
     ):
         result = cian_loader.fetch_cian_page(
             "https://penza.cian.ru/rent/flat/123/", timeout_seconds=1
@@ -248,7 +254,7 @@ def test_cian_fetch_keeps_challenge_tab_open_after_timeout():
             return_value=(False, ["active:js-challenge-loader"], {"content_ready": False}),
         ),
         patch.object(cian_loader.time, "monotonic", side_effect=[0.0, 0.5, 2.0]),
-        patch.object(cian_loader.random, "randint", return_value=0),
+
     ):
         try:
             cian_loader.fetch_cian_page(
@@ -266,7 +272,6 @@ def test_cian_fetch_keeps_challenge_tab_open_after_timeout():
     context.add_cookies.assert_not_called()
 
 
-
 def test_cian_fetch_classifies_missing_listing_without_challenge_separately():
     page = FakeCianLoadPage()
     manager, _context, _ = _fake_cdp(page)
@@ -279,7 +284,7 @@ def test_cian_fetch_classifies_missing_listing_without_challenge_separately():
             return_value=(False, [], {"content_ready": False}),
         ),
         patch.object(cian_loader.time, "monotonic", side_effect=[0.0, 0.5, 2.0]),
-        patch.object(cian_loader.random, "randint", return_value=0),
+
     ):
         try:
             cian_loader.fetch_cian_page(
@@ -291,3 +296,116 @@ def test_cian_fetch_classifies_missing_listing_without_challenge_separately():
             assert "did not become ready" in exc.reason
         else:
             raise AssertionError("A page without listing content must time out")
+
+
+def test_cian_fetch_emits_document_snapshot_during_polling():
+    page = FakeCianLoadPage()
+    manager, _context, _ = _fake_cdp(page)
+    snapshot = {"ready_state": "complete", "body_text_length": 0, "h1_count": 0}
+
+    with (
+        patch.object(cian_loader, "sync_playwright", return_value=manager),
+        patch.object(cian_loader, "_cian_page_ready", return_value=(True, [], {})),
+        patch.object(cian_loader, "_cian_page_diagnostic_snapshot", return_value=snapshot) as snapshot_mock,
+        patch.object(cian_loader.time, "monotonic", side_effect=[0.0, 0.5]),
+    ):
+        result = cian_loader.fetch_cian_page(
+            "https://penza.cian.ru/rent/flat/123/?tracking=private",
+            timeout_seconds=1,
+        )
+
+    assert result[1] == "Объявление Cian"
+    snapshot_mock.assert_called_once_with(page, page.content.return_value, "Объявление Cian", page.url)
+    page.close.assert_called_once()
+
+
+def test_cian_document_snapshot_sanitizes_query_strings_and_fragments():
+    page = Mock()
+    page.evaluate.return_value = {
+        "ready_state": "complete",
+        "body_text_length": 0,
+        "body_html_length": 12,
+        "h1_count": 0,
+        "script_sources": ["https://servicepipe.tech/check.js?token=secret"],
+        "iframe_sources": ["https://example.test/captcha?session=secret#frame"],
+    }
+
+    snapshot = cian_loader._cian_page_diagnostic_snapshot(
+        page,
+        "<html></html>",
+        "Blank",
+        "https://penza.cian.ru/rent/flat/123/?token=secret#top",
+    )
+
+    assert snapshot["url"] == "https://penza.cian.ru/rent/flat/123/"
+    assert snapshot["script_sources"] == ["https://servicepipe.tech/check.js"]
+    assert snapshot["iframe_sources"] == ["https://example.test/captcha"]
+    assert snapshot["ready_state"] == "complete"
+    assert "secret" not in repr(snapshot)
+
+
+def test_cian_fetch_logs_servicepipe_failure_for_active_challenge():
+    page = FakeCianLoadPage()
+    manager, _context, _ = _fake_cdp(page)
+    failed_request = Mock(
+        url="https://servicepipe.tech/loaders/check.js?token=private",
+        resource_type="script",
+        method="GET",
+        headers={},
+        failure="net::ERR_FAILED",
+    )
+    page.on.side_effect = (
+        lambda event, handler: handler(failed_request)
+        if event == "requestfailed"
+        else None
+    )
+
+    with (
+        patch.object(cian_loader, "sync_playwright", return_value=manager),
+        patch.object(
+            cian_loader,
+            "_cian_page_ready",
+            return_value=(
+                False,
+                ["active:js-challenge-loader"],
+                {"content_ready": False},
+            ),
+        ),
+        patch.object(
+            cian_loader,
+            "_cian_page_diagnostic_snapshot",
+            return_value={"ready_state": "complete", "html_length": 1000},
+        ),
+        patch.object(cian_loader.time, "monotonic", side_effect=[0.0, 0.5, 2.0]),
+        patch.object(cian_loader.logger, "warning") as warning_mock,
+    ):
+        try:
+            cian_loader.fetch_cian_page(
+                "https://penza.cian.ru/rent/flat/123/",
+                timeout_seconds=1,
+            )
+        except cian_loader.CianPageNotReadyError:
+            pass
+        else:
+            raise AssertionError("An unresolved challenge must time out")
+
+    diagnostic_calls = [
+        call
+        for call in warning_mock.call_args_list
+        if call.args
+        and call.args[0] == "CIAN_CHALLENGE_SERVICEPIPE_LOAD_FAILURE markers=%s failures=%s"
+    ]
+    assert len(diagnostic_calls) == 1
+    failures = diagnostic_calls[0].args[2]
+    assert failures == [
+        {
+            "method": "GET",
+            "url": "https://servicepipe.tech/loaders/check.js",
+            "resource_type": "script",
+            "headers": {},
+            "failure": "net::ERR_FAILED",
+        }
+    ]
+    assert "private" not in repr(failures)
+    page.close.assert_not_called()
+
