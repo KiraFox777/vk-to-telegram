@@ -1210,6 +1210,44 @@ def mark_catalog_vk_delivery_sending(
     return _with_connection(connection, operation)
 
 
+
+def renew_catalog_vk_delivery_lease(
+    delivery_id: str,
+    *,
+    worker_id: str,
+    lease_seconds: int = 300,
+    connection=None,
+) -> bool:
+    """Extend a live sending lease; never resurrect an expired or recovered lease."""
+    from uuid import UUID
+    worker = str(worker_id or "").strip()
+    if not worker or len(worker) > 128:
+        raise ValueError("worker_id must be a non-empty string up to 128 characters")
+    try:
+        normalized_id = str(UUID(str(delivery_id)))
+    except (ValueError, TypeError, AttributeError) as exc:
+        raise ValueError("delivery_id must be a valid UUID") from exc
+    lease = max(60, min(int(lease_seconds), 1800))
+
+    def operation(db):
+        with db.transaction():
+            with db.cursor() as cursor:
+                cursor.execute(
+                    """
+                    UPDATE catalog_vk_outbox
+                    SET lease_until = clock_timestamp() + (%s * INTERVAL '1 second'),
+                        updated_at = NOW()
+                    WHERE id = %s AND status = 'sending'
+                      AND lease_owner = %s
+                      AND lease_until > clock_timestamp()
+                    RETURNING id
+                    """,
+                    (lease, normalized_id, worker),
+                )
+                return cursor.fetchone() is not None
+
+    return _with_connection(connection, operation)
+
 def finish_catalog_vk_delivery(
     delivery_id: str,
     *,
