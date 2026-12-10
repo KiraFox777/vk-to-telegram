@@ -698,3 +698,11 @@
 - No live database, Worker, Render, Telegram or VK API operation was performed.
 
 - Follow-up review found the synchronous Telegram Youla claim path still used the unscoped `message:<message_id>` fallback. It now reuses the chat-scoped event-key helper from PR #238; regression test covers equal message IDs in different chats.
+
+
+## 2026-12-11 — preserve retries for synchronous Youla pre-delivery failures
+
+- VK Youla now returns a retryable Callback API response when the durable incoming-event claim, parser, or pre-delivery claim validation fails. Previously the broad handler caught these failures and returned `ok`, permanently acknowledging an event that had not been delivered.
+- Telegram Youla now returns HTTP 503 for retryable pre-delivery failures and for explicit Telegram delivery rejection instead of returning HTTP 200 after marking the event retryable.
+- `finish_incoming_event(..., "error")` can release the current claim from either `processing` or `sending`, but only while its lease is active. This supports a definitive external rejection without misclassifying ambiguous outcomes; `unknown` and `done` remain restricted to `sending`.
+- Added route and repository regression tests for these cases.
