@@ -94,7 +94,10 @@ def _log_telegram_delivery_stage(stage: str, started_at: float) -> None:
 
 def _telegram_notice_accepted(response) -> bool:
     """Return true only for a confirmed successful Telegram Bot API response."""
-    if response is None or not getattr(response, "ok", False):
+    if response is None:
+        return False
+    status_code = getattr(response, "status_code", None)
+    if not isinstance(status_code, int) or not 200 <= status_code < 300:
         return False
     try:
         body = response.json()
