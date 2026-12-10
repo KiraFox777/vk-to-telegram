@@ -1218,7 +1218,7 @@ def renew_catalog_vk_delivery_lease(
     lease_seconds: int = 300,
     connection=None,
 ) -> bool:
-    """Extend a live sending lease; never resurrect an expired or recovered lease."""
+    """Extend a live processing/sending lease; never resurrect an expired or recovered lease."""
     from uuid import UUID
     worker = str(worker_id or "").strip()
     if not worker or len(worker) > 128:
@@ -1237,7 +1237,7 @@ def renew_catalog_vk_delivery_lease(
                     UPDATE catalog_vk_outbox
                     SET lease_until = clock_timestamp() + (%s * INTERVAL '1 second'),
                         updated_at = NOW()
-                    WHERE id = %s AND status = 'sending'
+                    WHERE id = %s AND status IN ('processing', 'sending')
                       AND lease_owner = %s
                       AND lease_until > clock_timestamp()
                     RETURNING id
