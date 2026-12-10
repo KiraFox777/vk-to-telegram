@@ -12,6 +12,8 @@
 - **Operational prerequisite:** migration 010 must be applied before this branch is deployed. The migration has not been run, and no deployment or runtime operation is authorized/performed. Existing PR #222 remains a parent Draft PR and must be considered when integrating this stacked branch.
 ---
 
+- Stacked-branch integration blocker (2026-12-10): PR #227 (`fix/staging-driver-warmup-stacked-227`) is based on an older PR #225 parent commit `b87ac707`; comparing current PR #225 head `6a961bc6` with #227 reports `diverged` (11 commits ahead, 22 behind) and GitHub reports #227 `mergeable=false`. PR #228 is stacked on #227 and must be treated as transitively stale. Do not merge either child PR until their changes are deliberately rebased/reapplied onto the current parent and both CI workflows pass. No force-push or branch rewrite was performed.
+
 ## 2026-12-10 — актуальные rollout blockers
 
 - PR #208 → #209 → #210 остаются открытыми Draft; кодовый CI для bounded Worker claim/API backoff завершился success (run [48444913284](https://github.com/KiraFox777/vk-to-telegram/actions/runs/48444913284)). Последующий HEAD содержит только документационные обновления; отдельный CI для него был запущен.
