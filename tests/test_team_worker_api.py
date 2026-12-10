@@ -1076,6 +1076,7 @@ def test_catalog_vk_notification_worker_classifies_telegram_responses(
     import vk_database
 
     finished = []
+    send_kwargs = []
     monkeypatch.setenv("TG_BOT_TOKEN", "test-token")
     monkeypatch.setattr(
         api, "claim_next_catalog_vk_notification",
@@ -1086,13 +1087,17 @@ def test_catalog_vk_notification_worker_classifies_telegram_responses(
             "attempts": 1,
         },
     )
-    monkeypatch.setattr(vk_database, "_telegram_send", lambda *a, **k: response)
+    monkeypatch.setattr(
+        vk_database, "_telegram_send",
+        lambda *a, **k: send_kwargs.append(k) or response,
+    )
     monkeypatch.setattr(
         api, "finish_catalog_vk_notification",
         lambda *a, **k: finished.append(k) or True,
     )
 
     assert api._process_catalog_vk_notification_one_step("worker-test") is True
+    assert send_kwargs[0]["allow_redirects"] is False
     assert finished[0]["status"] == expected_status
 
 
