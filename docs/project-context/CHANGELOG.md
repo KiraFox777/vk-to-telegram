@@ -688,3 +688,13 @@
 - PR #238: Telegram queue event keys preserve `update_id=0`; fallback keys include both chat and message IDs, and missing stable identifiers fail closed. CI: 695 passed, 38 subtests passed; compile passed.
 - PR #239: nullable `jobs.lease_until` is handled explicitly: NULL `processing` rows are recoverable, while NULL `sending` rows are quarantined as `unknown` and never automatically resent. CI: 697 passed, 38 subtests passed; compile passed.
 - All three PRs remain Draft and unmerged, stacked in order #237 → #238 → #239. Validation is unit/mock/static only. No live database, migration, Worker, Render, Telegram or VK operation was performed.
+
+
+## 2026-12-11 — retry webhook delivery when queue enqueue is uncertain (Draft PR)
+
+- Telegram Avito/Cian and VK Avito/Cian webhook handlers now return a retryable HTTP 503 when durable job enqueue raises an exception, instead of acknowledging the incoming event as successful.
+- This covers the lost-commit-response case: if PostgreSQL committed before the connection failed, the retried event hits the unique `(source_platform, external_event_key)` index and `enqueue_job()` returns the existing job ID; if it did not commit, the retry can insert it.
+- Added route regression tests for Telegram Avito, Telegram Cian and VK enqueue failures.
+- No live database, Worker, Render, Telegram or VK API operation was performed.
+
+- Follow-up review found the synchronous Telegram Youla claim path still used the unscoped `message:<message_id>` fallback. It now reuses the chat-scoped event-key helper from PR #238; regression test covers equal message IDs in different chats.

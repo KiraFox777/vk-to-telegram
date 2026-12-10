@@ -1254,15 +1254,24 @@ def vk_callback():
                     send_vk_message(peer_id, notice)
                 except Exception:
                     app.logger.exception("Could not send previous listing notice to VK")
-            job_id = enqueue_for_user(
-                user=actor,
-                platform="vk",
-                sender_id=message.get("from_id"),
-                peer_id=message.get("peer_id"),
-                source_url=resolved_url,
-                event_key=event_key,
-                message_id=message.get("id"),
-            )
+            try:
+                job_id = enqueue_for_user(
+                    user=actor,
+                    platform="vk",
+                    sender_id=message.get("from_id"),
+                    peer_id=message.get("peer_id"),
+                    source_url=resolved_url,
+                    event_key=event_key,
+                    message_id=message.get("id"),
+                )
+            except Exception as exc:
+                # The DB commit may have succeeded even if its response was lost.
+                # VK can retry this callback; the unique event index returns the
+                # same job ID instead of creating another job.
+                app.logger.error(
+                    "VK team job enqueue failed error_type=%s", type(exc).__name__
+                )
+                return "retry", 503
             send_vk_message(message.get("peer_id"), f"Объявление принято в обработку. Номер задачи: {job_id[:8]}")
             app.logger.info("VK team job queued: %s", job_id)
         except NotAuthorized:
@@ -1572,14 +1581,7 @@ def telegram_webhook():
                 event_claimed = False
                 youla_stage = "parse"
                 if team_auth_enabled():
-                    update_id = data.get("update_id")
-                    message_id = message.get("message_id")
-                    if update_id is None and message_id is None:
-                        raise ValueError("Telegram Youla update does not contain a stable update/message ID")
-                    event_key = str(
-                        update_id if update_id is not None
-                        else f"message:{message_id}"
-                    )
+                    event_key = _telegram_queue_event_key(data, message)
                     sender_id = (message.get("from") or {}).get("id")
                     event_claimed = claim_incoming_event(
                         "telegram", event_key, sender_id
@@ -1877,11 +1879,20 @@ def telegram_webhook():
                                 app.logger.exception("Could not send previous Cian notice to Telegram")
                         sender_id = (message.get("from") or {}).get("id")
                         event_key = _telegram_queue_event_key(data, message)
-                        job_id = enqueue_for_user(
-                            user=team_user, platform="telegram", sender_id=sender_id,
-                            peer_id=chat_id, source_url=resolved_url,
-                            event_key=event_key, message_id=message.get("message_id"),
-                        )
+                        try:
+                            job_id = enqueue_for_user(
+                                user=team_user, platform="telegram", sender_id=sender_id,
+                                peer_id=chat_id, source_url=resolved_url,
+                                event_key=event_key, message_id=message.get("message_id"),
+                            )
+                        except Exception as exc:
+                            # Ask Telegram to retry. If the commit actually landed,
+                            # enqueue_job's unique event key returns the existing job.
+                            app.logger.error(
+                                "Telegram Cian job enqueue failed error_type=%s",
+                                type(exc).__name__,
+                            )
+                            return jsonify({"ok": False, "error": "queue_unavailable"}), 503
                     else:
                         job_id = enqueue(resolved_url, chat_id)
                     ack = requests.post(
@@ -1962,11 +1973,20 @@ def telegram_webhook():
                                 app.logger.exception("Could not send previous Avito notice to Telegram")
                         sender_id = (message.get("from") or {}).get("id")
                         event_key = _telegram_queue_event_key(data, message)
-                        job_id = enqueue_for_user(
-                            user=team_user, platform="telegram", sender_id=sender_id,
-                            peer_id=chat_id, source_url=resolved_url,
-                            event_key=event_key, message_id=message.get("message_id"),
-                        )
+                        try:
+                            job_id = enqueue_for_user(
+                                user=team_user, platform="telegram", sender_id=sender_id,
+                                peer_id=chat_id, source_url=resolved_url,
+                                event_key=event_key, message_id=message.get("message_id"),
+                            )
+                        except Exception as exc:
+                            # Ask Telegram to retry. If the commit actually landed,
+                            # enqueue_job's unique event key returns the existing job.
+                            app.logger.error(
+                                "Telegram Avito job enqueue failed error_type=%s",
+                                type(exc).__name__,
+                            )
+                            return jsonify({"ok": False, "error": "queue_unavailable"}), 503
                     else:
                         job_id = enqueue(resolved_url, chat_id)
                     ack_state, ack_response = _telegram_post_state(

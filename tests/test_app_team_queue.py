@@ -949,3 +949,111 @@ def test_telegram_youla_post_delivery_claim_loss_is_not_swallowed(monkeypatch):
     assert response.status_code == 200
     assert events == ["listing_delivery"]
     assert outcomes == ["unknown"]
+
+
+@pytest.mark.parametrize(
+    ("url", "is_avito", "is_cian"),
+    [
+        ("https://www.avito.ru/item/42", True, False),
+        ("https://www.cian.ru/sale/flat/42", False, True),
+    ],
+)
+def test_telegram_queue_enqueue_failure_requests_webhook_retry(
+    monkeypatch, url, is_avito, is_cian
+):
+    monkeypatch.setattr(app_module, "queue_enabled", lambda: True)
+    monkeypatch.setattr(app_module, "team_auth_enabled", lambda: True)
+    monkeypatch.setattr(
+        app_module, "authorize_telegram_update",
+        lambda update: {"id": 8, "role": "user", "is_active": True},
+    )
+    monkeypatch.setattr(app_module, "handle_vkdb_message", lambda *args: None)
+    monkeypatch.setattr(app_module, "handle_vk_message", lambda *args: None)
+    monkeypatch.setattr(app_module, "resolve_url", lambda value: url)
+    monkeypatch.setattr(app_module, "_is_avito_host", lambda value: is_avito)
+    monkeypatch.setattr(app_module, "_is_cian_host", lambda value: is_cian)
+    monkeypatch.setattr(app_module, "get_previous_success", lambda value: None)
+    monkeypatch.setattr(
+        app_module, "enqueue_for_user",
+        lambda **kwargs: (_ for _ in ()).throw(RuntimeError("simulated DB uncertainty")),
+    )
+
+    response = app_module.app.test_client().post("/telegram", json={
+        "update_id": 9001,
+        "message": {
+            "message_id": 88,
+            "from": {"id": 123456},
+            "chat": {"id": 123456, "type": "private"},
+            "text": url,
+        },
+    })
+
+    assert response.status_code == 503
+    assert response.json == {"ok": False, "error": "queue_unavailable"}
+
+
+def test_vk_queue_enqueue_failure_requests_callback_retry(monkeypatch):
+    monkeypatch.setattr(app_module, "VK_SECRET", "secret")
+    monkeypatch.setattr(app_module, "queue_enabled", lambda: True)
+    monkeypatch.setattr(app_module, "team_auth_enabled", lambda: True)
+    monkeypatch.setattr(
+        app_module, "authorize_vk_update",
+        lambda update: {"id": 4, "role": "user", "is_active": True},
+    )
+    monkeypatch.setattr(app_module, "resolve_url", lambda url: "https://www.avito.ru/item/42")
+    monkeypatch.setattr(app_module, "_is_avito_host", lambda url: True)
+    monkeypatch.setattr(app_module, "_is_cian_host", lambda url: False)
+    monkeypatch.setattr(app_module, "get_previous_success", lambda value: None)
+    monkeypatch.setattr(
+        app_module, "enqueue_for_user",
+        lambda **kwargs: (_ for _ in ()).throw(RuntimeError("simulated DB uncertainty")),
+    )
+
+    response = app_module.app.test_client().post("/", json={
+        "type": "message_new",
+        "secret": "secret",
+        "event_id": "vk-enqueue-retry-1",
+        "object": {"message": {
+            "from_id": 7654321,
+            "peer_id": 7654321,
+            "id": 99,
+            "text": "Посмотри https://www.avito.ru/item/42",
+        }},
+    })
+
+    assert response.status_code == 503
+    assert response.get_data(as_text=True) == "retry"
+
+
+def test_telegram_youla_fallback_event_key_is_scoped_by_chat(monkeypatch):
+    monkeypatch.setattr(app_module, "queue_enabled", lambda: True)
+    monkeypatch.setattr(app_module, "team_auth_enabled", lambda: True)
+    monkeypatch.setattr(
+        app_module, "authorize_telegram_update",
+        lambda update: {"id": 8, "role": "user", "is_active": True},
+    )
+    monkeypatch.setattr(app_module, "handle_vkdb_message", lambda *args: None)
+    monkeypatch.setattr(app_module, "handle_vk_message", lambda *args: None)
+    monkeypatch.setattr(app_module, "resolve_url", lambda url: "https://youla.ru/item/42")
+    claims = []
+    monkeypatch.setattr(
+        app_module, "claim_incoming_event",
+        lambda platform, event_key, sender_id: claims.append((platform, event_key, sender_id)) and False,
+    )
+
+    client = app_module.app.test_client()
+    for chat_id in (7001, 7002):
+        response = client.post("/telegram", json={
+            "message": {
+                "message_id": 91,
+                "from": {"id": 123456},
+                "chat": {"id": chat_id, "type": "private"},
+                "text": "https://youla.ru/item/42",
+            },
+        })
+        assert response.status_code == 200
+
+    assert claims == [
+        ("telegram", "message:7001:91", 123456),
+        ("telegram", "message:7002:91", 123456),
+    ]
