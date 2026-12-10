@@ -224,7 +224,8 @@ def test_unknown_finishes_only_sending_claim(monkeypatch):
     assert team_events.begin_incoming_event_sending("vk", "unknown-send") is True
     assert team_events.finish_incoming_event("vk", "unknown-send", "unknown") is True
     assert cursor.params[0] == "unknown"
-    assert cursor.params[4] == "sending"
+    assert "outcome = 'sending'" in cursor.query
+    assert cursor.params[-1] == team_events.EVENT_LEASE_SECONDS
 
 
 def test_begin_sending_requires_current_claim_token_and_processing_state(monkeypatch):
