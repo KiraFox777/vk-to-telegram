@@ -1132,7 +1132,7 @@ def recover_expired_catalog_vk_deliveries(
                             CASE
                                 WHEN delivery.status = 'sending'
                                 THEN 'VK delivery outcome unknown after outbox sending lease expired'
-                                ELSE 'VK photo preparation exhausted its retry limit before sending'
+                                ELSE 'VK delivery preparation exhausted its retry limit before sending'
                             END
                         ),
                         updated_at = NOW()
@@ -1151,7 +1151,7 @@ def recover_expired_catalog_vk_deliveries(
                             CASE
                                 WHEN status = 'sending'
                                 THEN 'VK delivery outcome unknown after sending lease expired'
-                                ELSE 'VK photo preparation exhausted its retry limit before sending'
+                                ELSE 'VK delivery preparation exhausted its retry limit before sending'
                             END
                         ),
                         attempts = attempts + CASE
