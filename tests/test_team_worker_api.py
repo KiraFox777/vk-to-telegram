@@ -1126,3 +1126,40 @@ def test_catalog_vk_notification_worker_never_retries_ambiguous_exception(monkey
 
     assert api._process_catalog_vk_notification_one_step("worker-test") is True
     assert finished[0]["status"] == "unknown"
+
+def test_catalog_vk_notification_honors_telegram_retry_after(monkeypatch):
+    import vk_database
+
+    finished = []
+    class RateLimitedResponse:
+        status_code = 429
+        def json(self):
+            return {
+                "ok": False,
+                "description": "Too Many Requests",
+                "parameters": {"retry_after": 120},
+            }
+
+    monkeypatch.setenv("TG_BOT_TOKEN", "test-token")
+    monkeypatch.setattr(
+        api, "claim_next_catalog_vk_notification",
+        lambda **kwargs: {
+            "id": "55555555-5555-4555-8555-555555555555",
+            "delivery_id": "44444444-4444-4444-8444-444444444444",
+            "telegram_chat_id": "123", "message_text": "VK result",
+            "attempts": 1,
+        },
+    )
+    monkeypatch.setattr(
+        vk_database, "_telegram_send",
+        lambda *args, **kwargs: RateLimitedResponse(),
+    )
+    monkeypatch.setattr(
+        api, "finish_catalog_vk_notification",
+        lambda *args, **kwargs: finished.append(kwargs) or True,
+    )
+
+    assert api._process_catalog_vk_notification_one_step("worker-test") is True
+    assert finished[0]["status"] == "error"
+    assert finished[0]["retry_after_seconds"] == 120
+
