@@ -792,6 +792,7 @@ def _process_catalog_vk_notification_one_step(worker: str) -> bool:
         from vk_database import _telegram_send
         response = _telegram_send(
             token, notice["telegram_chat_id"], notice["message_text"],
+            allow_redirects=False,
         )
     except requests.exceptions.ConnectTimeout as exc:
         # A connect timeout means no HTTP connection was established.
