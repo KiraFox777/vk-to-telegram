@@ -86,3 +86,4 @@ Rollback policy: roll back application code if necessary, but retain the additiv
 - Telegram notification failures do not change VK publication state and cannot trigger VK re-publication.
 - A missing staging Telegram token leaves durable notices pending; it must not be interpreted as a successful notification.
 - CAPTCHA/challenge resolution remains manual.
+- Catalog saves that enqueue or retry VK delivery acquire the existing outbox row lock before the source-listing row lock, matching delivery finalization/recovery. Preserve this order in future transaction changes to avoid source/outbox deadlocks; the regression contract is `test_catalog_save_locks_existing_outbox_before_source_listing`.
