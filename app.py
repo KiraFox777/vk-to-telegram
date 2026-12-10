@@ -1581,14 +1581,7 @@ def telegram_webhook():
                 event_claimed = False
                 youla_stage = "parse"
                 if team_auth_enabled():
-                    update_id = data.get("update_id")
-                    message_id = message.get("message_id")
-                    if update_id is None and message_id is None:
-                        raise ValueError("Telegram Youla update does not contain a stable update/message ID")
-                    event_key = str(
-                        update_id if update_id is not None
-                        else f"message:{message_id}"
-                    )
+                    event_key = _telegram_queue_event_key(data, message)
                     sender_id = (message.get("from") or {}).get("id")
                     event_claimed = claim_incoming_event(
                         "telegram", event_key, sender_id
