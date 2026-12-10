@@ -1090,7 +1090,7 @@ def finish_catalog_vk_notification(
         normalized_id = str(UUID(str(notification_id)))
     except (ValueError, TypeError, AttributeError) as exc:
         raise ValueError("notification_id must be a valid UUID") from exc
-    retry_after = max(5, min(int(retry_after_seconds), 3600))
+    retry_after = max(5, int(retry_after_seconds))
     safe_error = str(error or "").strip()[:1000] or None
 
     def operation(db):
