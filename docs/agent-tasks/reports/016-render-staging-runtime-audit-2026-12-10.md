@@ -77,3 +77,6 @@ The user's approval covers a controlled staging E2E test, but the preconditions 
 ## Local one-command preflight helper
 
 Added `scripts/staging_preflight.ps1` on the PR branch. It performs only read-only local checks, hides all secret values, verifies the approved staging Aiven endpoint and isolated profiles, probes Frankfurt `/health` and CDP 9224, checks for existing Worker processes, and runs focused tests. It deliberately does not start Chrome/Worker or claim any queued jobs.
+
+
+The helper now also performs a read-only PostgreSQL status count against the exact staging Aiven target. It refuses to give a clean preflight if pending, processing, or sending jobs exist, or if database access fails. It never prints connection details or job payloads.
