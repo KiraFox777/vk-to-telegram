@@ -11,7 +11,7 @@ The catalog VK reliability stack is cumulative:
 3. PR #219 → #220 → #221 (long-send heartbeat, expired processing recovery, transactional outbox/source/draft finalization).
 4. PR #222 → #225 (Telegram acknowledgement classification and durable notification outbox).
 5. PR #229 (restacked staging PostgreSQL driver warmup and staging poll-example alignment).
-6. PR #230 → #231 → #232 → #234 (read-only migration preflight, NULL-safe duplicate detection, prerequisite-column checks, and notification FK target validation).
+6. PR #230 → #231 → #232 → #234 → #235 → #236 (read-only migration preflight, NULL-safe duplicate detection, prerequisite-column and notification FK target validation, then catalog/outbox lock-order correction).
 
 PR #213 (synchronous PostgreSQL driver warmup), #214 (allowlist `add_db` for persistent Telegram callback claims), and #212 (poll interval example) were sibling branches off #210 and were not ancestors of #225. Their relevant changes have been ported into #229/#225 so they are not lost when the cumulative stack is integrated. PR #227 remains a stale historical branch and is not the integration target. PR #223 and #224 were superseded and closed after their changes were ported into #225.
 
