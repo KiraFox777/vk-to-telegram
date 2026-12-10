@@ -1424,3 +1424,41 @@ def test_catalog_add_exception_handler_preserves_original_failure(monkeypatch, c
     assert "Не удалось сохранить объект" in session.calls[0][1]["json"]["text"]
     assert draft_updates == []
     assert vk_calls == []
+
+
+def test_catalog_add_does_not_overwrite_atomic_vk_delivery_status(monkeypatch):
+    draft_updates = []
+    edits = []
+    monkeypatch.setattr(callbacks, "_catalog_vk_outbox_enabled", lambda: True)
+    monkeypatch.setattr(callbacks, "invalidate_listing_ui_session", lambda *a, **k: None)
+    monkeypatch.setattr(
+        callbacks, "create_or_update_property_from_draft",
+        lambda **kwargs: {
+            "property_id": "11111111-1111-4111-8111-111111111111",
+            "source_listing_id": "22222222-2222-4222-8222-222222222222",
+            "vk_delivery": {
+                "id": "44444444-4444-4444-8444-444444444444",
+                "status": "pending",
+            },
+        },
+    )
+    monkeypatch.setattr(
+        callbacks, "update_listing_draft",
+        lambda *a, **k: draft_updates.append((a, k)),
+    )
+    monkeypatch.setattr(
+        callbacks, "_edit_control_message",
+        lambda *a, **k: edits.append((a, k)),
+    )
+
+    result = callbacks._prepare_property_catalog_add(
+        token="test-token", chat_id="123", draft_id="33333333-3333-4333-8333-333333333333",
+        actor={"id": 7}, payload={}, result={"title": "Дом"}, send_to_vk=True,
+    )
+
+    assert result["status"] == "pending"
+    assert result["delivery_id"] == "44444444-4444-4444-8444-444444444444"
+    # The catalog transaction already persisted pending + delivery_id. A worker
+    # can finish before this callback returns, so a second stale write is unsafe.
+    assert draft_updates == []
+
