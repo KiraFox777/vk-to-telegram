@@ -1180,6 +1180,9 @@ def vk_callback():
                         "VK Youla event claim failed error_type=%s", type(exc).__name__
                     )
                     return "retry", 503
+                if event_claimed is None:
+                    app.logger.info("VK Youla event is still processing; requesting retry: %s", event_key)
+                    return "retry", 503
                 if not event_claimed:
                     app.logger.info("Duplicate VK Youla event ignored: %s", event_key)
                     return "ok"
@@ -1611,6 +1614,12 @@ def telegram_webhook():
                     event_claimed = claim_incoming_event(
                         "telegram", event_key, sender_id
                     )
+                    if event_claimed is None:
+                        app.logger.info(
+                            "Telegram Youla event is still processing; requesting retry: %s",
+                            event_key,
+                        )
+                        return jsonify({"ok": False, "error": "event_processing"}), 503
                     if not event_claimed:
                         app.logger.info("Duplicate Telegram Youla event ignored: %s", event_key)
                         return jsonify({"ok": True})
