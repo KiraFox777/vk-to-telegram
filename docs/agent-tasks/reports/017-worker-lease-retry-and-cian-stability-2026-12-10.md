@@ -99,3 +99,6 @@ Read-only проверка Frankfurt Worker API (`vk-to-telegram-test-fra`, serv
 2. В 00:37Z наблюдалась остановка Free web service после периода без видимой активности; следующий запрос после сна может столкнуться с cold start.
 
 Не менял тариф, не создавал keep-alive ping, не запускал деплой и не менял настройки Render. Переход на платный always-on план потребует отдельного решения по расходам.
+
+
+Текущий HEAD отчёта и PR `614d2dfd5322b100fd7bbbbcc069d4b52ebd0801` проверен GitHub Actions PR run [48443934228](https://github.com/KiraFox777/vk-to-telegram/actions/runs/48443934228): success — полный pytest и py_compile.
