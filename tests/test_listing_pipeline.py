@@ -658,3 +658,58 @@ def test_youla_connect_timeout_allows_one_safe_text_fallback():
     assert send.call_args_list[1].args[0].endswith("/sendMessage")
     prepare.assert_called_once()
     database.assert_called_once()
+
+
+def test_vk_wall_post_does_not_retry_after_confirmed_send_when_done_ack_is_lost(monkeypatch):
+    monkeypatch.setattr(server, "VK_SECRET", "test-secret")
+    outcomes = []
+    _mock_vk_wall_event_claims(monkeypatch, [True, False], outcomes)
+
+    def finish(platform, event_key, outcome):
+        outcomes.append((platform, event_key, outcome))
+        if outcome == "done":
+            raise RuntimeError("database acknowledgement lost")
+        return True
+
+    monkeypatch.setattr(server, "finish_incoming_event", finish)
+    event = {
+        "type": "wall_post_new",
+        "secret": "test-secret",
+        "group_id": 77,
+        "object": {"post_type": "post", "id": 997, "text": "Новое объявление"},
+    }
+    client = server.app.test_client()
+    with patch.object(server, "send_to_tg", return_value=True) as send:
+        first = client.post("/", json=event)
+        retry = client.post("/", json=event)
+
+    assert first.status_code == 200
+    assert retry.status_code == 200
+    assert outcomes == [
+        ("vk", "wall_post_new:77:997", "done"),
+    ]
+    send.assert_called_once()
+
+
+def test_vk_send_to_tg_checks_claim_before_media_and_text_fallback():
+    photo_response = Mock(content=b"image-bytes", headers={"Content-Type": "image/jpeg"})
+    photo_response.raise_for_status.return_value = None
+    media_rejected = _telegram_response(ok=False)
+    text_accepted = _telegram_response()
+    post = {
+        "text": "Объявление",
+        "attachments": [
+            {"type": "photo", "photo": {"sizes": [{"url": "https://cdn.example/photo.jpg"}]}}
+        ],
+    }
+    checks = []
+    with (
+        patch.object(server.requests, "get", return_value=photo_response),
+        patch.object(server.requests, "post", side_effect=[media_rejected, text_accepted]) as send,
+    ):
+        delivered = server.send_to_tg(post, claim_check=lambda: checks.append("owned"))
+
+    assert delivered is True
+    assert checks == ["owned", "owned"]
+    assert send.call_count == 2
+
