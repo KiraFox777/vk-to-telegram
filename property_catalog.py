@@ -305,6 +305,7 @@ def create_or_update_property_from_draft(
                     "SELECT pg_advisory_xact_lock(hashtext(%s), hashtext(%s))",
                     (source, normalized_url),
                 )
+                outbox_lock_ready = True
                 if vk_delivery_request is not None:
                     # Finalization/recovery lock the outbox row before the source
                     # row. Follow the same order here when an existing listing
@@ -320,15 +321,27 @@ def create_or_update_property_from_draft(
                     )
                     existing = cursor.fetchone()
                     if existing is not None:
-                        cursor.execute(
-                            """
-                            SELECT id FROM catalog_vk_outbox
-                            WHERE source_listing_id = %s
-                            FOR UPDATE
-                            """,
-                            (existing[0],),
-                        )
-                        cursor.fetchone()
+                        cursor.execute("SAVEPOINT catalog_vk_outbox_lock")
+                        try:
+                            cursor.execute(
+                                """
+                                SELECT id FROM catalog_vk_outbox
+                                WHERE source_listing_id = %s
+                                FOR UPDATE
+                                """,
+                                (existing[0],),
+                            )
+                            cursor.fetchone()
+                        except Exception as exc:
+                            # Preserve catalog-save behavior when the optional
+                            # outbox schema is absent/incomplete. In that case
+                            # skip enqueue below and report the failure.
+                            cursor.execute("ROLLBACK TO SAVEPOINT catalog_vk_outbox_lock")
+                            cursor.execute("RELEASE SAVEPOINT catalog_vk_outbox_lock")
+                            outbox_lock_ready = False
+                            delivery_error = type(exc).__name__
+                        else:
+                            cursor.execute("RELEASE SAVEPOINT catalog_vk_outbox_lock")
                         cursor.execute(
                             """
                             SELECT id, property_id, media_status, vk_status
@@ -489,7 +502,7 @@ def create_or_update_property_from_draft(
                 )
                 statuses = cursor.fetchone() or (media_status, "pending")
                 outbox = None
-                if vk_delivery_request is not None:
+                if vk_delivery_request is not None and outbox_lock_ready:
                     cursor.execute("SAVEPOINT catalog_vk_outbox_enqueue")
                     try:
                         outbox = _insert_catalog_vk_outbox(
@@ -504,6 +517,8 @@ def create_or_update_property_from_draft(
                         delivery_error = type(exc).__name__
                     else:
                         cursor.execute("RELEASE SAVEPOINT catalog_vk_outbox_enqueue")
+                elif vk_delivery_request is not None:
+                    outbox = None
                 result = {
                     "property_id": str(property_id),
                     "source_listing_id": str(source_listing_id),
