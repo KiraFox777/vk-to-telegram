@@ -1029,3 +1029,37 @@ def test_vk_queue_enqueue_failure_requests_callback_retry(monkeypatch):
 
     assert response.status_code == 503
     assert response.get_data(as_text=True) == "retry"
+
+
+def test_telegram_youla_fallback_event_key_is_scoped_by_chat(monkeypatch):
+    monkeypatch.setattr(app_module, "queue_enabled", lambda: True)
+    monkeypatch.setattr(app_module, "team_auth_enabled", lambda: True)
+    monkeypatch.setattr(
+        app_module, "authorize_telegram_update",
+        lambda update: {"id": 8, "role": "user", "is_active": True},
+    )
+    monkeypatch.setattr(app_module, "handle_vkdb_message", lambda *args: None)
+    monkeypatch.setattr(app_module, "handle_vk_message", lambda *args: None)
+    monkeypatch.setattr(app_module, "resolve_url", lambda url: "https://youla.ru/item/42")
+    claims = []
+    monkeypatch.setattr(
+        app_module, "claim_incoming_event",
+        lambda platform, event_key, sender_id: claims.append((platform, event_key, sender_id)) and False,
+    )
+
+    client = app_module.app.test_client()
+    for chat_id in (7001, 7002):
+        response = client.post("/telegram", json={
+            "message": {
+                "message_id": 91,
+                "from": {"id": 123456},
+                "chat": {"id": chat_id, "type": "private"},
+                "text": "https://youla.ru/item/42",
+            },
+        })
+        assert response.status_code == 200
+
+    assert claims == [
+        ("telegram", "message:7001:91", 123456),
+        ("telegram", "message:7002:91", 123456),
+    ]
