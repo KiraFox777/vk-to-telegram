@@ -679,3 +679,12 @@
 - Исправлен JSON fallback описания: шаблон принимает допустимые пробелы и переносы вокруг двоеточия после ключа `description`.
 - Добавлен regression test для JSON-only description без HTML-блока и meta description.
 - Изменение ограничено extraction helper и тестами; runtime/browser E2E не выполнялись. CI должен подтвердить suite до merge.
+
+
+
+## 2026-12-10 — webhook event and team queue recovery hardening (Draft PRs #237–#239)
+
+- PR #237: expired legacy `incoming_events` rows in `sending` with NULL `claim_token` are now quarantined as `unknown`; UUID-bearing claims remain fenced with `IS NOT DISTINCT FROM`. CI: 691 passed, 38 subtests passed; compile passed.
+- PR #238: Telegram queue event keys preserve `update_id=0`; fallback keys include both chat and message IDs, and missing stable identifiers fail closed. CI: 695 passed, 38 subtests passed; compile passed.
+- PR #239: nullable `jobs.lease_until` is handled explicitly: NULL `processing` rows are recoverable, while NULL `sending` rows are quarantined as `unknown` and never automatically resent. CI: 697 passed, 38 subtests passed; compile passed.
+- All three PRs remain Draft and unmerged, stacked in order #237 → #238 → #239. Validation is unit/mock/static only. No live database, migration, Worker, Render, Telegram or VK operation was performed.
