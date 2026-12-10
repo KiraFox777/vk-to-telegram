@@ -11,6 +11,7 @@ The catalog VK reliability stack is cumulative:
 3. PR #219 → #220 → #221 (long-send heartbeat, expired processing recovery, transactional outbox/source/draft finalization).
 4. PR #222 → #225 (Telegram acknowledgement classification and durable notification outbox).
 5. PR #229 (restacked staging PostgreSQL driver warmup and staging poll-example alignment).
+6. PR #230 → #231 → #232 → #234 (read-only migration preflight, NULL-safe duplicate detection, prerequisite-column checks, and notification FK target validation).
 
 PR #213 (synchronous PostgreSQL driver warmup), #214 (allowlist `add_db` for persistent Telegram callback claims), and #212 (poll interval example) were sibling branches off #210 and were not ancestors of #225. Their relevant changes have been ported into #229/#225 so they are not lost when the cumulative stack is integrated. PR #227 remains a stale historical branch and is not the integration target. PR #223 and #224 were superseded and closed after their changes were ported into #225.
 
@@ -47,7 +48,7 @@ Compare the fingerprint from both services. If they do not match, or the databas
 
 - Confirm the exact target is the intended staging Aiven `defaultdb`, not production and not the unused Render PostgreSQL resource.
 - Confirm webhook owner and Worker API share the same database identity.
-- Run `scripts/preflight_staging_migrations_readonly.py` and `scripts/check_staging_schema_readonly.py` against the approved staging target before migration. The preflight must report no unknown/pending migrations or checksum mismatches; the schema checker must report no missing columns, constraints, or indexes. Both are read-only and neither authorizes migration.
+- Run `scripts/preflight_staging_migrations_readonly.py` and `scripts/check_staging_schema_readonly.py` against the approved staging target before migration. The preflight must report no unknown/pending migrations or checksum mismatches; the schema checker must report no missing columns, constraints, or indexes. The preflight also checks the columns used by migration 008/009 impact queries, verifies the single-column unique/primary-key target for migration 010, and blocks if the notification table already exists while 010 is unrecorded. Both tools are read-only and neither authorizes migration.
 - Confirm migrations 001–009 are present in the ledger with matching checksums and the `catalog_vk_outbox` table is valid.
 - Review migration 010 checksum and SQL against the PR head.
 - Confirm staging-only bot token and service credentials are present in their intended services without reading or displaying values.

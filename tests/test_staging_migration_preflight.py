@@ -70,3 +70,18 @@ def test_preflight_checks_information_schema_before_impact_queries() -> None:
     assert source.index("information_schema.columns") < source.index("IMPACT migration_008_candidate_rows")
     assert 'columns_ready.get("008_property_duplicate_matching.sql", False)' in source
     assert 'columns_ready.get("009_catalog_vk_repeat_publications.sql", False)' in source
+
+ 
+
+def test_migration_010_requires_single_column_unique_fk_target() -> None:
+    source = SCRIPT.read_text(encoding="utf-8")
+    assert "information_schema.table_constraints" in source
+    assert "tc.constraint_type IN ('PRIMARY KEY', 'UNIQUE')" in source
+    assert "HAVING count(*) = 1" in source
+    assert "catalog_vk_outbox.id" in source
+
+
+def test_preflight_blocks_preexisting_notification_table_with_pending_010() -> None:
+    source = SCRIPT.read_text(encoding="utf-8")
+    assert "catalog_vk_notification_outbox already exists" in source
+    assert "notification_outbox" in source
