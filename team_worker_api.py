@@ -796,20 +796,30 @@ def _process_catalog_vk_notification_one_step(worker: str) -> bool:
     except requests.exceptions.ConnectTimeout as exc:
         # A connect timeout means no HTTP connection was established.
         status = "error" if int(notice.get("attempts") or 0) < 5 else "failed"
-        saved = finish_catalog_vk_notification(
-            notice["id"], worker_id=worker, status=status,
-            error="Telegram connection timed out before request delivery",
-            retry_after_seconds=min(3600, 30 * (2 ** max(0, int(notice.get("attempts") or 1) - 1))),
-        )
-        if not saved:
-            logger.warning("CATALOG_VK_NOTICE_FINISH_CONFLICT id=%s", notice["id"])
-        return True
+        error = "Telegram connection timed out before request delivery"
+        retry_after = min(3600, 30 * (2 ** max(0, int(notice.get("attempts") or 1) - 1)))
     except Exception as exc:
         # The request may have reached Telegram; do not resend automatically.
-        saved = finish_catalog_vk_notification(
-            notice["id"], worker_id=worker, status="unknown",
-            error=f"Telegram request outcome unknown ({type(exc).__name__})",
-        )
+        status = "unknown"
+        error = f"Telegram request outcome unknown ({type(exc).__name__})"
+        retry_after = 30
+    else:
+        status = None
+        error = None
+        retry_after = 30
+
+    if status is not None:
+        try:
+            saved = finish_catalog_vk_notification(
+                notice["id"], worker_id=worker, status=status,
+                error=error, retry_after_seconds=retry_after,
+            )
+        except Exception as exc:
+            logger.warning(
+                "CATALOG_VK_NOTICE_FINISH_FAILED id=%s error_type=%s",
+                notice["id"], type(exc).__name__,
+            )
+            return True
         if not saved:
             logger.warning("CATALOG_VK_NOTICE_FINISH_CONFLICT id=%s", notice["id"])
         return True
@@ -860,7 +870,6 @@ def _process_catalog_vk_notification_one_step(worker: str) -> bool:
 def _process_catalog_vk_delivery_one_step(worker: str) -> bool:
     """Process one bounded durable outbox step outside the HTTP request thread."""
 
-    notification_token = os.getenv("TG_BOT_TOKEN", "").strip()
     try:
         recovered = recover_expired_catalog_vk_deliveries()
     except Exception as exc:
