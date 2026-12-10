@@ -15,7 +15,7 @@ from property_catalog import (
     claim_next_catalog_vk_delivery, finish_catalog_vk_delivery,
     recover_expired_catalog_vk_deliveries,
     mark_catalog_vk_delivery_sending, set_catalog_vk_delivery_source_status,
-    update_catalog_vk_delivery_progress,
+    renew_catalog_vk_delivery_lease, update_catalog_vk_delivery_progress,
 )
 from team_jobs import (
     claim_next_job, complete_job, fail_job, get_job, mark_job_sending,
@@ -37,6 +37,52 @@ from vk_action_policy import vk_actions_enabled
 team_worker_api = Blueprint("team_worker_api", __name__)
 logger = logging.getLogger(__name__)
 _catalog_vk_executor_lock = threading.Lock()
+
+
+class _CatalogVKLeaseHeartbeat:
+    """Keep a long-running VK send fenced by a renewable PostgreSQL lease."""
+
+    def __init__(self, delivery_id: str, worker_id: str, *, interval_seconds: int = 45):
+        self.delivery_id = delivery_id
+        self.worker_id = worker_id
+        self.interval_seconds = max(5, int(interval_seconds))
+        self._stop = threading.Event()
+        self._thread = threading.Thread(
+            target=self._run,
+            name="catalog-vk-lease-heartbeat",
+            daemon=True,
+        )
+        self.lease_lost = False
+
+    def start(self):
+        self._thread.start()
+
+    def stop(self):
+        self._stop.set()
+        if self._thread.is_alive():
+            self._thread.join(timeout=2)
+
+    def _run(self):
+        while not self._stop.wait(self.interval_seconds):
+            try:
+                renewed = renew_catalog_vk_delivery_lease(
+                    self.delivery_id,
+                    worker_id=self.worker_id,
+                    lease_seconds=300,
+                )
+            except Exception as exc:
+                logger.warning(
+                    "CATALOG_VK_LEASE_RENEW_FAILED id=%s error_type=%s",
+                    self.delivery_id, type(exc).__name__,
+                )
+                continue
+            if not renewed:
+                self.lease_lost = True
+                logger.warning(
+                    "CATALOG_VK_LEASE_LOST id=%s worker=%s",
+                    self.delivery_id, self.worker_id,
+                )
+                return
 
 
 def _log_telegram_delivery_stage(stage: str, started_at: float) -> None:
@@ -931,6 +977,8 @@ def _process_catalog_vk_delivery_one_step(worker: str) -> bool:
         "_catalog_vk_delivery_id": delivery_id,
         "_catalog_vk_worker_id": worker,
     })
+    heartbeat = _CatalogVKLeaseHeartbeat(delivery_id, worker)
+    heartbeat.start()
     try:
         from vk_database import send_catalog_listing_to_vk
         outcome = send_catalog_listing_to_vk(listing)
@@ -979,6 +1027,8 @@ def _process_catalog_vk_delivery_one_step(worker: str) -> bool:
             delivery_id, safe_error,
         )
         return True
+    finally:
+        heartbeat.stop()
 
 
 def _run_catalog_vk_delivery_worker(worker: str) -> None:
