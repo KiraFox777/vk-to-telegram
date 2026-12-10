@@ -726,11 +726,18 @@ def set_catalog_vk_delivery_source_status(
                     """
                     UPDATE source_listings
                     SET vk_status = %s, vk_error = %s,
-                        vk_message_ids = %s::jsonb, updated_at = NOW()
+                        vk_message_ids = CASE
+                            WHEN %s::jsonb <> '[]'::jsonb THEN %s::jsonb
+                            ELSE vk_message_ids
+                        END,
+                        updated_at = NOW()
                     WHERE id = %s
                     RETURNING id
                     """,
-                    (normalized_status, safe_error, encoded_ids, normalized_listing_id),
+                    (
+                        normalized_status, safe_error, encoded_ids,
+                        encoded_ids, normalized_listing_id,
+                    ),
                 )
                 return cursor.fetchone() is not None
 
