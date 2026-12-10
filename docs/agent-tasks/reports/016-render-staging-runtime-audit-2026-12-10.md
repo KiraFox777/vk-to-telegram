@@ -80,3 +80,19 @@ Added `scripts/staging_preflight.ps1` on the PR branch. It performs only read-on
 
 
 The helper now also performs a read-only PostgreSQL status count against the exact staging Aiven target. It refuses to give a clean preflight if pending, processing, or sending jobs exist, or if database access fails. It never prints connection details or job payloads.
+
+
+## Environment-key and webhook ownership cross-check
+
+A read-only key-name inventory (no values were retrieved) found:
+
+- `kiraf-add-object-acceptance-fra` has the staging webhook-control keys `STAGING_TELEGRAM_WEBHOOK_SERVICE_ID`, `STAGING_TELEGRAM_WEBHOOK_URL`, `STAGING_TELEGRAM_WEBHOOK_SET_ON_START`, `STAGING_TELEGRAM_WEBHOOK_BOT_USERNAME`, and the staging bot/database/auth/queue keys.
+- `vk-to-telegram-test-fra` has `DATABASE_URL`, `LOCAL_SERVER_SECRET`, `TEAM_BOT_AUTH_ENABLED`, `TEAM_BOT_QUEUE_ENABLED`, `TG_BOT_TOKEN`, and `TELEGRAM_WEBHOOK_SECRET`, but does not expose the same webhook-owner key set.
+- This is consistent with the acceptance service owning webhook configuration while the Frankfurt test service is the documented Worker API target. The actual `DATABASE_URL` values were not read, so shared database identity is not proven. Do not start the local Worker until the preflight confirms its Aiven connection and an empty queue, and the active webhook/queue pairing is confirmed.
+
+## Latest CI
+
+After adding the queue safety check to the local preflight, the latest PR and push runs for commit `f4389d18e855fe2bc52fa93d29100ae4456115e1` both completed successfully:
+
+- https://github.com/KiraFox777/vk-to-telegram/actions/runs/48438195400
+- https://github.com/KiraFox777/vk-to-telegram/actions/runs/48438198422
