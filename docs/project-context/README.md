@@ -1,5 +1,7 @@
 # Актуальная контрольная точка — 2026-12-07
 
+- [Task 016 — Render staging runtime audit](../agent-tasks/reports/016-render-staging-runtime-audit-2026-12-10.md) — current Render topology, staging logs, and E2E stop conditions.
+
 Для текущего состояния парсеров и браузеров читать [AVITO_CIAN.md](AVITO_CIAN.md), для открытых рисков и следующих шагов — [RISKS_AND_TODO.md](RISKS_AND_TODO.md). Ранее указанный файл `STAGING_RUNTIME_CHECKPOINT_2026-12-07.md` отсутствует в текущем дереве репозитория; его содержимое не реконструировалось и не используется как источник.
 
 ---
