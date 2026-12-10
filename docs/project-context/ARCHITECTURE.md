@@ -77,7 +77,7 @@ Tasks 010–013 и интеграция PR #80 добавили общую мо�
 - Подтверждённый отказ (`ok: false`) и `ConnectTimeout` позволяют одну текстовую fallback-попытку после отказа медиа.
 - Неоднозначный исход (например, `ReadTimeout`, общий `ConnectionError`, нечитаемый/противоречивый ответ) не запускает fallback или автоматическую повторную отправку; результат фиксируется как `unknown`.
 - Youla остаётся отдельным серверным путём Render. Avito/Cian используют локальный Worker; PostgreSQL team Worker работает через отдельный `/team-worker/*` API и включается независимо от legacy `/worker/*`.
-- Legacy VK callback protection `UNCERTAIN_POSTS` находится в памяти процесса и теряется при рестарте. PostgreSQL team queue сохраняет `unknown` в БД и требует ручной административной сверки; ни один путь не обещает exactly-once для внешнего API.
+- Публичные VK wall-post callbacks используют durable `incoming_events` claim state (`processing` / `sending` / `done` / `error` / `unknown`) в Draft PR #242 вместо process-local dedup sets. Confirmed delivery сохраняется как `done`, явный отказ возвращается VK на retry, ambiguous outcome становится `unknown` и не отправляется повторно. Внешняя доставка всё равно не является exactly-once: сбой между Telegram accept и записью `done` консервативно остаётся `unknown`.
 
 Подробности Tasks 010–013, PR #80, fallback и ограничений — в [TELEGRAM_DELIVERY_RELIABILITY.md](TELEGRAM_DELIVERY_RELIABILITY.md). Интеграция PR #80 не означает, что team queue/auth включены в production или что Render был развёрнут.
 
