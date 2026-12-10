@@ -335,3 +335,5 @@ VPN всегда должен оставаться включённым при �
 
 
 - PR #219 adds the catalog VK sending lease heartbeat. CI run `48541296435` (processing and sending heartbeat): 641 passed, 38 subtests passed; `py_compile` passed. Draft, unmerged. No live operations were performed.
+
+- PR #220 reconciles exhausted expired `processing` rows as terminal `error` in the outbox and linked source listing, and updates the Telegram draft/owner notice with the same status. Expired `sending` remains `unknown`; non-exhausted processing leases remain retryable. CI run `48541994469`: 643 passed, 38 subtests passed; `py_compile` passed. Draft, unmerged; no live operations.

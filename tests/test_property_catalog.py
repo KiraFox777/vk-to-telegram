@@ -700,9 +700,9 @@ def test_recover_expired_catalog_vk_delivery_marks_source_and_outbox_unknown():
             if self.fetchall_calls == 1:
                 return [(
                     delivery_id, listing_id,
-                    "33333333-3333-4333-8333-333333333333", 7, "123",
+                    "33333333-3333-4333-8333-333333333333", 7, "123", "unknown",
                 )]
-            return [(delivery_id, "33333333-3333-4333-8333-333333333333", 7, "123")]
+            return [(delivery_id, "33333333-3333-4333-8333-333333333333", 7, "123", "unknown")]
 
     cursor = RecoveryCursor()
     recovered = property_catalog.recover_expired_catalog_vk_deliveries(
@@ -714,12 +714,56 @@ def test_recover_expired_catalog_vk_delivery_marks_source_and_outbox_unknown():
         "draft_id": "33333333-3333-4333-8333-333333333333",
         "user_id": 7,
         "telegram_chat_id": "123",
+        "status": "unknown",
     }]
     assert "FOR UPDATE SKIP LOCKED" in cursor.queries[0]
-    assert "UPDATE source_listings" in cursor.queries[1]
-    assert "vk_status = 'unknown'" in cursor.queries[1]
-    assert "WHERE id = ANY(%s::uuid[])" in cursor.queries[1]
-    assert "vk_status = 'sending'" not in cursor.queries[1]
+    assert "status = 'sending'" in cursor.queries[0]
+    assert "status = 'processing'" in cursor.queries[0]
+    assert "attempts >= %s" in cursor.queries[0]
+    assert "UPDATE source_listings AS source" in cursor.queries[1]
+    assert "WHEN delivery.status = 'sending' THEN 'unknown'" in cursor.queries[1]
+    assert "ELSE 'error'" in cursor.queries[1]
     assert "UPDATE catalog_vk_outbox" in cursor.queries[2]
-    assert "status = 'unknown'" in cursor.queries[2]
+    assert "status = 'sending' THEN 'unknown' ELSE 'error'" in cursor.queries[2]
+
+
+def test_recover_expired_catalog_vk_processing_exhaustion_marks_error():
+    delivery_id = UUID("44444444-4444-4444-8444-444444444444")
+    listing_id = UUID("22222222-2222-4222-8222-222222222222")
+
+    class RecoveryCursor:
+        def __init__(self):
+            self.queries = []
+            self.params = []
+            self.fetchall_calls = 0
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_args):
+            return False
+
+        def execute(self, query, params=None):
+            self.queries.append(query)
+            self.params.append(params)
+
+        def fetchall(self):
+            self.fetchall_calls += 1
+            if self.fetchall_calls == 1:
+                return [(
+                    delivery_id, listing_id,
+                    "33333333-3333-4333-8333-333333333333", 7, "123", "error",
+                )]
+            return [(delivery_id, "33333333-3333-4333-8333-333333333333", 7, "123", "error")]
+
+    cursor = RecoveryCursor()
+    recovered = property_catalog.recover_expired_catalog_vk_deliveries(
+        connection=Database(cursor),
+    )
+    assert recovered[0]["status"] == "error"
+    assert "photo_count" in cursor.queries[0]
+    assert "next_photo_index" in cursor.queries[0]
+    assert "vk_status = CASE" in cursor.queries[1]
+    assert "ELSE 'error'" in cursor.queries[1]
+    assert "attempts = attempts + CASE" in cursor.queries[2]
 

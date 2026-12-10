@@ -1081,57 +1081,98 @@ def claim_next_catalog_vk_delivery(
 
 
 
-def recover_expired_catalog_vk_deliveries(connection=None) -> list[dict]:
-    """Mark expired sending leases unknown and return rows for Telegram notification."""
+def recover_expired_catalog_vk_deliveries(
+    *, max_attempts: int = 3, connection=None,
+) -> list[dict]:
+    """Recover expired sends as unknown and exhausted pre-send work as error."""
+    attempts_limit = max(1, min(int(max_attempts), 10))
+
     def operation(db):
         with db.transaction():
             with db.cursor() as cursor:
                 cursor.execute(
                     """
-                    SELECT id, source_listing_id, draft_id, user_id, telegram_chat_id
+                    SELECT id, source_listing_id, draft_id, user_id, telegram_chat_id,
+                        CASE WHEN status = 'sending' THEN 'unknown' ELSE 'error' END
                     FROM catalog_vk_outbox
-                    WHERE status = 'sending' AND lease_until <= clock_timestamp()
+                    WHERE lease_until <= clock_timestamp()
+                      AND (
+                          status = 'sending'
+                          OR (
+                              status = 'processing'
+                              AND (
+                                  attempts >= %s
+                                  OR attempts + CASE
+                                      WHEN COALESCE((result->>'next_photo_index')::integer, 0)
+                                           < COALESCE((result->>'photo_count')::integer, 0)
+                                      THEN 1 ELSE 0
+                                  END >= %s
+                              )
+                          )
+                      )
                     ORDER BY lease_until, id
                     FOR UPDATE SKIP LOCKED
                     LIMIT 50
-                    """
+                    """,
+                    (attempts_limit, attempts_limit),
                 )
                 rows = cursor.fetchall()
                 if not rows:
                     return []
                 delivery_ids = [row[0] for row in rows]
-                source_ids = [row[1] for row in rows]
                 cursor.execute(
                     """
-                    UPDATE source_listings
-                    SET vk_status = 'unknown',
+                    UPDATE source_listings AS source
+                    SET vk_status = CASE
+                            WHEN delivery.status = 'sending' THEN 'unknown'
+                            ELSE 'error'
+                        END,
                         vk_error = COALESCE(
-                            vk_error,
-                            'VK delivery outcome unknown after outbox sending lease expired'
+                            source.vk_error,
+                            CASE
+                                WHEN delivery.status = 'sending'
+                                THEN 'VK delivery outcome unknown after outbox sending lease expired'
+                                ELSE 'VK delivery preparation exhausted its retry limit before sending'
+                            END
                         ),
                         updated_at = NOW()
-                    WHERE id = ANY(%s::uuid[])
+                    FROM catalog_vk_outbox AS delivery
+                    WHERE delivery.id = ANY(%s::uuid[])
+                      AND source.id = delivery.source_listing_id
                     """,
-                    (source_ids,),
+                    (delivery_ids,),
                 )
                 cursor.execute(
                     """
                     UPDATE catalog_vk_outbox
-                    SET status = 'unknown',
-                        error = COALESCE(error, 'VK delivery outcome unknown after sending lease expired'),
+                    SET status = CASE WHEN status = 'sending' THEN 'unknown' ELSE 'error' END,
+                        error = COALESCE(
+                            error,
+                            CASE
+                                WHEN status = 'sending'
+                                THEN 'VK delivery outcome unknown after sending lease expired'
+                                ELSE 'VK delivery preparation exhausted its retry limit before sending'
+                            END
+                        ),
+                        attempts = attempts + CASE
+                            WHEN status = 'processing' AND attempts < %s
+                                 AND COALESCE((result->>'next_photo_index')::integer, 0)
+                                     < COALESCE((result->>'photo_count')::integer, 0)
+                            THEN 1 ELSE 0
+                        END,
                         lease_until = NULL, lease_owner = NULL,
                         completed_at = NOW(), updated_at = NOW()
-                    WHERE id = ANY(%s::uuid[]) AND status = 'sending'
-                      AND lease_until <= clock_timestamp()
-                    RETURNING id, draft_id, user_id, telegram_chat_id
+                    WHERE id = ANY(%s::uuid[]) AND lease_until <= clock_timestamp()
+                    RETURNING id, draft_id, user_id, telegram_chat_id, status
                     """,
-                    (delivery_ids,),
+                    (attempts_limit, delivery_ids),
                 )
                 recovered = cursor.fetchall()
                 return [
                     {
                         "id": str(row[0]), "draft_id": row[1],
                         "user_id": row[2], "telegram_chat_id": row[3],
+                        "status": row[4],
                     }
                     for row in recovered
                 ]
