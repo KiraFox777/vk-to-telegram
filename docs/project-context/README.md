@@ -7,7 +7,7 @@
 
 - PR #208 HEAD `83eb15f76dcae5dff874e252348b14ded9d35c35`: Python tests и Listing UI cache tests — success (runs [48401842105](https://github.com/KiraFox777/vk-to-telegram/actions/runs/48401842105), [48401841494](https://github.com/KiraFox777/vk-to-telegram/actions/runs/48401841494)).
 - PR #209 HEAD `c6ed900dc7560fac02a1d71a6e0c7881edb9294d`: Python tests — success ([run 48441095091](https://github.com/KiraFox777/vk-to-telegram/actions/runs/48441095091)).
-- PR #210 HEAD `15baa7d20b2dc60f716819f10a6f74fe901d2ee2`: Python tests — success ([run 48444072791](https://github.com/KiraFox777/vk-to-telegram/actions/runs/48444072791)).
+- PR #210 code HEAD `1a6198215e29ab86fc36909b2a6498649126973f`: Python tests and compile — success ([run 48444913284](https://github.com/KiraFox777/vk-to-telegram/actions/runs/48444913284)). Current PR HEAD `cf0643732bb288079cc62ffaa3a53cf8e2b07246` contains only subsequent documentation updates; its CI run [48444985672](https://github.com/KiraFox777/vk-to-telegram/actions/runs/48444985672) was pending at this checkpoint.
 - Эти результаты относятся к указанным HEAD/CI runs; локальный полный набор тестов в этой проверке не запускался.
 - CIAN: удалён доказанно проблемный глобальный `Upgrade-Insecure-Requests`; добавлен захват настоящего main-document response после ручного refresh. Первоначальный ServicePipe challenge/blank page остаётся нерешённым; CAPTCHA только вручную.
 - Worker: heartbeat повторяет только временные network/timeout/5xx ошибки с ограниченным окном; постоянные ошибки и HTTP 409 fail-closed. Повторный claim тем же уникальным worker instance возвращает его активную задачу.
