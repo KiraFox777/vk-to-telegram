@@ -46,7 +46,7 @@
 - немедленный fail-closed для HTTP 401/403/404/409;
 - запрет отправки результата после подтверждённой потери lease.
 
-CI должен подтвердить результат на PR. До CI не заявлять тесты пройденными.
+GitHub Actions PR run [48442900652](https://github.com/KiraFox777/vk-to-telegram/actions/runs/48442900652) завершился успешно: pytest и compile application/database modules — success.
 
 ## Границы изменений
 
