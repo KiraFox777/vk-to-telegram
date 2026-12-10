@@ -119,6 +119,23 @@ def test_telegram_listing_uses_persistent_queue_when_enabled(monkeypatch):
 
 
 
+@pytest.mark.parametrize(
+    ("update", "message", "expected"),
+    [
+        ({"update_id": 0}, {"message_id": 91, "chat": {"id": 7001}}, "0"),
+        ({}, {"message_id": 91, "chat": {"id": 7001}}, "message:7001:91"),
+        ({}, {"message_id": 91, "chat": {"id": 7002}}, "message:7002:91"),
+    ],
+)
+def test_telegram_queue_event_key_is_stable_and_chat_scoped(update, message, expected):
+    assert app_module._telegram_queue_event_key(update, message) == expected
+
+
+def test_telegram_queue_event_key_rejects_missing_stable_ids():
+    with pytest.raises(ValueError, match="stable update/message ID"):
+        app_module._telegram_queue_event_key({}, {"chat": {"id": 7001}})
+
+
 def test_vk_callback_is_rejected_when_callback_secret_is_not_configured(monkeypatch):
     monkeypatch.setattr(app_module, "VK_SECRET", "")
     monkeypatch.setattr(app_module, "queue_enabled", lambda: True)
