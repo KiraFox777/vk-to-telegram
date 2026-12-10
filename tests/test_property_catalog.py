@@ -669,13 +669,16 @@ def test_enqueue_catalog_vk_delivery_retry_resets_photo_progress():
 
 def test_catalog_save_and_vk_outbox_insert_share_one_transaction():
     delivery_id = UUID("44444444-4444-4444-8444-444444444444")
+    draft_id = "33333333-3333-4333-8333-333333333333"
     cursor = Cursor([
         None,
         ("pending_upload", "pending"),
         (delivery_id, "pending", 0),
+        (draft_id,),
     ])
     result = property_catalog.create_or_update_property_from_draft(
         user_id=7,
+        listing_draft_id=draft_id,
         draft={
             "source_url": "https://www.avito.ru/item/atomic-outbox",
             "title": "Дом",
@@ -700,6 +703,17 @@ def test_catalog_save_and_vk_outbox_insert_share_one_transaction():
         "id": str(delivery_id), "status": "pending", "attempts": 0, "created": True,
     }
     assert result["source_listing_id"] in str(cursor.params[outbox_index])
+    draft_update_index = next(
+        i for i, query in enumerate(queries) if "UPDATE listing_drafts" in query
+    )
+    assert outbox_index < draft_update_index
+    assert cursor.params[draft_update_index][1:] == (draft_id, 7)
+    draft_changes = json.loads(cursor.params[draft_update_index][0])
+    assert draft_changes["property_id"] == result["property_id"]
+    assert draft_changes["source_listing_id"] == result["source_listing_id"]
+    assert draft_changes["catalog_status"] == "saved"
+    assert draft_changes["vk_status"] == "pending"
+    assert draft_changes["vk_delivery_id"] == str(delivery_id)
 
 
 
