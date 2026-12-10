@@ -244,4 +244,4 @@ def test_catalog_vk_notification_outbox_prevents_cascading_parent_deletion():
     assert "references catalog_vk_outbox(id) on delete restrict" in migration
     assert "on delete cascade" not in migration
     assert "delivery_id uuid not null unique" in migration
-\n
+
