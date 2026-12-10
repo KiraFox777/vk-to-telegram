@@ -243,7 +243,8 @@ def _update_property_fields(cursor, property_id, property_fields, attributes):
 
 def create_or_update_property_from_draft(
     *, user_id: int, draft: dict, target_property_id: str | None = None,
-    vk_delivery: dict | None = None, connection=None,
+    vk_delivery: dict | None = None, listing_draft_id: str | None = None,
+    connection=None,
 ) -> dict:
     if isinstance(user_id, bool) or not isinstance(user_id, int) or user_id <= 0:
         raise ValueError("user_id must be a positive internal user ID")
@@ -279,6 +280,14 @@ def create_or_update_property_from_draft(
     except (TypeError, ValueError) as exc:
         raise ValueError("photos_count must be an integer") from exc
     media_status = "pending_upload" if photos_count else "none"
+
+    normalized_draft_id = None
+    if listing_draft_id is not None:
+        from uuid import UUID
+        try:
+            normalized_draft_id = str(UUID(str(listing_draft_id)))
+        except (ValueError, TypeError, AttributeError) as exc:
+            raise ValueError("listing_draft_id must be a valid UUID") from exc
 
     normalized_target = None
     if target_property_id is not None:
@@ -467,6 +476,37 @@ def create_or_update_property_from_draft(
                 if vk_delivery is not None:
                     result["vk_delivery"] = outbox
                     result["vk_delivery_error"] = delivery_error
+                if normalized_draft_id is not None:
+                    draft_changes = {
+                        "property_id": result["property_id"],
+                        "source_listing_id": result["source_listing_id"],
+                        "catalog_status": "saved",
+                        "duplicate_candidate": None,
+                        "catalog_add_mode": None,
+                    }
+                    if vk_delivery_request is not None:
+                        draft_changes["vk_status"] = (
+                            outbox["status"] if outbox else "error"
+                        )
+                        if outbox and outbox.get("id"):
+                            draft_changes["vk_delivery_id"] = outbox["id"]
+                    cursor.execute(
+                        """
+                        UPDATE listing_drafts
+                        SET payload = (payload - 'publish_preview_token') || %s::jsonb,
+                            updated_at = NOW()
+                        WHERE id = %s AND user_id = %s AND status = 'draft'
+                        RETURNING id
+                        """,
+                        (
+                            json.dumps(draft_changes, ensure_ascii=False),
+                            normalized_draft_id, user_id,
+                        ),
+                    )
+                    if cursor.fetchone() is None:
+                        raise PropertyCatalogError(
+                            "Persistent listing draft could not be linked to saved catalog object"
+                        )
                 return result
 
     return _with_connection(connection, operation)
