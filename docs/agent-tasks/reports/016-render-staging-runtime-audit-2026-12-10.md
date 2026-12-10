@@ -96,3 +96,33 @@ After adding the queue safety check to the local preflight, the latest PR and pu
 
 - https://github.com/KiraFox777/vk-to-telegram/actions/runs/48438195400
 - https://github.com/KiraFox777/vk-to-telegram/actions/runs/48438198422
+
+
+## Follow-up verification — 2026-12-10, after local preflight
+
+### Local staging state (read-only)
+
+- The staging Aiven connection and strict staging configuration validation succeeded.
+- Read-only queue counts returned `done=41`, `processing=1`; no `pending` or `sending` jobs were present in that snapshot.
+- The processing row has not yet been inspected for lease owner/expiry. Do not reset, retry, or claim it until its lease metadata is reviewed.
+- Local CIAN CDP `127.0.0.1:9224` was unavailable; port `9229` was reachable and associated with the documented Cian profile path. The strict staging validator still requires port 9224; do not silently change the .env or validator.
+- Two `avito_worker.py` processes were visible from the separate `vk-to-telegram-main` clone (PIDs 32308 and 11000 at the time of inspection). Their process environment cannot be inferred from the command line alone. Neither process was stopped, and no additional Worker was started.
+
+### Render follow-up
+
+- The latest observed live acceptance deploy remains `b4d2f5c5aadee5f848afcc584c5b94575b6b26aa` on `test/add-object-atomic-enqueue-recovery`.
+- The latest observed live Frankfurt Worker API deploy remains `0cb88aaae0e19ebd0974a5ab4914cac2f8cfe65d` on `feature/postgres-foundation`.
+- Read-only environment-key inventory confirms the acceptance service has the staging webhook-owner keys, while the Frankfurt Worker API service has the queue/auth/database keys. Latest observed Telegram webhook diagnostics pointed to `kiraf-add-object-acceptance-fra.onrender.com/telegram` with one pending update. The two services both have a `DATABASE_URL` key, but values were not read; shared database identity is therefore not proven.
+- The Worker API service logged PostgreSQL pool checkout timeouts earlier on 2026-12-09. Later logs show successful pool checkouts and a successful PostgreSQL dependency probe at 2026-12-10 00:20Z; no later database checkout errors were returned in the inspected window.
+- Acceptance logs show repeated Gunicorn `WORKER TIMEOUT` events before the 19:41:58Z live deploy. The traceback enters `telegram_webhook -> authorize_telegram_update -> resolve_user -> database.connect -> import psycopg -> importlib._lock_unlock_module`. This is direct evidence of a request blocked during the PostgreSQL driver import path, not evidence of an OOM: the sampled memory usage remained far below the reported 512 MiB service limit.
+- The 19:41:58Z live acceptance commit includes a synchronous `warmup_database_drivers()` call on the application import path. After that deploy, the inspected logs show successful callback/catalog saves and no further Gunicorn timeout or callback DB-claim failure in the returned window. This temporal association is encouraging, but the log sample does not prove the warmup was the sole cause.
+- The most recent observed webhook diagnostic still reported `pending_update_count=1` and an old Telegram read-timeout timestamp. This is not a current failure by itself, but it should be rechecked before a live test.
+
+### GitHub validation
+
+- PR #209 remains open, draft, and mergeable at head `1058f4019c688397fc0336e359eee117d8e339aa`.
+- Both the push and pull-request GitHub Actions runs for that head completed successfully (run IDs `48438328595` and `48438335519`).
+
+### Current gate
+
+Do not start a staging Worker or run the E2E test yet. First inspect the single `processing` job's ID, lease owner, lease expiry, attempt count, and age using a read-only query; confirm the staging Worker is not already its lease owner; confirm the webhook-owner and Worker API services use the same staging database; and make the dedicated CIAN CDP listener available on port 9224. No production process, browser profile, Render service, webhook, or database state was changed during this follow-up.
