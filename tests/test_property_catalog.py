@@ -329,6 +329,43 @@ def test_new_source_listing_can_be_linked_to_user_selected_existing_property():
 
 
 
+
+def test_catalog_vk_source_status_update_requires_live_owned_outbox_lease():
+    delivery_id = UUID("44444444-4444-4444-8444-444444444444")
+    listing_id = UUID("22222222-2222-4222-8222-222222222222")
+    cursor = Cursor([(listing_id,)])
+    changed = property_catalog.set_catalog_vk_delivery_source_status(
+        str(delivery_id), "worker-test", str(listing_id),
+        status="unknown", error="test", message_ids=["123"],
+        expected_outbox_statuses=["sending"],
+        connection=Database(cursor),
+    )
+
+    assert changed is True
+    query = cursor.queries[0]
+    assert "UPDATE source_listings AS source" in query
+    assert "FROM catalog_vk_outbox AS delivery" in query
+    assert "delivery.source_listing_id = source.id" in query
+    assert "delivery.status = ANY(%s::text[])" in query
+    assert "delivery.lease_owner = %s" in query
+    assert "delivery.lease_until > NOW()" in query
+    assert cursor.params[0] == (
+        "unknown", "test", '["123"]', str(listing_id), str(delivery_id),
+        ["sending"], "worker-test",
+    )
+
+
+def test_catalog_vk_source_status_update_rejects_invalid_outbox_status():
+    with pytest.raises(ValueError, match="expected outbox status"):
+        property_catalog.set_catalog_vk_delivery_source_status(
+            "44444444-4444-4444-8444-444444444444",
+            "worker-test",
+            "22222222-2222-4222-8222-222222222222",
+            status="unknown",
+            expected_outbox_statuses=["unknown"],
+            connection=Database(Cursor([])),
+        )
+
 def test_get_property_vk_publications_excludes_current_source_listing():
     property_id = UUID("11111111-1111-4111-8111-111111111111")
     current_listing = UUID("22222222-2222-4222-8222-222222222222")
