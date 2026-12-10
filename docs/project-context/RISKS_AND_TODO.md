@@ -1,6 +1,6 @@
 ## 2026-12-10 — актуальные rollout blockers
 
-- PR #208 → #209 → #210 остаются открытыми Draft; все последние проверенные кодовые CI runs были успешны. В PR #210 дополнительно готовится ограниченный backoff повторных claim/API ошибок; проверка нового HEAD выполняется отдельно.
+- PR #208 → #209 → #210 остаются открытыми Draft; кодовый CI для bounded Worker claim/API backoff завершился success (run [48444913284](https://github.com/KiraFox777/vk-to-telegram/actions/runs/48444913284)). Последующий HEAD содержит только документационные обновления; отдельный CI для него был запущен.
 - CIAN: удалён глобальный заголовок, вызвавший подтверждённую CORS preflight ошибку; захватывается реальный main-document response после ручного Chrome refresh. Первоначальный ServicePipe challenge/blank page всё ещё не имеет доказанной первопричины.
 - Worker: heartbeat retry и idempotent claim добавлены в PR #210. Новый backoff уменьшает частоту повторных claim после ошибок API, но не устраняет доказанную отдельно проблему Aiven PostgreSQL pool/connect timeout.
 - Последний read-only staging preflight: Aiven DB подключается; queue: 41 `done`, 1 просроченная `processing`, queue gate BLOCKED. Не подтверждены остановка владельца `local-listing-worker-staging-42ce820cd4be` и исход Telegram-доставки. Не сбрасывать запись и не запускать Worker до сверки.
