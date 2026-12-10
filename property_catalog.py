@@ -631,6 +631,69 @@ def set_source_listing_vk_status(
 
 
 
+def set_catalog_vk_delivery_source_status(
+    delivery_id: str,
+    worker_id: str,
+    source_listing_id: str,
+    *,
+    status: str,
+    error: str | None = None,
+    message_ids: list[int | str] | None = None,
+    expected_outbox_statuses: list[str] | tuple[str, ...] = ("processing", "sending"),
+    connection=None,
+) -> bool:
+    """Update a source status only while this worker owns a live outbox lease."""
+    allowed_source = {"pending", "sending", "sent", "error", "unknown", "blocked"}
+    allowed_outbox = {"processing", "sending"}
+    normalized_status = str(status or "").strip().lower()
+    expected = [str(value or "").strip().lower() for value in expected_outbox_statuses]
+    if normalized_status not in allowed_source:
+        raise ValueError("unsupported VK delivery status")
+    if not expected or any(value not in allowed_outbox for value in expected):
+        raise ValueError("unsupported expected outbox status")
+    worker = str(worker_id or "").strip()
+    if not worker or len(worker) > 128:
+        raise ValueError("worker_id must be a non-empty string up to 128 characters")
+    from uuid import UUID
+    try:
+        normalized_delivery_id = str(UUID(str(delivery_id)))
+        normalized_listing_id = str(UUID(str(source_listing_id)))
+    except (ValueError, TypeError, AttributeError) as exc:
+        raise ValueError("delivery_id and source_listing_id must be valid UUIDs") from exc
+    safe_error = str(error or "").strip()[:1000] or None
+    encoded_ids = json.dumps([str(value) for value in (message_ids or [])])
+
+    def operation(db):
+        with db.transaction():
+            with db.cursor() as cursor:
+                cursor.execute(
+                    """
+                    UPDATE source_listings AS source
+                    SET vk_status = %s, vk_error = %s,
+                        vk_message_ids = %s::jsonb, updated_at = NOW()
+                    WHERE source.id = %s
+                      AND EXISTS (
+                          SELECT 1
+                          FROM catalog_vk_outbox AS delivery
+                          WHERE delivery.id = %s
+                            AND delivery.source_listing_id = source.id
+                            AND delivery.status = ANY(%s::text[])
+                            AND delivery.lease_owner = %s
+                            AND delivery.lease_until > NOW()
+                      )
+                    RETURNING source.id
+                    """,
+                    (
+                        normalized_status, safe_error, encoded_ids,
+                        normalized_listing_id, normalized_delivery_id,
+                        expected, worker,
+                    ),
+                )
+                return cursor.fetchone() is not None
+
+    return _with_connection(connection, operation)
+
+
 def get_source_listing_vk_status(
     source_listing_id: str, *, connection=None,
 ) -> dict | None:
