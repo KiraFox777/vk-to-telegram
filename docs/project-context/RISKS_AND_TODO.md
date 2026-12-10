@@ -331,3 +331,10 @@ VPN всегда должен оставаться включённым при �
 - PR #213 warms psycopg (and psycopg_pool when staging pooling is enabled) synchronously before starting the background probe. This is a code-level mitigation with regression tests; it is not considered live-fixed until a separately approved staging deploy and controlled test confirm it.
 - Separate issue: Frankfurt Worker API logs also show intermittent Aiven pool connection timeouts on 2026-12-09. Warming the Python driver does not fix those network/pool connection failures; continue treating them as a separate availability issue.
 - No Render settings, webhook, database, queue, service process, or deployment were changed during this audit.
+
+
+### Дополнение — подтверждение уже выполненного staging rollout
+
+- Render deploy history показывает отдельный commit 0d293de («Test PostgreSQL driver startup warmup») на acceptance service, live с 2026-12-09 19:37:14Z. Следующий live commit b4d2f5c (19:41:58Z) также содержит warmup_database_drivers() в app startup.
+- Подтверждённые Gunicorn timeout traces были раньше этого warmup rollout; после 19:35Z в доступном окне логов не найдено новых WORKER TIMEOUT / import-lock traceback. Это поддерживает гипотезу, что staging acceptance service уже получил исправление, но не доказывает долгосрочную стабильность.
+- PR #213 не повторно меняет уже развернутый acceptance branch. Он переносит эквивалентный startup ordering guard в отдельную ветку PR #210 / feature-postgres-foundation, где соответствующего warmup на момент аудита не было. Live staging Worker API service остаётся на feature/postgres-foundation и не перезапускался.
