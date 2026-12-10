@@ -1168,6 +1168,24 @@ def recover_expired_catalog_vk_deliveries(
                     (attempts_limit, delivery_ids),
                 )
                 recovered = cursor.fetchall()
+                # Persist the Telegram draft's VK status in this same recovery
+                # transaction. Otherwise a transient draft-update failure after
+                # recovery would leave a stale UI state forever: the terminal
+                # outbox row is no longer eligible for recovery on the next pass.
+                cursor.execute(
+                    """
+                    UPDATE listing_drafts AS draft
+                    SET payload = (draft.payload - 'publish_preview_token')
+                                  || jsonb_build_object('vk_status', delivery.status),
+                        updated_at = NOW()
+                    FROM catalog_vk_outbox AS delivery
+                    WHERE delivery.id = ANY(%s::uuid[])
+                      AND draft.id = delivery.draft_id
+                      AND draft.user_id = delivery.user_id
+                      AND draft.status = 'draft'
+                    """,
+                    (delivery_ids,),
+                )
                 return [
                     {
                         "id": str(row[0]), "draft_id": row[1],
