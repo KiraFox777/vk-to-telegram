@@ -777,4 +777,6 @@ def test_recover_expired_catalog_vk_processing_exhaustion_marks_error():
     assert "vk_status = CASE" in cursor.queries[1]
     assert "ELSE 'error'" in cursor.queries[1]
     assert "attempts = attempts + CASE" in cursor.queries[2]
+    assert "UPDATE listing_drafts AS draft" in cursor.queries[3]
+    assert "jsonb_build_object('vk_status', delivery.status)" in cursor.queries[3]
 
