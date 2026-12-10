@@ -52,7 +52,7 @@
 - читает .env;
 - проверяет RENDER_SERVICE_URL через worker_config.resolve_render_url();
 - проверяет наличие LOCAL_SERVER_SECRET;
-- опрашивает POST /worker/claim с интервалом AVITO_WORKER_POLL_SECONDS (по умолчанию 10 сек.);
+- опрашивает POST /worker/claim с интервалом AVITO_WORKER_POLL_SECONDS (по умолчанию 2 сек.; допустимый диапазон 1–3 сек.);
 - определяет источник по parsed hostname;
 - Avito: parse_avito_listing() → parse_avito();
 - Cian: parse_cian_listing() → fetch_cian_page() (visible Chrome + Playwright) → parse_cian_html();
