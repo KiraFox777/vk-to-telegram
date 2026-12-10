@@ -573,8 +573,8 @@ def test_finish_catalog_vk_delivery_persists_terminal_or_retryable_state(status)
     cursor = Cursor([(delivery_id,)])
     changed = property_catalog.finish_catalog_vk_delivery(
         str(delivery_id), worker_id="worker-test", status=status,
-        result={"photos_uploaded": 2}, error="test error",
-        connection=Database(cursor),
+        result={"photos_uploaded": 2, "vk_message_ids": ["vk-message-1"]},
+        error="test error", connection=Database(cursor),
     )
     assert changed is True
     assert "status IN ('processing', 'sending')" in cursor.queries[0]
@@ -582,8 +582,16 @@ def test_finish_catalog_vk_delivery_persists_terminal_or_retryable_state(status)
     assert "lease_until > clock_timestamp()" in cursor.queries[0]
     assert "next_photo_index" in cursor.queries[0]
     assert "photo_count" in cursor.queries[0]
+    assert "RETURNING source_listing_id" in cursor.queries[0]
     assert cursor.params[0][0] == status
-    assert json.loads(cursor.params[0][1]) == {"photos_uploaded": 2}
+    assert json.loads(cursor.params[0][1]) == {
+        "photos_uploaded": 2, "vk_message_ids": ["vk-message-1"],
+    }
+    assert "UPDATE source_listings" in cursor.queries[1]
+    expected_source_status = "sent" if status == "partial" else status
+    assert cursor.params[1][0] == expected_source_status
+    assert cursor.params[1][1] == "test error"
+    assert json.loads(cursor.params[1][2]) == ["vk-message-1"]
 
 
 def test_finish_catalog_vk_delivery_rejects_non_outbox_status():
