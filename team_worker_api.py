@@ -796,7 +796,7 @@ def _process_catalog_vk_delivery_one_step(worker: str) -> bool:
                         "VK: результат отправки неизвестен после сбоя обработчика. "
                         "Автоматический повтор запрещён; проверьте чат «Домики 3.0»."
                     )
-                _telegram_send(notification_token, expired["telegram_chat_id"], notice)
+                _telegram_send(notification_token, expired["telegram_chat_id"], notice, require_success=True)
             except Exception as exc:
                 logger.warning(
                     "CATALOG_VK_RECOVERY_NOTICE_FAILED id=%s error_type=%s",
@@ -860,7 +860,7 @@ def _process_catalog_vk_delivery_one_step(worker: str) -> bool:
         if saved and token and delivery.get("telegram_chat_id"):
             try:
                 from vk_database import _telegram_send
-                _telegram_send(token, delivery["telegram_chat_id"], status_text)
+                _telegram_send(token, delivery["telegram_chat_id"], status_text, require_success=True)
             except Exception as exc:
                 logger.warning(
                     "CATALOG_VK_TELEGRAM_NOTICE_FAILED id=%s error_type=%s",
