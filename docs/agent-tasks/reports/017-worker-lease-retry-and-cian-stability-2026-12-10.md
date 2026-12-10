@@ -48,6 +48,8 @@
 
 GitHub Actions PR run [48442900652](https://github.com/KiraFox777/vk-to-telegram/actions/runs/48442900652) завершился успешно: pytest и compile application/database modules — success.
 
+После добавления теста ручного refresh и фикса capture main-frame response полный GitHub Actions PR run [48443415909](https://github.com/KiraFox777/vk-to-telegram/actions/runs/48443415909) также завершился успешно: pytest и compile application/database modules — success на текущем HEAD `a8958527dc482a4dc57af2c1aede5a4939d0f48d`.
+
 ## Границы изменений
 
 - Только отдельная GitHub-ветка и Draft PR.
