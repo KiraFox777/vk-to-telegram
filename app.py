@@ -19,7 +19,11 @@ from address_utils import normalize_street_name
 from vk_workflow import send_prepare_message, is_vk_callback, handle_vk_callback, handle_vk_message
 from vk_database import send_database_prepare_message, is_vkdb_callback, handle_vkdb_callback, handle_vkdb_message
 from team_access import NotAuthorized
-from database import connect, check_connection as check_database_connection
+from database import (
+    connect,
+    check_connection as check_database_connection,
+    warm_database_drivers,
+)
 from team_commands import is_team_command, execute_team_command
 from team_events import (
     claim_incoming_event, begin_incoming_event_sending,
@@ -238,6 +242,19 @@ def _start_staging_dependency_probe():
         if resolve_database_environment() != "staging":
             return
     except Exception:
+        return
+
+    # Import the driver in the app-startup thread before the background probe
+    # begins. Otherwise the first webhook request can block on Python's
+    # import lock while this thread imports psycopg.
+    try:
+        warm_database_drivers()
+    except Exception as exc:
+        print(
+            f"STAGING_DEPENDENCY_PROBE driver=error "
+            f"error_type={type(exc).__name__}",
+            flush=True,
+        )
         return
 
     def probe():
