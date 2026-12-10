@@ -4,11 +4,12 @@ import team_events
 
 
 class FakeCursor:
-    def __init__(self, returned=True, rowcount=1, expired_token=None, expired_row=False):
+    def __init__(self, returned=True, rowcount=1, expired_token=None, expired_row=False, existing_outcome="done"):
         self.returned = returned and rowcount != 0
         self.rowcount = rowcount
         self.expired_token = expired_token
         self.expired_row = expired_row
+        self.existing_outcome = existing_outcome
         self.query = ""
         self.params = None
         self.queries = []
@@ -35,6 +36,8 @@ class FakeCursor:
             self.rowcount = 1 if self.returned else 0
 
     def fetchone(self):
+        if "SELECT outcome FROM incoming_events" in self.query:
+            return (self.existing_outcome,)
         if "SELECT claim_token" in self.query:
             return (self.expired_token,) if self.expired_row or self.expired_token is not None else None
         if "RETURNING event_key, claim_token" in self.query:
@@ -87,7 +90,7 @@ def test_claim_incoming_event_uses_atomic_insert_stale_recovery_and_claim_token(
     assert cursor.params[:3] == ("vk", "event-1", "12345")
     assert cursor.params[3]
     token = team_events._claim_tokens[("vk", "event-1")]
-    assert team_events.claim_incoming_event("vk", "event-1", 12345) is False
+    assert team_events.claim_incoming_event("vk", "event-1", 12345) is None
     team_events._stop_heartbeat("vk", "event-1", token)
 
 
@@ -493,3 +496,26 @@ def test_finishing_unknown_stops_the_active_heartbeat(monkeypatch):
     assert stop.is_set()
     assert key not in team_events._claim_tokens
     assert key not in team_events._heartbeat_threads
+
+
+@pytest.mark.parametrize(
+    "existing_outcome,expected",
+    [("processing", None), ("sending", False), ("done", False), ("unknown", False)],
+)
+def test_duplicate_incoming_event_distinguishes_active_processing_from_other_states(
+    monkeypatch, existing_outcome, expected
+):
+    cursor = FakeCursor(returned=False, existing_outcome=existing_outcome)
+    monkeypatch.setattr(team_events, "connect", lambda: FakeConnection(cursor))
+    _disable_heartbeat(monkeypatch)
+
+    result = team_events.claim_incoming_event("telegram", "duplicate-state", "12345")
+
+    assert result is expected
+    assert any("SELECT outcome FROM incoming_events" in query for query, _ in cursor.queries)
+
+
+def test_same_process_duplicate_claim_is_reported_as_active_processing(monkeypatch):
+    key = ("telegram", "local-busy")
+    monkeypatch.setattr(team_events, "_claim_tokens", {key: "owned-token"})
+    assert team_events.claim_incoming_event(*key, "12345") is None
