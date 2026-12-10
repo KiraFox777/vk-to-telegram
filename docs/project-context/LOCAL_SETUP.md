@@ -73,7 +73,7 @@ BAT проверяет наличие .venv\Scripts\python.exe и .env, зате
 - RENDER_SERVICE_URL — обязательный адрес Render API.
 - LOCAL_SERVER_SECRET — общий секрет для worker API, передаётся заголовком X-Local-Secret.
 - ALLOW_PRODUCTION_WORKER — явное разрешение на production URL; без opt-in worker блокирует подключение к production.
-- AVITO_WORKER_POLL_SECONDS — интервал опроса, по умолчанию 10 секунд.
+- AVITO_WORKER_POLL_SECONDS — интервал опроса, по умолчанию 2 секунды; Worker ограничивает значение диапазоном 1–3 секунды.
 - `AVITO_SAVE_PAGE_DIAGNOSTICS` — явное включение сохранения HTML/screenshot Avito; по умолчанию выключено.
 - `AVITO_DIAGNOSTICS_DIR` — обязательная локальная директория для диагностических файлов; без неё сохранение не выполняется.
 - WORKER_VK_ACTIONS_ENABLED — включает/отключает вызов VK-панелей при завершении worker job (серверная настройка Render).
