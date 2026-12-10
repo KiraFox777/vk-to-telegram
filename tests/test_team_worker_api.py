@@ -1064,6 +1064,8 @@ def test_catalog_vk_finish_lease_conflict_does_not_overwrite_recovered_draft(cli
     [
         (_TelegramNoticeResponse(), "sent"),
         (_TelegramNoticeResponse(body={"ok": False}, status_code=429), "error"),
+        (_TelegramNoticeResponse(body={"ok": False}, status_code=503), "unknown"),
+        (_TelegramNoticeResponse(body={"ok": False}, status_code=302), "unknown"),
         (_TelegramNoticeResponse(body={"unexpected": True}), "unknown"),
         (_TelegramNoticeResponse(body={"ok": True}, status_code=302), "unknown"),
     ],
