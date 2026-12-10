@@ -861,7 +861,7 @@ def _process_catalog_vk_notification_one_step(worker: str) -> bool:
             and server_retry_after > 0
         ):
             # Telegram's 429 retry_after is a minimum wait, not a suggestion.
-            retry_after = max(retry_after, min(3600, server_retry_after))
+            retry_after = max(retry_after, server_retry_after)
     try:
         saved = finish_catalog_vk_notification(
             notice["id"], worker_id=worker, status=final_status,
