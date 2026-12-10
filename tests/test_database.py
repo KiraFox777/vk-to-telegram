@@ -356,3 +356,31 @@ def test_staging_pool_shutdown_failure_does_not_escape(monkeypatch, caplog):
     assert database._connection_pool is None
     assert database._connection_pool_url is None
     assert "STAGING_DB_POOL_CLOSE_FAILED" in caplog.text
+
+
+@pytest.mark.parametrize("pool_enabled,expected_imports", [
+    ("false", ["psycopg"]),
+    ("true", ["psycopg", "psycopg_pool"]),
+])
+def test_warm_database_drivers_imports_staging_drivers_synchronously(
+    monkeypatch, pool_enabled, expected_imports
+):
+    imported = []
+    fake_psycopg = SimpleNamespace()
+    fake_pool = SimpleNamespace(ConnectionPool=object)
+
+    real_import = __import__
+
+    def tracked_import(name, *args, **kwargs):
+        if name in {"psycopg", "psycopg_pool"}:
+            imported.append(name)
+            return fake_psycopg if name == "psycopg" else fake_pool
+        return real_import(name, *args, **kwargs)
+
+    monkeypatch.setattr("builtins.__import__", tracked_import)
+    monkeypatch.setattr(database, "resolve_database_environment", lambda: "staging")
+    monkeypatch.setenv("DATABASE_POOL_ENABLED", pool_enabled)
+
+    database.warm_database_drivers()
+
+    assert imported == expected_imports
