@@ -1137,7 +1137,7 @@ def test_catalog_vk_notification_honors_telegram_retry_after(monkeypatch):
             return {
                 "ok": False,
                 "description": "Too Many Requests",
-                "parameters": {"retry_after": 120},
+                "parameters": {"retry_after": 7200},
             }
 
     monkeypatch.setenv("TG_BOT_TOKEN", "test-token")
@@ -1161,5 +1161,5 @@ def test_catalog_vk_notification_honors_telegram_retry_after(monkeypatch):
 
     assert api._process_catalog_vk_notification_one_step("worker-test") is True
     assert finished[0]["status"] == "error"
-    assert finished[0]["retry_after_seconds"] == 120
+    assert finished[0]["retry_after_seconds"] == 7200
 
