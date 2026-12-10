@@ -348,7 +348,7 @@ def test_catalog_vk_source_status_update_requires_live_owned_outbox_lease():
     assert "delivery.source_listing_id = source.id" in query
     assert "delivery.status = ANY(%s::text[])" in query
     assert "delivery.lease_owner = %s" in query
-    assert "delivery.lease_until > NOW()" in query
+    assert "delivery.lease_until > clock_timestamp()" in query
     assert cursor.params[0] == (
         "unknown", "test", '["123"]', str(listing_id), str(delivery_id),
         ["sending"], "worker-test",
@@ -549,7 +549,7 @@ def test_finish_catalog_vk_delivery_persists_terminal_or_retryable_state(status)
     assert changed is True
     assert "status IN ('processing', 'sending')" in cursor.queries[0]
     assert "lease_owner = %s" in cursor.queries[0]
-    assert "lease_until > NOW()" in cursor.queries[0]
+    assert "lease_until > clock_timestamp()" in cursor.queries[0]
     assert cursor.params[0][0] == status
     assert json.loads(cursor.params[0][1]) == {"photos_uploaded": 2}
 
@@ -580,7 +580,7 @@ def test_update_catalog_vk_delivery_progress_releases_lease_for_next_photo():
     assert changed is True
     assert "status = 'pending'" in cursor.queries[0]
     assert "status = 'processing'" in cursor.queries[0]
-    assert "lease_until > NOW()" in cursor.queries[0]
+    assert "lease_until > clock_timestamp()" in cursor.queries[0]
     assert json.loads(cursor.params[0][0]) == progress
 
 
