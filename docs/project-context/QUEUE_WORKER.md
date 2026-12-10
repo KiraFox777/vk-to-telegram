@@ -1,6 +1,6 @@
 # Очередь, Render API и локальный worker
 
-Дата актуализации: **2026-11-12**. Текущий код — GitHub main, commit 59df5d5.
+Историческая базовая документация legacy in-memory Worker на 2026-11-12 (main commit 59df5d5). **Не использовать этот вводный snapshot как описание текущей архитектуры.** Текущий PostgreSQL team queue, lease/claim semantics и ограничения staging описаны в актуальных разделах ниже и в [контрольной точке проекта](README.md).
 
 ## Компоненты
 
