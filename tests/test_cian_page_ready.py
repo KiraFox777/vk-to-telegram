@@ -206,6 +206,7 @@ def test_cian_fetch_polls_when_navigation_commit_times_out():
         )
 
     assert result[1] == "Объявление Cian"
+    assert result[3] == 0  # unknown HTTP status must not be reported as 200
     page.goto.assert_called_once()
     assert page.goto.call_args.kwargs["wait_until"] == "commit"
     assert page.goto.call_args.kwargs["timeout"] == 1000
