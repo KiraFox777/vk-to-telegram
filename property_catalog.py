@@ -1337,7 +1337,7 @@ def finish_catalog_vk_delivery(
                         updated_at = NOW()
                     WHERE id = %s AND status IN ('processing', 'sending')
                       AND lease_owner = %s AND lease_until > clock_timestamp()
-                    RETURNING source_listing_id
+                    RETURNING source_listing_id, draft_id, user_id
                     """,
                     (
                         normalized_status, encoded_result, safe_error,
@@ -1349,8 +1349,9 @@ def finish_catalog_vk_delivery(
                 if finalized is None:
                     return False
 
-                # Keep the durable source row aligned with the outbox in the same
-                # transaction. A partial publication means the VK text exists.
+                # Keep source listing and persistent Telegram draft aligned with
+                # the outbox in this same transaction. A partial publication means
+                # the VK text exists even though some photos failed.
                 source_status = "sent" if normalized_status == "partial" else normalized_status
                 message_ids = (result or {}).get("vk_message_ids") or []
                 encoded_ids = json.dumps([str(value) for value in message_ids])
@@ -1367,6 +1368,16 @@ def finish_catalog_vk_delivery(
                     WHERE id = %s
                     """,
                     (source_status, safe_error, encoded_ids, encoded_ids, finalized[0]),
+                )
+                cursor.execute(
+                    """
+                    UPDATE listing_drafts
+                    SET payload = (payload - 'publish_preview_token')
+                                  || jsonb_build_object('vk_status', %s),
+                        updated_at = NOW()
+                    WHERE id = %s AND user_id = %s AND status = 'draft'
+                    """,
+                    (normalized_status, finalized[1], finalized[2]),
                 )
                 return True
 
