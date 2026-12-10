@@ -361,8 +361,8 @@ VPN всегда должен оставаться включённым при �
 ## 2026-12-10 — integration follow-up: callback allowlist, driver warmup, rollout gates
 
 - Audit of the cumulative VK stack found that sibling PR #214 (`add_db` persistent Telegram callback allowlist) was not an ancestor of PR #225. The allowlist change and regression test are now ported into PR #225; both callback claim allowlists include `add_db`.
-- Sibling PR #213's synchronous `psycopg` / optional `psycopg_pool` warmup was also not in PR #225's ancestry. It is now ported as a separate stacked PR #226 with a startup-order AST regression test and unit coverage. This prevents reintroducing the known staging webhook import-lock race when the cumulative branch is integrated.
-- Sibling PR #212's staging poll-interval documentation/config example was stale (10 seconds while code clamps to 1–3 seconds); the example and three operator docs are aligned in PR #226.
+- Sibling PR #213's synchronous `psycopg` / optional `psycopg_pool` warmup was also not in PR #225's ancestry. It is now ported as a separate stacked PR #227 with a startup-order AST regression test and unit coverage. This prevents reintroducing the known staging webhook import-lock race when the cumulative branch is integrated.
+- Sibling PR #212's staging poll-interval documentation/config example was stale (10 seconds while code clamps to 1–3 seconds); the example and three operator docs are aligned in PR #227.
 - Added [CATALOG_VK_ROLLOUT_CHECKLIST.md](CATALOG_VK_ROLLOUT_CHECKLIST.md): explicit PR integration order, read-only database identity fingerprint, migration 010 preflight, deployment order, rollback boundary, and safe acceptance gates.
 - Migration 010 remains unapplied. No DB identity check, migration, deploy, Worker start, webhook change, queue mutation, Telegram send, or VK publication was performed.
-- PR #226 is stacked directly on PR #225. It remains Draft until CI and the final branch comparison are green.
+- PR #227 is stacked directly on PR #225. It remains Draft until CI and the final branch comparison are green.
