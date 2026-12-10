@@ -573,7 +573,7 @@ def test_renew_catalog_vk_delivery_lease_rejects_invalid_worker():
 @pytest.mark.parametrize("status", ["sent", "partial", "error", "unknown", "blocked"])
 def test_finish_catalog_vk_delivery_persists_terminal_or_retryable_state(status):
     delivery_id = UUID("44444444-4444-4444-8444-444444444444")
-    cursor = Cursor([(delivery_id,)])
+    cursor = Cursor([(delivery_id, "draft-1", 7)])
     changed = property_catalog.finish_catalog_vk_delivery(
         str(delivery_id), worker_id="worker-test", status=status,
         result={"photos_uploaded": 2, "vk_message_ids": ["vk-message-1"]},
@@ -595,6 +595,8 @@ def test_finish_catalog_vk_delivery_persists_terminal_or_retryable_state(status)
     assert cursor.params[1][0] == expected_source_status
     assert cursor.params[1][1] == "test error"
     assert json.loads(cursor.params[1][2]) == ["vk-message-1"]
+    assert "UPDATE listing_drafts" in cursor.queries[2]
+    assert cursor.params[2] == (status, "draft-1", 7)
 
 
 def test_finish_catalog_vk_delivery_does_not_touch_source_after_lease_conflict():
