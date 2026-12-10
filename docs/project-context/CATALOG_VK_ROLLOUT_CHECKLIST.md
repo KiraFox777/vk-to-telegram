@@ -10,9 +10,9 @@ The catalog VK reliability stack is cumulative:
 2. PR #215 → #216 → #217 → #218 (catalog VK enqueue conflict, stale-finisher protection, live lease fencing, attempt accounting).
 3. PR #219 → #220 → #221 (long-send heartbeat, expired processing recovery, transactional outbox/source/draft finalization).
 4. PR #222 → #225 (Telegram acknowledgement classification and durable notification outbox).
-5. PR #226 (staging PostgreSQL driver warmup and staging poll-example alignment).
+5. PR #227 (staging PostgreSQL driver warmup and staging poll-example alignment).
 
-PR #213 (synchronous PostgreSQL driver warmup), #214 (allowlist `add_db` for persistent Telegram callback claims), and #212 (poll interval example) were sibling branches off #210 and were not ancestors of #225. Their changes have been ported into #226/#225 so they are not lost when the cumulative stack is integrated. PR #223 and #224 were superseded and closed after their changes were ported into #225.
+PR #213 (synchronous PostgreSQL driver warmup), #214 (allowlist `add_db` for persistent Telegram callback claims), and #212 (poll interval example) were sibling branches off #210 and were not ancestors of #225. Their changes have been ported into #227/#225 so they are not lost when the cumulative stack is integrated. PR #223 and #224 were superseded and closed after their changes were ported into #225.
 
 Do not merge a child before its parent. Do not treat GitHub's `mergeable=true` as proof that the full stack has passed integration or runtime acceptance.
 
