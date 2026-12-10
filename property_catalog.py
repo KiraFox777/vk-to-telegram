@@ -1339,7 +1339,7 @@ def finish_catalog_vk_delivery(
                         updated_at = NOW()
                     WHERE id = %s AND status IN ('processing', 'sending')
                       AND lease_owner = %s AND lease_until > clock_timestamp()
-                    RETURNING id
+                    RETURNING source_listing_id
                     """,
                     (
                         normalized_status, encoded_result, safe_error,
@@ -1347,6 +1347,29 @@ def finish_catalog_vk_delivery(
                         normalized_id, worker,
                     ),
                 )
-                return cursor.fetchone() is not None
+                finalized = cursor.fetchone()
+                if finalized is None:
+                    return False
+
+                # Keep the durable source row aligned with the outbox in the same
+                # transaction. A partial publication means the VK text exists.
+                source_status = "sent" if normalized_status == "partial" else normalized_status
+                message_ids = (result or {}).get("vk_message_ids") or []
+                encoded_ids = json.dumps([str(value) for value in message_ids])
+                cursor.execute(
+                    """
+                    UPDATE source_listings
+                    SET vk_status = %s,
+                        vk_error = %s,
+                        vk_message_ids = CASE
+                            WHEN %s::jsonb <> '[]'::jsonb THEN %s::jsonb
+                            ELSE vk_message_ids
+                        END,
+                        updated_at = NOW()
+                    WHERE id = %s
+                    """,
+                    (source_status, safe_error, encoded_ids, encoded_ids, finalized[0]),
+                )
+                return True
 
     return _with_connection(connection, operation)
