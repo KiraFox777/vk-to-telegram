@@ -231,7 +231,7 @@ def test_catalog_vk_notification_outbox_schema_is_durable_and_lease_fenced():
     ).read_text(encoding="utf-8").lower()
     assert "create table if not exists catalog_vk_notification_outbox" in migration
     assert "delivery_id uuid not null unique" in migration
-    assert "references catalog_vk_outbox(id) on delete cascade" in migration
+    assert "references catalog_vk_outbox(id) on delete restrict" in migration
     assert "status in ('pending', 'sending', 'sent', 'error', 'unknown', 'failed')" in migration
     assert "attempts integer not null default 0" in migration
     assert "idx_catalog_vk_notification_claim" in migration
