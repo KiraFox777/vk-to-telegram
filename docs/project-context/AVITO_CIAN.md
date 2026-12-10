@@ -225,3 +225,10 @@ PR #104 CI passed (Python tests and compile). Mock tests cover challenge classif
 - Это устраняет подтверждённую ошибку одного telemetry preflight, но не является доказательством полного исправления ServicePipe challenge. Chromium feature flag не доказан как root cause/fix.
 - CAPTCHA остаётся ручной. Нет solver, cookie injection, fingerprint spoofing, Worker E2E, production changes или deploy.
 - Полная матрица профилей и следующий план: [Task 015 — Cian live diagnostics and CORS header](../agent-tasks/reports/015-cian-cdp-live-tests-and-cors-header-2026-12-10.md).
+
+
+## Cian navigation status accuracy — 2026-12-10
+
+- `fetch_cian_page()` no longer substitutes HTTP `200` when `page.goto()` timed out and returned no main-document response. It returns status `0` as an explicit unknown sentinel; `parse_cian_html()` classifies this as `http_error` rather than a confirmed successful listing.
+- A focused regression assertion covers this timeout path. This prevents a false success classification; it does not resolve the initial ServicePipe challenge.
+- The latest validation must be read from the GitHub Actions run attached to the current PR head, not inferred from earlier green runs.
