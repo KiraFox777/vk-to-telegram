@@ -1,3 +1,12 @@
+## 2026-12-10 — Telegram owner-notice acknowledgement
+
+- VK outbox finalization is lease-fenced and persists outbox/source-listing/Telegram-draft status transactionally before attempting an owner notice. A stale worker that loses the lease does not send a completion notice.
+- Follow-up hardening validates the Telegram Bot API response (HTTP 2xx and JSON `ok: true`) for normal and recovery notices. HTTP/API rejections are now logged explicitly instead of being silently treated as successful notifications.
+- **Remaining limitation:** owner notices are still best-effort, not a durable notification outbox. If Telegram is unavailable after the delivery status transaction commits, the owner may not receive the notice; this does not trigger a VK resend. A durable retry queue needs a separate schema migration and explicit handling of ambiguous Telegram outcomes (to avoid duplicate notices), and is not included in this change.
+- Regression coverage checks HTTP failures, Bot API `ok: false`, malformed responses, and confirmed success. No live Telegram, VK, database, queue, webhook, or Render operations.
+
+---
+
 ## 2026-12-10 — актуальные rollout blockers
 
 - PR #208 → #209 → #210 остаются открытыми Draft; кодовый CI для bounded Worker claim/API backoff завершился success (run [48444913284](https://github.com/KiraFox777/vk-to-telegram/actions/runs/48444913284)). Последующий HEAD содержит только документационные обновления; отдельный CI для него был запущен.
