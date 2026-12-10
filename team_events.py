@@ -52,14 +52,18 @@ def _quarantine_expired_sending(cursor, platform: str, event_key: str) -> bool:
         (platform, event_key, EVENT_LEASE_SECONDS),
     )
     row = cursor.fetchone()
-    if not row or not row[0]:
+    if row is None:
         return False
+    # claim_token was introduced by migration 002 and is nullable. Legacy
+    # sending rows created before that migration must still be quarantined;
+    # IS NOT DISTINCT FROM matches NULL only when the selected row had NULL.
     cursor.execute(
         """
         UPDATE incoming_events
         SET outcome = 'unknown', processed_at = NOW()
         WHERE platform = %s AND event_key = %s
-          AND claim_token = %s::uuid AND outcome = 'sending'
+          AND claim_token IS NOT DISTINCT FROM %s::uuid
+          AND outcome = 'sending'
           AND received_at <= NOW() - (%s * INTERVAL '1 second')
         """,
         (platform, event_key, row[0], EVENT_LEASE_SECONDS),
