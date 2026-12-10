@@ -461,6 +461,22 @@ def test_atomic_vk_delivery_claim_blocks_a_second_source_for_same_property():
     assert "UPDATE source_listings" in cursor.queries[4]
 
 
+def test_atomic_vk_delivery_claim_fails_closed_when_property_changes_before_row_lock():
+    listing_id = UUID("22222222-2222-4222-8222-222222222222")
+    original_property_id = UUID("11111111-1111-4111-8111-111111111111")
+    relinked_property_id = UUID("33333333-3333-4333-8333-333333333333")
+    cursor = Cursor([(original_property_id,), (relinked_property_id,)])
+
+    claim = property_catalog.claim_source_listing_vk_delivery(
+        str(listing_id), connection=Database(cursor),
+    )
+
+    assert claim is None
+    assert "pg_advisory_xact_lock" in cursor.queries[1]
+    assert "FOR UPDATE" in cursor.queries[2]
+    assert len(cursor.queries) == 3
+
+
 def test_atomic_vk_delivery_claim_returns_none_for_missing_source_listing():
     listing_id = UUID("22222222-2222-4222-8222-222222222222")
     cursor = Cursor([None])
