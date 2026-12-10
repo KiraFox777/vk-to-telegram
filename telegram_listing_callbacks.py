@@ -766,17 +766,7 @@ def _prepare_property_catalog_add(
             user_id=actor["id"], draft=result,
             target_property_id=target_property_id,
             vk_delivery=vk_delivery_request,
-        )
-        update_listing_draft(
-            draft_id,
-            user_id=actor["id"],
-            changes={
-                "property_id": catalog["property_id"],
-                "source_listing_id": catalog["source_listing_id"],
-                "catalog_status": "saved",
-                "duplicate_candidate": None,
-                "catalog_add_mode": None,
-            },
+            listing_draft_id=draft_id,
         )
         invalidate_listing_ui_session(draft_id, user_id=actor["id"])
     except Exception:
