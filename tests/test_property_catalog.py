@@ -733,6 +733,9 @@ def test_recover_expired_catalog_vk_delivery_marks_source_and_outbox_unknown():
     assert "ELSE 'error'" in cursor.queries[1]
     assert "UPDATE catalog_vk_outbox" in cursor.queries[2]
     assert "status = 'sending' THEN 'unknown' ELSE 'error'" in cursor.queries[2]
+    assert "UPDATE listing_drafts AS draft" in cursor.queries[3]
+    assert "jsonb_build_object('vk_status', delivery.status)" in cursor.queries[3]
+    assert "draft.user_id = delivery.user_id" in cursor.queries[3]
 
 
 def test_recover_expired_catalog_vk_processing_exhaustion_marks_error():
