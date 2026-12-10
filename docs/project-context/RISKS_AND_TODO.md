@@ -321,3 +321,14 @@ VPN всегда должен оставаться включённым при �
 - Fixed `fetch_cian_page()`: a ready DOM after a timed-out `page.goto()` is not proof that the main-document HTTP response was captured. Missing response is represented as status `0`, which becomes `access=http_error` in `parse_cian_html()`.
 - Regression assertion added to the navigation-commit-timeout test. Await current-head CI before treating the hardening as validated.
 - This does not fix or explain the initial blank page / ServicePipe challenge.
+
+## 2026-12-10 — VK catalog outbox lease and retry hardening
+
+- PR #215 fixes the enqueue conflict target to match migration 009's partial unique index for active/ambiguous outbox states.
+- PR #216 prevents a stale sender from overwriting a recovered Telegram draft state and adds conditional source-listing status updates.
+- PR #217 adds a source-status writer fenced by the exact outbox row, worker owner, active wall-clock lease, and expected outbox phase. It locks the outbox row before changing `source_listings`, so lease recovery and stale status writes serialize. Finalization also requires an unexpired lease; expired `sending` recovery reconciles the linked source listing to `unknown`.
+- PR #218 corrects retry accounting: an attempt already counted when all photo preparation is complete is not counted again when a processing lease expires or a pre-send error is finalized.
+- CI on PR #217: 637 passed, 38 subtests passed; compile passed. CI on PR #218: 637 passed, 38 subtests passed; compile passed. Both remain Draft and unmerged.
+- The separate PR #205 branch contains a broader atomic outbox/source-listing implementation, but it is based on `feature/postgres-foundation` and is substantially diverged from the #210 → #215 → #216 stack (119 commits ahead / 76 behind at comparison). Do not merge or retarget it blindly; reconcile the targeted outbox changes deliberately.
+- The VK sender stage receives a bounded 300-second lease. If the lease expires while the external outcome is uncertain, recovery marks the delivery `unknown`; automatic resend remains prohibited to avoid duplicate publication. Long-running-send heartbeat/reconciliation remains a follow-up.
+- No database writes, queue claims, VK/Telegram publication, webhook changes, Render changes, deployments, or production/staging runtime operations were performed during this code audit.
