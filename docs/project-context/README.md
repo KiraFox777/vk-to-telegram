@@ -11,6 +11,14 @@
 
 
 
+### Local media API redirect protection and VK rendition selection (2026-12-11)
+
+- The authenticated local media API helper in `local_media_uploader.py` forces `allow_redirects=False` and closes each response. A 3xx is a retryable API failure, not a redirect; `X-Local-Secret` is never forwarded to another host. Regression covers HTTP 302, response closure and retry-wait.
+- Local spool capacity guard is read-only and fail-open for optional copies: 10 GiB high-water / 2 GiB free reserve by default, metrics include total/pending bytes, valid manifests, oldest pending age and free disk. No automatic deletion.
+- VK `send_to_tg` selects the largest valid photo rendition by width × height rather than assuming the last `sizes[]` entry is largest.
+- Latest code-tested SHA `2fb36aa0f1aae9e80dda62a2243963588aa11369`: **960 passed, 11 skipped, 38 subtests; py_compile passed**; disposable PostgreSQL 16 migrations 001–011 + media repository **2 passed**. See run links in `CHANGELOG.md` and `RELEASE_READINESS_AND_NAVIGATION.md`.
+- **Security blocker:** PR #205 records a staging Aiven `DATABASE_URL` credential exposed in pytest output. Treat the affected credential as compromised until rotation and dependent secret-store updates are confirmed. No rotation is recorded; do not use it for staging work. No secret is reproduced here.
+
 ### Worker sending-lease heartbeat bound (2026-12-11)
 
 - The team Worker API transitions jobs to `sending` with a 120-second lease. The local Worker previously allowed `AVITO_WORKER_LEASE_RENEW_SECONDS` up to 300 seconds, so a custom interval could exceed the sending lease and let an active delivery expire before its first heartbeat.

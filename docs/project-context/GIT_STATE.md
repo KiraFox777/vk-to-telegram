@@ -10,6 +10,7 @@
 - Telegram redirects отключены во всех обнаруженных API POST call sites в app.py, vk_workflow.py, vk_database.py и Worker wrappers; 3xx в durable listing delivery — unknown, без небезопасного media-to-text fallback.
 - Cian loader поддерживает ручное прохождение challenge в другой вкладке того же CDP browser context и один reload исходной страницы; CAPTCHA не обходится.
 - VK wall photo extraction выбирает наибольший валидный rendition по width × height, не полагаясь на порядок sizes в API response.
+- Local media uploader authenticated API requests disable redirects and close responses, preventing `X-Local-Secret` forwarding to redirect targets; regression covers HTTP 302.
 - Worker config проверяет точное соответствие acceptance Render service ID и URL. PostgreSQL drivers прогреваются при старте приложения без DB connection.
 - Lease ownership/renewal/expiry в team_jobs.py и team_events.py используют PostgreSQL clock_timestamp(), а не transaction-stable NOW().
 - VK duplicate guards учитывают исторический vk_sent_at: retryable error после предыдущей успешной публикации не позволяет другой source URL того же property создать дубль.
@@ -34,7 +35,7 @@
 - PR #185 исправляет Unicode decoding JSON fallback; все 3 pre-merge CI checks прошли.
 - PR #183, #180 и #177 — предыдущие Avito этапы; PR #184 и #186 — документационные синхронизации.
 - Post-merge CI PR #187 выполняется отдельно; runtime/E2E не запускался.
-- PR #124 остаётся отдельным promotion PR в `main`; этот документ не означает согласие на его merge.
+- PR #124 head `a78efa7649266bb49379d45913e8228837d14243` является ancestor #245; #245 — cumulative promotion candidate, PR #124 отдельно сливать не нужно.
 - Локальная Windows-копия, stash, backups, Render, DB, Worker, production и внешние интеграции не менялись.
 
 ---
@@ -46,7 +47,7 @@
 - PR #185 исправляет Unicode decoding в Avito JSON fallbacks; pre-merge CI: 3 checks success. Post-merge checks выполняются отдельно.
 - PR #184 (документационная синхронизация) также merged, commit `e4897660fd7a983d97852e7b7894ff64a850f2a7`.
 - Предыдущие Avito этапы: PR #177, #180 и #183 merged; детали в `AVITO_CIAN.md` и `CHANGELOG.md`.
-- PR #124 — отдельный promotion PR в `main`; этот документ не означает согласие на его merge.
+- PR #124 — исторический foundation PR; его head уже входит в ancestry #245, поэтому отдельный merge создаст дублирование.
 - Локальная Windows-копия, stash, backups, Render, DB, Worker, production и внешние интеграции не менялись.
 
 ---
@@ -57,7 +58,7 @@
 - Интеграционная ветка: `feature/postgres-foundation`.
 - HEAD после merge PR #183: `7da81cf4da57128a9abb2b94d2ebffe6b6e95d4e`.
 - PR #177, #180 и #183 объединены в интеграционную ветку; последний merge — Avito synthetic HTML fixtures.
-- PR #124 по-прежнему открыт как отдельный кандидат интеграции `feature/postgres-foundation` в `main`. Его нельзя автоматически считать одобренным к merge: это отдельное продвижение staging foundation в main.
+- PR #124 по-прежнему открыт, но его head уже ancestor #245. Текущий #245 заменяет отдельное promotion foundation; не выполнять отдельный merge #124.
 - Source PRs #172/#173 остаются открытыми как история Stage 3; их design/code изменения селективно интегрированы в cumulative PR #245. Migration 011 не применялась к Aiven; Render worker, Cloud.ru bucket и runtime flags не активированы.
 - GitHub-изменения не обновляют автоматически локальную Windows-копию. Перед локальным переключением проверить `git status --short --branch`, сделать fetch и сохранить все пользовательские изменения/stash.
 - Никаких локальных веток, stash, backups или файлов пользователя в рамках этих GitHub операций не удалялось и не изменялось.

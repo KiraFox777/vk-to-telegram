@@ -1,6 +1,7 @@
 ## 2026-12-11 — VK photo rendition selection and final CI checkpoint
 
 - VK wall-post photo extraction now chooses the largest valid rendition by width × height rather than assuming the last sizes[] entry is largest. Invalid or empty URLs are ignored.
+- The authenticated local media API helper forces `allow_redirects=False` and closes responses; HTTP 3xx cannot forward `X-Local-Secret` to a redirect target. Regression covers HTTP 302 and retry-wait.
 - Added a regression test selecting the largest rendition from a mixed-size response.
 - Latest code-tested SHA: `2fb36aa0f1aae9e80dda62a2243963588aa11369`; Python CI **960 passed, 11 skipped, 38 subtests**, py_compile passed (run 48814545204).
 - Disposable PostgreSQL 16 migration chain 001–011 and media repository integration: **2 passed** (run 48814545218).
