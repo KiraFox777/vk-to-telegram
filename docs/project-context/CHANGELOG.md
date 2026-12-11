@@ -1,3 +1,12 @@
+## 2026-12-11 — close Cloud.ru media PUT responses
+
+- The local media uploader now closes every Cloud.ru PUT response in a finally block, on both successful and unsuccessful HTTP status paths. This prevents a long-running spool uploader from retaining response connections across repeated photo uploads.
+- tests/test_local_media_uploader.py now asserts that the successful PUT response is closed.
+- Validation on integration HEAD 94ce6035cf766a317d54321f45470d811655fc9c: Python tests and py_compile succeeded (PR run [48818568912](https://github.com/KiraFox777/vk-to-telegram/actions/runs/48818568912)); disposable PostgreSQL 16 migration chain 001–011 and media integration succeeded (PR run [48818568894](https://github.com/KiraFox777/vk-to-telegram/actions/runs/48818568894)).
+- No Cloud.ru request, staging database, Render service, or external delivery was performed.
+
+---
+
 ## 2026-12-11 — redact staging admin verification connection errors
 
 - The manually dispatched read-only initial-admin verification workflow now suppresses PostgreSQL driver exception text and reports only the exception class.
