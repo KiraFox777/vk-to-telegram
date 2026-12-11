@@ -314,7 +314,8 @@ def create_or_update_property_from_draft(
                     # intent before locking the source row.
                     cursor.execute(
                         """
-                        SELECT id, property_id, media_status, vk_status, vk_sent_at
+                        SELECT id, property_id, media_status, vk_status, vk_sent_at,
+                               COALESCE(jsonb_array_length(vk_message_ids), 0) > 0
                         FROM source_listings
                         WHERE platform = %s AND normalized_url = %s
                         """,
@@ -350,7 +351,8 @@ def create_or_update_property_from_draft(
                             cursor.execute("RELEASE SAVEPOINT catalog_vk_outbox_lock")
                         cursor.execute(
                             """
-                            SELECT id, property_id, media_status, vk_status, vk_sent_at
+                            SELECT id, property_id, media_status, vk_status, vk_sent_at,
+                                   COALESCE(jsonb_array_length(vk_message_ids), 0) > 0
                             FROM source_listings
                             WHERE id = %s
                             FOR UPDATE
@@ -370,7 +372,8 @@ def create_or_update_property_from_draft(
                 else:
                     cursor.execute(
                         """
-                        SELECT id, property_id, media_status, vk_status, vk_sent_at
+                        SELECT id, property_id, media_status, vk_status, vk_sent_at,
+                               COALESCE(jsonb_array_length(vk_message_ids), 0) > 0
                         FROM source_listings
                         WHERE platform = %s AND normalized_url = %s
                         FOR UPDATE
@@ -437,7 +440,7 @@ def create_or_update_property_from_draft(
                         tuple(source_values),
                     )
                 else:
-                    source_listing_id, old_property_id, old_media_status, old_vk_status, vk_sent_at = existing
+                    source_listing_id, old_property_id, old_media_status, old_vk_status, vk_sent_at, has_vk_message_ids = existing
                     property_id = old_property_id
                     if normalized_target is not None and str(normalized_target) != str(old_property_id):
                         outbox_status = existing_outbox[1] if existing_outbox else None
@@ -447,6 +450,7 @@ def create_or_update_property_from_draft(
                         }
                         if (
                             vk_sent_at is not None
+                            or has_vk_message_ids
                             or old_vk_status in protected_source_states
                             or outbox_status in protected_outbox_states
                         ):
@@ -898,7 +902,11 @@ def get_property_vk_publications(
                 FROM source_listings
                 WHERE property_id = %s
                   AND (%s::uuid IS NULL OR id <> %s::uuid)
-                  AND (vk_status IN ('sent', 'sending', 'unknown') OR vk_sent_at IS NOT NULL)
+                  AND (
+                      vk_status IN ('sent', 'sending', 'unknown')
+                      OR vk_sent_at IS NOT NULL
+                      OR COALESCE(jsonb_array_length(vk_message_ids), 0) > 0
+                  )
                 ORDER BY updated_at DESC
                 """,
                 (normalized_property_id, excluded_listing_id, excluded_listing_id),
@@ -963,7 +971,11 @@ def claim_source_listing_vk_delivery(source_listing_id: str, *, connection=None)
                     SELECT id, vk_status
                     FROM source_listings
                     WHERE property_id = %s AND id <> %s
-                      AND (vk_status IN ('sent', 'sending', 'unknown') OR vk_sent_at IS NOT NULL)
+                      AND (
+                          vk_status IN ('sent', 'sending', 'unknown')
+                          OR vk_sent_at IS NOT NULL
+                          OR COALESCE(jsonb_array_length(vk_message_ids), 0) > 0
+                      )
                     ORDER BY updated_at DESC
                     LIMIT 1
                     """,
@@ -1331,6 +1343,7 @@ def claim_next_catalog_vk_delivery(
                       AND (
                           source.vk_status IN ('sent', 'sending', 'unknown')
                           OR source.vk_sent_at IS NOT NULL
+                          OR COALESCE(jsonb_array_length(source.vk_message_ids), 0) > 0
                           OR delivery.status IN ('processing', 'sending', 'sent', 'partial', 'unknown')
                       )
                     ORDER BY source.updated_at DESC
