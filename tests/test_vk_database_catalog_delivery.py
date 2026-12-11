@@ -379,7 +379,9 @@ def test_edit_vk_message_uses_exact_existing_message_id_and_attachments(monkeypa
 
     monkeypatch.setattr(
         vk_database.requests, "post",
-        lambda url, data, timeout: calls.update(url=url, data=data, timeout=timeout) or Response(),
+        lambda url, data, timeout, allow_redirects=True: calls.update(
+            url=url, data=data, timeout=timeout, allow_redirects=allow_redirects,
+        ) or Response(),
     )
     monkeypatch.setattr(vk_database, "VK_DB_GROUP_ID", "123")
 
@@ -392,6 +394,7 @@ def test_edit_vk_message_uses_exact_existing_message_id_and_attachments(monkeypa
     assert calls["data"]["attachment"] == "photo1,photo2"
     assert calls["data"]["group_id"] == 123
     assert calls["timeout"] == 30
+    assert calls["allow_redirects"] is False
 
 
 
