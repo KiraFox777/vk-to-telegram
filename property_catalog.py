@@ -714,7 +714,10 @@ def set_source_listing_vk_status(
                     """
                     UPDATE source_listings
                     SET vk_status = %s, vk_error = %s,
-                        vk_message_ids = %s::jsonb,
+                        vk_message_ids = CASE
+                            WHEN %s::jsonb <> '[]'::jsonb THEN %s::jsonb
+                            ELSE vk_message_ids
+                        END,
                         vk_sent_at = CASE
                             WHEN %s IN ('sent', 'partial') AND %s <> 'edit'
                                  AND jsonb_array_length(%s::jsonb) > 0
@@ -725,7 +728,7 @@ def set_source_listing_vk_status(
                     RETURNING id
                     """,
                     (
-                        normalized_status, safe_error, encoded_ids,
+                        normalized_status, safe_error, encoded_ids, encoded_ids,
                         normalized_status, normalized_publication_mode, encoded_ids,
                         normalized_id, expected, expected,
                     ),
