@@ -1,15 +1,15 @@
 ## Актуальное состояние cumulative integration — 2026-12-11
 
-- Основная интеграционная ветка для review: `fix/telegram-legacy-callback-idempotency`, [PR #245](https://github.com/KiraFox777/vk-to-telegram/pull/245), Draft / Open / unmerged. Точный live HEAD проверять в GitHub; последний code-validation SHA `b984cc783b7eddf8fde9d0f698f45c81b23a9564`; PR может содержать дополнительные docs-only commits.
+- Основная интеграционная ветка для review: `fix/telegram-legacy-callback-idempotency`, [PR #245](https://github.com/KiraFox777/vk-to-telegram/pull/245), Draft / Open / unmerged. Точный live HEAD проверять в GitHub; последний code-validation SHA `30fef771685f8cd3ef9911a0855595b0df578c10`; PR может содержать дополнительные docs-only commits.
 - PR #245 содержит catalog/VK outbox reliability chain #215–#222, #225, #229–#236 и портированные критические части PR #205. PR #205 остаётся открытым отдельно и не был слит целиком.
 - В #245 подтверждены: lease fencing/heartbeat/recovery, atomic outbox + source-listing + draft finalization, durable Telegram owner notification outbox, safe edit/new publication policy, lock-order hardening и catalog drainer wake-up handling.
 - VK sender получает delivery ID/owner context от Worker и повторно использует текущий fenced claim; второй legacy source claim пропущен.
 - Неоднозначные внешние результаты не отправляются повторно автоматически; истёкший `sending` -> `unknown`.
-- Cross-source duplicate checks also use `source_listings.vk_sent_at IS NOT NULL`; a later repeat failure cannot erase evidence of an earlier successful publication and permit another source URL for the same property.
+- Cross-source duplicate checks also use `source_listings.vk_sent_at IS NOT NULL` and non-empty `vk_message_ids`; this preserves legacy publication evidence when migration 009 leaves an unknown historical timestamp NULL.
 - Explicit source relink locks the latest outbox intent first and is blocked for active/ambiguous or historically published sources, preventing stale outbox.property_id after relinking.
 - Lease expiry/ownership checks in team_jobs/team_events use `clock_timestamp()` so lock waits cannot validate transaction-stale leases.
 - All discovered Telegram API POST senders disable redirects; Cian challenge recovery may reload the original listing after manual resolution in another tab of the same CDP context.
-- CI на code-validation commit: 760 passed, 10 skipped, 38 subtests passed; py_compile success (push 48789608548; PR 48789619624 и 48789616519). PostgreSQL acceptance suite не запускалась против staging DB.
+- CI на code-validation commit: 761 passed, 10 skipped, 38 subtests passed; py_compile success (push 48790309858). PostgreSQL acceptance suite не запускалась против staging DB.
 - Migration 010 ещё не применена; перед apply обязателен read-only preflight и отдельное разрешение. Этот checklist не разрешает migration, deploy, Worker start или live VK/Telegram delivery.
 
 ---
