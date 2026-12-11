@@ -182,12 +182,12 @@ VPN всегда должен оставаться включённым при �
 
 ## Историческая запись 2026-11-20 — план изолированного staging на втором Telegram-боте (реализован позднее)
 
-- Фактическое состояние уточнено пользователем: сейчас **один Telegram-бот**, обслуживающий прежние функции через `vk-to-telegram-1`. Ранее записанное в документах предположение о уже существующем отдельном staging Telegram-боте было неверным; этот блок является актуальным решением и имеет приоритет.
+- На дату 2026-11-20 существовал **один Telegram-бот**, обслуживавший прежние функции через `vk-to-telegram-1`. Это историческое состояние; второй staging bot `@KiraF_StagingBot` был создан позднее, см. актуальный checkpoint в начале этого файла.
 - Согласован безопасный план: создать **второго Telegram-бота** (итого два), использовать существующий `vk-to-telegram-test` и существующую staging Aiven `defaultdb`. Не создавать третий бот, новый Render service или новую БД.
 - `vk-to-telegram-1`, его текущий бот/webhook, env и прежняя функциональность остаются нетронутыми. Не перенаправлять основной webhook на staging.
 - Для тестового бота нужны отдельные bot token и `TELEGRAM_WEBHOOK_SECRET`; Telegram user ID администратора не меняется. Не копировать production token/secret в staging.
 - Отдельный локальный Worker staging profile/config обязателен к проектированию; точные env vars, URL/secret и фактическая зависимость Worker от Telegram credentials должны быть сначала проверены в коде. Существующий production launcher/config не переписывать. Для Cian не использовать защищённый production Chrome profile; предусмотреть отдельный профиль.
-- **Текущий стоп-пункт:** второй бот ещё не создан; сначала выполнить read-only аудит `vk-to-telegram-test`, его env var names (без значений), webhook/service wiring, staging DB target и локального Worker config. Никаких Render env/webhook mutations, deploy, DB writes/migrations, включения `TEAM_BOT_AUTH_ENABLED`/`TEAM_BOT_QUEUE_ENABLED`, запуска Worker или реальных парсеров без отдельного явного согласования.
+- **Исторический стоп-пункт на 2026-11-20:** второй бот ещё не был создан; это больше не текущее состояние. Текущие блокеры — live verification отдельной Frankfurt service env/webhook/DB wiring и разрешённый runtime E2E; см. актуальный checkpoint в начале файла. Никаких Render env/webhook mutations, deploy, DB writes/migrations, включения flags, запуска Worker или реальных парсеров без отдельного явного согласования.
 - Порядок: архитектурный/config audit → staging Worker isolation design → создание второго бота пользователем через BotFather → настройка только тестового Render service → mock/readiness → отдельно согласованные staging E2E → план переноса с rollback на `vk-to-telegram-1`.
 
 ---
