@@ -1,3 +1,10 @@
+## 2026-12-11 — Telegram webhook authorization timing diagnostics
+
+- The auth gate now logs TELEGRAM_AUTH_START and TELEGRAM_AUTH_DONE duration_ms on success, and logs only exception type for authorization-unavailable errors. No token, user ID, or update payload is emitted.
+- CI HEAD 29413f5c70205f6ce9eca0dacddf30322707e122: 757 passed, 10 skipped, 38 subtests; py_compile passed (push 48788163477; PR 48788172024 and 48788169068 success).
+
+---
+
 ## 2026-12-11 — preserve VK duplicate protection after repeat failure
 
 - Cross-source duplicate guards now consider source_listings.vk_sent_at IS NOT NULL in get_property_vk_publications(), claim_source_listing_vk_delivery() and claim_next_catalog_vk_delivery(). If a property was successfully published once, a later failed repeat on that source may set vk_status='error', but must not erase the historical publication fact and allow another source URL for the same property to create a duplicate VK post.
