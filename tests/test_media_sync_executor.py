@@ -15,10 +15,11 @@ def _image_bytes(image_format="JPEG"):
 
 
 class FakeResponse:
-    def __init__(self, body=None, data=None, headers=None):
+    def __init__(self, body=None, data=None, headers=None, status_code=200):
         self._body = body or {}
         self._data = data or b""
         self.headers = headers or {}
+        self.status_code = status_code
 
     def raise_for_status(self):
         return None
@@ -172,6 +173,44 @@ def test_download_telegram_photo_resolves_file_id_and_downloads_bytes():
     assert (mime, extension) == ("image/jpeg", "jpg")
     assert session.calls[0][1]["params"] == {"file_id": "file-id-secretish"}
     assert "bot-token-test" in session.calls[1][0]
+    assert all(call[1]["allow_redirects"] is False for call in session.calls)
+
+
+def test_get_file_redirect_is_rejected_and_response_closed():
+    class RedirectSession(FakeSession):
+        def get(self, url, **kwargs):
+            self.calls.append((url, kwargs))
+            return FakeResponse(
+                {"ok": True, "result": {"file_path": "photos/photo_1.jpg"}},
+                status_code=302,
+            )
+
+    session = RedirectSession()
+    with pytest.raises(requests.HTTPError, match="getFile returned a redirect"):
+        executor.download_telegram_photo("file-id", token="token", session=session)
+    assert len(session.calls) == 1
+    assert session.calls[0][1]["allow_redirects"] is False
+
+
+def test_file_download_redirect_is_rejected_and_response_closed():
+    class RedirectSession(FakeSession):
+        def __init__(self):
+            super().__init__()
+            self.redirect_response = None
+
+        def get(self, url, **kwargs):
+            self.calls.append((url, kwargs))
+            if url.endswith("/getFile"):
+                return FakeResponse({"ok": True, "result": {"file_path": "photos/photo_1.jpg"}})
+            self.redirect_response = FakeResponse(data=self.data, status_code=307)
+            return self.redirect_response
+
+    session = RedirectSession()
+    with pytest.raises(requests.HTTPError, match="file download returned a redirect"):
+        executor.download_telegram_photo("file-id", token="token", session=session)
+    assert len(session.calls) == 2
+    assert all(call[1]["allow_redirects"] is False for call in session.calls)
+    assert session.redirect_response.closed is True
 
 
 def test_download_rejects_unsafe_telegram_file_path():
