@@ -1,3 +1,4 @@
+import hashlib
 import io
 
 import pytest
@@ -261,7 +262,10 @@ def test_process_one_telegram_job_uploads_verifies_and_marks_ready(monkeypatch, 
     )
     assert result["status"] == "succeeded"
     assert uploaded[0]["bucket"] == "private-bucket"
-    assert uploaded[0]["key"] == "media/asset-id/v1/original.jpg"
+    expected_digest = hashlib.sha256(_image_bytes()).hexdigest()
+    assert uploaded[0]["key"] == (
+        f"media/asset-id/v1/{expected_digest}/original.jpg"
+    )
     assert uploaded[0]["reuse_existing"] is reuse_existing
     assert completed[0][1]["storage_provider"] == "cloudru"
     assert completed[0][1]["size_bytes"] == len(_image_bytes())
@@ -326,7 +330,9 @@ def test_lost_lease_during_cloud_upload_cannot_commit_or_mutate_job(monkeypatch)
 
     # The in-flight external PUT cannot be cancelled, but the stale owner is fenced
     # from both READY completion and retry/status mutation in PostgreSQL.
-    assert uploads[0]["key"] == "media/asset-id/v1/original.jpg"
+    assert uploads[0]["key"] == (
+        f"media/asset-id/v1/{hashlib.sha256(_image_bytes()).hexdigest()}/original.jpg"
+    )
     assert result["status"] == "lease_lost"
     assert retry_calls[0][1]["worker_id"] == "worker-A"
 
