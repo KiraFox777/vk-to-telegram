@@ -1,3 +1,11 @@
+## 2026-12-11 — preserve VK duplicate protection after repeat failure
+
+- Cross-source duplicate guards now consider source_listings.vk_sent_at IS NOT NULL in get_property_vk_publications(), claim_source_listing_vk_delivery() and claim_next_catalog_vk_delivery(). If a property was successfully published once, a later failed repeat on that source may set vk_status='error', but must not erase the historical publication fact and allow another source URL for the same property to create a duplicate VK post.
+- Same-source explicit repeat publications remain allowed; this guard only blocks a different source listing linked to the same property.
+- Regression SQL tests cover a historical publication whose current source/outbox statuses are error. CI HEAD 3a044903eddb7778994ee4b7181499a3e532d311: 757 passed, 10 skipped, 38 subtests; py_compile passed (push 48787775862; PR 48787788956 and 48787785518 success).
+
+---
+
 ## 2026-12-11 — wall-clock lease fencing for webhook and Worker jobs
 
 - team_jobs.py now uses clock_timestamp() for all lease_until creation, renewal, expiry and ownership predicates. team_events.py uses clock_timestamp() for received_at lease timestamps and expiry/ownership checks. This avoids transaction-start NOW() becoming stale while waiting on locks. property_catalog.py already used clock_timestamp() for its outbox leases.
