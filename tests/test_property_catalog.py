@@ -157,8 +157,8 @@ def test_vk_status_update_is_bound_to_source_listing_id():
     )
     assert changed is True
     assert cursor.params[0] == (
-        "sent", None, '["123", "124"]', "sent", "send", '["123", "124"]',
-        str(listing_id), None, None,
+        "sent", None, '["123", "124"]', '["123", "124"]',
+        "sent", "send", '["123", "124"]', str(listing_id), None, None,
     )
 
 
@@ -1088,3 +1088,16 @@ def test_vk_edit_does_not_reset_original_publication_timestamp():
     assert changed is True
     assert "vk_sent_at = CASE" in cursor.queries[0]
     assert cursor.params[0][4] == "edit"
+
+
+
+def test_vk_status_update_preserves_message_ids_when_omitted():
+    listing_id = UUID("22222222-2222-4222-8222-222222222222")
+    cursor = Cursor([(listing_id,)])
+    changed = property_catalog.set_source_listing_vk_status(
+        str(listing_id), status="unknown", error="ambiguous",
+        connection=Database(cursor),
+    )
+    assert changed is True
+    assert "ELSE vk_message_ids" in cursor.queries[0]
+    assert cursor.params[0][2:4] == ("[]", "[]")
