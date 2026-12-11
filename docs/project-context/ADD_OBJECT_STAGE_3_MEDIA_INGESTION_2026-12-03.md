@@ -240,3 +240,12 @@ Record DNS, TCP connect, TLS handshake, per-file and album total duration, throu
 7. For every optimization, compare p50/p95 end-to-end time, not just individual request speed, and include CPU, memory, network failures, and retry rates.
 
 No concurrency, polling, delivery, or storage code was changed during this audit.
+
+
+## Read-only Cloud.ru orphan planning (2026-12-11)
+
+- `media_orphan_planner.py` is a read-only candidate planner only; it has no delete operation and is not wired into the executor or a scheduled service.
+- The complete reference inventory is the union of non-empty `storage_key` values in `media_assets` (migration 011) and `property_media` (migration 004). The latter is the canonical property-linked record. No other project table currently stores Cloud.ru media object keys.
+- The planner lists only the `media/` namespace with S3 `ListObjectsV2`, following every continuation token. ListBucket denial, malformed/truncated pagination, S3 failures, and PostgreSQL failures abort planning; none are interpreted as an empty inventory.
+- Default grace period: 30 days. This is intentionally much longer than the 3,600-second maximum media lease, the eight-attempt bounded retry policy (retry delay capped at 900 seconds), and the S3 client's bounded request retries/timeouts. It also leaves a conservative buffer for delayed PUT completion and later reconciliation. The period is explicit and can be increased by the caller.
+- Each candidate reports key, size, LastModified and a fixed reason. Fresh objects and every key referenced by either table are excluded. This is not authorization to delete: a separate future design would still need a stable inventory snapshot, race-safe recheck immediately before deletion, and explicit approval. No Cloud.ru calls, database writes, or object deletion were performed while implementing or testing this planner.
