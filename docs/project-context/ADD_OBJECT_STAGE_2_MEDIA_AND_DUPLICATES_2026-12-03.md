@@ -26,13 +26,14 @@ The scan is deliberately bounded at 500 address matches to avoid an unbounded qu
 
 The existing `property_media` table is already defined by migration 004. Its schema has provider/key, MIME type, size, SHA-256, ordering, and status fields; a second media table is not needed.
 
-The current repository does not establish a permanent object-storage provider:
-- `requirements.txt` has no S3/R2/Cloudinary SDK or equivalent storage client.
+The provider decision is already made in the canonical project documents: **Cloud.ru Evolution Object Storage** is the selected first provider. The repository audit found that the implementation is not configured yet:
+- `requirements.txt` has no S3-compatible SDK/storage adapter.
 - `.env.staging.example` has no object-storage endpoint, bucket, or credentials configuration.
-- The Add Object outbox still persists Telegram photo file IDs and restores the photos from Telegram during VK delivery.
-- No configured provider, bucket, durable upload adapter, or media-ingestion path was found in the repository tree.
+- The Add Object outbox still persists Telegram photo file IDs and restores photos from Telegram during VK delivery.
+- No durable upload adapter, media-ingestion queue, or code that populates `property_media` with actual objects was found.
+- The user previously confirmed that no Cloud.ru account/bucket had been created at that time. No resource was created by this audit.
 
-Therefore permanent photo ingestion cannot safely be completed by guessing a provider or creating a paid resource. The correct next step is a provider decision based on access from Frankfurt Render and the user's operating environment, egress/download cost, free-tier limits, backup/export, and availability. Once chosen, implement a provider-neutral storage interface, idempotent upload by checksum/key, per-photo durable status, and populate the existing `property_media` table. Do not treat Telegram file IDs or Render's ephemeral filesystem as permanent storage.
+The remaining work is implementation and safe configuration, not provider selection. The source-specific architecture, proposed server-originated media exception, presigned upload contract, durable job lifecycle, migration direction, and phased implementation plan are recorded in [Stage 3: unified media ingestion](ADD_OBJECT_STAGE_3_MEDIA_INGESTION_2026-12-03.md).
 
 ## Validation and operational boundaries
 
