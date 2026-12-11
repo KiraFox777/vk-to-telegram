@@ -3,6 +3,13 @@
 > **Этот блок — источник актуального состояния для новых чатов.** Исторические записи ниже сохранены намеренно, но даты/ветки/SHA из них не описывают текущее состояние, если расходятся с этим блоком и фактическим GitHub.
 
 
+
+### Cian и staging worker follow-up (2026-12-11)
+
+- Cian loader теперь может восстановить исходную страницу объявления после ручного прохождения challenge в другой вкладке того же Chrome context: challenge в соседней вкладке должен быть реально обнаружен до перехода в ready; затем исходная страница перезагружается один раз с wait_until=commit. CAPTCHA не обходится и не решается автоматически.
+- Worker config теперь распознаёт Frankfurt acceptance Render service только при точном соответствии RENDER_SERVICE_ID и RENDER_SERVICE_URL; произвольное смешивание staging service IDs/URLs отклоняется. Это только конфигурационная поддержка; сервис не перезапускался и не деплоился.
+- Regression tests покрывают другой Cian tab и точную привязку acceptance service identity. CI: 756 passed, 10 skipped, 38 subtests; py_compile success.
+
 ### Последнее исправление — Telegram redirect safety (2026-12-11)
 
 - В app._telegram_post_state() и team_worker_api._telegram_post_state() по умолчанию отключено автоматическое следование HTTP redirects; ответы 3xx классифицируются как unknown, чтобы не допустить повторной отправки после неоднозначного результата.
@@ -16,7 +23,7 @@
 - Репозиторий: [KiraFox777/vk-to-telegram](https://github.com/KiraFox777/vk-to-telegram).
 - Авторитетная стабильная ветка: `main`, HEAD `271b4f3574d385ac5ca120f55f72794f7716cb3e`. Это текущий baseline, а не ветка, в которой сейчас ведётся интеграционная разработка.
 - Основная рабочая интеграционная ветка этой сессии: `fix/telegram-legacy-callback-idempotency`.
-- Её единственный cumulative integration PR: [#245](https://github.com/KiraFox777/vk-to-telegram/pull/245), base `main`, Draft, Open, **не слит**. Последний подтверждённый code-validation HEAD: `7e4ed82efb0de04652e0abc457be526b4eb542ea` (754 passed, 10 skipped, 38 subtests; py_compile success; push run 48785258761, PR runs 48785268259 и 48785265468 success). Точный текущий HEAD всегда сверять в PR #245. Последний diff остаётся крупной интеграционной поверхностью; точные commits/changed files всегда брать из live PR #245. Compare ранее показывал 500+ commits ahead / 0 behind / 123 changed files. Это большой интеграционный diff, а не кандидат на слепой merge.
+- Её единственный cumulative integration PR: [#245](https://github.com/KiraFox777/vk-to-telegram/pull/245), base `main`, Draft, Open, **не слит**. Последний подтверждённый code-validation HEAD: `f3a44d7c383f4a676770f1ee83a1ab3ee16806d9` (756 passed, 10 skipped, 38 subtests; py_compile success; push run 48786260620, PR runs 48786271034 и 48786268490 success). Точный текущий HEAD всегда сверять в PR #245. Последний diff остаётся крупной интеграционной поверхностью; точные commits/changed files всегда брать из live PR #245. Compare ранее показывал 500+ commits ahead / 0 behind / 123 changed files. Это большой интеграционный diff, а не кандидат на слепой merge.
 - PR #245 собирает PostgreSQL foundation и cumulative stack Cian/Worker, catalog/VK outbox и webhook idempotency. Он не означает, что код уже находится в `main`, развернут на Render или принят staging/production.
 - `feature/postgres-foundation` — более ранняя долгоживущая foundation/staging ветка, от которой развивалась значительная часть stack. Её нельзя путать с текущей интеграционной веткой PR #245 и с `main`.
 - [PR #211](https://github.com/KiraFox777/vk-to-telegram/pull/211), branch `docs/current-ops-checkpoint-2026-12-10`, — отдельный старый Draft docs-only PR в `main`; он не входит в PR #245. Его документы могут быть исторически полезны, но не являются текущей рабочей веткой и не должны перезаписывать более свежую handoff-информацию из PR #245.
