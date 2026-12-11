@@ -67,6 +67,12 @@ def _telegram_session():
     return session
 
 
+def _telegram_post(url, *args, **kwargs):
+    """Send a Telegram Bot API POST without following redirects."""
+    kwargs["allow_redirects"] = False
+    return _telegram_post(url, *args, **kwargs)
+
+
 _FIELD_LABELS = {
     "title": "🏠 Заголовок",
     "description": "📝 Описание",
@@ -139,7 +145,7 @@ def _answer_callback(
     body = {}
     transport_error = None
     try:
-        response = _telegram_session().post(
+        response = _telegram_post(
             _telegram_api(token, "answerCallbackQuery"),
             json={"callback_query_id": callback_id, "text": text[:180]},
             timeout=15,
@@ -244,7 +250,7 @@ def _edit_control_message(token: str, control: dict, text: str, keyboard: list) 
     body = {}
     no_op = False
     try:
-        response = _telegram_session().post(
+        response = _telegram_post(
             _telegram_api(token, "editMessageText"),
             json={
                 "chat_id": control["chat_id"],
@@ -473,7 +479,7 @@ def _refresh_telegram_media_album(
 
     try:
         if len(file_ids) == 1:
-            response = _telegram_session().post(
+            response = _telegram_post(
                 _telegram_api(token, "sendPhoto"),
                 json={
                     "chat_id": chat_id,
@@ -491,7 +497,7 @@ def _refresh_telegram_media_album(
                 }
                 for index, file_id in enumerate(file_ids)
             ]
-            response = _telegram_session().post(
+            response = _telegram_post(
                 _telegram_api(token, "sendMediaGroup"),
                 json={"chat_id": chat_id, "media": media},
                 timeout=90,
@@ -551,7 +557,7 @@ def _refresh_telegram_media_album(
         if message_id in new_message_ids:
             continue
         try:
-            deleted = _telegram_session().post(
+            deleted = _telegram_post(
                 _telegram_api(token, "deleteMessage"),
                 json={"chat_id": chat_id, "message_id": message_id},
                 timeout=20,
@@ -581,7 +587,7 @@ def _refresh_telegram_media_album(
     old_control = payload.get("telegram_control") or {}
     old_control_message_id = str(old_control.get("message_id") or "")
     try:
-        control_response = _telegram_session().post(
+        control_response = _telegram_post(
             _telegram_api(token, "sendMessage"),
             json={
                 "chat_id": chat_id,
@@ -607,7 +613,7 @@ def _refresh_telegram_media_album(
             message_id=new_control_message_id,
         ):
             try:
-                _telegram_session().post(
+                _telegram_post(
                     _telegram_api(token, "deleteMessage"),
                     json={"chat_id": chat_id, "message_id": new_control_message_id},
                     timeout=15,
@@ -620,7 +626,7 @@ def _refresh_telegram_media_album(
         }
         if old_control_message_id and old_control_message_id != new_control_message_id:
             try:
-                old_control_response = _telegram_session().post(
+                old_control_response = _telegram_post(
                     _telegram_api(token, "deleteMessage"),
                     json={"chat_id": chat_id, "message_id": old_control_message_id},
                     timeout=20,
@@ -633,7 +639,7 @@ def _refresh_telegram_media_album(
                 ):
                     warning = warning or "Новое меню создано, но старое сообщение управления не удалось убрать."
                     try:
-                        _telegram_session().post(
+                        _telegram_post(
                             _telegram_api(token, "editMessageText"),
                             json={
                                 "chat_id": chat_id,
@@ -646,7 +652,7 @@ def _refresh_telegram_media_album(
                     except requests.RequestException:
                         pass
                     try:
-                        _telegram_session().post(
+                        _telegram_post(
                             _telegram_api(token, "editMessageText"),
                             json={
                                 "chat_id": chat_id,
@@ -776,7 +782,7 @@ def _prepare_property_catalog_add(
         # Keep this handler independent of callback-local variables: the catalog
         # save can also be reached from duplicate-resolution callbacks.
         _logger.exception("LISTING_CALLBACK_CATALOG_SAVE_FAILED")
-        _telegram_session().post(
+        _telegram_post(
             _telegram_api(token, "sendMessage"),
             json={
                 "chat_id": chat_id,
@@ -912,7 +918,7 @@ def _load_draft_photos(payload: dict, token: str):
 def _restore_draft_photos(payload: dict, result: dict, token: str, chat_id: str) -> bool:
     photos, error = _load_draft_photos(payload, token)
     if error:
-        _telegram_session().post(
+        _telegram_post(
             _telegram_api(token, "sendMessage"),
             json={"chat_id": chat_id, "text": error + " Действие остановлено."},
             timeout=20,
@@ -1225,7 +1231,7 @@ def handle_listing_callback(
             )
         except Exception:
             _logger.exception("LISTING_CALLBACK_DB_CLAIM_FAILED action=%s", action)
-            _telegram_session().post(
+            _telegram_post(
                 _telegram_api(token, "sendMessage"),
                 json={"chat_id": chat_id, "text": "Не удалось проверить черновик. Попробуйте ещё раз."},
                 timeout=10,
@@ -1661,7 +1667,7 @@ def handle_listing_callback(
                 draft=result, excluded_property_ids=rejected,
             )
         except Exception:
-            _telegram_session().post(
+            _telegram_post(
                 _telegram_api(token, "sendMessage"),
                 json={
                     "chat_id": chat_id,
@@ -1735,7 +1741,7 @@ def handle_listing_callback(
                 draft=result, excluded_property_ids=rejected,
             )
         except Exception:
-            _telegram_session().post(
+            _telegram_post(
                 _telegram_api(token, "sendMessage"),
                 json={
                     "chat_id": chat_id,
@@ -1785,7 +1791,7 @@ def _handle_pending_listing_message_impl(message: dict, actor: dict, token: str)
             "Pending listing edit lookup failed (%s)", type(exc).__name__,
         )
         try:
-            _telegram_session().post(
+            _telegram_post(
                 _telegram_api(token, "sendMessage"),
                 json={"chat_id": chat_id, "text": "Не удалось получить состояние редактора. Черновик не изменён; попробуйте ещё раз."},
                 timeout=15,
@@ -1805,7 +1811,7 @@ def _handle_pending_listing_message_impl(message: dict, actor: dict, token: str)
     if payload.get("pending_edit") == "photos_add":
         photo_sizes = message.get("photo") or []
         if not photo_sizes:
-            _telegram_session().post(
+            _telegram_post(
                 _telegram_api(token, "sendMessage"),
                 json={"chat_id": chat_id, "text": "📷 Отправьте фотографию или нажмите «Готово»."},
                 timeout=20,
@@ -1852,7 +1858,7 @@ def _handle_pending_listing_message_impl(message: dict, actor: dict, token: str)
             "LISTING_FIELD_SAVE duration_ms=%d outcome=validation_error",
             round((time.perf_counter() - save_started) * 1000),
         )
-        _telegram_session().post(
+        _telegram_post(
             _telegram_api(token, "sendMessage"),
             json={"chat_id": chat_id, "text": str(exc)},
             timeout=15,
@@ -1867,7 +1873,7 @@ def _handle_pending_listing_message_impl(message: dict, actor: dict, token: str)
             "Pending listing edit save failed (%s)", type(exc).__name__,
         )
         try:
-            _telegram_session().post(
+            _telegram_post(
                 _telegram_api(token, "sendMessage"),
                 json={"chat_id": chat_id, "text": "Не удалось сохранить значение в базе. Черновик не подтверждён; попробуйте отправить значение ещё раз."},
                 timeout=15,
@@ -1881,7 +1887,7 @@ def _handle_pending_listing_message_impl(message: dict, actor: dict, token: str)
         "saved" if updated is not None else "missing",
     )
     if updated is None:
-        _telegram_session().post(
+        _telegram_post(
             _telegram_api(token, "sendMessage"),
             json={"chat_id": chat_id, "text": "Не нашёл активное поле для сохранения. Откройте редактор объявления и выберите поле ещё раз."},
             timeout=15,
@@ -1903,7 +1909,7 @@ def _handle_pending_listing_message_impl(message: dict, actor: dict, token: str)
         # The value is already persisted; provide an explicit acknowledgement
         # even if Telegram refuses to edit the control message.
         try:
-            _telegram_session().post(
+            _telegram_post(
                 _telegram_api(token, "sendMessage"),
                 json={"chat_id": chat_id, "text": f"✅ Сохранил значение поля «{_FIELD_LABELS.get(updated.get('field'), 'объявления')}». Откройте редактор повторно, чтобы увидеть обновлённую карточку."},
                 timeout=15,
