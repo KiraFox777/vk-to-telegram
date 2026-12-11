@@ -134,3 +134,23 @@ HTTP timeout в helper post() — 180 секунд.
 ## 2026-11-30 — обязательное сетевое правило Avito/Cian
 
 VPN должен оставаться включённым при любых проверках Avito и Cian. Старое указание выключать VPN в историческом блоке выше устарело и не применяется. Реальные E2E запускаются только в отдельно согласованное окно; CAPTCHA решается вручную, обход антибот-защиты не автоматизируется.
+
+
+## 2026-12-11 — дополнительный catalog VK poller в локальном staging Worker
+
+Сохранённые локальные материалы от 08.12 показывают следующую реализацию в локальной версии `avito_worker.py` (каталог `KiraF-Staging\vk-to-telegram-pr205` / соседний sync clone):
+
+- `poll_catalog_vk_delivery()` — отдельный poller outbox для VK catalog delivery.
+- Активируется только при `TEAM_QUEUE_MODE`.
+- Вызывает `POST /catalog-vk/process-next` с timeout 210 секунд.
+- При HTTP/transport exception пишет `CATALOG_VK_QUEUE_POLL_FAILED` и возвращает управление основному циклу; обычный Worker claim не должен блокироваться ошибкой catalog queue.
+- В основном loop catalog poll вызывается отдельно перед `/team-worker/claim` (или legacy `/worker/claim`).
+
+### Наблюдения из логов 08.12
+
+- Повторяются `CATALOG_VK_POLL_OK` (включая `scheduled=True`) и `TEAM_WORKER_CLAIM_OK job_available=False`.
+- Встречаются отдельные `ReadTimeout` при catalog poll и `RENDER_CONNECTION_ERROR`; позже polling возобновляется.
+- Успешный ответ `scheduled=True` означает, что сервер запланировал/обработал poll request согласно API response, но не является сам по себе доказательством завершённой VK API публикации/доставки конкретной outbox записи.
+- По этим логам нельзя подтвердить успешный end-to-end catalog VK delivery, точный текущий PR205 HEAD или наличие poller в main.
+
+Перед дальнейшей работой сверить фактический код и тесты в локальном PR205 clone, GitHub branch и staging Render отдельно. Не переносить poller повторно, пока не установлен точный commit/blob. Не запускать Worker loop, VK external calls или Render deploy без отдельного разрешения.
