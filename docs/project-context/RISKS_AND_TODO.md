@@ -1,3 +1,36 @@
+## 2026-12-11 — release-readiness audit (read-only)
+
+### GitHub integration boundary
+
+- Current main HEAD: 271b4f3574d385ac5ca120f55f72794f7716cb3e.
+- Current feature/postgres-foundation HEAD: a78efa7649266bb49379d45913e8228837d14243; GitHub compare reports 177 commits ahead, 0 behind, 108 changed files. Treat this as a substantial integration delta, not as code already present in main.
+- PR #35 was merged earlier at an older feature HEAD. Subsequent commits on feature/postgres-foundation are not automatically included in main.
+- Cumulative webhook/idempotency stack #237–#244 remains open/Draft/unmerged. Latest #244 HEAD 33b46b0394c0181520bb4cd7639d9d634fc8d8bc: CI success, 727 tests, 38 subtests, py_compile passed. These checks cover the PR branch's cumulative code, not production runtime.
+- Other unmerged stacks remain: Cian/Worker #208–#210 and catalog/VK outbox #215–#222, #225, #229–#236. Review branch ancestry before any future integration; do not merge an individual child PR directly into main.
+- PR #211 is a documentation-only Draft PR and remains unmerged.
+
+### Runtime / staging facts
+
+- Render inventory: four web services, no Render background worker and no Render Workflow. Staging webhook owner and Frankfurt Worker API are separate services; both have a DATABASE_URL key, but secret values were not read, so shared physical database identity is unproven.
+- feature/postgres-foundation staging services have Auto Deploy disabled. Production service is separate and must remain untouched.
+- The second bot @KiraF_StagingBot was created earlier. Its current webhook ownership, secret alignment and DB wiring still require safe read-only confirmation.
+- The local Worker currently serves production. Do not stop, repoint, or reuse it for staging.
+- Cian header fix removes one proven CORS preflight cause; it does not prove that the initial ServicePipe challenge/blank-page issue is solved. CAPTCHA remains manual.
+
+### Release blockers / order
+
+1. Review the 177-commit / 108-file delta from feature/postgres-foundation to main; create a controlled integration plan with file-level risk review and CI, not an automatic merge.
+2. Review the cumulative stacks #208–#244 in dependency order, including listing catalog, VK outbox and webhook idempotency.
+3. Prove staging webhook-owner and Worker API target the same staging Aiven defaultdb without retrieving secret values.
+4. Read-only verify required migrations 001/002 and schema contract before enabling code that uses incoming_events.claim_token.
+5. Diagnose staging PostgreSQL pool/connectivity and webhook/callback timeouts. Do not start a Worker while queue state/ownership is unknown.
+6. Only after gates pass, run an isolated staging E2E for Avito/Cian/Youla → Telegram and separate VK workflows. VPN stays enabled for Avito/Cian; CAPTCHA is manual; VK publication requires separate approval.
+7. Validate second-bot user flows, authorization/roles, listing catalog/drafts, notification delivery, duplicate handling and restart recovery.
+8. Update operational guides only when the corresponding code has actually entered main.
+
+No merge, deploy/restart, environment or webhook mutation, migration, DB/queue write, Worker start, external Telegram/VK send, or VK publication was performed during this audit. Never expose secret values.
+
+---
 # 2026-12-10 — актуальная операционная поправка
 
 Эта запись новее исторических разделов ниже и уточняет runtime-состояние, но не переписывает историю:
