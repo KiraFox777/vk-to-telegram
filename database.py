@@ -46,9 +46,12 @@ def close_connection_pool() -> None:
     try:
         pool.close()
         _logger.info("STAGING_DB_POOL_CLOSED")
-    except Exception:
-        # Shutdown must not leak connection details or mask process termination.
-        _logger.exception("STAGING_DB_POOL_CLOSE_FAILED")
+    except Exception as exc:
+        # Never emit driver/pool exception text: it may contain DSN details.
+        _logger.error(
+            "STAGING_DB_POOL_CLOSE_FAILED error_type=%s",
+            type(exc).__name__,
+        )
 
 
 atexit.register(close_connection_pool)
