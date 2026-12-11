@@ -123,7 +123,7 @@ def test_existing_source_listing_updates_only_non_empty_fields_and_keeps_vk_stat
     property_id = UUID("11111111-1111-4111-8111-111111111111")
     listing_id = UUID("22222222-2222-4222-8222-222222222222")
     cursor = Cursor([
-        (listing_id, property_id, "ready", "sent"),
+        (listing_id, property_id, "ready", "sent", None),
         ("ready", "sent"),
     ])
     result = property_catalog.create_or_update_property_from_draft(
@@ -1020,7 +1020,7 @@ def test_catalog_save_locks_existing_outbox_before_source_listing() -> None:
     draft_id = "33333333-3333-4333-8333-333333333333"
     property_id = UUID("11111111-1111-4111-8111-111111111111")
     listing_id = UUID("22222222-2222-4222-8222-222222222222")
-    existing = (listing_id, property_id, "ready", "pending")
+    existing = (listing_id, property_id, "ready", "pending", None)
     cursor = Cursor([
         existing, (delivery_id,), existing,
         ("ready", "pending"),
@@ -1060,9 +1060,54 @@ def test_catalog_save_locks_existing_outbox_before_source_listing() -> None:
     assert result["vk_delivery"]["id"] == str(delivery_id)
 
 
+@pytest.mark.parametrize(
+    ("vk_status", "vk_sent_at", "outbox_status"),
+    [
+        ("error", None, "processing"),
+        ("error", "2026-12-10T12:30:00+00:00", "error"),
+        ("sent", None, None),
+    ],
+)
+def test_property_relink_is_blocked_by_active_or_historical_vk_delivery(
+    vk_status, vk_sent_at, outbox_status
+):
+    property_id = UUID("11111111-1111-4111-8111-111111111111")
+    target_property_id = UUID("99999999-9999-4999-8999-999999999999")
+    listing_id = UUID("22222222-2222-4222-8222-222222222222")
+    delivery_row = (UUID("44444444-4444-4444-8444-444444444444"), outbox_status) if outbox_status else None
+    cursor = Cursor([
+        (listing_id, property_id, "ready", vk_status, vk_sent_at),
+        delivery_row,
+        (listing_id, property_id, "ready", vk_status, vk_sent_at),
+    ])
+
+    with pytest.raises(property_catalog.PropertyCatalogError, match="Cannot relink"):
+        property_catalog.create_or_update_property_from_draft(
+            user_id=7,
+            target_property_id=str(target_property_id),
+            draft={
+                "source_url": "https://www.avito.ru/item/relink-protected",
+                "address": "Пенза, улица Тестовая, 1",
+                "photos_count": 0,
+            },
+            connection=Database(cursor),
+        )
+
+    outbox_lock = next(
+        i for i, query in enumerate(cursor.queries)
+        if "FROM catalog_vk_outbox" in query and "FOR UPDATE" in query
+    )
+    source_lock = next(
+        i for i, query in enumerate(cursor.queries)
+        if "FROM source_listings" in query and "FOR UPDATE" in query
+    )
+    assert outbox_lock < source_lock
+    assert not any("UPDATE source_listings SET property_id" in query for query in cursor.queries)
+
+
 def test_catalog_save_without_vk_enqueue_keeps_source_row_lock_path() -> None:
     source = inspect.getsource(property_catalog.create_or_update_property_from_draft)
-    assert "if vk_delivery_request is not None:" in source
+    assert "if vk_delivery_request is not None or normalized_target is not None:" in source
     assert "FROM source_listings\n                        WHERE platform = %s AND normalized_url = %s\n                        FOR UPDATE" in source
 
 
