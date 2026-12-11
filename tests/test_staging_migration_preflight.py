@@ -24,6 +24,24 @@ def test_compare_migration_ledger_reports_pending_unknown_and_checksum_drift() -
     )
 
 
+def test_parse_migration_ledger_rejects_duplicate_and_malformed_rows() -> None:
+    checksum = "a" * 64
+    malformed_ledgers = (
+        [("001_base.sql", checksum), ("001_base.sql", checksum)],
+        [("001_base.sql", None)],
+        [("001_base.sql", "not-a-sha256")],
+        [("", checksum)],
+        [("001_base.sql",)],
+    )
+
+    for rows in malformed_ledgers:
+        try:
+            MODULE.parse_migration_ledger(rows)
+        except ValueError:
+            continue
+        raise AssertionError(f"Malformed migration ledger was accepted: {rows!r}")
+
+
 def test_data_changing_migrations_are_explicitly_flagged() -> None:
     assert "DATA UPDATE" in MODULE.DATA_CHANGING_MIGRATIONS["008_property_duplicate_matching.sql"]
     assert "CONSTRAINT CHANGE" in MODULE.DATA_CHANGING_MIGRATIONS["009_catalog_vk_repeat_publications.sql"]
