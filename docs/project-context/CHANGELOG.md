@@ -1,3 +1,13 @@
+## 2026-12-11 — Avito/Cian queue acknowledgement reliability
+
+- Cian acceptance ack now uses the shared Telegram delivery classifier; ambiguous acknowledgements no longer trigger a false queue-failure message after enqueue.
+- Unhandled Cian/Avito pre-enqueue failures return HTTP 503 for provider retry; durable event keys make post-commit retries idempotent.
+- Replaced raw exception/traceback logging in the affected paths with exception-type-only diagnostics to avoid leaking Bot API token-bearing URLs.
+- Regression tests cover unknown acknowledgement outcomes for both sources.
+- CI on `3452e6d5495d1c0d107bef173997457fbd3a74ab`: **767 passed, 10 skipped, 38 subtests passed; py_compile passed** (push 48792568770; PR 48792580372 and 48792580596 success).
+
+---
+
 ## 2026-12-11 — Telegram listing editor POST redirects disabled
 
 - Centralized all 22 Telegram Bot API POST calls in `telegram_listing_callbacks.py` through a helper that forces `allow_redirects=False`.
