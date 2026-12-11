@@ -6,6 +6,7 @@ It claims only Telegram-originated ingest_source jobs. No work starts on import.
 from __future__ import annotations
 
 import argparse
+import hashlib
 import io
 import json
 import logging
@@ -272,7 +273,13 @@ def process_one_telegram_media_job(
         if heartbeat.lost.is_set():
             raise RuntimeError("Media job lease was lost before Cloud.ru upload")
         version = int(job.get("media_version") or 1)
-        key = f"media/{job['media_asset_id']}/v{version}/original.{extension}"
+        # Content-address the object within its asset/version namespace. A stale
+        # in-flight PUT can then never overwrite a newer owner's different bytes.
+        content_sha256 = hashlib.sha256(data).hexdigest()
+        key = (
+            f"media/{job['media_asset_id']}/v{version}/"
+            f"{content_sha256}/original.{extension}"
+        )
         cloud_started = time.perf_counter()
         stored = upload_verified_bytes(
             client, bucket=target_bucket, key=key,
