@@ -1,3 +1,11 @@
+## 2026-12-11 — all direct Telegram POST calls disable redirects
+
+- Завершён аудит app.py: все прямые Telegram API POST-вызовы (включая sendMessage/sendPhoto/sendMediaGroup и staging setWebhook) теперь передают allow_redirects=False. Централизованный _telegram_post_state уже отключает redirects по умолчанию; vk_database._telegram_send также безопасен по умолчанию.
+- В основном listing delivery path 3xx классифицируется как unknown, поэтому не запускается небезопасный text fallback после неоднозначного media ответа.
+- CI на 03de79e07130ee58a35e66f92289e95473786455: **752 passed, 10 skipped, 38 subtests passed; py_compile passed** (push 48784341117; PR runs 48784352203 и 48784348165 success).
+
+---
+
 ## 2026-12-11 — Telegram send wrappers do not follow redirects
 
 - app._telegram_post_state() and team_worker_api._telegram_post_state() now set allow_redirects=False by default. 3xx responses are classified as unknown, preventing automatic retry/fallback after an ambiguous redirect. Confirmed Bot API JSON rejections retain their existing rejection semantics.
