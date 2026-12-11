@@ -22,7 +22,7 @@
 - Staging pool checkout and shutdown logs now emit exception types only; driver/pool tracebacks are not logged. Tests inject fake DSNs into failing pool operations and verify logs remain clean.
 - The manual read-only staging-admin workflow suppresses PostgreSQL driver exception text and reports only the exception type; the workflow was not dispatched. The main-branch copy remains unchanged until an approved merge/backport.
 - Local media authenticated API calls disable redirects and close responses, preventing `X-Local-Secret` forwarding to redirect targets; regression covers HTTP 302.
-- Latest validated code SHA `d9566f70f6169282889a0a8a300a134eeee62da1`: **962 passed, 11 skipped, 38 subtests**, py_compile passed (PR run [48816470043](https://github.com/KiraFox777/vk-to-telegram/actions/runs/48816470043)); disposable PostgreSQL 16 migrations 001–011 and media repository tests **2 passed** (PR run [48816469942](https://github.com/KiraFox777/vk-to-telegram/actions/runs/48816469942)).
+- Earlier validated code SHA `d9566f70f6169282889a0a8a300a134eeee62da1` (superseded by `51e645c4d5e6cf84ea826b1a40a8f457eed45cf7`): **962 passed, 11 skipped, 38 subtests**, py_compile passed (PR run [48816470043](https://github.com/KiraFox777/vk-to-telegram/actions/runs/48816470043)); disposable PostgreSQL 16 migrations 001–011 and media repository tests **2 passed** (PR run [48816469942](https://github.com/KiraFox777/vk-to-telegram/actions/runs/48816469942)).
 - The previously exposed staging Aiven credential remains compromised until separately rotated; these code changes prevent future error/log disclosure but do not revoke the existing credential.
 
 ---
@@ -32,7 +32,7 @@
 - VK wall-post photo extraction now chooses the largest valid rendition by width × height rather than assuming the last sizes[] entry is largest. Invalid or empty URLs are ignored.
 - Added a regression test selecting the largest rendition from a mixed-size response.
 - Latest code-tested SHA: `d9566f70f6169282889a0a8a300a134eeee62da1`; Python CI **962 passed, 11 skipped, 38 subtests**, py_compile passed (run 48816470043).
-- Disposable PostgreSQL 16 migration chain 001–011 and media repository integration: **2 passed** (run 48816470043).
+- Disposable PostgreSQL 16 migration chain 001–011 and media repository integration: **2 passed** (run 48816469942).
 - Subsequent changes after the code-tested SHA are documentation/handoff-only. PR #245 remains Draft/Open/unmerged; consult live PR for the current documentation HEAD.
 
 ---
