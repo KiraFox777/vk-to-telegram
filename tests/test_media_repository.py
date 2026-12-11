@@ -190,9 +190,26 @@ def test_complete_media_job_requires_upload_or_verify_lease_and_persists_verifie
     assert result is True
     assert "SELECT media_asset_id, operation" in cursor.queries[0]
     assert "lease_until > clock_timestamp()" in cursor.queries[0]
-    assert "status = 'ready'" in cursor.queries[1]
-    assert "status = 'succeeded'" in cursor.queries[2]
+    assert "status = 'succeeded'" in cursor.queries[1]
+    assert "lease_until > clock_timestamp()" in cursor.queries[1]
+    assert "status = 'ready'" in cursor.queries[2]
     assert "INSERT INTO property_media" in cursor.queries[3]
+
+
+def test_complete_media_job_does_not_mark_asset_ready_if_lease_expires_before_transition():
+    cursor = Cursor([
+        (UUID(ASSET_ID), "ingest_source"),
+        None,
+    ])
+    result = media.complete_media_sync_job(
+        JOB_ID, worker_id="worker-1", storage_provider="cloudru",
+        storage_key="media/asset/original.jpg", size_bytes=123,
+        checksum_sha256="a" * 64, connection=Database(cursor),
+    )
+    assert result is False
+    assert "lease_until > clock_timestamp()" in cursor.queries[1]
+    # The asset READY update must not run when the final fenced job transition fails.
+    assert len(cursor.queries) == 2
 
 
 def test_complete_media_job_rejects_expired_or_foreign_lease():
