@@ -60,18 +60,13 @@ The integration branch now implements the lifecycle contract: the main loop stop
 
 The remaining acceptance item is runtime verification on the actual Windows/VPN Worker after the local media feature is explicitly approved for activation. This code change does not enable any media flags or start a Worker.
 
-### 5. Spool capacity/retention is the main operational gap
+### 5. Spool capacity guard is implemented; retention remains deliberately manual
 
-The spool intentionally performs no automatic deletion. That protects originals from premature removal, but manifests and source photos accumulate indefinitely. On a continuously running Windows machine, disk exhaustion is a realistic operational risk even if Cloud uploads succeed.
+The Worker now records total spool bytes, pending bytes, valid manifest count, oldest pending age, free disk bytes and estimated incoming bytes. Before writing another local copy it checks a configurable high-water limit and minimum-free-disk reserve. Defaults are 10 GiB maximum spool usage and 2 GiB reserved free space; setting either value to zero disables only that threshold.
 
-Before enabling `LOCAL_MEDIA_SPOOL_ENABLED` on a real Worker, add and test:
-- a configurable spool high-water mark / minimum free-disk threshold;
-- a clear warning/metric for total spool bytes, pending bytes, oldest pending age and free disk;
-- fail-open behavior when the threshold is reached: skip adding a new local copy and preserve the existing Base64/Telegram delivery path;
-- an explicit retention/cleanup policy that only considers assets whose server status is READY and whose object has been verified, with a grace period and a recoverability rule;
-- no cleanup of pending, retry_wait, failed_permanent, corrupt, or server-unknown entries without a separately defined operator workflow.
+When either threshold would be crossed, the Worker skips the optional local copy and logs the reason. The existing Base64 completion/Telegram delivery continues unchanged. A failure to inspect disk or spool usage also fails open for the local copy and preserves the existing delivery path.
 
-Do not implement automatic deletion until the policy is agreed and tested. A permanent-failure Telegram fallback does not itself prove that the local original is safe to delete.
+No automatic deletion or retention cleanup is implemented. READY objects remain on disk until an explicit, verified retention policy exists; pending, retry_wait, failed_permanent, corrupt and unknown entries are never removed by this code. The remaining operational decision is to define an operator-reviewed retention/cleanup process before local media spool activation on the real Windows Worker.
 
 ### 6. T1 performance trade-off remains explicit
 

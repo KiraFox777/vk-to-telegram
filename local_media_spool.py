@@ -11,6 +11,7 @@ import io
 import json
 import os
 import re
+import shutil
 import tempfile
 import threading
 from functools import wraps
@@ -418,6 +419,101 @@ def load_job_manifest(worker_job_id: str, *, root: str | Path | None = None) -> 
     except (OSError, UnicodeError, json.JSONDecodeError) as exc:
         raise SpoolError("spool manifest cannot be read") from exc
     return _validate_manifest(spool_root, manifest, expected_job_id=job_id)
+
+
+@_spool_locked
+def spool_capacity_snapshot(
+    *,
+    root: str | Path | None = None,
+    incoming_bytes: int = 0,
+    max_bytes: int = 0,
+    min_free_bytes: int = 0,
+) -> dict:
+    """Return read-only spool/disk metrics and whether a new copy fits.
+
+    A zero limit disables that particular threshold. This function never
+    removes or rewrites spool files, including corrupt or terminal entries.
+    """
+    for name, value in (
+        ("incoming_bytes", incoming_bytes),
+        ("max_bytes", max_bytes),
+        ("min_free_bytes", min_free_bytes),
+    ):
+        if type(value) is not int or value < 0:
+            raise SpoolError(f"{name} must be a non-negative integer")
+
+    spool_root = _root_path(root)
+    total_bytes = 0
+    for current, directories, filenames in os.walk(spool_root, followlinks=False):
+        current_path = Path(current)
+        directories[:] = [
+            name for name in directories
+            if not (current_path / name).is_symlink()
+        ]
+        for filename in filenames:
+            path = current_path / filename
+            if path.is_symlink():
+                continue
+            try:
+                if path.is_file():
+                    total_bytes += path.stat().st_size
+            except FileNotFoundError:
+                continue
+            except OSError as exc:
+                raise SpoolError("spool usage cannot be inspected") from exc
+
+    pending_bytes = 0
+    manifest_count = 0
+    oldest_pending_age_seconds = None
+    now = datetime.now(timezone.utc)
+    for manifest in iter_job_manifests(root=spool_root):
+        manifest_count += 1
+        pending = [
+            photo for photo in manifest.get("photos", [])
+            if photo.get("upload_state") != "ready"
+        ]
+        if not pending:
+            continue
+        pending_bytes += sum(
+            int(photo.get("size_bytes") or 0) for photo in pending
+        )
+        try:
+            created = datetime.fromisoformat(
+                str(manifest.get("created_at") or "").replace("Z", "+00:00")
+            )
+            if created.tzinfo is None:
+                created = created.replace(tzinfo=timezone.utc)
+            age = max(0.0, (now - created.astimezone(timezone.utc)).total_seconds())
+            oldest_pending_age_seconds = (
+                age if oldest_pending_age_seconds is None
+                else max(oldest_pending_age_seconds, age)
+            )
+        except (TypeError, ValueError):
+            pass
+
+    try:
+        free_bytes = shutil.disk_usage(spool_root).free
+    except OSError as exc:
+        raise SpoolError("spool disk capacity cannot be inspected") from exc
+
+    reasons = []
+    if max_bytes and total_bytes + incoming_bytes > max_bytes:
+        reasons.append("spool_high_water")
+    if min_free_bytes and free_bytes - incoming_bytes < min_free_bytes:
+        reasons.append("disk_free_low")
+
+    return {
+        "allowed": not reasons,
+        "reason": ",".join(reasons) if reasons else None,
+        "total_bytes": total_bytes,
+        "pending_bytes": pending_bytes,
+        "manifest_count": manifest_count,
+        "oldest_pending_age_seconds": oldest_pending_age_seconds,
+        "free_bytes": free_bytes,
+        "incoming_bytes": incoming_bytes,
+        "max_bytes": max_bytes,
+        "min_free_bytes": min_free_bytes,
+    }
 
 
 def iter_job_manifests(*, root: str | Path | None = None) -> Iterator[dict]:

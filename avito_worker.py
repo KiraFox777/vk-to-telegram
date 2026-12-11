@@ -26,7 +26,8 @@ from worker_config import (
     validate_worker_environment,
 )
 from local_media_spool import (
-    persist_job_photos, set_job_draft_id, update_photo_upload_state,
+    inspect_spool_capacity, persist_job_photos,
+    set_job_draft_id, update_photo_upload_state,
 )
 from local_media_uploader import start_uploader_thread
 
@@ -41,6 +42,8 @@ LOCAL_MEDIA_SPOOL_ENABLED = False
 LOCAL_MEDIA_UPLOAD_ENABLED = False
 LOCAL_MEDIA_UPLOAD_POLL_SECONDS = 15
 LOCAL_MEDIA_SPOOL_DIR = None
+LOCAL_MEDIA_SPOOL_MAX_BYTES = 10 * 1024 ** 3
+LOCAL_MEDIA_SPOOL_MIN_FREE_BYTES = 2 * 1024 ** 3
 
 
 def local_media_upload_mode_enabled(*, spool_enabled=None, upload_enabled=None, team_queue_enabled=None):
@@ -151,12 +154,24 @@ def _rollback_logger_setup(logger_states):
                     pass
 
 
+def _read_nonnegative_env_int(name, default):
+    raw = os.getenv(name, str(default)).strip()
+    try:
+        value = int(raw)
+    except (TypeError, ValueError):
+        raise ValueError(f"{name} must be a non-negative integer") from None
+    if value < 0:
+        raise ValueError(f"{name} must be a non-negative integer")
+    return value
+
+
 def initialize_worker():
     """Load and validate runtime configuration before enabling worker side effects."""
     global RENDER_URL, WORKER_SECRET, POLL_SECONDS
     global TEAM_QUEUE_MODE, WORKER_INSTANCE_ID, _WORKER_INITIALIZED
     global LOCAL_MEDIA_SPOOL_ENABLED, LOCAL_MEDIA_UPLOAD_ENABLED
     global LOCAL_MEDIA_UPLOAD_POLL_SECONDS, LOCAL_MEDIA_SPOOL_DIR
+    global LOCAL_MEDIA_SPOOL_MAX_BYTES, LOCAL_MEDIA_SPOOL_MIN_FREE_BYTES
 
     _WORKER_INITIALIZED = False
 
@@ -198,6 +213,15 @@ def initialize_worker():
     except (TypeError, ValueError):
         local_media_poll_seconds = 15
     local_media_spool_dir = os.getenv("LOCAL_MEDIA_SPOOL_DIR", "").strip() or None
+    try:
+        local_media_spool_max_bytes = _read_nonnegative_env_int(
+            "LOCAL_MEDIA_SPOOL_MAX_BYTES", 10 * 1024 ** 3
+        )
+        local_media_spool_min_free_bytes = _read_nonnegative_env_int(
+            "LOCAL_MEDIA_SPOOL_MIN_FREE_BYTES", 2 * 1024 ** 3
+        )
+    except ValueError as exc:
+        raise SystemExit(str(exc)) from exc
 
     for stream in (sys.stdout, sys.stderr):
         reconfigure = getattr(stream, "reconfigure", None)
@@ -235,6 +259,8 @@ def initialize_worker():
     LOCAL_MEDIA_UPLOAD_ENABLED = local_media_upload_enabled
     LOCAL_MEDIA_UPLOAD_POLL_SECONDS = max(5, min(120, local_media_poll_seconds))
     LOCAL_MEDIA_SPOOL_DIR = local_media_spool_dir
+    LOCAL_MEDIA_SPOOL_MAX_BYTES = local_media_spool_max_bytes
+    LOCAL_MEDIA_SPOOL_MIN_FREE_BYTES = local_media_spool_min_free_bytes
     _WORKER_INITIALIZED = True
 
 
@@ -636,49 +662,76 @@ def process_job(job, lease_guard=None):
 
     local_media_manifest = None
     if LOCAL_MEDIA_SPOOL_ENABLED and result.get("photos"):
-        # Persist local originals before handing the listing to Render. The
-        # existing Base64 delivery payload remains unchanged.
+        # Local originals are optional: capacity pressure must never block the
+        # existing Base64/Telegram delivery path.
         try:
-            manifest = persist_job_photos(
-                worker_job_id=str(job_id),
-                source_platform=str(result.get("source") or ""),
-                photo_payloads=result.get("photos") or [],
+            photo_payloads = result.get("photos") or []
+            incoming_bytes = sum(
+                len(payload) if isinstance(payload, bytes)
+                else (len(payload) * 3) // 4 if isinstance(payload, str)
+                else 0
+                for payload in photo_payloads
+            )
+            capacity = inspect_spool_capacity(
                 root=LOCAL_MEDIA_SPOOL_DIR,
-                media_version=1,
+                incoming_bytes=incoming_bytes,
+                max_bytes=LOCAL_MEDIA_SPOOL_MAX_BYTES,
+                min_free_bytes=LOCAL_MEDIA_SPOOL_MIN_FREE_BYTES,
             )
             transfer_logger.info(
-                "LOCAL_MEDIA_SPOOL_SAVED id=%s photos=%s",
-                job_id,
-                len(manifest.get("photos") or []),
+                "LOCAL_MEDIA_SPOOL_CAPACITY total_bytes=%s pending_bytes=%s "
+                "manifests=%s oldest_pending_age_sec=%s free_bytes=%s "
+                "incoming_bytes=%s max_bytes=%s min_free_bytes=%s",
+                capacity["total_bytes"], capacity["pending_bytes"],
+                capacity["manifest_count"], capacity["oldest_pending_age_seconds"],
+                capacity["free_bytes"], incoming_bytes,
+                LOCAL_MEDIA_SPOOL_MAX_BYTES, LOCAL_MEDIA_SPOOL_MIN_FREE_BYTES,
             )
-            if local_media_upload_mode_enabled():
-                local_media_manifest = {
-                    "worker_job_id": str(job_id),
-                    "source_platform": manifest["source_platform"],
-                    "media_version": manifest["media_version"],
-                    "photos": [
-                        {
-                            "photo_index": photo["photo_index"],
-                            "sort_order": photo["sort_order"],
-                            "mime_type": photo["mime_type"],
-                            "size_bytes": photo["size_bytes"],
-                            "checksum_sha256": photo["checksum_sha256"],
-                        }
-                        for photo in manifest["photos"]
-                    ],
-                }
-                # Only metadata crosses the Render boundary; local paths and
-                # photo bytes remain in the Worker spool / existing result.
-                result["_local_media_manifest"] = local_media_manifest
+            if not capacity["allowed"]:
+                transfer_logger.warning(
+                    "LOCAL_MEDIA_SPOOL_SKIPPED reason=%s total_bytes=%s free_bytes=%s; "
+                    "existing Base64 delivery continues",
+                    capacity["reason"], capacity["total_bytes"], capacity["free_bytes"],
+                )
+            else:
+                manifest = persist_job_photos(
+                    worker_job_id=str(job_id),
+                    source_platform=str(result.get("source") or ""),
+                    photo_payloads=photo_payloads,
+                    root=LOCAL_MEDIA_SPOOL_DIR,
+                    media_version=1,
+                )
+                transfer_logger.info(
+                    "LOCAL_MEDIA_SPOOL_SAVED id=%s photos=%s",
+                    job_id,
+                    len(manifest.get("photos") or []),
+                )
+                if local_media_upload_mode_enabled():
+                    local_media_manifest = {
+                        "worker_job_id": str(job_id),
+                        "source_platform": manifest["source_platform"],
+                        "media_version": manifest["media_version"],
+                        "photos": [
+                            {
+                                "photo_index": photo["photo_index"],
+                                "sort_order": photo["sort_order"],
+                                "mime_type": photo["mime_type"],
+                                "size_bytes": photo["size_bytes"],
+                                "checksum_sha256": photo["checksum_sha256"],
+                            }
+                            for photo in manifest["photos"]
+                        ],
+                    }
+                    # Only metadata crosses the Render boundary; local paths and
+                    # photo bytes remain in the Worker spool / existing result.
+                    result["_local_media_manifest"] = local_media_manifest
         except Exception as exc:
-            # Local durability is best-effort and must never block the existing
-            # user-visible delivery path. Telegram file_id ingestion remains
-            # the server-side fallback if the local disk is unavailable.
             transfer_logger.warning(
                 "LOCAL_MEDIA_SPOOL_FAILED id=%s error_type=%s; continuing delivery",
                 job_id,
                 type(exc).__name__,
             )
+
 
     complete_path = f"/team-worker/complete/{job_id}" if TEAM_QUEUE_MODE else f"/worker/complete/{job_id}"
     print(

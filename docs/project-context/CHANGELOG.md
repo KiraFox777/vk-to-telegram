@@ -1,3 +1,13 @@
+## 2026-12-11 — Local media spool capacity guard
+
+- Added read-only spool metrics: total bytes, pending bytes, valid manifest count, oldest pending age and filesystem free space.
+- The Worker checks a configurable spool high-water mark and free-space reserve before persisting local originals. Defaults are 10 GiB total and 2 GiB free; zero disables an individual threshold.
+- Capacity pressure or a metrics error skips only the optional local copy; the existing Base64/Telegram delivery path continues. No files are automatically deleted.
+- Added regression coverage for metrics, threshold decisions, READY vs pending accounting, and fail-open Worker delivery.
+- CI validation is pending for this integration commit; local media flags remain disabled and no Worker/runtime resource was started or changed.
+
+---
+
 ## 2026-12-11 — Graceful local media uploader shutdown
 
 - Added an explicit uploader lifecycle handle with a stop event and bounded join.

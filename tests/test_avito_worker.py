@@ -466,6 +466,7 @@ def test_process_job_flag_matrix_routes_endpoint_and_manifest(
         patch.object(worker, "parse_avito_listing", return_value=dict(parsed)),
         patch.object(worker, "parse_cian_listing") as parse_cian,
         patch.object(worker, "persist_job_photos", return_value=persisted) as persist,
+        patch.object(worker, "inspect_spool_capacity", return_value={"allowed": True, "reason": None, "total_bytes": 0, "pending_bytes": 0, "manifest_count": 0, "oldest_pending_age_seconds": None, "free_bytes": 10**12}) as capacity,
         patch.object(worker, "get", return_value={"rules": []}),
         patch.object(worker, "post", return_value={"status": "ok"}) as post_mock,
     ):
@@ -640,3 +641,39 @@ def test_main_stops_uploader_and_restores_signal_handlers(monkeypatch):
     assert ("join", 5) in events
     assert ("signal", 2, "previous-2") in events
     assert ("signal", 15, "previous-15") in events
+
+
+
+def test_worker_skips_local_spool_when_capacity_is_exhausted_and_keeps_delivery(monkeypatch):
+    parsed = {
+        "source": "avito",
+        "title": "Capacity guard",
+        "photos": ["base64-photo-payload"],
+    }
+    with (
+        patch.object(worker, "LOCAL_MEDIA_SPOOL_ENABLED", True),
+        patch.object(worker, "LOCAL_MEDIA_UPLOAD_ENABLED", True),
+        patch.object(worker, "TEAM_QUEUE_MODE", True),
+        patch.object(
+            worker, "inspect_spool_capacity",
+            return_value={
+                "allowed": False, "reason": "disk_free_low",
+                "total_bytes": 1000, "pending_bytes": 800,
+                "manifest_count": 4, "oldest_pending_age_seconds": 300,
+                "free_bytes": 500,
+            },
+        ),
+        patch.object(worker, "parse_avito_listing", return_value=parsed),
+        patch.object(worker, "parse_cian_listing"),
+        patch.object(worker, "persist_job_photos") as persist,
+        patch.object(worker, "get", return_value={"rules": []}),
+        patch.object(worker, "post", return_value={"status": "ok"}) as post_mock,
+    ):
+        worker.process_job({"id": "capacity-full-job", "url": AVITO_URL})
+
+    persist.assert_not_called()
+    post_mock.assert_called_once()
+    assert post_mock.call_args.args[0] == "/team-worker/complete/capacity-full-job"
+    sent_result = post_mock.call_args.args[1]["result"]
+    assert sent_result["photos"] == ["base64-photo-payload"]
+    assert "_local_media_manifest" not in sent_result
