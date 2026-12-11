@@ -1,19 +1,25 @@
 # vk-to-telegram
 
-## Текущий engineering handoff — 2026-12-11
+## Текущая инженерная контрольная точка — 2026-12-11
 
-**Рабочая ветка:** `fix/telegram-legacy-callback-idempotency`.  
-**Главный интеграционный PR:** [#245](https://github.com/KiraFox777/vk-to-telegram/pull/245) → `main`, Draft, не слит. Последний code-validation SHA до документационной синхронизации: `0185001f5dd60c92271f94679488069bf54e8d19`; точный текущий HEAD всегда проверять непосредственно в PR #245. PR содержит 500+ commits / 123 changed files; требуется полный review, это не production release. `main` остаётся на `271b4f3574d385ac5ca120f55f72794f7716cb3e`.
+**Рабочая интеграционная ветка:** `fix/telegram-legacy-callback-idempotency`.  
+**Главный PR:** [#245](https://github.com/KiraFox777/vk-to-telegram/pull/245) → `main`, Draft / Open / не слит. Последний подтверждённый code-validation HEAD: `db7904f6b4af673053faf330b93ab603159927b8`; точный текущий HEAD проверять в PR #245. На этой точке PR содержал 529 commits и 123 изменённых файла. `main` — baseline `271b4f3574d385ac5ca120f55f72794f7716cb3e`.
 
-**Назначение веток и PR, выполненная работа, текущие задачи, CI и release blockers** сведены в [единый project-context handoff](docs/project-context/README.md). Это первая точка входа для следующего чата. Далее читать [GIT_STATE.md](docs/project-context/GIT_STATE.md), [RISKS_AND_TODO.md](docs/project-context/RISKS_AND_TODO.md), [ARCHITECTURE.md](docs/project-context/ARCHITECTURE.md) и [CATALOG_VK_ROLLOUT_CHECKLIST.md](docs/project-context/CATALOG_VK_ROLLOUT_CHECKLIST.md).
+**Единый актуальный handoff:** [docs/project-context/README.md](docs/project-context/README.md). Там описаны ветки/PR по отдельности, что сделано, CI, текущие задачи, release blockers и правила продолжения. Следом читать [GIT_STATE.md](docs/project-context/GIT_STATE.md), [RISKS_AND_TODO.md](docs/project-context/RISKS_AND_TODO.md), [ARCHITECTURE.md](docs/project-context/ARCHITECTURE.md) и [CATALOG_VK_ROLLOUT_CHECKLIST.md](docs/project-context/CATALOG_VK_ROLLOUT_CHECKLIST.md).
 
-**Последняя CI-проверка:** 745 passed, 10 skipped, 38 subtests passed; py_compile passed (run [48773740855](https://github.com/KiraFox777/vk-to-telegram/actions/runs/48773740855)); push/PR runs на HEAD 0185001 завершились success. Это не staging acceptance. PostgreSQL acceptance suite, миграция 010, staging Worker и полный E2E остаются отдельными gates.
+**Последняя проверка кода:** 746 passed, 10 skipped, 38 subtests passed; py_compile passed на code-validation HEAD `db7904f6b4af673053faf330b93ab603159927b8` (push run [48776108825](https://github.com/KiraFox777/vk-to-telegram/actions/runs/48776108825)); PR runs [48776117686](https://github.com/KiraFox777/vk-to-telegram/actions/runs/48776117686) и [48776119439](https://github.com/KiraFox777/vk-to-telegram/actions/runs/48776119439) также success. 10 skipped включают opt-in PostgreSQL acceptance tests. Это не staging acceptance.
 
-**Никаких merge/deploy/restart, env/webhook changes, migrations, live DB/queue writes, Worker start или внешних Telegram/VK отправок** этот handoff не разрешает.
+**Последнее исправление:** VK outbox больше не переписывает исторические `error` rows при повторном enqueue; новая публикационная попытка получает новый UUID, активная доставка возвращается без сброса progress. Изменение согласовано с migration 009 и покрыто regression tests.
+
+**Staging blockers остаются:** migration 010 не применена; DB identity webhook-owner/Worker не подтверждена; staging Worker/CDP mapping и полный E2E не проверены. Не выполнялись merge/deploy/restart, env/webhook mutation, migrations, live DB/queue writes, Worker start или внешние Telegram/VK отправки.
+
+---
+
+## Исторический снимок инженерной контрольной точки — 2026-12-11
+
+> Этот снимок предшествует последнему исправлению VK outbox. Для текущего состояния использовать [единый handoff](docs/project-context/README.md) и актуальный PR #245.
 
 
-
-## Актуальная инженерная контрольная точка — 2026-12-11
 
 Проверено read-only по GitHub и Render. Это статус разработки, не разрешение на merge, migration или deployment.
 
