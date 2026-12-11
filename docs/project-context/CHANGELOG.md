@@ -1,3 +1,15 @@
+## 2026-12-11 — report Add Object VK retry state accurately
+
+- Reconciled the remaining PR #205 Add Object callback behavior against the cumulative #245 implementation.
+- Fixed a misleading status: previously every `error` was described as automatically retryable, even when the three-attempt budget was exhausted. The callback now reports automatic retry only when the persisted delivery row confirms `attempts < 3`; missing attempt metadata fails closed and requests manual review.
+- If the outbox insert/confirmation failed and no durable delivery row exists, the Telegram callback now explicitly says that no automatic retry exists and manual review is required. The draft's `vk_status=error` is persisted in that no-row case without re-writing a delivery status that a Worker may already have finalized.
+- Added regression tests for retryable attempt 2, exhausted attempt 3, and outbox enqueue failure. Ported the saved-listing repeat-add callback regression from PR #205.
+- Functional commit: `36c3c7b67dd29af29242fee5c8e00c3767411510` — Python CI **965 passed, 11 skipped, 38 subtests**, `py_compile` passed (run [48825875265](https://github.com/KiraFox777/vk-to-telegram/actions/runs/48825875265)); disposable PostgreSQL 16 migrations 001–011 + media integration **2 passed** (run [48825875218](https://github.com/KiraFox777/vk-to-telegram/actions/runs/48825875218)).
+- Test-only follow-up: `81c90a71b337fe90a5a53d5e6077a9115f388d74` — **966 passed, 11 skipped, 38 subtests**, `py_compile` passed (run [48826182882](https://github.com/KiraFox777/vk-to-telegram/actions/runs/48826182882)).
+- No staging/production database, Render service, Cloud.ru bucket, webhook, Worker or external Telegram/VK delivery was touched.
+
+---
+
 ## 2026-12-11 — close Cloud.ru media PUT responses
 
 - The local media uploader now closes every Cloud.ru PUT response in a finally block, on both successful and unsuccessful HTTP status paths. This prevents a long-running spool uploader from retaining response connections across repeated photo uploads.
