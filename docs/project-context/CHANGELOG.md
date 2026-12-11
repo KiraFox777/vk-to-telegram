@@ -8,9 +8,9 @@
 
 ## 2026-12-11 — staging credential log hardening validated
 
-- Code-tested SHA: `d9566f70f6169282889a0a8a300a134eeee62da1`.
-- Python CI: **962 passed, 11 skipped, 38 subtests**, py_compile passed (run [48816470043](https://github.com/KiraFox777/vk-to-telegram/actions/runs/48816470043)).
-- Disposable PostgreSQL 16 migrations 001–011 + media repository integration: **2 passed** (same run [48816470043](https://github.com/KiraFox777/vk-to-telegram/actions/runs/48816470043)).
+- Code-tested SHA: `51e645c4d5e6cf84ea826b1a40a8f457eed45cf7`.
+- Python CI: **962 passed, 11 skipped, 38 subtests**, py_compile passed (run [48817449045](https://github.com/KiraFox777/vk-to-telegram/actions/runs/48817449045)).
+- Disposable PostgreSQL 16 migrations 001–011 + media repository integration: **2 passed** (run [48817448949](https://github.com/KiraFox777/vk-to-telegram/actions/runs/48817448949)).
 - Staging acceptance connector and pool failure logging now suppress DSN-bearing driver exception text.
 - The previously exposed staging Aiven credential remains compromised until rotation is independently confirmed; code redaction does not revoke it.
 
@@ -20,6 +20,7 @@
 
 - Staging acceptance connections now use `connect_staging_database()`: validate the approved target and suppress raw driver exceptions. The test verifies both exception text and formatted traceback exclude the DSN/password.
 - Staging pool checkout and shutdown logs now emit exception types only; driver/pool tracebacks are not logged. Tests inject fake DSNs into failing pool operations and verify logs remain clean.
+- The manual read-only staging-admin workflow suppresses PostgreSQL driver exception text and reports only the exception type; the workflow was not dispatched. The main-branch copy remains unchanged until an approved merge/backport.
 - Local media authenticated API calls disable redirects and close responses, preventing `X-Local-Secret` forwarding to redirect targets; regression covers HTTP 302.
 - Latest validated code SHA `d9566f70f6169282889a0a8a300a134eeee62da1`: **962 passed, 11 skipped, 38 subtests**, py_compile passed (PR run [48816470043](https://github.com/KiraFox777/vk-to-telegram/actions/runs/48816470043)); disposable PostgreSQL 16 migrations 001–011 and media repository tests **2 passed** (PR run [48816469942](https://github.com/KiraFox777/vk-to-telegram/actions/runs/48816469942)).
 - The previously exposed staging Aiven credential remains compromised until separately rotated; these code changes prevent future error/log disclosure but do not revoke the existing credential.

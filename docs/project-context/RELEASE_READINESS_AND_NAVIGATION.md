@@ -2,7 +2,7 @@
 
 > Назначение: единая навигационная карта для следующих инженерных сессий. Документ помогает быстро найти первоисточник, восстановить состояние проекта и продолжить работу без повторного полного аудита. Это индекс и план исполнения, а не замена тематическим документам.
 >
-> Последняя сверка содержимого GitHub: **2026-12-11**; latest code-tested SHA `d9566f70f6169282889a0a8a300a134eeee62da1`. Точный live PR #245 HEAD и docs-only commit count проверять по самому PR, не фиксировать здесь как вечное значение. Перед любым действием сверять live GitHub: ветки, PR HEAD, CI, Render и фактическую схему БД могут измениться.
+> Последняя сверка содержимого GitHub: **2026-12-11**; latest code-tested SHA `51e645c4d5e6cf84ea826b1a40a8f457eed45cf7`. Точный live PR #245 HEAD и docs-only commit count проверять по самому PR, не фиксировать здесь как вечное значение. Перед любым действием сверять live GitHub: ветки, PR HEAD, CI, Render и фактическую схему БД могут измениться.
 
 ## 1. Быстрый старт для следующего чата
 
@@ -34,7 +34,7 @@
 |---|---|---|
 | `main` | Стабильная базовая ветка, HEAD на 2026-12-11: `520cefa6468d58c83ef8972c2b5b9bd1fdc32329`. | [GitHub main](https://github.com/KiraFox777/vk-to-telegram/tree/main), [GIT_STATE](GIT_STATE.md) |
 | `fix/telegram-legacy-callback-idempotency` | Текущая cumulative integration branch, включает `main` как merge parent. | [Branch](https://github.com/KiraFox777/vk-to-telegram/tree/fix/telegram-legacy-callback-idempotency) |
-| [PR #245](https://github.com/KiraFox777/vk-to-telegram/pull/245) | Draft/Open/unmerged, GitHub mergeable=true; latest code-tested SHA `d9566f70f6169282889a0a8a300a134eeee62da1`; 142 changed files, 0 behind main. | Сам PR — актуальный источник live HEAD, commit count, diff и CI. |
+| [PR #245](https://github.com/KiraFox777/vk-to-telegram/pull/245) | Draft/Open/unmerged, GitHub mergeable=true; latest code-tested SHA `51e645c4d5e6cf84ea826b1a40a8f457eed45cf7`; 142 changed files, 0 behind main. | Сам PR — актуальный источник live HEAD, commit count, diff и CI. |
 | `feature/postgres-foundation` | Более ранняя foundation/staging ветка; не путать с main и текущей integration branch. | [GIT_STATE](GIT_STATE.md) |
 | [PR #204](https://github.com/KiraFox777/vk-to-telegram/pull/204) | Единственный уникальный тестовый сценарий attempt accounting адаптирован к актуальному progress-aware SQL в #245; буквальная строка из старого diff была stale. PR остаётся открытым как source history. | PR #204 diff + `tests/test_property_catalog.py` |
 | [PR #205](https://github.com/KiraFox777/vk-to-telegram/pull/205) | Core atomic outbox/source-listing, lease fencing, sender handoff, retry accounting и Cian recovery ported; startup migration switch и webhook-target override намеренно excluded. Не merge wholesale. | PR #205 body/patch + current code/tests |
@@ -53,7 +53,7 @@
 | [PR #175](https://github.com/KiraFox777/vk-to-telegram/pull/175) | Public-repository synchronization and handoff docs only; separate from private product RC. | PR #175 |
 | [PR #198](https://github.com/KiraFox777/vk-to-telegram/pull/198) | Cian blank-page staging diagnostics are historical docs; current `AVITO_CIAN.md` and task reports retain operational findings. No separate code patch to port. | PR #198 |
 
-Validated code snapshot 2026-12-11: PR #245 remains Draft/Open/unmerged, `mergeable=true`, 142 changed files / 0 behind; latest code-tested SHA `d9566f70f6169282889a0a8a300a134eeee62da1`, base `main` HEAD `520cefa6468d58c83ef8972c2b5b9bd1fdc32329`. Python CI: **962 passed, 11 skipped, 38 subtests**, py_compile passed (PR run [48816470043](https://github.com/KiraFox777/vk-to-telegram/actions/runs/48816470043)); disposable PostgreSQL 16 migrations 001–011 + media repository: **2 passed** (PR run [48816469942](https://github.com/KiraFox777/vk-to-telegram/actions/runs/48816469942)). This is code/schema validation, not staging/runtime acceptance.
+Validated code snapshot 2026-12-11: PR #245 remains Draft/Open/unmerged, `mergeable=true`, 142 changed files / 0 behind; latest code-tested SHA `51e645c4d5e6cf84ea826b1a40a8f457eed45cf7`, base `main` HEAD `520cefa6468d58c83ef8972c2b5b9bd1fdc32329`. Python CI: **962 passed, 11 skipped, 38 subtests**, py_compile passed (PR run [48817449045](https://github.com/KiraFox777/vk-to-telegram/actions/runs/48817449045)); disposable PostgreSQL 16 migrations 001–011 + media repository: **2 passed** (PR run [48817448949](https://github.com/KiraFox777/vk-to-telegram/actions/runs/48817448949)). The integration branch also suppresses driver DSNs in the manual read-only staging-admin workflow; the workflow was not dispatched. `main` still has the older workflow until an approved merge/backport, so do not dispatch it from `main`. This is code/schema validation, not staging/runtime acceptance.
 
 ## 3. Навигация: какой документ открыть под какую задачу
 

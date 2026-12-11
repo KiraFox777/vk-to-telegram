@@ -1,6 +1,6 @@
 # Git state — current source of truth
 
-Текущий источник истины: [единый handoff](README.md) и live [PR #245](https://github.com/KiraFox777/vk-to-telegram/pull/245). `main` HEAD `520cefa6468d58c83ef8972c2b5b9bd1fdc32329`; latest code-tested integration SHA `d9566f70f6169282889a0a8a300a134eeee62da1`; later PR commits are docs-only; 0 behind / 142 files; GitHub mergeable=true, Draft/Open/unmerged. Exact-code CI: 962 passed / 11 skipped / 38 subtests, py_compile passed (PR run 48816470043); disposable PostgreSQL 16 migrations 001–011: 2 passed (PR run 48816469942). Это code validation, не staging acceptance.
+Текущий источник истины: [единый handoff](README.md) и live [PR #245](https://github.com/KiraFox777/vk-to-telegram/pull/245). `main` HEAD `520cefa6468d58c83ef8972c2b5b9bd1fdc32329`; latest code-tested integration SHA `51e645c4d5e6cf84ea826b1a40a8f457eed45cf7`; later PR commits are docs-only; 0 behind / 142 files; GitHub mergeable=true, Draft/Open/unmerged. Exact-code CI: 962 passed / 11 skipped / 38 subtests, py_compile passed (PR run 48817449045); disposable PostgreSQL 16 migrations 001–011: 2 passed (PR run 48817448949). Это code validation, не staging acceptance.
 
 Последние изменения в интеграционной ветке:
 - Team Worker sending lease is 120 seconds; the local worker heartbeat is now clamped to 10–60 seconds so configured intervals cannot exceed the active sending lease. Regression test covers a 300-second environment setting.
@@ -10,7 +10,7 @@
 - Telegram redirects отключены во всех обнаруженных API POST call sites в app.py, vk_workflow.py, vk_database.py и Worker wrappers; 3xx в durable listing delivery — unknown, без небезопасного media-to-text fallback.
 - Cian loader поддерживает ручное прохождение challenge в другой вкладке того же CDP browser context и один reload исходной страницы; CAPTCHA не обходится.
 - VK wall photo extraction выбирает наибольший валидный rendition по width × height, не полагаясь на порядок sizes в API response.
-- Staging acceptance and pool connection errors are now redacted: target validation precedes connection, raw driver errors are suppressed, and pool checkout/shutdown logs emit exception types only.
+- Staging acceptance and pool connection errors are now redacted: target validation precedes connection, raw driver errors are suppressed, and pool checkout/shutdown logs emit exception types only. The manual read-only staging-admin workflow now suppresses driver exception text as well; it was not dispatched, and the old main-branch copy must not be run before an approved merge/backport.
 - Local media uploader authenticated API requests disable redirects and close responses, preventing `X-Local-Secret` forwarding to redirect targets; regression covers HTTP 302.
 - Worker config проверяет точное соответствие acceptance Render service ID и URL. PostgreSQL drivers прогреваются при старте приложения без DB connection.
 - Lease ownership/renewal/expiry в team_jobs.py и team_events.py используют PostgreSQL clock_timestamp(), а не transaction-stable NOW().
