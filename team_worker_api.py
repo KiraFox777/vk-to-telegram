@@ -240,7 +240,7 @@ def _telegram_post_state(endpoint: str, **kwargs):
         return None, None
 
     status_code = getattr(response, "status_code", None)
-    if isinstance(status_code, int) and not 200 <= status_code < 300:
+    if isinstance(status_code, int) and 300 <= status_code < 400:
         return None, response
     try:
         body = response.json()
