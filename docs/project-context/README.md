@@ -16,7 +16,7 @@
 - The team Worker API transitions jobs to `sending` with a 120-second lease. The local Worker previously allowed `AVITO_WORKER_LEASE_RENEW_SECONDS` up to 300 seconds, so a custom interval could exceed the sending lease and let an active delivery expire before its first heartbeat.
 - The effective heartbeat interval is now clamped to 10–60 seconds. Added a regression test with a configured 300-second value; the effective interval remains 60 seconds.
 - `docs/project-context/QUEUE_WORKER.md` records the relationship between the 60-second cap and the 120-second sending lease.
-- CI on `e9edd64a2a8fe8bd40222eadb17469481f0932f1`: **768 passed, 10 skipped, 38 subtests passed; py_compile passed** (push run [48793424386](https://github.com/KiraFox777/vk-to-telegram/actions/runs/48793424386); PR runs [48793432781](https://github.com/KiraFox777/vk-to-telegram/actions/runs/48793432781) and [48793434276](https://github.com/KiraFox777/vk-to-telegram/actions/runs/48793434276) success).
+- Validated integrated code SHA `3ab156cbf0ada6549cd9796aa139d604d7e786c5`: **952 passed, 11 skipped, 38 subtests; py_compile passed** (Python run [48811048542](https://github.com/KiraFox777/vk-to-telegram/actions/runs/48811048542)); full migrations 001–011 + media repository on disposable PostgreSQL 16: **2 passed** (run [48811048660](https://github.com/KiraFox777/vk-to-telegram/actions/runs/48811048660)). This is not staging acceptance.
 
 ### Avito/Cian queue acknowledgement and error logging (2026-12-11)
 
@@ -89,7 +89,7 @@
 - Репозиторий: [KiraFox777/vk-to-telegram](https://github.com/KiraFox777/vk-to-telegram).
 - Авторитетная стабильная ветка: `main`, HEAD `520cefa6468d58c83ef8972c2b5b9bd1fdc32329`. Это baseline; интеграционная разработка ведётся отдельно.
 - Основная рабочая интеграционная ветка: `fix/telegram-legacy-callback-idempotency`.
-- Её cumulative integration PR: [#245](https://github.com/KiraFox777/vk-to-telegram/pull/245), base `main`, Draft/Open, **не слит**, GitHub `mergeable=true`. Текущий HEAD `ca0d1823a2d876988afa074c7d3f72f8763a5429`; 680 commits ahead / 0 behind / 114 changed files. Python tests + compile workflow прошли на точном HEAD (push run 48806603907). Само наличие mergeability и зелёного CI не означает staging/production acceptance.
+- Её cumulative integration PR: [#245](https://github.com/KiraFox777/vk-to-telegram/pull/245), base `main`, Draft/Open, **не слит**, GitHub `mergeable=true`. Проверенный кодовый HEAD `3ab156cbf0ada6549cd9796aa139d604d7e786c5`; на этой точке 705 commits ahead / 0 behind / 142 changed files. Python suite: 952 passed, 11 skipped, 38 subtests; PostgreSQL 16 full migration chain 001–011: 2 passed. Stage 3 media ingestion из source PRs #172/#173 включён в эту cumulative ветку. Runtime acceptance не выполнена.
 - PR #245 собирает PostgreSQL foundation и cumulative stack Cian/Worker, catalog/VK outbox и webhook idempotency. Он не означает, что код уже находится в `main`, развернут на Render или принят staging/production.
 - `feature/postgres-foundation` — более ранняя долгоживущая foundation/staging ветка, от которой развивалась значительная часть stack. Её нельзя путать с текущей интеграционной веткой PR #245 и с `main`.
 - [PR #211](https://github.com/KiraFox777/vk-to-telegram/pull/211), branch `docs/current-ops-checkpoint-2026-12-10`, — отдельный старый Draft docs-only PR в `main`; он не входит в PR #245. Его документы могут быть исторически полезны, но не являются текущей рабочей веткой и не должны перезаписывать более свежую handoff-информацию из PR #245.
@@ -176,7 +176,7 @@
 5. Cian Worker config ожидает CDP port 9224, но прежняя browser audit связывала 9224 с primary profile и 9231 с тестовым. Текущий mapping port ↔ user-data-dir не подтверждён.
 6. Ранее были PostgreSQL pool/connectivity timeouts и HTTP 503; первопричина Aiven connectivity не установлена. Нельзя запускать Worker против неподтверждённой очереди.
 7. Второй staging Telegram bot создан, но текущая webhook/secret/DB wiring и полный E2E readiness не подтверждены.
-8. PR #172/#173 (Add Object Stage 3 media ingestion) остаются вне PR #245. В них есть значительный код media pipeline, но его CI пока не подтверждён; `009_media_ingestion.sql` конфликтует с уже используемыми `009_catalog_vk_repeat_publications.sql` и `010_catalog_vk_notification_outbox.sql`. Перед интеграцией миграцию нужно согласованно перенумеровать в 011 и обновить все schema-contract/preflight references. Не включать флаги spool/uploader до CI и Windows/VPN/Cloud.ru acceptance.
+8. Stage 3 media ingestion из source PRs #172/#173 теперь селективно интегрирован в #245: media repository/executor, Cloud.ru adapter, Telegram ingest, локальный Worker spool/uploader и API. Media migration перенумерована в `011_media_ingestion.sql`; disposable PostgreSQL 16 CI применил миграции 001–011 и прошёл 2 проверки. PR #172/#173 остаются открытыми как source/design history; не закрывать их без отдельной сверки. Migration 011 не применялась к Aiven, Render Background Worker не создан, Cloud.ru bucket/credentials не настроены, local flags остаются false.
 8. Полный staging E2E Avito/Cian/Youla → Telegram, catalog/draft/notification и restart recovery ещё требует контролируемого отдельного окна. CAPTCHA только вручную.
 
 ### Что запрещено без отдельного явного разрешения
@@ -396,4 +396,4 @@ Handoff от 6, 7 и 11 ноября описывают промежуточны
 
 ## Add Object — Stage 2 (2026-12-03)
 
-- [Stage 2: media storage audit and duplicate matching](ADD_OBJECT_STAGE_2_MEDIA_AND_DUPLICATES_2026-12-03.md) — canonical address matching, categorical room keys, and the explicit object-storage provider decision still required before permanent media ingestion.
+- [Stage 2: media storage audit and duplicate matching](ADD_OBJECT_STAGE_2_MEDIA_AND_DUPLICATES_2026-12-03.md) — canonical address matching, categorical room keys, and the selected Cloud.ru Evolution Object Storage provider; account/bucket/configuration remain a separate staging prerequisite.

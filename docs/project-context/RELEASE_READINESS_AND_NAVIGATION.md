@@ -34,14 +34,14 @@
 |---|---|---|
 | `main` | Стабильная базовая ветка, HEAD на 2026-12-11: `520cefa6468d58c83ef8972c2b5b9bd1fdc32329`. | [GitHub main](https://github.com/KiraFox777/vk-to-telegram/tree/main), [GIT_STATE](GIT_STATE.md) |
 | `fix/telegram-legacy-callback-idempotency` | Текущая cumulative integration branch, включает `main` как merge parent. | [Branch](https://github.com/KiraFox777/vk-to-telegram/tree/fix/telegram-legacy-callback-idempotency) |
-| [PR #245](https://github.com/KiraFox777/vk-to-telegram/pull/245) | Draft/Open/unmerged, GitHub mergeable=true; HEAD `ca0d1823a2d876988afa074c7d3f72f8763a5429`; 680 ahead / 0 behind / 114 files. | Сам PR — актуальный источник diff и CI. |
+| [PR #245](https://github.com/KiraFox777/vk-to-telegram/pull/245) | Draft/Open/unmerged, GitHub mergeable=true; validated code HEAD `3ab156cbf0ada6549cd9796aa139d604d7e786c5`; 705 ahead / 0 behind / 142 files. | Сам PR — актуальный источник live HEAD, diff и CI. |
 | `feature/postgres-foundation` | Более ранняя foundation/staging ветка; не путать с main и текущей integration branch. | [GIT_STATE](GIT_STATE.md) |
 | [PR #204](https://github.com/KiraFox777/vk-to-telegram/pull/204) | Отдельная ветка retry limit/attempt accounting; проверить уникальный diff, не считать автоматически включённой. | PR #204 + compare с #245 |
 | [PR #205](https://github.com/KiraFox777/vk-to-telegram/pull/205) | Add Object atomic enqueue/recovery; критические части портированы, но ветка не влита целиком. Сверить остаточный diff отдельно. | PR #205 + compare с #245 |
 | [PR #211](https://github.com/KiraFox777/vk-to-telegram/pull/211) | Отдельный docs-only Draft PR; не часть cumulative #245. Не использовать как источник более свежего runtime-контекста без сравнения дат. | PR #211 |
-| [PR #172/#173](https://github.com/KiraFox777/vk-to-telegram/pull/173) | Add Object Stage 3: архитектура и код durable media ingestion (Cloud.ru S3, PostgreSQL jobs, local spool/uploader); не включено в #245. `009_media_ingestion.sql` конфликтует с существующими migrations 009/010; перед интеграцией перенумеровать в 011 и обновить schema-contract/preflight references. | PR #172, PR #173, Stage 3 docs |
+| [PR #172/#173](https://github.com/KiraFox777/vk-to-telegram/pull/173) | Source/design PRs for Add Object Stage 3. Their docs and media code are selectively integrated into #245; migration is `011_media_ingestion.sql` after existing 009/010. Source PRs remain open as history; no runtime resources were provisioned. | Stage 3 docs, PR #172, PR #173 |
 
-Live snapshot 2026-12-11 после синхронизации: PR #245 Draft/Open/unmerged, `mergeable=true`, 680 commits, 114 changed files; HEAD `ca0d1823a2d876988afa074c7d3f72f8763a5429`, base `main` HEAD `520cefa6468d58c83ef8972c2b5b9bd1fdc32329`. Push CI на точном HEAD: Python tests + compile success, run [48806603907](https://github.com/KiraFox777/vk-to-telegram/actions/runs/48806603907). Предыдущая детальная сводка 768 passed, 10 skipped, 38 subtests относится к code SHA `e9edd64a2a8fe8bd40222eadb17469481f0932f1`; 10 skipped включают opt-in PostgreSQL acceptance suite. Это не staging/runtime acceptance.
+Validated code snapshot 2026-12-11: PR #245 Draft/Open/unmerged, `mergeable=true`, 705 commits ahead / 0 behind / 142 changed files; code HEAD `3ab156cbf0ada6549cd9796aa139d604d7e786c5`, base `main` HEAD `520cefa6468d58c83ef8972c2b5b9bd1fdc32329`. Python tests: 952 passed, 11 skipped, 38 subtests; py_compile passed. Disposable PostgreSQL 16 applied migrations 001–011 and exercised media repository: 2 passed. Runs [48811048542](https://github.com/KiraFox777/vk-to-telegram/actions/runs/48811048542) and [48811048660](https://github.com/KiraFox777/vk-to-telegram/actions/runs/48811048660). No staging/runtime acceptance.
 
 ## 3. Навигация: какой документ открыть под какую задачу
 
@@ -118,8 +118,9 @@ Live snapshot 2026-12-11 после синхронизации: PR #245 Draft/Op
 ### P0 — подтвердить baseline и интеграционную целостность
 
 - [x] Снять live snapshot main и PR #245: HEAD, base, checks, changed files, commits; синхронизировать main history в integration branch.
-- [ ] Сверить все 114 изменённых файлов и выполнить line-level review cumulative diff.
-- [x] Проверить ancestry активного stack #208–#210, #215–#222, #225, #229–#244: текущие heads являются ancestors integration head, кроме одного superseded test-only commit PR #217. PR #204 содержит устаревшее test-only assertion; PR #205 требует selective residual-diff reconciliation. PR #172/#173 Stage 3 media ingestion остаются отдельным блоком.
+- [ ] Сверить все 142 изменённых файла и выполнить line-level review cumulative diff.
+- [x] Проверить ancestry активного stack #208–#210, #215–#222, #225, #229–#232, #234–#244: текущие heads являются ancestors integration head, кроме одного superseded test-only commit PR #217. PR #204 содержит устаревшее test-only assertion; PR #205 требует selective residual-diff reconciliation.
+- [x] Селективно интегрировать Stage 3 media code/docs из PR #172/#173, перенумеровать media migration в 011, объединить schema contracts и включить disposable PostgreSQL 16 validation в PR CI. Остались live staging prerequisites: Aiven migration 011, private Cloud.ru bucket, Frankfurt Render Background Worker, separate staging Telegram bot, Windows/VPN tests.
 - [ ] Выявить файлы, добавленные только в PR, и main-only workflows/bootstrap/runtime differences.
 - [ ] Установить последний code-tested SHA, отделив его от docs-only HEAD.
 - [ ] Убедиться, что документация не содержит конфликтующих текущих контрольных точек; старые блоки явно исторические.

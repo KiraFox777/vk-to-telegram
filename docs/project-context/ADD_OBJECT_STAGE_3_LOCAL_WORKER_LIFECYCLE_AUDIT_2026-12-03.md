@@ -93,7 +93,7 @@ Static review did not identify a new queue correctness defect in the reviewed pa
 
 ## Guardrails unchanged
 
-PR #173 remains Draft and unmerged. Migration 009 remains unapplied. No Frankfurt/Oregon/production Render service, Aiven database, Cloud.ru resource, local Windows Worker, Telegram/VK API, or secret was touched.
+Source PR #173 remains Draft/open as history; its code is selectively integrated into cumulative PR #245. Migration 011 remains unapplied. No Frankfurt/Oregon/production Render service, Aiven database, Cloud.ru resource, local Windows Worker, Telegram/VK API, or secret was touched.
 
 
 ### Flag-matrix code fix — 2026-12-03

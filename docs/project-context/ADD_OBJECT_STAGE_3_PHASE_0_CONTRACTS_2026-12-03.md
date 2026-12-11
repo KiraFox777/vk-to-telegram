@@ -1,6 +1,6 @@
 # Add Object Stage 3 — Phase 0: server media foundation (2026-12-03)
 
-Status: **media implementation selectively integrated into cumulative PR #245 (current branch; Draft/Open/unmerged). No migration, live bucket, Render service or deployment has been run.** The source PR #173 branch passed 749 tests, 1 skipped, 38 subtests and compile on `59e6138f5bca60b573fcc530d906dbaef5d9f026` (run [48808040860](https://github.com/KiraFox777/vk-to-telegram/actions/runs/48808040860)); the integrated cumulative branch has its own pending CI.
+Status: **media implementation selectively integrated into cumulative PR #245 (Draft/Open/unmerged). No migration, live bucket, Render service or deployment has been run.** Integrated code HEAD `3ab156cbf0ada6549cd9796aa139d604d7e786c5` passed 952 tests, 11 skipped, 38 subtests and compile (run [48811048542](https://github.com/KiraFox777/vk-to-telegram/actions/runs/48811048542)). Full migrations 001–011 and media repository operations passed on disposable PostgreSQL 16 (2 passed, run [48811048660](https://github.com/KiraFox777/vk-to-telegram/actions/runs/48811048660)).
 
 ## Implemented in code
 

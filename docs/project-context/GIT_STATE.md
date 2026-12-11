@@ -1,6 +1,6 @@
 # Git state — current source of truth
 
-Текущий источник истины: [единый handoff](README.md#актуальная-контрольная-точка-kiraf--2026-12-11-единый-handoff-для-следующей-сессии) и live [PR #245](https://github.com/KiraFox777/vk-to-telegram/pull/245). `main` HEAD `520cefa6468d58c83ef8972c2b5b9bd1fdc32329`; integration HEAD `ca0d1823a2d876988afa074c7d3f72f8763a5429`; 680 ahead / 0 behind / 114 files; GitHub mergeable=true, Draft/Open/unmerged. Python tests + compile workflow passed on exact integration HEAD (run [48806603907](https://github.com/KiraFox777/vk-to-telegram/actions/runs/48806603907)). Это code validation, не staging acceptance.
+Текущий источник истины: [единый handoff](README.md#актуальная-контрольная-точка-kiraf--2026-12-11-единый-handoff-для-следующей-сессии) и live [PR #245](https://github.com/KiraFox777/vk-to-telegram/pull/245). `main` HEAD `520cefa6468d58c83ef8972c2b5b9bd1fdc32329`; проверенный integration code HEAD `3ab156cbf0ada6549cd9796aa139d604d7e786c5`; 705 ahead / 0 behind / 142 files; GitHub mergeable=true, Draft/Open/unmerged. Python tests 952 passed / 11 skipped / 38 subtests; disposable PostgreSQL 16 migrations 001–011: 2 passed. Это code validation, не staging acceptance.
 
 Последние изменения в интеграционной ветке:
 - Team Worker sending lease is 120 seconds; the local worker heartbeat is now clamped to 10–60 seconds so configured intervals cannot exceed the active sending lease. Regression test covers a 300-second environment setting.
@@ -54,7 +54,7 @@
 - HEAD после merge PR #183: `7da81cf4da57128a9abb2b94d2ebffe6b6e95d4e`.
 - PR #177, #180 и #183 объединены в интеграционную ветку; последний merge — Avito synthetic HTML fixtures.
 - PR #124 по-прежнему открыт как отдельный кандидат интеграции `feature/postgres-foundation` в `main`. Его нельзя автоматически считать одобренным к merge: это отдельное продвижение staging foundation в main.
-- PR #172/#173 относятся к Add Object Stage 3 и остаются отдельной последовательностью работ; не менять их базу/порядок без отдельной проверки.
+- Source PRs #172/#173 остаются открытыми как история Stage 3; их design/code изменения селективно интегрированы в cumulative PR #245. Migration 011 не применялась к Aiven; Render worker, Cloud.ru bucket и runtime flags не активированы.
 - GitHub-изменения не обновляют автоматически локальную Windows-копию. Перед локальным переключением проверить `git status --short --branch`, сделать fetch и сохранить все пользовательские изменения/stash.
 - Никаких локальных веток, stash, backups или файлов пользователя в рамках этих GitHub операций не удалялось и не изменялось.
 - Render deploy, env, DB, Telegram/VK integrations, Worker и production не изменялись.
