@@ -1,11 +1,12 @@
 # Git state — current source of truth
 
-Актуальная интеграционная карта, назначения веток/PR, текущий HEAD, CI, сделанное и правила продолжения собраны в [единый handoff](README.md#актуальная-контрольная-точка-kiraf--2026-12-11-единый-handoff-для-следующей-сессии). Для точного текущего SHA всегда смотреть [PR #245](https://github.com/KiraFox777/vk-to-telegram/pull/245), не использовать статические SHA из исторических записей ниже. На момент этой синхронизации PR #245 — Draft, Open, base `main`, head branch `fix/telegram-legacy-callback-idempotency`; не слит.
+Актуальная интеграционная карта, назначения веток/PR, текущий HEAD, CI, сделанное и правила продолжения собраны в [единый handoff](README.md#актуальная-контрольная-точка-kiraf--2026-12-11-единый-handoff-для-следующей-сессии). На последней подтверждённой code-validation точке PR #245 имел HEAD `db7904f6b4af673053faf330b93ab603159927b8`, 529 commits и 123 changed files; CI: **746 passed, 10 skipped, 38 subtests passed; py_compile passed** (run [48776108825](https://github.com/KiraFox777/vk-to-telegram/actions/runs/48776108825)). Перед продолжением всегда сверять live HEAD/CI в [PR #245](https://github.com/KiraFox777/vk-to-telegram/pull/245). PR остаётся Draft/Open, base `main`, не слит.
+
+Последнее изменение в интеграционной ветке исправляет VK outbox repeat enqueue: terminal `error` rows не переиспользуются и не переписываются; каждая новая пользовательская попытка создаёт отдельную запись, а повторный запрос возвращает активную запись по partial unique index. Migration 009 задаёт именно такую append-only историю.
 
 Ниже сохранён исторический журнал Git-состояний. Старые разделы не удалялись; их ветки и SHA действительны только для дат соответствующих записей.
 
 ---
-
 
 # Текущее состояние GitHub — 2026-12-04 (после PR #187)
 
