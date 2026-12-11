@@ -1,5 +1,7 @@
 from types import SimpleNamespace
 
+import pytest
+
 import app as app_module
 
 
@@ -56,7 +58,8 @@ def test_startup_probe_checks_staging_bot_identity_without_changing_webhook(monk
     assert "staging-token" not in output
 
 
-def test_startup_probe_stops_on_wrong_staging_bot_identity(monkeypatch, capsys):
+@pytest.mark.parametrize(("username", "is_bot"), [("ProductionBot", True), ("KiraF_StagingBot", False)])
+def test_startup_probe_stops_on_wrong_staging_bot_identity(monkeypatch, capsys, username, is_bot):
     monkeypatch.setenv("TEAM_BOT_QUEUE_ENABLED", "true")
     monkeypatch.setenv("TEAM_BOT_AUTH_ENABLED", "true")
     monkeypatch.setenv("RENDER_SERVICE_ID", "srv-dc7loojm8hqs738499bg")
@@ -68,7 +71,7 @@ def test_startup_probe_stops_on_wrong_staging_bot_identity(monkeypatch, capsys):
 
     def fake_get(url, **kwargs):
         calls.append((url, kwargs))
-        return FakeResponse(_identity(username="ProductionBot"))
+        return FakeResponse(_identity(username=username, is_bot=is_bot))
 
     monkeypatch.setattr(app_module.requests, "get", fake_get)
 
