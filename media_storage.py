@@ -143,6 +143,7 @@ def create_cloudru_s3_client(environ=None):
     parsed = urlparse(endpoint)
     if (
         parsed.hostname != "s3.cloud.ru" or parsed.port not in (None, 443)
+        or parsed.username or parsed.password
         or parsed.path not in ("", "/") or parsed.query or parsed.fragment
     ):
         raise RuntimeError("Cloud.ru S3 endpoint is not an approved endpoint")
