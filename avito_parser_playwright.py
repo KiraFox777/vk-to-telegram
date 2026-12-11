@@ -877,6 +877,8 @@ def fetch_cian_page(url, timeout_seconds=300):
             markers = []
             last_debug = {}
             ready = False
+            challenged_other_tabs = set()
+            reloaded_after_other_tab_challenge = False
 
             while time.monotonic() < deadline:
                 page.wait_for_timeout(poll_interval_ms)
@@ -892,6 +894,64 @@ def fetch_cian_page(url, timeout_seconds=300):
                 ready, markers, last_debug = _cian_page_ready(
                     page, html, final_title, final_url
                 )
+                if ready:
+                    break
+
+                # A manual challenge may be solved in another Cian tab within
+                # this same browser context. Reload the original listing once
+                # after that tab becomes ready so it can reuse the new session.
+                if not reloaded_after_other_tab_challenge:
+                    try:
+                        other_pages = tuple(context.pages)
+                    except Exception:
+                        other_pages = ()
+
+                    for other_page in other_pages:
+                        if other_page is page:
+                            continue
+                        try:
+                            other_url = other_page.url or ""
+                            other_host = (urlsplit(other_url).hostname or "").lower()
+                            if not (
+                                other_host == "cian.ru"
+                                or other_host.endswith(".cian.ru")
+                            ):
+                                continue
+                            other_html = other_page.content()
+                            other_title = other_page.title() or ""
+                            other_ready, other_markers, _other_debug = _cian_page_ready(
+                                other_page, other_html, other_title, other_url
+                            )
+                            other_page_id = id(other_page)
+                            if other_markers:
+                                challenged_other_tabs.add(other_page_id)
+                            elif other_ready and other_page_id in challenged_other_tabs:
+                                logger.info(
+                                    "CIAN_EXTERNAL_TAB_CHALLENGE_RESOLVED "
+                                    "action=reload_original_listing"
+                                )
+                                remaining_ms = max(
+                                    1, int((deadline - time.monotonic()) * 1000)
+                                )
+                                try:
+                                    page.reload(
+                                        wait_until="commit",
+                                        timeout=min(15_000, remaining_ms),
+                                    )
+                                except PlaywrightTimeoutError as reload_error:
+                                    logger.warning(
+                                        "CIAN_RELOAD_COMMIT_TIMEOUT error_type=%s; "
+                                        "continuing readiness polling",
+                                        type(reload_error).__name__,
+                                    )
+                                reloaded_after_other_tab_challenge = True
+                                break
+                        except Exception as other_page_error:
+                            logger.debug(
+                                "CIAN_OTHER_TAB_CHECK_ERROR error_type=%s",
+                                type(other_page_error).__name__,
+                            )
+
                 if poll_count == 1 or poll_count % 20 == 0:
                     snapshot = _cian_page_diagnostic_snapshot(
                         page, html, final_title, final_url
