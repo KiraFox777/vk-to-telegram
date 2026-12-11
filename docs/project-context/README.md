@@ -176,6 +176,7 @@
 5. Cian Worker config ожидает CDP port 9224, но прежняя browser audit связывала 9224 с primary profile и 9231 с тестовым. Текущий mapping port ↔ user-data-dir не подтверждён.
 6. Ранее были PostgreSQL pool/connectivity timeouts и HTTP 503; первопричина Aiven connectivity не установлена. Нельзя запускать Worker против неподтверждённой очереди.
 7. Второй staging Telegram bot создан, но текущая webhook/secret/DB wiring и полный E2E readiness не подтверждены.
+8. PR #172/#173 (Add Object Stage 3 media ingestion) остаются вне PR #245. В них есть значительный код media pipeline, но его CI пока не подтверждён; `009_media_ingestion.sql` конфликтует с уже используемыми `009_catalog_vk_repeat_publications.sql` и `010_catalog_vk_notification_outbox.sql`. Перед интеграцией миграцию нужно согласованно перенумеровать в 011 и обновить все schema-contract/preflight references. Не включать флаги spool/uploader до CI и Windows/VPN/Cloud.ru acceptance.
 8. Полный staging E2E Avito/Cian/Youla → Telegram, catalog/draft/notification и restart recovery ещё требует контролируемого отдельного окна. CAPTCHA только вручную.
 
 ### Что запрещено без отдельного явного разрешения
