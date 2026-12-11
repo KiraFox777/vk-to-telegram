@@ -1022,7 +1022,7 @@ def test_catalog_save_locks_existing_outbox_before_source_listing() -> None:
     listing_id = UUID("22222222-2222-4222-8222-222222222222")
     existing = (listing_id, property_id, "ready", "pending", None)
     cursor = Cursor([
-        existing, (delivery_id,), existing,
+        existing, (delivery_id, "pending"), existing,
         ("ready", "pending"),
         (delivery_id, "pending", 0),
         (draft_id,),
@@ -1114,7 +1114,7 @@ def test_catalog_save_without_vk_enqueue_keeps_source_row_lock_path() -> None:
 def test_catalog_save_survives_missing_outbox_schema_when_lock_preflight_fails() -> None:
     property_id = UUID("11111111-1111-4111-8111-111111111111")
     listing_id = UUID("22222222-2222-4222-8222-222222222222")
-    existing = (listing_id, property_id, "ready", "pending")
+    existing = (listing_id, property_id, "ready", "pending", None)
 
     class MissingOutboxCursor(Cursor):
         def execute(self, query, params=None):
