@@ -15,10 +15,10 @@
 ## Слои надёжности
 
 1. **Ingress/idempotency:** уникальный event key, stable provider identity, claim token и статусы `processing/sending/done/error/unknown`. Active processing duplicate может вернуть retryable response; terminal/sending/unknown duplicate не инициирует повторную внешнюю отправку.
-2. **Durable queue:** enqueue idempotent; потерянный ответ после commit не должен создавать вторую задачу; claim/lease fenced по worker identity и сроку действия.
-3. **Worker execution:** heartbeat может ограниченно восстанавливаться после transient network/timeout/5xx; постоянная ошибка или потеря lease запрещает отправку результата. Parser Worker локальный, так как использует управляемые Chrome/CDP профили и ручное прохождение CAPTCHA.
-4. **External delivery:** подтверждённый success, явный rejection и ambiguous result различаются. При неоднозначном результате не выполняется blind retry; фиксируется `unknown` и требуется reconciliation.
-5. **Catalog/VK outbox:** outbox и source listing/draft меняют состояния транзакционно; финализация fenced по живому lease; повторная публикация соблюдает edit/new policy и не должна порождать дубликаты.
+2. **Durable queue:** enqueue idempotent; потерянный ответ после commit не должен создавать вторую задачу; claim/lease fenced по worker identity и сроку действия. Lease expiry/renewal/ownership checks в team_jobs.py и team_events.py используют PostgreSQL clock_timestamp(), а не transaction-stable NOW(), чтобы ожидание row/advisory locks не продлевало истёкший lease.
+3. **Worker execution:** heartbeat может ограниченно восстанавливаться после transient network/timeout/5xx; постоянная ошибка или потеря lease запрещает отправку результата. Parser Worker локальный, так как использует управляемые Chrome/CDP профили и ручное прохождение CAPTCHA. Cian loader может один раз перезагрузить исходный URL после того, как вручную пройденный challenge был обнаружен в другой вкладке того же CDP context; CAPTCHA не обходится автоматически.
+4. **External delivery:** подтверждённый success, явный rejection и ambiguous result различаются. При неоднозначном результате не выполняется blind retry; фиксируется `unknown` и требуется reconciliation. Все обнаруженные Telegram Bot API POST call sites отключают redirects; 3xx в классифицируемых delivery paths остаётся unknown и не запускает fallback.
+5. **Catalog/VK outbox:** outbox и source listing/draft меняют состояния транзакционно; финализация fenced по живому lease; повторная публикация соблюдает edit/new policy и не должна порождать дубликаты. Cross-source duplicate guard учитывает не только текущий vk_status/outbox status, но и исторический source_listings.vk_sent_at; ошибка поздней repeat-попытки не стирает факт прежней успешной публикации.
 6. **Migration safety:** read-only preflight отделён от apply; migration workflow manual-only, typed confirmation, exact staging DB validation.
 
 ## Важная граница гарантий
