@@ -1,3 +1,11 @@
+## 2026-12-11 — legacy VK message IDs remain duplicate evidence
+
+- Extended property duplicate checks and relink guard to treat non-empty vk_message_ids as publication evidence. Migration 009 intentionally leaves unknown historical vk_sent_at timestamps NULL; a later repeat error must not erase the older publication fact.
+- Same-source explicit repeat remains supported; other source URLs linked to that property remain blocked.
+- CI on 30fef771685f8cd3ef9911a0855595b0df578c10: **761 passed, 10 skipped, 38 subtests passed; py_compile passed** (push 48790309858).
+
+---
+
 
 ## 2026-12-11 — source relink is fenced against VK outbox state
 
