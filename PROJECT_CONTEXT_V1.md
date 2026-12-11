@@ -2,6 +2,8 @@
 
 # PROJECT CONTEXT V3
 
+> Исторический документ. Для актуального состояния и продолжения разработки используйте [карту проекта и Release Readiness](docs/project-context/RELEASE_READINESS_AND_NAVIGATION.md) и текущий [handoff](docs/project-context/README.md).
+
 ## АКТУАЛЬНОЕ СОСТОЯНИЕ ПРОЕКТА
 
 Дата актуализации: **29.08.2026**
