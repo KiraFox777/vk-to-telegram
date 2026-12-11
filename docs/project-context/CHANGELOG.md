@@ -1,3 +1,11 @@
+## 2026-12-11 — Telegram redirects disabled across discovered senders
+
+- Расширен аудит за пределы app.py: vk_workflow._send_message(), legacy callbackQuery acknowledgements в vk_workflow.py и vk_database.py также теперь используют allow_redirects=False. VK-draft helper и Worker helper сохраняют безопасные defaults.
+- Проверены остальные production modules с сетевыми отправками; дополнительные Telegram requests.post call sites не обнаружены. VK API requests остаются отдельным контуром и уже защищены собственными redirect checks.
+- Добавлен regression test для vk_workflow Telegram sender. CI на 832b93c2e1af9dcbf4ae2d9d7371176f78522114: **753 passed, 10 skipped, 38 subtests passed; py_compile passed** (push 48784714455; PR runs 48784722572 и 48784722618 success).
+
+---
+
 ## 2026-12-11 — all direct Telegram POST calls disable redirects
 
 - Завершён аудит app.py: все прямые Telegram API POST-вызовы (включая sendMessage/sendPhoto/sendMediaGroup и staging setWebhook) теперь передают allow_redirects=False. Централизованный _telegram_post_state уже отключает redirects по умолчанию; vk_database._telegram_send также безопасен по умолчанию.
