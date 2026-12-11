@@ -20,8 +20,11 @@ KiraF объединяет обработку объявлений с Youla, Avi
 
 - Интеграционная работа ведётся в [PR #245](https://github.com/KiraFox777/vk-to-telegram/pull/245), ветка `fix/telegram-legacy-callback-idempotency`, base `main`.
 - PR намеренно остаётся **Draft / Open / unmerged**. Это не разрешение на merge или deployment.
-- Последняя подтверждённая проверка кода на SHA `f60370ce166f69a2abe67b643a5c1d6d80fe72f4`: Python CI — **1016 passed, 11 skipped, 38 subtests**; `py_compile` успешен; оба PostgreSQL CI workflow завершились успешно на disposable PostgreSQL.
-- Это подтверждает код и CI, но **не** staging acceptance и не production readiness.
+- Последний code/test checkpoint: `33e4d2177b92af8b6ddd179f605fda3e3a23b7f8`.
+- Python CI: **1027 passed, 11 skipped, 38 subtests passed**. Отдельный focused запуск `tests/test_staging_migration_preflight.py` не выполнялся.
+- `py_compile` завершился успешно для application, database и scripts modules; тестовый файл этой командой отдельно не компилировался.
+- PR #245: GitHub Actions run [48869799423](https://github.com/KiraFox777/vk-to-telegram/actions/runs/48869799423) — jobs `tests` и `media-postgres` успешны на этом HEAD. Дополнительный run [48869798104](https://github.com/KiraFox777/vk-to-telegram/actions/runs/48869798104) также успешен на том же HEAD.
+- PostgreSQL CI применил миграции 001–011 и выполнил 2 integration tests на disposable PostgreSQL 16; это не staging и не production.
 
 ## Важные ограничения
 

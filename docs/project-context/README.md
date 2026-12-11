@@ -19,19 +19,19 @@ KiraF обрабатывает объявления с Youla, Avito и Cian, д�
 | Главный интеграционный PR | [PR #245](https://github.com/KiraFox777/vk-to-telegram/pull/245) |
 | Базовая ветка PR | `main` |
 
-Последняя проверенная метаинформация PR: **Open, Draft, unmerged, mergeable**; base SHA `520cefa6468d58c83ef8972c2b5b9bd1fdc32329`. Контрольная точка перед документационным обновлением: HEAD `f60370ce166f69a2abe67b643a5c1d6d80fe72f4`. После документационных коммитов HEAD изменится — точное значение брать из live PR.
+Live PR #245 перепроверен перед этим изменением: **Open, Draft, unmerged, mergeable**; base SHA `520cefa6468d58c83ef8972c2b5b9bd1fdc32329`, исходный HEAD `33e4d2177b92af8b6ddd179f605fda3e3a23b7f8`. Текущий HEAD после docs-only commit проверять в live PR; code/test checkpoint остаётся отдельным и указан ниже.
 
 ## 3. Что подтверждено кодом и CI
 
-Последний code/test checkpoint: `f60370ce166f69a2abe67b643a5c1d6d80fe72f4`.
+Последний code/test checkpoint: `33e4d2177b92af8b6ddd179f605fda3e3a23b7f8`.
 
-- Python CI: **1016 passed, 11 skipped, 38 subtests passed**.
-- `py_compile`: успешно.
-- GitHub Actions run [48863064776](https://github.com/KiraFox777/vk-to-telegram/actions/runs/48863064776): jobs `tests` и `media-postgres` завершились успешно.
-- Отдельный PostgreSQL run [48863064619](https://github.com/KiraFox777/vk-to-telegram/actions/runs/48863064619): `media-postgres` завершился успешно.
-- PostgreSQL integration выполнялась на disposable CI PostgreSQL, не на staging.
+- Python CI: **1027 passed, 11 skipped, 38 subtests passed**. Отдельный focused запуск `tests/test_staging_migration_preflight.py` не выполнялся; файл входил в полный suite.
+- `py_compile` завершился успешно для application, database и scripts modules. Тестовые файлы в этот список не входили.
+- GitHub Actions run [48869799423](https://github.com/KiraFox777/vk-to-telegram/actions/runs/48869799423) для PR #245: jobs `tests` и `media-postgres` завершились успешно на этом HEAD.
+- Дополнительный run [48869798104](https://github.com/KiraFox777/vk-to-telegram/actions/runs/48869798104) также завершился успешно на том же HEAD; этот запуск был связан и с PR #244, поэтому run выше — основная ссылка на проверку PR #245.
+- PostgreSQL job применил миграции 001–011 и выполнил integration tests (**2 passed**) на disposable PostgreSQL 16. Это изолированная CI-база, не staging и не production.
 
-Это **code/CI validation**, а не staging acceptance. После docs-only commits повторный Python CI может не запускаться; не приписывать старые результаты новому коду.
+Это **code/CI validation**, а не staging acceptance. Docs-only commit ниже не наследует результаты CI как проверку нового HEAD; повторный Python CI на нём не заявляется.
 
 ## 4. Состояние основных подсистем
 
