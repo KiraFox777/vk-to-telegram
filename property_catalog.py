@@ -1106,7 +1106,8 @@ def claim_next_catalog_vk_notification(
                     SET status = 'unknown', lease_owner = NULL, lease_until = NULL,
                         last_error = COALESCE(last_error, 'Notification send lease expired; remote outcome is unknown'),
                         updated_at = NOW()
-                    WHERE status = 'sending' AND lease_until <= clock_timestamp()
+                    WHERE status = 'sending'
+                      AND (lease_until IS NULL OR lease_until <= clock_timestamp())
                     """
                 )
                 cursor.execute(
@@ -1226,7 +1227,8 @@ def claim_next_catalog_vk_delivery(
                         error = COALESCE(error, 'Worker lease expired before VK sending began'),
                         completed_at = NULL,
                         updated_at = NOW()
-                    WHERE status = 'processing' AND lease_until <= clock_timestamp()
+                    WHERE status = 'processing'
+                      AND (lease_until IS NULL OR lease_until <= clock_timestamp())
                       AND attempts < %s
                       AND attempts + CASE
                           WHEN COALESCE((result->>'next_photo_index')::integer, 0)
@@ -1382,7 +1384,7 @@ def recover_expired_catalog_vk_deliveries(
                     SELECT id, source_listing_id, draft_id, user_id, telegram_chat_id,
                         CASE WHEN status = 'sending' THEN 'unknown' ELSE 'error' END
                     FROM catalog_vk_outbox
-                    WHERE lease_until <= clock_timestamp()
+                    WHERE (lease_until IS NULL OR lease_until <= clock_timestamp())
                       AND (
                           status = 'sending'
                           OR (
@@ -1397,7 +1399,7 @@ def recover_expired_catalog_vk_deliveries(
                               )
                           )
                       )
-                    ORDER BY lease_until, id
+                    ORDER BY lease_until NULLS FIRST, id
                     FOR UPDATE SKIP LOCKED
                     LIMIT 50
                     """,
@@ -1449,7 +1451,8 @@ def recover_expired_catalog_vk_deliveries(
                         END,
                         lease_until = NULL, lease_owner = NULL,
                         completed_at = NOW(), updated_at = NOW()
-                    WHERE id = ANY(%s::uuid[]) AND lease_until <= clock_timestamp()
+                    WHERE id = ANY(%s::uuid[])
+                      AND (lease_until IS NULL OR lease_until <= clock_timestamp())
                     RETURNING id, draft_id, user_id, telegram_chat_id, status
                     """,
                     (attempts_limit, delivery_ids),
