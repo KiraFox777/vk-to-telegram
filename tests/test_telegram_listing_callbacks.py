@@ -143,7 +143,9 @@ def test_listing_add_callback_routes_to_database_confirmation_workflow(monkeypat
     assert catalog_calls[0]["vk_delivery"]["telegram_chat_id"] == "123"
     assert catalog_calls[0]["vk_delivery"]["draft_id"] == "12345678-1234-5678-1234-567812345678"
     assert catalog_calls[0]["vk_delivery"]["listing"]["title"] == "Дом"
-    assert scheduled == ["catalog-7"]
+    assert len(scheduled) == 1
+    assert scheduled[0].startswith("catalog-7-")
+    assert len(scheduled[0]) <= 128
 
 
 def test_listing_callback_duplicate_does_not_repeat_external_action(monkeypatch):
@@ -1463,3 +1465,24 @@ def test_catalog_add_does_not_overwrite_atomic_vk_delivery_status(monkeypatch):
     # can finish before this callback returns, so a second stale write is unsafe.
     assert draft_updates == []
 
+
+
+
+def test_catalog_vk_schedule_uses_unique_lease_owner_for_same_actor(monkeypatch):
+    from team_worker_api import schedule_catalog_vk_delivery
+
+    scheduled = []
+    monkeypatch.setattr(
+        "team_worker_api.schedule_catalog_vk_delivery",
+        lambda worker: scheduled.append(worker) or True,
+    )
+    result = {"status": "pending", "delivery_id": "delivery-1"}
+    actor = {"id": 7}
+
+    callbacks._schedule_catalog_vk_delivery_if_queued(result, actor)
+    callbacks._schedule_catalog_vk_delivery_if_queued(result, actor)
+
+    assert len(scheduled) == 2
+    assert scheduled[0].startswith("catalog-7-")
+    assert scheduled[1].startswith("catalog-7-")
+    assert scheduled[0] != scheduled[1]
