@@ -168,7 +168,7 @@ def test_claim_returns_existing_active_job_after_lost_claim_response():
 
     assert cursor.statements[0][0].startswith("SELECT pg_advisory_xact_lock")
     assert "status = 'processing'" in cursor.statements[1][0]
-    assert "lease_until > NOW()" in cursor.statements[1][0]
+    assert "lease_until > clock_timestamp()" in cursor.statements[1][0]
     assert cursor.statements[1][1] == ("worker-retry",)
     assert len(cursor.statements) == 2
     assert job["id"] == str(expected)
@@ -191,7 +191,7 @@ def test_claim_retries_an_expired_processing_lease_below_attempt_limit():
     )
 
     claim_query, params = cursor.statements[4]
-    assert "status = 'processing' AND (lease_until IS NULL OR lease_until <= NOW())" in claim_query
+    assert "status = 'processing' AND (lease_until IS NULL OR lease_until <= clock_timestamp())" in claim_query
     assert "attempts < %s" in claim_query
     assert "attempts = job.attempts + 1" in claim_query
     assert "FOR UPDATE SKIP LOCKED" in claim_query
