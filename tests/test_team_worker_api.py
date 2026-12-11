@@ -658,6 +658,9 @@ def test_catalog_vk_process_next_restores_photos_and_finishes_delivery(client, m
     assert len(sent) == 1
     assert sent[0]["property_source_listing_id"] == delivery["source_listing_id"]
     assert sent[0]["catalog_user_id"] == 7
+    assert sent[0]["_catalog_vk_delivery_id"] == delivery["id"]
+    assert sent[0]["_catalog_vk_worker_id"]
+    assert sent[0]["_catalog_vk_outbox_managed"] is True
     assert finished[0][1]["status"] == "sent"
     assert finished[0][1]["result"]["vk_message_ids"] == ["123"]
     assert updated[0][1]["changes"]["vk_status"] == "sent"
