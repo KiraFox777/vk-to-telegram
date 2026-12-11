@@ -1,3 +1,12 @@
+## 2026-12-11 — redact staging PostgreSQL pool failures
+
+- Staging pool checkout and shutdown logs no longer emit exception tracebacks; they record only the exception type.
+- Added regression coverage with a fake driver/pool error containing a DSN to verify that the URL/password are absent from logs and surfaced errors.
+- The opt-in acceptance fixture uses the target-validating, DSN-redacting connection helper added in the preceding commit.
+- Preventative log hygiene only: the previously exposed Aiven staging credential remains unrotated until separately confirmed.
+
+---
+
 ## 2026-12-11 — VK photo rendition selection and final CI checkpoint
 
 - VK wall-post photo extraction now chooses the largest valid rendition by width × height rather than assuming the last sizes[] entry is largest. Invalid or empty URLs are ignored.
