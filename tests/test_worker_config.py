@@ -3,7 +3,7 @@ import unittest
 
 from worker_config import (
     PRODUCTION_AVITO_PROFILE, PRODUCTION_RENDER_URL, STAGING_RENDER_URL,
-    STAGING_OREGON_RENDER_URL,
+    STAGING_OREGON_RENDER_URL, STAGING_ACCEPTANCE_RENDER_URL,
     STAGING_AVITO_PROFILE, STAGING_CIAN_PROFILE, STAGING_CIAN_CDP_URL,
     resolve_avito_chrome_profile, resolve_render_url,
     resolve_database_environment, validate_staging_database_url,
@@ -38,6 +38,28 @@ class WorkerConfigTests(unittest.TestCase):
             }),
             "production",
         )
+
+    def test_acceptance_render_url_is_allowed_only_for_acceptance_service(self):
+        self.assertEqual(
+            resolve_render_url({
+                "RENDER": "true",
+                "RENDER_SERVICE_ID": "srv-dcc5cr6q1p3s738efk3g",
+                "RENDER_SERVICE_URL": STAGING_ACCEPTANCE_RENDER_URL,
+            }),
+            STAGING_ACCEPTANCE_RENDER_URL,
+        )
+        with self.assertRaisesRegex(ValueError, "exact service identity"):
+            resolve_render_url({
+                "RENDER": "true",
+                "RENDER_SERVICE_ID": "srv-dcc5cr6q1p3s738efk3g",
+                "RENDER_SERVICE_URL": STAGING_RENDER_URL,
+            })
+        with self.assertRaisesRegex(ValueError, "exact service identity"):
+            resolve_render_url({
+                "RENDER": "true",
+                "RENDER_SERVICE_ID": "srv-dc7loojm8hqs738499bg",
+                "RENDER_SERVICE_URL": STAGING_ACCEPTANCE_RENDER_URL,
+            })
 
     def test_missing_local_environment_markers_fail_closed(self):
         with self.assertRaisesRegex(ValueError, "WORKER_ENVIRONMENT is required"):
