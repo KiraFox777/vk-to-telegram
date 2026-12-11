@@ -422,7 +422,7 @@ def load_job_manifest(worker_job_id: str, *, root: str | Path | None = None) -> 
 
 
 @_spool_locked
-def spool_capacity_snapshot(
+def inspect_spool_capacity(
     *,
     root: str | Path | None = None,
     incoming_bytes: int = 0,

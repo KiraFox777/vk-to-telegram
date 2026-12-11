@@ -14,7 +14,7 @@ from local_media_spool import (
     iter_job_manifests,
     load_job_manifest,
     persist_job_photos,
-    spool_capacity_snapshot,
+    inspect_spool_capacity,
     update_photo_upload_state,
     set_job_draft_id,
 )
@@ -275,7 +275,7 @@ def test_relative_spool_root_is_rejected():
 
 
 
-def test_spool_capacity_snapshot_reports_usage_pending_age_and_free_disk(monkeypatch, tmp_path):
+def test_inspect_spool_capacity_reports_usage_pending_age_and_free_disk(monkeypatch, tmp_path):
     raw = _png_bytes()
     persist_job_photos(
         worker_job_id="capacity-pending",
@@ -288,7 +288,7 @@ def test_spool_capacity_snapshot_reports_usage_pending_age_and_free_disk(monkeyp
         lambda _path: SimpleNamespace(total=10_000_000, used=1_000_000, free=9_000_000),
     )
 
-    snapshot = spool_capacity_snapshot(
+    snapshot = inspect_spool_capacity(
         root=tmp_path,
         incoming_bytes=100,
         max_bytes=5_000_000,
@@ -306,14 +306,14 @@ def test_spool_capacity_snapshot_reports_usage_pending_age_and_free_disk(monkeyp
         "capacity-pending", 0, "ready", root=tmp_path,
         asset_id="11111111-1111-4111-8111-111111111111",
     )
-    ready_snapshot = spool_capacity_snapshot(
+    ready_snapshot = inspect_spool_capacity(
         root=tmp_path, max_bytes=5_000_000, min_free_bytes=1_000_000,
     )
     assert ready_snapshot["pending_bytes"] == 0
     assert ready_snapshot["total_bytes"] >= len(raw)
 
 
-def test_spool_capacity_snapshot_blocks_high_water_and_low_free_disk(monkeypatch, tmp_path):
+def test_inspect_spool_capacity_blocks_high_water_and_low_free_disk(monkeypatch, tmp_path):
     persist_job_photos(
         worker_job_id="capacity-full",
         source_platform="cian",
@@ -325,7 +325,7 @@ def test_spool_capacity_snapshot_blocks_high_water_and_low_free_disk(monkeypatch
         lambda _path: SimpleNamespace(total=10_000, used=9_500, free=500),
     )
 
-    snapshot = spool_capacity_snapshot(
+    snapshot = inspect_spool_capacity(
         root=tmp_path,
         incoming_bytes=100,
         max_bytes=1,
