@@ -372,6 +372,61 @@ def test_process_one_skips_cloud_put_when_heartbeat_already_lost_lease(monkeypat
     assert result["status"] == "lease_lost"
 
 
+def test_content_addressed_cloud_keys_are_stable_for_same_bytes_and_distinct_for_new_bytes(monkeypatch):
+    job = {
+        "attempts": 2,
+        "id": "job-id",
+        "media_asset_id": "asset-id",
+        "source_reference": {"kind": "telegram_file_id", "file_id": "file-id"},
+        "media_version": 1,
+    }
+    monkeypatch.setattr(executor, "claim_next_media_sync_job", lambda **kwargs: dict(job))
+
+    class Heartbeat:
+        class Flag:
+            def is_set(self):
+                return False
+        lost = Flag()
+        def stop(self):
+            pass
+
+    monkeypatch.setattr(executor, "_LeaseHeartbeat", lambda *args, **kwargs: Heartbeat())
+    keys = []
+
+    def upload(*args, **kwargs):
+        keys.append(kwargs["key"])
+        digest = hashlib.sha256(kwargs["body"]).hexdigest()
+        return {
+            "storage_provider": "cloudru",
+            "storage_key": kwargs["key"],
+            "size_bytes": len(kwargs["body"]),
+            "checksum_sha256": digest,
+            "verified": True,
+        }
+
+    monkeypatch.setattr(executor, "upload_verified_bytes", upload)
+    monkeypatch.setattr(executor, "complete_media_sync_job", lambda *args, **kwargs: True)
+    monkeypatch.setattr(
+        executor, "retry_media_sync_job",
+        lambda *args, **kwargs: pytest.fail("valid content-addressed upload must complete"),
+    )
+
+    first = _image_bytes()
+    changed_buffer = io.BytesIO()
+    Image.new("RGB", (4, 4), (210, 30, 70)).save(changed_buffer, format="JPEG")
+    changed = changed_buffer.getvalue()
+
+    for payload in (first, first, changed):
+        result = executor.process_one_telegram_media_job(
+            worker_id="worker-B", session=FakeSession(data=payload),
+            s3_client=object(), bucket="private-bucket", token="test-token",
+        )
+        assert result["status"] == "succeeded"
+
+    assert keys[0] == keys[1]
+    assert keys[0] != keys[2]
+
+
 def test_process_one_dead_letters_invalid_image_without_repeated_retries(monkeypatch):
     job = {
         "id": "job-id",
