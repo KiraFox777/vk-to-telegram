@@ -406,6 +406,7 @@ def test_get_property_vk_publications_excludes_current_source_listing():
     )
     assert result[0]["source_listing_id"] == str(previous_listing)
     assert "vk_status IN ('sent', 'sending', 'unknown')" in cursor.queries[0]
+    assert "vk_sent_at IS NOT NULL" in cursor.queries[0]
     assert cursor.params[0] == (str(property_id), str(current_listing), str(current_listing))
 
 
@@ -423,6 +424,7 @@ def test_atomic_vk_delivery_claim_updates_only_pending_or_error_status():
     assert "pg_advisory_xact_lock" in cursor.queries[1]
     assert "FOR UPDATE" in cursor.queries[2]
     assert "vk_status IN ('sent', 'sending', 'unknown')" in cursor.queries[3]
+    assert "vk_sent_at IS NOT NULL" in cursor.queries[3]
     assert "vk_status IN ('pending', 'error')" in cursor.queries[4]
 
 
@@ -608,6 +610,7 @@ def test_claim_next_catalog_vk_delivery_blocks_existing_publication_for_same_pro
     )
     assert "source.property_id = %s" in duplicate_check
     assert "source.vk_status IN ('sent', 'sending', 'unknown')" in duplicate_check
+    assert "source.vk_sent_at IS NOT NULL" in duplicate_check
     assert "delivery.status IN ('processing', 'sending', 'sent', 'partial', 'unknown')" in duplicate_check
     assert any("SET status = 'blocked'" in query for query in cursor.queries)
     assert any("UPDATE source_listings" in query and "vk_status = 'blocked'" in query for query in cursor.queries)
