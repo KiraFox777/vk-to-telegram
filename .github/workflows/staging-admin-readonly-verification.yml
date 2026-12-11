@@ -74,18 +74,24 @@ jobs:
           identity = os.environ.get("INITIAL_ADMIN_TELEGRAM_ID", "").strip()
           if not identity.isdigit():
               raise SystemExit("Initial-admin identity secret is missing or invalid")
-          with psycopg.connect(os.environ["DATABASE_URL"], connect_timeout=10) as conn:
-              with conn.cursor() as cur:
-                  cur.execute(
-                      """
-                      SELECT u.role, u.is_active, COUNT(*) OVER ()
-                      FROM user_identities AS i
-                      JOIN users AS u ON u.id = i.user_id
-                      WHERE i.platform = %s AND i.platform_user_id = %s
-                      """,
-                      ("telegram", identity),
-                  )
-                  rows = cur.fetchall()
+          try:
+              with psycopg.connect(os.environ["DATABASE_URL"], connect_timeout=10) as conn:
+                  with conn.cursor() as cur:
+                      cur.execute(
+                          """
+                          SELECT u.role, u.is_active, COUNT(*) OVER ()
+                          FROM user_identities AS i
+                          JOIN users AS u ON u.id = i.user_id
+                          WHERE i.platform = %s AND i.platform_user_id = %s
+                          """,
+                          ("telegram", identity),
+                      )
+                      rows = cur.fetchall()
+          except Exception as exc:
+              # PostgreSQL driver exceptions can contain the connection DSN.
+              raise SystemExit(
+                  f"Read-only staging admin verification failed ({type(exc).__name__})"
+              ) from None
           if len(rows) != 1:
               raise SystemExit(f"Expected exactly one matching administrator identity; found {len(rows)}")
           role, active, count = rows[0]

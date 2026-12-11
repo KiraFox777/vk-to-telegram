@@ -1,3 +1,11 @@
+## 2026-12-11 — redact staging admin verification connection errors
+
+- The manually dispatched read-only initial-admin verification workflow now suppresses PostgreSQL driver exception text and reports only the exception class.
+- This closes the remaining direct psycopg.connect(os.environ["DATABASE_URL"]) workflow path found by the credential-output review.
+- No workflow was dispatched and no staging connection was opened.
+
+---
+
 ## 2026-12-11 — staging credential log hardening validated
 
 - Code-tested SHA: `d9566f70f6169282889a0a8a300a134eeee62da1`.
