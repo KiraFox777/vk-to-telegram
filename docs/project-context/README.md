@@ -9,6 +9,13 @@
 
 
 
+### Telegram listing editor redirect hardening (2026-12-11)
+
+- Audited all 22 Telegram POST call sites in `telegram_listing_callbacks.py` (callback acknowledgements, editor updates, photo operations, and notifications) and routed them through one helper that forcibly sets `allow_redirects=False`.
+- The helper rejects HTTP 3xx as an unconfirmed response instead of allowing callers to interpret a redirect as a successful Telegram API response.
+- Regression tests cover the no-redirect default and explicit 307 rejection. No live Telegram calls were made.
+- CI on `5b8c6825f6b238a29666e6430e22dfd3e254f325`: **765 passed, 10 skipped, 38 subtests passed; py_compile passed** (push run [48792001634](https://github.com/KiraFox777/vk-to-telegram/actions/runs/48792001634); PR runs [48792009362](https://github.com/KiraFox777/vk-to-telegram/actions/runs/48792009362) and [48792012116](https://github.com/KiraFox777/vk-to-telegram/actions/runs/48792012116) success).
+
 ### VK private message retry safety (2026-12-11)
 
 - In the VK `message_new` team path, a temporary authorization/database outage now returns `retry`, HTTP 503; it no longer gets acknowledged as `ok` before durable enqueue.
