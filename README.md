@@ -8,7 +8,7 @@
 
 - Текущий main: 271b4f3574d385ac5ca120f55f72794f7716cb3e.
 - feature/postgres-foundation: a78efa7649266bb49379d45913e8228837d14243; отдельное сравнение с main ранее показывало 177 commits ahead / 0 behind / 108 changed files. Эта ветка не считается автоматически интегрированной в main или production.
-- [PR #245](https://github.com/KiraFox777/vk-to-telegram/pull/245) — cumulative integration candidate стека #208–#244 и последующих согласованных исправлений: 500+ commits ahead / 0 behind, 123 changed files, Draft, unmerged; точный branch head и ancestry PR #245 отслеживаются в самом PR. Последний CI: **744 passed, 10 skipped, 38 subtests passed; py_compile passed** (точный run см. в PR #245).. Это автоматическая проверка кода, не staging/production acceptance.
+- [PR #245](https://github.com/KiraFox777/vk-to-telegram/pull/245) — cumulative integration candidate стека #208–#244 и последующих согласованных исправлений: 500+ commits ahead / 0 behind, 123 changed files, Draft, unmerged; точный branch head и ancestry PR #245 отслеживаются в самом PR. Последний CI: **745 passed, 10 skipped, 38 subtests passed; py_compile passed** (push run 48773740855; PR-triggered runs 48773750525 и 48773753252 также успешны). Это автоматическая проверка кода, не staging/production acceptance.
 - 10 skipped включают opt-in PostgreSQL acceptance tests, которые создают/удаляют изолированную схему. Они не запускались против staging Aiven в этой сессии, поскольку это реальные DB writes и требует отдельного разрешения.
 - PR #208–#210 охватывают Cian/Worker; #215–#222, #225, #229–#236 — catalog/VK outbox; #237–#244 — webhook/idempotency. Их ancestry представлена в PR #245, но весь 123-file diff требует review до интеграции.
 - PR #205 остаётся открытым отдельно. В #245 перенесены атомарный переход outbox/source-listing в sending, reuse уже полученного outbox lease без повторного legacy claim, PostgreSQL acceptance suite и безопасная политика повторной VK-публикации/редактирования. Ветка #205 не сливалась целиком; оставшиеся уникальные изменения требуют отдельной сверки.
@@ -17,6 +17,7 @@
 ### Что подтверждено
 
 - NULL lease recovery: processing может быть безопасно reclaimed; sending с отсутствующим lease переводится в unknown; неизвестный внешний результат автоматически не отправляется повторно.
+- Диагностический вывод Telegram webhook теперь корректно очищает Bot API URL/token и управляющие символы; регрессионный тест закрывает ранее найденную ошибку переэкранированных regex.
 - VK outbox sender повторно использует live claim, уже полученный Worker-ом; второй legacy source claim не выполняется.
 - Повторная VK-публикация менее чем через 24 часа редактирует существующие сообщения при совпадающем числе текстовых частей и успешной подготовке фотографий. При неоднозначном результате, несовпадении частей или неполной подготовке фотографий повторная публикация блокируется. После 24 часов создаётся новая публикация.
 - Миграции staging Aiven 001–009 подтверждены в ledger; read-only audit показывал 9 recorded, 0 pending, 0 unknown и 0 checksum mismatches. Migration 010 добавлена позднее в PR #245 и остаётся unapplied. Manual migration workflow после интеграции доступен с main, но требует отдельного typed confirmation и проверки точного staging Aiven target.
