@@ -6,6 +6,12 @@
 
 
 
+
+### Webhook authorization diagnostics (2026-12-11)
+
+- Telegram team authorization now logs start and elapsed milliseconds on successful authorization, and logs the exception type on unavailable auth. It does not log tokens, user IDs, or authorization payloads.
+- CI: 757 passed, 10 skipped, 38 subtests; py_compile success.
+
 ### Catalog VK duplicate-history guard (2026-12-11)
 
 - Duplicate checks across different source URLs for the same property now include source_listings.vk_sent_at IS NOT NULL, in addition to current status/outbox state. A previous successful publication therefore remains a duplicate blocker even if a later explicit repeat attempt for that same source ends in retryable/terminal error and changes vk_status to error. Repeats for the same source listing remain allowed.
@@ -37,7 +43,7 @@
 - Репозиторий: [KiraFox777/vk-to-telegram](https://github.com/KiraFox777/vk-to-telegram).
 - Авторитетная стабильная ветка: `main`, HEAD `271b4f3574d385ac5ca120f55f72794f7716cb3e`. Это текущий baseline, а не ветка, в которой сейчас ведётся интеграционная разработка.
 - Основная рабочая интеграционная ветка этой сессии: `fix/telegram-legacy-callback-idempotency`.
-- Её единственный cumulative integration PR: [#245](https://github.com/KiraFox777/vk-to-telegram/pull/245), base `main`, Draft, Open, **не слит**. Последний подтверждённый code-validation HEAD: `3a044903eddb7778994ee4b7181499a3e532d311` (757 passed, 10 skipped, 38 subtests; py_compile success; push run 48787775862, PR runs 48787788956 и 48787785518 success). Точный текущий HEAD всегда сверять в PR #245. Последний diff остаётся крупной интеграционной поверхностью; точные commits/changed files всегда брать из live PR #245. Compare ранее показывал 500+ commits ahead / 0 behind / 123 changed files. Это большой интеграционный diff, а не кандидат на слепой merge.
+- Её единственный cumulative integration PR: [#245](https://github.com/KiraFox777/vk-to-telegram/pull/245), base `main`, Draft, Open, **не слит**. Последний подтверждённый code-validation HEAD: `29413f5c70205f6ce9eca0dacddf30322707e122` (757 passed, 10 skipped, 38 subtests; py_compile success; push run 48788163477, PR runs 48788172024 и 48788169068 success). Точный текущий HEAD всегда сверять в PR #245. Последний diff остаётся крупной интеграционной поверхностью; точные commits/changed files всегда брать из live PR #245. Compare ранее показывал 500+ commits ahead / 0 behind / 123 changed files. Это большой интеграционный diff, а не кандидат на слепой merge.
 - PR #245 собирает PostgreSQL foundation и cumulative stack Cian/Worker, catalog/VK outbox и webhook idempotency. Он не означает, что код уже находится в `main`, развернут на Render или принят staging/production.
 - `feature/postgres-foundation` — более ранняя долгоживущая foundation/staging ветка, от которой развивалась значительная часть stack. Её нельзя путать с текущей интеграционной веткой PR #245 и с `main`.
 - [PR #211](https://github.com/KiraFox777/vk-to-telegram/pull/211), branch `docs/current-ops-checkpoint-2026-12-10`, — отдельный старый Draft docs-only PR в `main`; он не входит в PR #245. Его документы могут быть исторически полезны, но не являются текущей рабочей веткой и не должны перезаписывать более свежую handoff-информацию из PR #245.
