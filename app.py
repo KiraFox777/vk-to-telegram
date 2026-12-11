@@ -147,7 +147,8 @@ def _configure_frankfurt_staging_telegram_webhook():
                 "drop_pending_updates": "false",
             },
             timeout=(5, 10),
-        )
+        ,
+                allow_redirects=False)
         set_body = set_response.json() if set_response.ok else {}
         if not (isinstance(set_body, dict) and set_body.get("ok") is True):
             print(
@@ -919,7 +920,8 @@ def send_to_tg(post, claim_check=None):
                     "allow_sending_without_reply": True,
                 },
                 timeout=60,
-            )
+            ,
+                allow_redirects=False)
             return _telegram_delivery_state(response)
         except _IncomingEventClaimLost:
             raise
@@ -994,7 +996,8 @@ def send_to_tg(post, claim_check=None):
                         },
                         files={"photo": files[0][1]},
                         timeout=120,
-                    )
+                    ,
+                allow_redirects=False)
                 else:
                     response = requests.post(
                         f"https://api.telegram.org/bot{TG_BOT_TOKEN}/sendMediaGroup",
@@ -1006,7 +1009,8 @@ def send_to_tg(post, claim_check=None):
                         },
                         files=files,
                         timeout=120,
-                    )
+                    ,
+                allow_redirects=False)
                 delivery = _telegram_delivery_state(response)
             except _IncomingEventClaimLost:
                 raise
@@ -1705,7 +1709,8 @@ def telegram_webhook():
                 f"https://api.telegram.org/bot{TG_BOT_TOKEN}/sendMessage",
                 json={"chat_id": chat_id, "text": command_result},
                 timeout=30,
-            )
+            ,
+                allow_redirects=False)
             return jsonify({"ok": True})
 
 
@@ -1735,7 +1740,8 @@ def telegram_webhook():
                     "text": answer
                 },
                 timeout=60
-            )
+            ,
+                allow_redirects=False)
 
         else:
 
@@ -1889,7 +1895,8 @@ def telegram_webhook():
                                 f"https://api.telegram.org/bot{TG_BOT_TOKEN}/sendMessage",
                                 json={"chat_id": chat_id, "text": notice},
                                 timeout=30,
-                            )
+                            ,
+                allow_redirects=False)
                         except _IncomingEventClaimLost:
                             raise
                         except Exception:
@@ -2050,7 +2057,8 @@ def telegram_webhook():
                                 )
                             },
                             timeout=60
-                        )
+                        ,
+                allow_redirects=False)
 
                 # Youla manages its own delivery response; do not fall through
                 # to the generic Telegram `r.status_code` logger, because no
@@ -2086,7 +2094,8 @@ def telegram_webhook():
                                     f"https://api.telegram.org/bot{TG_BOT_TOKEN}/sendMessage",
                                     json={"chat_id": chat_id, "text": notice},
                                     timeout=30,
-                                )
+                                ,
+                allow_redirects=False)
                             except Exception:
                                 app.logger.exception("Could not send previous Cian notice to Telegram")
                         sender_id = (message.get("from") or {}).get("id")
@@ -2114,7 +2123,8 @@ def telegram_webhook():
                             "text": "Объявление Циан принято в обработку."
                         },
                         timeout=30
-                    )
+                    ,
+                allow_redirects=False)
                     try:
                         ack_data = ack.json()
                     except ValueError:
@@ -2137,7 +2147,8 @@ def telegram_webhook():
                                 "text": "Не удалось поставить объявление Циан в очередь."
                             },
                             timeout=30
-                        )
+                        ,
+                allow_redirects=False)
                     except Exception:
                         app.logger.exception("Failed to notify about Cian enqueue error")
 
@@ -2180,7 +2191,8 @@ def telegram_webhook():
                                     f"https://api.telegram.org/bot{TG_BOT_TOKEN}/sendMessage",
                                     json={"chat_id": chat_id, "text": notice},
                                     timeout=30,
-                                )
+                                ,
+                allow_redirects=False)
                             except Exception:
                                 app.logger.exception("Could not send previous Avito notice to Telegram")
                         sender_id = (message.get("from") or {}).get("id")
@@ -2242,7 +2254,8 @@ def telegram_webhook():
                             "text": "Не удалось поставить объявление Avito в очередь."
                         },
                         timeout=30
-                    )
+                    ,
+                allow_redirects=False)
 
 
             # ==================================================
@@ -2262,7 +2275,8 @@ def telegram_webhook():
                         "text": answer
                     },
                     timeout=60
-                )
+                ,
+                allow_redirects=False)
 
     return jsonify({
         "ok": True
