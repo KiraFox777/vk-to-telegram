@@ -34,20 +34,34 @@ def _load_referenced_storage_keys(connection) -> set[str]:
 
 
 def _list_media_objects(s3_client: Any, *, bucket: str, prefix: str) -> list[dict]:
-    """Read every page from ListObjectsV2; all service errors fail closed."""
+    """Read every page from ListObjectsV2; malformed responses fail closed."""
     objects = []
     continuation_token = None
+    seen_tokens = set()
     while True:
         params = {"Bucket": bucket, "Prefix": prefix}
         if continuation_token is not None:
             params["ContinuationToken"] = continuation_token
         page = s3_client.list_objects_v2(**params)
-        objects.extend(page.get("Contents") or [])
-        if not page.get("IsTruncated", False):
+        if not isinstance(page, dict):
+            raise RuntimeError("S3 ListObjectsV2 returned a non-object response")
+        is_truncated = page.get("IsTruncated")
+        if type(is_truncated) is not bool:
+            raise RuntimeError("S3 ListObjectsV2 response has invalid IsTruncated")
+        contents = page.get("Contents")
+        if not isinstance(contents, list):
+            raise RuntimeError("S3 ListObjectsV2 response has invalid Contents")
+        if any(not isinstance(item, dict) for item in contents):
+            raise RuntimeError("S3 ListObjectsV2 Contents contains an invalid object entry")
+        objects.extend(contents)
+        if not is_truncated:
             return objects
         next_token = page.get("NextContinuationToken")
-        if not next_token or next_token == continuation_token:
-            raise RuntimeError("S3 returned a truncated page without a new continuation token")
+        if not isinstance(next_token, str) or not next_token:
+            raise RuntimeError("S3 returned a truncated page without a valid continuation token")
+        if next_token in seen_tokens:
+            raise RuntimeError("S3 returned a repeated continuation token")
+        seen_tokens.add(next_token)
         continuation_token = next_token
 
 
@@ -96,19 +110,22 @@ def plan_cloudru_orphan_candidates(
     for item in objects:
         key = item.get("Key")
         if not isinstance(key, str) or not key.startswith(prefix):
-            continue
-        if key in referenced_keys:
-            continue
+            raise RuntimeError("S3 object listing contains an invalid object key")
+        size = item.get("Size")
+        if type(size) is not int or size < 0:
+            raise RuntimeError("S3 object listing contains an invalid object size")
         last_modified = item.get("LastModified")
         if not isinstance(last_modified, datetime):
             raise RuntimeError("S3 object listing omitted LastModified")
         if last_modified.tzinfo is None or last_modified.utcoffset() is None:
             raise RuntimeError("S3 returned a timezone-naive LastModified")
+        if key in referenced_keys:
+            continue
         if last_modified > cutoff:
             continue
         candidates.append({
             "key": key,
-            "size": int(item.get("Size", 0)),
+            "size": size,
             "last_modified": last_modified,
             "reason": "not_referenced_in_media_assets_or_property_media_and_older_than_grace_period",
         })
