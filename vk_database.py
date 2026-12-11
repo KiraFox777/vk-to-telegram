@@ -1066,6 +1066,20 @@ def _send_database_draft(tg_token, chat_id, draft_id, draft, *, notify=True):
                     "Новая отправка остановлена для ручной проверки.",
                 )
             if can_edit_recent:
+                if failed_photos:
+                    draft["status"] = "blocked"
+                    draft["_vk_message_ids"] = old_ids
+                    draft["_vk_publication_mode"] = "edit"
+                    persist_status(
+                        draft, "blocked",
+                        error="VK photo preparation was incomplete; recent publication was left unchanged",
+                        message_ids=old_ids, publication_mode="edit",
+                    )
+                    return _database_send_result(
+                        notify, tg_token, chat_id, draft,
+                        "Не все фотографии удалось подготовить. Существующая публикация VK не изменена; "
+                        "повторите сохранение после восстановления фотографий.",
+                    )
                 if len(old_ids) != len(chunks):
                     draft["status"] = "blocked"
                     draft["_vk_message_ids"] = old_ids
