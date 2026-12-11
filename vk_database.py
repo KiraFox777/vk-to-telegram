@@ -861,11 +861,13 @@ def _database_send_result(notify, tg_token, chat_id, draft, text, keyboard=None)
         "text": text,
         "vk_message_ids": list(draft.get("_vk_message_ids") or []),
         "publication_mode": draft.get("_vk_publication_mode") or "send",
+        "vk_error": draft.get("_vk_error"),
     }
 
 
 def _send_database_draft(tg_token, chat_id, draft_id, draft, *, notify=True):
     def persist_status(*args, **kwargs):
+        draft["_vk_error"] = kwargs.get("error")
         return _persist_catalog_vk_status(*args, **kwargs)
 
     try:
