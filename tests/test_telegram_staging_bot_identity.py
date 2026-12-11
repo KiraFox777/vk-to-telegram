@@ -401,3 +401,24 @@ def test_embedded_media_executor_shutdown_reports_timeout_without_clearing_handl
     assert app_module._stop_staging_media_executor(timeout=0.01) is False
     assert app_module._MEDIA_SYNC_EXECUTOR_HANDLE is handle
     assert "MEDIA_SYNC_EXECUTOR shutdown_timeout" in capsys.readouterr().out
+
+
+
+def test_gunicorn_worker_exit_uses_app_executor_shutdown_without_signal_override(monkeypatch):
+    import runpy
+    from pathlib import Path
+
+    calls = []
+    monkeypatch.setattr(
+        app_module,
+        "_stop_staging_media_executor",
+        lambda *, timeout: calls.append(timeout) or False,
+    )
+    config_path = Path(__file__).resolve().parents[1] / "gunicorn.conf.py"
+    config = runpy.run_path(str(config_path))
+
+    server = object()
+    worker = object()
+    config["worker_exit"](server, worker)
+
+    assert calls == [10.0]
