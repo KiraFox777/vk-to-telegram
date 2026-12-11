@@ -306,14 +306,15 @@ def create_or_update_property_from_draft(
                     (source, normalized_url),
                 )
                 outbox_lock_ready = True
-                if vk_delivery_request is not None:
-                    # Finalization/recovery lock the outbox row before the source
-                    # row. Follow the same order here when an existing listing
-                    # will enqueue/retry an outbox record, or concurrent save and
-                    # finish transactions can deadlock (source -> outbox vs outbox -> source).
+                existing_outbox = None
+                if vk_delivery_request is not None or normalized_target is not None:
+                    # Any explicit property-link action must serialize against
+                    # outbox claim/finalization, even when VK sending was not
+                    # requested in this callback. Always lock the latest outbox
+                    # intent before locking the source row.
                     cursor.execute(
                         """
-                        SELECT id, property_id, media_status, vk_status
+                        SELECT id, property_id, media_status, vk_status, vk_sent_at
                         FROM source_listings
                         WHERE platform = %s AND normalized_url = %s
                         """,
@@ -325,26 +326,31 @@ def create_or_update_property_from_draft(
                         try:
                             cursor.execute(
                                 """
-                                SELECT id FROM catalog_vk_outbox
+                                SELECT id, status
+                                FROM catalog_vk_outbox
                                 WHERE source_listing_id = %s
+                                ORDER BY created_at DESC, id DESC
+                                LIMIT 1
                                 FOR UPDATE
                                 """,
                                 (existing[0],),
                             )
-                            cursor.fetchone()
+                            existing_outbox = cursor.fetchone()
                         except Exception as exc:
                             # Preserve catalog-save behavior when the optional
                             # outbox schema is absent/incomplete. In that case
-                            # skip enqueue below and report the failure.
+                            # skip enqueue below and report the failure only
+                            # when this save actually requested VK enqueue.
                             cursor.execute("ROLLBACK TO SAVEPOINT catalog_vk_outbox_lock")
                             cursor.execute("RELEASE SAVEPOINT catalog_vk_outbox_lock")
                             outbox_lock_ready = False
-                            delivery_error = type(exc).__name__
+                            if vk_delivery_request is not None:
+                                delivery_error = type(exc).__name__
                         else:
                             cursor.execute("RELEASE SAVEPOINT catalog_vk_outbox_lock")
                         cursor.execute(
                             """
-                            SELECT id, property_id, media_status, vk_status
+                            SELECT id, property_id, media_status, vk_status, vk_sent_at
                             FROM source_listings
                             WHERE id = %s
                             FOR UPDATE
@@ -356,11 +362,15 @@ def create_or_update_property_from_draft(
                             raise PropertyCatalogError(
                                 "Source listing changed during VK outbox enqueue; retry save"
                             )
+                        if str(locked_existing[1]) != str(existing[1]):
+                            raise PropertyCatalogError(
+                                "Source listing property changed during catalog save; retry"
+                            )
                         existing = locked_existing
                 else:
                     cursor.execute(
                         """
-                        SELECT id, property_id, media_status, vk_status
+                        SELECT id, property_id, media_status, vk_status, vk_sent_at
                         FROM source_listings
                         WHERE platform = %s AND normalized_url = %s
                         FOR UPDATE
@@ -427,9 +437,23 @@ def create_or_update_property_from_draft(
                         tuple(source_values),
                     )
                 else:
-                    source_listing_id, old_property_id, old_media_status, _old_vk_status = existing
+                    source_listing_id, old_property_id, old_media_status, old_vk_status, vk_sent_at = existing
                     property_id = old_property_id
                     if normalized_target is not None and str(normalized_target) != str(old_property_id):
+                        outbox_status = existing_outbox[1] if existing_outbox else None
+                        protected_source_states = {"sent", "partial", "sending", "unknown"}
+                        protected_outbox_states = {
+                            "pending", "processing", "sending", "sent", "partial", "unknown",
+                        }
+                        if (
+                            vk_sent_at is not None
+                            or old_vk_status in protected_source_states
+                            or outbox_status in protected_outbox_states
+                        ):
+                            raise PropertyCatalogError(
+                                "Cannot relink a source listing while VK delivery is active, "
+                                "ambiguous, or historically published"
+                            )
                         cursor.execute(
                             "SELECT id FROM properties WHERE id = %s AND status = 'active' FOR UPDATE",
                             (normalized_target,),
