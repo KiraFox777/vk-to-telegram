@@ -1605,13 +1605,22 @@ def telegram_webhook():
     # When explicitly enabled, authorize every Telegram message and callback
     # before any existing command, workflow handler, URL resolver or parser runs.
     if team_auth_enabled():
+        auth_started = time.perf_counter()
+        app.logger.info("TELEGRAM_AUTH_START")
         try:
             team_user = authorize_telegram_update(data)
+            app.logger.info(
+                "TELEGRAM_AUTH_DONE duration_ms=%d",
+                round((time.perf_counter() - auth_started) * 1000),
+            )
         except NotAuthorized:
             app.logger.warning("TEAM_AUTH_DENIED: Telegram update ignored")
             return jsonify({"ok": True})
-        except Exception:
-            app.logger.exception("TEAM_AUTH_UNAVAILABLE: Telegram update blocked")
+        except Exception as exc:
+            app.logger.exception(
+                "TEAM_AUTH_UNAVAILABLE: Telegram update blocked error_type=%s",
+                type(exc).__name__,
+            )
             return jsonify({"ok": False, "error": "authorization_unavailable"}), 503
 
     if callback_query and (is_vkdb_callback(callback_query) or is_vk_callback(callback_query)):
