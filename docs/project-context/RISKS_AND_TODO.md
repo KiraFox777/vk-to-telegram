@@ -1,3 +1,11 @@
+## 2026-12-11 — Cian external-tab challenge recovery and acceptance service identity
+
+- Cian polling now observes other Cian tabs in the same CDP browser context. It records only tabs where a challenge marker was actually seen; after that tab becomes ready, it reloads the original listing once to reuse the browser session. No CAPTCHA solving/bypass is performed.
+- Worker config now recognizes the Frankfurt acceptance Render service only when its exact service ID maps to the exact approved Render URL. Staging service ID/URL cross-pairing fails closed. No Render mutation or deployment occurred.
+- Regression tests cover the external-tab reload and exact acceptance service identity. CI HEAD f3a44d7c383f4a676770f1ee83a1ab3ee16806d9: 756 passed, 10 skipped, 38 subtests; py_compile passed (push 48786260620; PR 48786271034 and 48786268490 success).
+
+---
+
 # Current risks and next steps — 2026-12-11
 
 Каноническая контрольная точка и полный список release blockers находятся в [project-context README](README.md#актуальная-контрольная-точка-kiraf--2026-12-11-единый-handoff-для-следующей-сессии). Рабочая интеграционная ветка — `fix/telegram-legacy-callback-idempotency`, PR [#245](https://github.com/KiraFox777/vk-to-telegram/pull/245), Draft / unmerged. Сначала сверять live PR HEAD и CI. Не считать зелёный CI подтверждением staging/production readiness.
