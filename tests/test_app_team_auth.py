@@ -169,7 +169,7 @@ def test_frankfurt_staging_webhook_setup_sets_and_verifies_only_staging_bot(monk
     from types import SimpleNamespace
 
     monkeypatch.setenv("STAGING_TELEGRAM_WEBHOOK_SET_ON_START", "true")
-    monkeypatch.setenv("RENDER_SERVICE_ID", "srv-dc7loojm8hqs738499bg")
+    monkeypatch.setenv("RENDER_SERVICE_ID", "srv-dcc5cr6q1p3s738efk3g")
     monkeypatch.setenv("TEAM_BOT_QUEUE_ENABLED", "true")
     monkeypatch.setenv("TEAM_BOT_AUTH_ENABLED", "true")
     monkeypatch.setenv("TELEGRAM_WEBHOOK_SECRET", "staging_secret_123")
@@ -191,7 +191,7 @@ def test_frankfurt_staging_webhook_setup_sets_and_verifies_only_staging_bot(monk
             status_code=200,
             json=lambda: {
                 "ok": True,
-                "result": {"url": "https://vk-to-telegram-test-fra.onrender.com/telegram"},
+                "result": {"url": "https://kiraf-add-object-acceptance-fra.onrender.com/telegram"},
             },
         )
 
@@ -210,7 +210,7 @@ def test_frankfurt_staging_webhook_setup_sets_and_verifies_only_staging_bot(monk
     assert post_calls[0][0].endswith("/setWebhook")
     assert post_calls[0][1]["allow_redirects"] is False
     assert post_calls[0][1]["data"] == {
-        "url": "https://vk-to-telegram-test-fra.onrender.com/telegram",
+        "url": "https://kiraf-add-object-acceptance-fra.onrender.com/telegram",
         "secret_token": "staging_secret_123",
         "drop_pending_updates": "false",
     }
