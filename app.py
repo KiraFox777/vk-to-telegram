@@ -546,6 +546,9 @@ def _telegram_send_succeeded(response):
 
 def _telegram_delivery_state(response):
     """Classify a Telegram API response as True, False, or None (uncertain)."""
+    status_code = getattr(response, "status_code", None)
+    if isinstance(status_code, int) and not 200 <= status_code < 300:
+        return None
     try:
         payload = response.json()
     except (ValueError, AttributeError):
@@ -565,6 +568,7 @@ def _telegram_delivery_state(response):
 
 def _telegram_post_state(endpoint, **kwargs):
     """Send once and classify confirmed rejection vs uncertain transport outcome."""
+    kwargs.setdefault("allow_redirects", False)
     try:
         response = requests.post(endpoint, **kwargs)
     except requests.exceptions.ConnectTimeout:
