@@ -1177,6 +1177,7 @@ def test_catalog_vk_source_send_transition_conflict_is_finalized_unknown(client,
     finished = []
     sent = []
     monkeypatch.setenv("TG_BOT_TOKEN", "test-telegram-token")
+    monkeypatch.setattr(vk_database, "_token", lambda: "test-vk-token")
     monkeypatch.setattr(api, "recover_expired_catalog_vk_deliveries", lambda: [])
     monkeypatch.setattr(api, "_process_catalog_vk_notification_one_step", lambda worker: False)
     monkeypatch.setattr(api, "schedule_catalog_vk_delivery", lambda worker: (api._process_catalog_vk_delivery_one_step(worker), True)[1])
