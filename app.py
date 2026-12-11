@@ -1211,7 +1211,19 @@ def vk_callback():
             app.logger.error("TEAM_QUEUE_BLOCKED: VK queue requires TEAM_BOT_AUTH_ENABLED")
             return "ok"
         try:
-            actor = authorize_vk_update(data)
+            try:
+                actor = authorize_vk_update(data)
+            except NotAuthorized:
+                app.logger.warning("TEAM_AUTH_DENIED: VK private message ignored")
+                return "ok"
+            except Exception as exc:
+                # A temporary access-control/database failure must not acknowledge
+                # and lose a VK message before its durable job has been enqueued.
+                app.logger.error(
+                    "VK private message authorization unavailable error_type=%s",
+                    type(exc).__name__,
+                )
+                return "retry", 503
             obj = data.get("object") or {}
             message = obj.get("message") or obj
             text_value = str(message.get("text") or "").strip()
