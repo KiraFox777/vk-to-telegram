@@ -1,6 +1,67 @@
-# Git: главная ветка, локальная папка и порядок изменений
+# Git state — current source of truth
 
-> **Обновление 11.12.2026:** актуальная контрольная точка Git и локальных staging-клонов добавлена в конце этого файла. Более ранние даты/HEAD ниже — исторические сведения. Кодовый baseline main, подтверждённый до документационных commits 11.12, — `c59103320f330ba09644adf0095a30b4a0d571b0`; документационные commits 11.12 не меняли исходники. Перед работой всё равно получить свежие remote refs и локальные `git status`.
+Актуальная интеграционная карта, назначения веток/PR, текущий code-validation HEAD, CI, сделанное и правила продолжения собраны в [единый handoff](README.md#актуальная-контрольная-точка-kiraf--2026-12-11-единый-handoff-для-следующей-сессии). Последний подтверждённый code-validation HEAD: `e9edd64a2a8fe8bd40222eadb17469481f0932f1`; CI: **768 passed, 10 skipped, 38 subtests passed; py_compile passed** (push [48793424386](https://github.com/KiraFox777/vk-to-telegram/actions/runs/48793424386), PR [48793432781](https://github.com/KiraFox777/vk-to-telegram/actions/runs/48793432781) и [48793434276](https://github.com/KiraFox777/vk-to-telegram/actions/runs/48793434276)). Текущий PR #245 может содержать дополнительные docs-only commits; всегда сверять live HEAD/CI в [PR #245](https://github.com/KiraFox777/vk-to-telegram). PR остаётся Draft/Open, base `main`, не слит.
+
+Последние изменения в интеграционной ветке:
+- Team Worker sending lease is 120 seconds; the local worker heartbeat is now clamped to 10–60 seconds so configured intervals cannot exceed the active sending lease. Regression test covers a 300-second environment setting.
+- Cian and Avito Telegram acceptance acknowledgements use the shared result classifier; unknown ack no longer generates a false enqueue-failure message. Unhandled pre-enqueue failures request provider retry, and affected exception logs now expose only exception types, not token-bearing URLs.
+- All Telegram Bot API POST call sites in `telegram_listing_callbacks.py` now go through a helper that disables redirects and rejects 3xx as unconfirmed; regression tests cover 307 and no-follow behavior.
+- VK `message_new`: authorization/database outages and unhandled pre-enqueue failures now return retryable 503 instead of acknowledging and losing the event; enqueue retries remain idempotent by event key. Once VK Youla has entered `sending`, uncertain outcomes remain quarantined as `unknown` and are acknowledged to prevent replay. Regression tests cover both boundaries.
+- Telegram redirects отключены во всех обнаруженных API POST call sites в app.py, vk_workflow.py, vk_database.py и Worker wrappers; 3xx в durable listing delivery — unknown, без небезопасного media-to-text fallback.
+- Cian loader поддерживает ручное прохождение challenge в другой вкладке того же CDP browser context и один reload исходной страницы; CAPTCHA не обходится.
+- Worker config проверяет точное соответствие acceptance Render service ID и URL. PostgreSQL drivers прогреваются при старте приложения без DB connection.
+- Lease ownership/renewal/expiry в team_jobs.py и team_events.py используют PostgreSQL clock_timestamp(), а не transaction-stable NOW().
+- VK duplicate guards учитывают исторический vk_sent_at: retryable error после предыдущей успешной публикации не позволяет другой source URL того же property создать дубль.
+- PR #205 reconciled selectively; startup migration switch и configurable webhook target override из него намеренно не портированы. Миграции остаются manual-only, webhook setup сохраняет строгую staging guard.
+- VK outbox repeat enqueue использует append-only history; owner notification создаётся только после финального исхода.
+- Source relink теперь fenced по последнему outbox intent, vk_sent_at и непустому vk_message_ids; legacy publication evidence сохраняется даже если timestamp неизвестен.
+
+Перед продолжением всегда сверять live PR #245 и не считать CI доказательством runtime/staging acceptance.
+
+Ниже сохранён исторический журнал Git-состояний. Старые разделы не удалялись; их ветки и SHA действительны только для дат соответствующих записей.
+
+---
+
+# Текущее состояние GitHub — 2026-12-04 (после PR #187)
+
+- Интеграционная ветка: `feature/postgres-foundation`.
+- Последний функциональный merge: PR [#187](https://github.com/KiraFox777/vk-to-telegram/pull/187), commit `4bc6fbd22884eb4ef5440df6bbec6eb9e99680e0`.
+- PR #187 исправляет извлечение Avito meta price независимо от порядка HTML-атрибутов; все 3 pre-merge CI checks прошли.
+- PR #185 исправляет Unicode decoding JSON fallback; все 3 pre-merge CI checks прошли.
+- PR #183, #180 и #177 — предыдущие Avito этапы; PR #184 и #186 — документационные синхронизации.
+- Post-merge CI PR #187 выполняется отдельно; runtime/E2E не запускался.
+- PR #124 остаётся отдельным promotion PR в `main`; этот документ не означает согласие на его merge.
+- Локальная Windows-копия, stash, backups, Render, DB, Worker, production и внешние интеграции не менялись.
+
+---
+
+# Текущее состояние GitHub — 2026-12-04 (дополнение после PR #185)
+
+- Интеграционная ветка: `feature/postgres-foundation`.
+- Последний функциональный merge: PR [#185](https://github.com/KiraFox777/vk-to-telegram/pull/185), commit `460c1cbed373d39b01441cb536b789ebcff4ab12`.
+- PR #185 исправляет Unicode decoding в Avito JSON fallbacks; pre-merge CI: 3 checks success. Post-merge checks выполняются отдельно.
+- PR #184 (документационная синхронизация) также merged, commit `e4897660fd7a983d97852e7b7894ff64a850f2a7`.
+- Предыдущие Avito этапы: PR #177, #180 и #183 merged; детали в `AVITO_CIAN.md` и `CHANGELOG.md`.
+- PR #124 — отдельный promotion PR в `main`; этот документ не означает согласие на его merge.
+- Локальная Windows-копия, stash, backups, Render, DB, Worker, production и внешние интеграции не менялись.
+
+---
+
+# Текущее состояние GitHub — 2026-12-04
+
+- Репозиторий: [KiraFox777/vk-to-telegram](https://github.com/KiraFox777/vk-to-telegram).
+- Интеграционная ветка: `feature/postgres-foundation`.
+- HEAD после merge PR #183: `7da81cf4da57128a9abb2b94d2ebffe6b6e95d4e`.
+- PR #177, #180 и #183 объединены в интеграционную ветку; последний merge — Avito synthetic HTML fixtures.
+- PR #124 по-прежнему открыт как отдельный кандидат интеграции `feature/postgres-foundation` в `main`. Его нельзя автоматически считать одобренным к merge: это отдельное продвижение staging foundation в main.
+- PR #172/#173 относятся к Add Object Stage 3 и остаются отдельной последовательностью работ; не менять их базу/порядок без отдельной проверки.
+- GitHub-изменения не обновляют автоматически локальную Windows-копию. Перед локальным переключением проверить `git status --short --branch`, сделать fetch и сохранить все пользовательские изменения/stash.
+- Никаких локальных веток, stash, backups или файлов пользователя в рамках этих GitHub операций не удалялось и не изменялось.
+- Render deploy, env, DB, Telegram/VK integrations, Worker и production не изменялись.
+
+---
+
+# Git: главная ветка, локальная папка и порядок изменений
 
 Дата актуализации: **2026-11-12**.
 
@@ -170,47 +231,3 @@ PR перенёс shared Avito/Cian worker в main, убрал прямой Cian
 - Render deploy не запускался; service settings/env, Aiven, Telegram token/webhook не менялись.
 - PR #98, #64, #63, #62, #60, #59 и #58, у которых feature/postgres-foundation является base, оставлены открытыми. Часть теперь mergeable=false; не закрывать/не сливать без сохранения и проверки уникального содержимого.
 - Следующий стоп-гейт: Render DATABASE_URL target и наличие/отсутствие production Telegram credentials на staging service не подтверждены. До проверки не запускать deploy, webhook mutation, migrations, Worker или реальные парсеры.
-
-
-## Контрольная точка — 11.12.2026: GitHub, staging-клоны и локальная разработка
-
-### GitHub refs
-
-- Последняя подтверждённая запись в этом документе: `main = c59103320f330ba09644adf0095a30b4a0d571b0` (30.11.2026); staging feature ref `feature/postgres-foundation = 2f83177f9328c0c35cf3aa9a585e15a11ce4f434`.
-- Это контрольные SHA из документации, а не утверждение о сегодняшнем remote HEAD. Перед следующей работой обязательно обновить remote refs и проверить актуальные SHA.
-- Не считать локальную ветку PR205 частью main или staging Render только по имени каталога/ветки.
-
-### Известные локальные каталоги
-
-- Staging clone: `D:\БОТ\GITgabClone\KiraF-Staging\vk-to-telegram-pr205`.
-- Дополнительный staging/sync clone: `D:\БОТ\GITgabClone\KiraF-Staging\vk-to-telegram-staging-sync`.
-- В сохранённых материалах встречаются оба пути; их взаимная синхронизация и текущее Git-состояние не подтверждены.
-- В одном из логов 08.12 Worker работал из каталога `vk-to-telegram-staging-sync`, а PowerShell prompt после анализа находился в `vk-to-telegram-pr205`. Не путать путь файла лога с фактическим каталогом запущенного процесса без проверки.
-
-### PR205 / catalog VK poller — локально подтверждённый фрагмент
-
-- В локальном `avito_worker.py` из материалов 08.12 есть `poll_catalog_vk_delivery()`.
-- Функция включается только при `TEAM_QUEUE_MODE`, вызывает `POST /catalog-vk/process-next` с timeout 210 секунд и перехватывает HTTP/transport ошибки, чтобы продолжить основной цикл Worker.
-- В основном цикле catalog VK poll выполняется до обычного `/team-worker/claim` (или legacy `/worker/claim`).
-- Это описание локальной версии из сохранённого фрагмента, а не подтверждение текущего GitHub PR205 head или main. Перед переносом/повторной реализацией найти точный commit и сравнить blob.
-
-### Дисциплина дальнейшей сверки
-
-Для каждого каталога отдельно выполнить только read-only:
-```powershell
-git status -sb
-git branch --show-current
-git log -1 --oneline
-git diff --stat
-git diff --name-only
-```
-
-Затем сравнить локальную ветку с соответствующим remote ref. Не выполнять pull/merge, не перезаписывать файлы, не удалять untracked/backups и не делать массовый staging до анализа diff. В отчёте фиксировать отдельно:
-- GitHub main SHA;
-- feature/staging branch SHA;
-- PR number/head SHA/base SHA;
-- локальный branch/HEAD и dirty state;
-- staging Render tracked branch и live deploy SHA;
-- production Render live deploy SHA.
-
-Сохранённые логи и сессии 10–11.12 не содержат полного diff/commit/test summary в доступном контексте. Не восстанавливать отсутствующие SHA или результаты по предположению.
