@@ -1,3 +1,13 @@
+## 2026-12-11 — VK outbox repeat enqueue preserves publication history
+
+- Исправлен конфликт между `_insert_catalog_vk_outbox()` и migration 009: ранее при конфликте с активной доставкой код пытался обновить все исторические строки `status='error'` для того же source listing.
+- Теперь после `ON CONFLICT DO NOTHING` выбирается только активная запись (`pending/processing/sending/unknown`) в соответствии с partial unique index. Исторические `error` записи не переписываются; новый пользовательский repeat intent получает новый UUID.
+- Обновлены regression tests: повторный enqueue возвращает текущую активную доставку без сброса photo progress; новая публикация создаёт новую запись после terminal error history.
+- CI на HEAD `db7904f6b4af673053faf330b93ab603159927b8`: **746 passed, 10 skipped, 38 subtests passed; py_compile passed** (run 48776108825; PR runs 48776117686 и 48776119439 success).
+- Только код и тесты; DB, migration 010, staging Worker, Render, Telegram и VK не затрагивались.
+
+---
+
 ## 2026-12-07 — Frankfurt staging runtime and Avito/Cian E2E checkpoint
 
 - Зафиксированы успешные staging проверки двух Cian и двух Avito jobs, а также дополнительная обработка Avito после перезапуска локального staging Worker с Frankfurt Render URL.
