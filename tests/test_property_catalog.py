@@ -1075,3 +1075,16 @@ def test_get_source_listing_vk_status_returns_persisted_publication_time():
         "sent_at": sent_at.isoformat(),
     }
     assert "vk_sent_at" in cursor.queries[0]
+
+
+
+def test_vk_edit_does_not_reset_original_publication_timestamp():
+    listing_id = UUID("22222222-2222-4222-8222-222222222222")
+    cursor = Cursor([(listing_id,)])
+    changed = property_catalog.set_source_listing_vk_status(
+        str(listing_id), status="sent", message_ids=[123],
+        publication_mode="edit", connection=Database(cursor),
+    )
+    assert changed is True
+    assert "vk_sent_at = CASE" in cursor.queries[0]
+    assert cursor.params[0][4] == "edit"
