@@ -20,11 +20,9 @@ KiraF объединяет обработку объявлений с Youla, Avi
 
 - Интеграционная работа ведётся в [PR #245](https://github.com/KiraFox777/vk-to-telegram/pull/245), ветка `fix/telegram-legacy-callback-idempotency`, base `main`.
 - PR намеренно остаётся **Draft / Open / unmerged**. Это не разрешение на merge или deployment.
-- Последний code/test checkpoint: `33e4d2177b92af8b6ddd179f605fda3e3a23b7f8`.
-- Python CI: **1027 passed, 11 skipped, 38 subtests passed**. Отдельный focused запуск `tests/test_staging_migration_preflight.py` не выполнялся.
-- `py_compile` завершился успешно для application, database и scripts modules; тестовый файл этой командой отдельно не компилировался.
-- PR #245: GitHub Actions run [48869799423](https://github.com/KiraFox777/vk-to-telegram/actions/runs/48869799423) — jobs `tests` и `media-postgres` успешны на этом HEAD. Дополнительный run [48869798104](https://github.com/KiraFox777/vk-to-telegram/actions/runs/48869798104) также успешен на том же HEAD.
-- PostgreSQL CI применил миграции 001–011 и выполнил 2 integration tests на disposable PostgreSQL 16; это не staging и не production.
+- Live PR HEAD: `288bace4100bc106e5c45dcb7892f6aa184ad96d` (последний commit — docs-only); последний code/test checkpoint: `33e4d2177b92af8b6ddd179f605fda3e3a23b7f8`.
+- Python CI на live HEAD: **1027 passed, 11 skipped, 38 subtests passed**; `py_compile` для application, database и scripts modules успешен. Push run [48872250915](https://github.com/KiraFox777/vk-to-telegram/actions/runs/48872250915); в нём `media-postgres` skipped. Отдельный PR run [48872262959](https://github.com/KiraFox777/vk-to-telegram/actions/runs/48872262959) на том же SHA успешно выполнил оба job.
+- На code/test checkpoint Python и disposable PostgreSQL integration CI успешны: run [48869799423](https://github.com/KiraFox777/vk-to-telegram/actions/runs/48869799423). Подробная привязка CI к SHA и ограничениям — в [GIT_STATE.md](docs/project-context/GIT_STATE.md).
 
 ## Важные ограничения
 

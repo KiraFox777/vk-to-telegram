@@ -4,12 +4,30 @@
 
 ## Текущая интеграционная работа
 
+Снимок live GitHub на **2026-12-11**:
+
 - Репозиторий: [KiraFox777/vk-to-telegram](https://github.com/KiraFox777/vk-to-telegram).
 - Интеграционная ветка: `fix/telegram-legacy-callback-idempotency`.
 - Главный PR: [#245](https://github.com/KiraFox777/vk-to-telegram/pull/245), base `main`.
-- На последней проверке перед документационным рефакторингом PR был **Open / Draft / unmerged / mergeable**.
-- Последний code/test SHA: `f60370ce166f69a2abe67b643a5c1d6d80fe72f4`. На нём Python CI — 1016 passed, 11 skipped, 38 subtests; `py_compile` успешен; disposable PostgreSQL CI успешен.
-- Документационные изменения добавляются отдельными обычными коммитами в ту же ветку. Они не меняют runtime-код и не означают, что новый HEAD прошёл Python CI.
+- Live PR state: **Open / Draft / not merged / mergeable=true**; base SHA `520cefa6468d58c83ef8972c2b5b9bd1fdc32329`.
+- Live PR HEAD: `288bace4100bc106e5c45dcb7892f6aa184ad96d`. Последний commit — **docs-only**; его родитель и последний code/test-changing SHA — `33e4d2177b92af8b6ddd179f605fda3e3a23b7f8`.
+- Не смешивать эти контрольные точки: code/test SHA фиксирует последний commit с изменениями кода/тестов; live PR HEAD может продвигаться документационными коммитами. CI evidence всегда относится только к SHA, который checkout'ил соответствующий workflow.
+
+### CI evidence по точным SHA
+
+**Live docs-only HEAD `288bace4100bc106e5c45dcb7892f6aa184ad96d`:**
+
+- Push run [48872250915](https://github.com/KiraFox777/vk-to-telegram/actions/runs/48872250915): job `tests` — success; **1027 passed, 11 skipped, 38 subtests passed**. Команда `py_compile` успешно проверила application, database и scripts modules (не тестовые файлы). В этом push-triggered run job `media-postgres` был **skipped**.
+- PR run [48872262959](https://github.com/KiraFox777/vk-to-telegram/actions/runs/48872262959) на том же точном HEAD: jobs `tests` и `media-postgres` — success; Python suite и `py_compile` дали те же результаты. Таким образом, PostgreSQL job был skipped именно в push run, но на этом же SHA отдельно успешно выполнился в PR-triggered workflow.
+- Дополнительный media migration workflow [48872263141](https://github.com/KiraFox777/vk-to-telegram/actions/runs/48872263141) на том же SHA также завершился успешно. Не использовать его вместо привязки к основным workflow выше.
+
+**Последний code/test checkpoint `33e4d2177b92af8b6ddd179f605fda3e3a23b7f8`:**
+
+- PR run [48869799423](https://github.com/KiraFox777/vk-to-telegram/actions/runs/48869799423): jobs `tests` и `media-postgres` — success; Python suite — **1027 passed, 11 skipped, 38 subtests passed**; `py_compile` для application, database и scripts modules — success.
+- `media-postgres` применил миграции 001–011 и выполнил **2 integration tests** на disposable PostgreSQL 16. Это изолированная CI-база, не staging и не production.
+- Отдельный focused запуск `tests/test_staging_migration_preflight.py` не выполнялся; этот файл входил в полный Python suite.
+
+Эти CI runs подтверждают только указанные commit/workflow/environment. Они не доказывают staging acceptance или production readiness. Документационные commits не меняют code/test checkpoint, пока не затрагивают код или тесты.
 
 ## Источник истины
 
