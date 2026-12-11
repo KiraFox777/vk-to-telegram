@@ -338,3 +338,29 @@ def test_startup_probe_does_not_start_media_executor_for_foreign_webhook_target(
     app_module._start_staging_telegram_webhook_probe()
 
     assert starts == []
+
+
+def test_startup_probe_does_not_start_executor_when_webhook_info_is_not_ok(monkeypatch):
+    monkeypatch.setenv("TEAM_BOT_QUEUE_ENABLED", "true")
+    monkeypatch.setenv("TEAM_BOT_AUTH_ENABLED", "true")
+    monkeypatch.setenv("RENDER_SERVICE_ID", "srv-dcc5cr6q1p3s738efk3g")
+    monkeypatch.delenv("STAGING_TELEGRAM_WEBHOOK_SET_ON_START", raising=False)
+    monkeypatch.setattr(app_module, "TG_BOT_TOKEN", "staging-token")
+    monkeypatch.setattr(app_module.threading, "Thread", ImmediateThread)
+    starts = []
+    monkeypatch.setattr(
+        app_module, "_start_staging_media_executor",
+        lambda: starts.append("started"),
+    )
+    expected_owner_url = "https://kiraf-add-object-acceptance-fra.onrender.com/telegram"
+    monkeypatch.setattr(
+        app_module.requests, "get",
+        lambda url, **kwargs: FakeResponse(
+            _identity() if url.endswith("/getMe")
+            else {"ok": False, "result": {"url": expected_owner_url}}
+        ),
+    )
+
+    app_module._start_staging_telegram_webhook_probe()
+
+    assert starts == []

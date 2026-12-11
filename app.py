@@ -334,7 +334,11 @@ def _start_staging_telegram_webhook_probe():
                 if 200 <= response.status_code < 300 else {}
             )
             info = body.get("result") if isinstance(body, dict) else None
-            if not isinstance(info, dict):
+            if not (
+                isinstance(body, dict)
+                and body.get("ok") is True
+                and isinstance(info, dict)
+            ):
                 print(
                     f"STAGING_TELEGRAM_WEBHOOK_PROBE invalid_response http_status={response.status_code}",
                     flush=True,
