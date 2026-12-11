@@ -230,7 +230,10 @@ def _start_staging_telegram_webhook_probe():
         try:
             # The Frankfurt service has a dedicated second bot. Never apply
             # that identity expectation to production or the legacy Oregon service.
-            if os.getenv("RENDER_SERVICE_ID", "").strip() == "srv-dc7loojm8hqs738499bg":
+            if os.getenv("RENDER_SERVICE_ID", "").strip() in {
+                "srv-dc7loojm8hqs738499bg",  # vk-to-telegram-test-fra
+                "srv-dcc5cr6q1p3s738efk3g",  # kiraf-add-object-acceptance-fra
+            }:
                 identity_response = requests.get(
                     f"https://api.telegram.org/bot{TG_BOT_TOKEN}/getMe",
                     timeout=(5, 10), allow_redirects=False,
