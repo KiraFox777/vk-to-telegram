@@ -3,7 +3,7 @@
 ## Текущая инженерная контрольная точка — 2026-12-11
 
 **Рабочая интеграционная ветка:** `fix/telegram-legacy-callback-idempotency`.  
-**Главный PR:** [#245](https://github.com/KiraFox777/vk-to-telegram/pull/245) → `main`, Draft / Open / не слит. Последний подтверждённый code-validation HEAD: `5627059ba645766ec87a1c10a7dd7d4bdc30a073`; PR API на последней проверке показывал 561 commits и 123 изменённых файла. Точный текущий HEAD проверять в PR #245. `main` — baseline `271b4f3574d385ac5ca120f55f72794f7716cb3e`.
+**Главный PR:** [#245](https://github.com/KiraFox777/vk-to-telegram/pull/245) → `main`, Draft / Open / не слит. Последний подтверждённый code-validation HEAD: `5627059ba645766ec87a1c10a7dd7d4bdc30a073`; PR API на последней проверке показывал 563 commits и 123 изменённых файла. Точный текущий HEAD проверять в PR #245. `main` — baseline `271b4f3574d385ac5ca120f55f72794f7716cb3e`.
 
 **Единый актуальный handoff:** [docs/project-context/README.md](docs/project-context/README.md). Там описаны ветки/PR по отдельности, что сделано, CI, текущие задачи, release blockers и правила продолжения. Следом читать [GIT_STATE.md](docs/project-context/GIT_STATE.md), [RISKS_AND_TODO.md](docs/project-context/RISKS_AND_TODO.md), [ARCHITECTURE.md](docs/project-context/ARCHITECTURE.md) и [CATALOG_VK_ROLLOUT_CHECKLIST.md](docs/project-context/CATALOG_VK_ROLLOUT_CHECKLIST.md).
 
