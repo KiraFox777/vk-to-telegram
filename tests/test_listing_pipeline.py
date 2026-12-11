@@ -691,6 +691,29 @@ def test_vk_wall_post_does_not_retry_after_confirmed_send_when_done_ack_is_lost(
     send.assert_called_once()
 
 
+def test_vk_send_to_tg_quarantines_redirect_without_text_fallback():
+    photo_response = Mock(content=b"image-bytes", headers={"Content-Type": "image/jpeg"})
+    photo_response.raise_for_status.return_value = None
+    redirect = Mock(ok=True, status_code=307)
+    redirect.json.return_value = {"ok": True}
+    post = {
+        "text": "Объявление",
+        "attachments": [
+            {"type": "photo", "photo": {"sizes": [{"url": "https://cdn.example/photo.jpg"}]}}
+        ],
+    }
+
+    with (
+        patch.object(server.requests, "get", return_value=photo_response),
+        patch.object(server.requests, "post", return_value=redirect) as send,
+    ):
+        delivered = server.send_to_tg(post)
+
+    assert delivered is None
+    assert send.call_count == 1
+    assert send.call_args.kwargs["allow_redirects"] is False
+
+
 def test_vk_send_to_tg_checks_claim_before_media_and_text_fallback():
     photo_response = Mock(content=b"image-bytes", headers={"Content-Type": "image/jpeg"})
     photo_response.raise_for_status.return_value = None
