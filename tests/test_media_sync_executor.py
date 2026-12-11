@@ -267,6 +267,70 @@ def test_process_one_telegram_job_uploads_verifies_and_marks_ready(monkeypatch, 
     assert completed[0][1]["size_bytes"] == len(_image_bytes())
 
 
+def test_lost_lease_during_cloud_upload_cannot_commit_or_mutate_job(monkeypatch):
+    job = {
+        "attempts": 1,
+        "id": "job-id",
+        "media_asset_id": "asset-id",
+        "operation": "ingest_source",
+        "source_platform": "telegram",
+        "source_reference": {"kind": "telegram_file_id", "file_id": "file-id"},
+        "media_version": 1,
+    }
+    monkeypatch.setattr(executor, "claim_next_media_sync_job", lambda **kwargs: dict(job))
+
+    class Flag:
+        value = False
+        def set(self):
+            self.value = True
+        def is_set(self):
+            return self.value
+
+    class LostHeartbeat:
+        def __init__(self, *args, **kwargs):
+            self.lost = Flag()
+        def stop(self):
+            pass
+
+    heartbeat = LostHeartbeat()
+    monkeypatch.setattr(executor, "_LeaseHeartbeat", lambda *args, **kwargs: heartbeat)
+    uploads = []
+
+    def upload(*args, **kwargs):
+        uploads.append(kwargs)
+        # Model A's lease expiring while its already-started PUT is in flight.
+        heartbeat.lost.set()
+        return {
+            "storage_provider": "cloudru",
+            "storage_key": kwargs["key"],
+            "size_bytes": len(kwargs["body"]),
+            "checksum_sha256": "a" * 64,
+            "verified": True,
+        }
+
+    monkeypatch.setattr(executor, "upload_verified_bytes", upload)
+    monkeypatch.setattr(
+        executor, "complete_media_sync_job",
+        lambda *args, **kwargs: pytest.fail("stale worker must not commit READY"),
+    )
+    retry_calls = []
+    monkeypatch.setattr(
+        executor, "retry_media_sync_job",
+        lambda *args, **kwargs: retry_calls.append((args, kwargs)) or None,
+    )
+
+    result = executor.process_one_telegram_media_job(
+        worker_id="worker-A", session=FakeSession(), s3_client=object(),
+        bucket="private-bucket", token="test-token",
+    )
+
+    # The in-flight external PUT cannot be cancelled, but the stale owner is fenced
+    # from both READY completion and retry/status mutation in PostgreSQL.
+    assert uploads[0]["key"] == "media/asset-id/v1/original.jpg"
+    assert result["status"] == "lease_lost"
+    assert retry_calls[0][1]["worker_id"] == "worker-A"
+
+
 def test_process_one_dead_letters_invalid_image_without_repeated_retries(monkeypatch):
     job = {
         "id": "job-id",
