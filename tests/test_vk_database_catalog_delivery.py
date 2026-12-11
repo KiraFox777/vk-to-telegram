@@ -79,6 +79,33 @@ def test_atomic_vk_claim_failure_prevents_vk_send(monkeypatch):
     assert "не найдена" in messages[0]
 
 
+
+def test_outbox_managed_sender_does_not_reread_stale_source_status(monkeypatch):
+    captured = {}
+
+    def fake_send(*args, **kwargs):
+        captured["args"] = args
+        captured["kwargs"] = kwargs
+        return {"status": "sent", "vk_message_ids": ["123"]}
+
+    monkeypatch.setattr(vk_database, "_send_database_draft", fake_send)
+    monkeypatch.setattr(
+        vk_database, "get_source_listing_vk_status",
+        lambda *a, **k: pytest.fail(
+            "outbox-managed sender must not reread source status after remote send"
+        ),
+    )
+
+    result = vk_database.send_catalog_listing_to_vk({
+        "property_source_listing_id": "22222222-2222-4222-8222-222222222222",
+        "_catalog_vk_outbox_managed": True,
+    })
+
+    assert result["status"] == "sent"
+    assert result["vk_message_ids"] == ["123"]
+    assert captured["kwargs"]["notify"] is False
+
+
 def test_catalog_sent_status_blocks_repeated_vk_send_after_restart(monkeypatch):
     monkeypatch.setenv("TEAM_BOT_QUEUE_ENABLED", "true")
     monkeypatch.setenv("WORKER_VK_ACTIONS_ENABLED", "true")
