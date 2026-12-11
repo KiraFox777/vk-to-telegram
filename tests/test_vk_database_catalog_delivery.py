@@ -240,9 +240,10 @@ def _prepare_outbox_repeat_send(monkeypatch, previous_vk):
     monkeypatch.setattr(vk_database, "_token", lambda: "vk-token")
     monkeypatch.setattr(vk_database, "VK_DB_GROUP_ID", "123")
     monkeypatch.setattr(vk_database, "get_property_vk_publications", lambda *a, **k: [])
-    monkeypatch.setattr(vk_database, "claim_source_listing_vk_delivery", lambda *a, **k: {
-        "claimed": True, "status": "sending", "error": None,
-    })
+    monkeypatch.setattr(
+        vk_database, "claim_source_listing_vk_delivery",
+        lambda *a, **k: pytest.fail("outbox-managed sender must reuse the existing outbox claim"),
+    )
     monkeypatch.setattr(vk_database, "get_source_listing_vk_status", lambda *_: previous_vk)
     monkeypatch.setattr(vk_database, "_persist_catalog_vk_status", lambda *a, **k: True)
     return {
@@ -254,6 +255,8 @@ def _prepare_outbox_repeat_send(monkeypatch, previous_vk):
         "photos": [],
         "_vk_preuploaded_attachments": [],
         "_vk_photo_stats": {"expected": 0, "uploaded": 0, "failed": 0},
+        "_catalog_vk_delivery_id": "33333333-3333-4333-8333-333333333333",
+        "_catalog_vk_worker_id": "acceptance-worker",
         "_catalog_vk_outbox_managed": True,
     }
 
