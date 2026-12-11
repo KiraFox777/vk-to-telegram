@@ -171,3 +171,42 @@ def test_webhook_setup_respects_diagnostics_only_mode(monkeypatch):
     monkeypatch.setattr(app_module.requests, "post", unexpected_request)
 
     assert app_module._configure_frankfurt_staging_telegram_webhook() is False
+
+
+def test_webhook_setup_ignores_legacy_target_and_service_overrides(monkeypatch):
+    monkeypatch.setenv("STAGING_TELEGRAM_WEBHOOK_SET_ON_START", "true")
+    monkeypatch.setenv("STAGING_TELEGRAM_WEBHOOK_DIAGNOSTICS_ONLY", "false")
+    monkeypatch.setenv("RENDER_SERVICE_ID", "srv-dcc5cr6q1p3s738efk3g")
+    monkeypatch.setenv("STAGING_TELEGRAM_WEBHOOK_SERVICE_ID", "srv-dc7loojm8hqs738499bg")
+    monkeypatch.setenv(
+        "STAGING_TELEGRAM_WEBHOOK_URL",
+        "https://vk-to-telegram-test-fra.onrender.com/telegram",
+    )
+    monkeypatch.setenv("STAGING_TELEGRAM_WEBHOOK_BOT_USERNAME", "ProductionBot")
+    monkeypatch.setenv("TEAM_BOT_QUEUE_ENABLED", "true")
+    monkeypatch.setenv("TEAM_BOT_AUTH_ENABLED", "true")
+    monkeypatch.setenv("TELEGRAM_WEBHOOK_SECRET", "test-secret")
+    monkeypatch.setattr(app_module, "TG_BOT_TOKEN", "staging-token")
+
+    expected_target = "https://kiraf-add-object-acceptance-fra.onrender.com/telegram"
+    calls = []
+
+    def fake_get(url, **kwargs):
+        calls.append(("get", url, kwargs))
+        if url.endswith("/getMe"):
+            return FakeResponse(_identity())
+        return FakeResponse({"ok": True, "result": {"url": expected_target}})
+
+    def fake_post(url, **kwargs):
+        calls.append(("post", url, kwargs))
+        return FakeResponse({"ok": True})
+
+    monkeypatch.setattr(app_module.requests, "get", fake_get)
+    monkeypatch.setattr(app_module.requests, "post", fake_post)
+
+    assert app_module._configure_frankfurt_staging_telegram_webhook() is True
+    set_webhook = next(call for call in calls if call[0] == "post")
+    assert set_webhook[1].endswith("/setWebhook")
+    assert set_webhook[2]["data"]["url"] == expected_target
+    assert set_webhook[2]["data"]["secret_token"] == "test-secret"
+    assert set_webhook[2]["allow_redirects"] is False
