@@ -29,6 +29,8 @@
 
 ### Render topology and runtime verification — live read-only snapshot 2026-12-11
 
+**Важное уточнение владельца staging (2026-12-11):** staging-контур сейчас размещён во Frankfurt на существующих Render Web Services. Отдельный локальный staging Worker на ПК в данный момент выключен; его отсутствие не означает, что staging Web Services не работают или что нужен Render Background Worker. Render Background Worker в workspace действительно не обнаружен, но это отдельный тип ресурса и создавать его не требуется для текущей схемы. Локальный Worker не запускать, пока отдельно не подтверждены staging DB/queue identity и изоляция Chrome/CDP-профиля. Это уточнение заменяет прежнюю ошибочную трактовку отсутствия Render Background Worker как отсутствия staging Worker-инфраструктуры.
+
 - Render workspace: four Web Services, no `background_worker`; all four services have `autoDeploy=no`. No service, deploy, configuration, secret, webhook or database setting was changed.
 - Production `vk-to-telegram-1` (`srv-d90ja4btqb8s73ft58a0`) is Free/Oregon on `production-hotfix-base-20261205`; latest live deploy `414f530b3d2a5925b7c7fab67efeebf0562d9d5e` (2026-12-09).
 - Frankfurt `vk-to-telegram-test-fra` (`srv-dc7loojm8hqs738499bg`) is Free on `feature/postgres-foundation`; latest live deploy `0cb88aaae0e19ebd0974a5ab4914cac2f8cfe65d` (2026-12-07).
@@ -100,7 +102,7 @@
 
 ### Operational safety and staging blockers (2026-12-11)
 
-- Единственный локальный Windows Worker обслуживает production и не должен использоваться для staging, останавливаться или перенастраиваться.
+- Локальный Worker на ПК сейчас выключен; staging обслуживается существующими Frankfurt Render Web Services. Не создавать для этого отдельный Render Background Worker. Перед включением локального staging Worker отдельно подтвердить DB/queue identity и изоляцию Chrome/CDP. Production Worker/профили не перенастраивать.
 - Staging webhook-owner и Frankfurt Worker API пока не доказаны как одна Aiven database identity. Aiven staging и отдельный Render Free PostgreSQL resource — разные targets; не считать их взаимозаменяемыми.
 - В PR #205 записано, что staging Aiven DATABASE_URL credential попал в pytest output. Ротация не подтверждена; до неё credential считать раскрытым. Не копировать URL/пароль в чат, PR или документацию; любые secret rotations — отдельная согласованная операция.
 - Второй staging Telegram bot создан, но текущая webhook/secret/DB wiring и полный E2E readiness не подтверждены.
@@ -132,7 +134,7 @@
 - Её cumulative integration PR: [#245](https://github.com/KiraFox777/vk-to-telegram/pull/245), base `main`, Draft/Open, **не слит**, GitHub `mergeable=true`. Последний code-tested SHA `51e645c4d5e6cf84ea826b1a40a8f457eed45cf7`; после него добавлены только docs-only handoff commits. PR #245 остаётся 143 changed files / 0 behind main; точный live HEAD и commit count всегда сверять в GitHub. CI на code-tested SHA: **962 passed, 11 skipped, 38 subtests**, py_compile passed; disposable PostgreSQL 16 migration chain 001–011 + media repository: **2 passed** (runs 48817449045 / 48817448949). Stage 3 media ingestion из source PRs #172/#173 включён. Локальный Worker получил graceful shutdown и spool capacity guard (10 GiB high-water / 2 GiB free reserve по умолчанию); автоматическое удаление spool-файлов не реализовано. Это code validation, не staging acceptance.
 - PR #245 собирает PostgreSQL foundation и cumulative stack Cian/Worker, catalog/VK outbox и webhook idempotency. Он не означает, что код уже находится в `main`, развернут на Render или принят staging/production.
 - `feature/postgres-foundation` — более ранняя долгоживущая foundation/staging ветка, от которой развивалась значительная часть stack. Её нельзя путать с текущей интеграционной веткой PR #245 и с `main`.
-- [PR #211](https://github.com/KiraFox777/vk-to-telegram/pull/211), branch `docs/current-ops-checkpoint-2026-12-10`, — отдельный Draft docs-only PR в `main`, не входит в #245. Его полезные safety facts перенесены в актуальный handoff: единственный локальный Windows Worker production-only; staging DB identity не подтверждена; Aiven и Render Free PostgreSQL — разные ресурсы; в Render workspace не обнаружен отдельный background Worker. Сам PR остаётся открытым.
+- [PR #211](https://github.com/KiraFox777/vk-to-telegram/pull/211), branch `docs/current-ops-checkpoint-2026-12-10`, — отдельный Draft docs-only PR в `main`, не входит в #245. Его полезные safety facts перенесены в актуальный handoff: staging работает на Frankfurt Render Web Services, локальный staging Worker на ПК сейчас выключен; staging DB identity не подтверждена; Aiven и Render Free PostgreSQL — разные ресурсы; в Render workspace не обнаружен отдельный background Worker. Сам PR остаётся открытым.
 
 ### Карта активных веток и PR — назначение
 
