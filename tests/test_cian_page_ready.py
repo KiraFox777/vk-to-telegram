@@ -212,7 +212,7 @@ def test_cian_fetch_reloads_original_after_manual_challenge_in_other_tab():
                 (True, [], {"content_ready": True}),  # Reloaded original is now ready.
             ],
         ),
-        patch.object(cian_loader.time, "monotonic", side_effect=[0.0, 0.5, 1.0, 1.5]),
+        patch.object(cian_loader.time, "monotonic", side_effect=[0.0, 0.5, 1.0, 1.5, 1.5]),
     ):
         result = cian_loader.fetch_cian_page(
             "https://penza.cian.ru/rent/flat/123/", timeout_seconds=2
@@ -221,7 +221,7 @@ def test_cian_fetch_reloads_original_after_manual_challenge_in_other_tab():
     assert result[1] == "Объявление Cian"
     page.reload.assert_called_once_with(
         wait_until="commit",
-        timeout=1000,
+        timeout=500,
     )
     page.close.assert_called_once()
 
