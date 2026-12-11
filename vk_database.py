@@ -63,7 +63,7 @@ def _token():
     )
 
 
-def _telegram_send(token, chat_id, text, keyboard=None, *, allow_redirects=True):
+def _telegram_send(token, chat_id, text, keyboard=None, *, allow_redirects=False):
     payload = {"chat_id": chat_id, "text": text}
     if keyboard:
         payload["reply_markup"] = {"inline_keyboard": keyboard}
