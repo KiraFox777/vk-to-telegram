@@ -1,3 +1,11 @@
+## 2026-12-11 — wall-clock lease fencing for webhook and Worker jobs
+
+- team_jobs.py now uses clock_timestamp() for all lease_until creation, renewal, expiry and ownership predicates. team_events.py uses clock_timestamp() for received_at lease timestamps and expiry/ownership checks. This avoids transaction-start NOW() becoming stale while waiting on locks. property_catalog.py already used clock_timestamp() for its outbox leases.
+- app.py warms PostgreSQL drivers on its synchronous startup import path before request dispatch. This imports modules only; no database connection or migration is opened.
+- Tests assert the wall-clock SQL predicates. CI HEAD 61934fe10e406d59f4dc176fcd0ad282b9c94f6c: 757 passed, 10 skipped, 38 subtests; py_compile passed (push 48787162099; PR 48787175602 and 48787169687 success).
+
+---
+
 ## 2026-12-11 — Cian external-tab challenge recovery and acceptance service identity
 
 - Cian polling now observes other Cian tabs in the same CDP browser context. It records only tabs where a challenge marker was actually seen; after that tab becomes ready, it reloads the original listing once to reuse the browser session. No CAPTCHA solving/bypass is performed.
