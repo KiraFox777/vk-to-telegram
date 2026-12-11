@@ -4,6 +4,25 @@ import requests
 import telegram_listing_callbacks as callbacks
 
 
+def test_telegram_post_never_follows_redirects(monkeypatch):
+    calls = {}
+
+    class Session:
+        def post(self, url, *args, **kwargs):
+            calls.update({"url": url, "args": args, "kwargs": kwargs})
+            return "response"
+
+    monkeypatch.setattr(callbacks, "_telegram_session", lambda: Session())
+    result = callbacks._telegram_post(
+        "https://api.telegram.org/bot123:token/sendMessage",
+        json={"chat_id": 123, "text": "test"},
+        timeout=10,
+    )
+
+    assert result == "response"
+    assert calls["kwargs"]["allow_redirects"] is False
+
+
 def _callback(action="publish", chat_id=123, message_id=456):
     return {
         "id": "callback-1",
