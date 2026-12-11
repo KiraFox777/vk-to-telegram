@@ -1,3 +1,12 @@
+
+## 2026-12-11 — source relink is fenced against VK outbox state
+
+- When an existing source listing is explicitly linked to another property, the save now locks the latest outbox row before the source row and rejects relinking if a VK intent is pending/processing/sending/unknown or if the source has a historical publication (`vk_sent_at`, sent/partial/unknown status). This prevents stale outbox property IDs and avoids moving a source after publication.
+- Unpublished terminal error/blocked records may still be relinked; same-source repeat publication remains supported.
+- CI on b984cc783b7eddf8fde9d0f698f45c81b23a9564: **760 passed, 10 skipped, 38 subtests passed; py_compile passed** (push 48789608548; PR runs 48789619624 and 48789616519 success).
+
+---
+
 ## 2026-12-11 — Telegram webhook authorization timing logs
 
 - Added bounded auth-stage diagnostics: start marker, successful elapsed milliseconds, and exception type on authorization-unavailable. No credentials or user identifiers are logged.
