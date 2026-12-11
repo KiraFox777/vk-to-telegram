@@ -1165,7 +1165,9 @@ def send_catalog_listing_to_vk(draft: dict) -> dict:
         result.get("vk_message_ids") or draft.get("_vk_message_ids") or []
     )
     source_listing_id = draft.get("property_source_listing_id")
-    if source_listing_id:
+    # Outbox-managed sends already checkpoint source state under the live
+    # outbox lease; a second read is unnecessary and can race finalization.
+    if source_listing_id and not draft.get("_catalog_vk_outbox_managed"):
         try:
             durable = get_source_listing_vk_status(source_listing_id)
             if durable:
