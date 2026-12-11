@@ -1,3 +1,11 @@
+## 2026-12-11 — preserve legacy VK message-ID evidence
+
+- Migration 009 intentionally does not backfill vk_sent_at from generic updated_at values. For legacy source listings whose vk_sent_at remains NULL, non-empty vk_message_ids are now treated as durable publication evidence in get_property_vk_publications(), claim_source_listing_vk_delivery(), claim_next_catalog_vk_delivery() and the source-relink guard.
+- This closes the case where a historical sent source later enters error after an explicit repeat attempt: status alone is no longer the only duplicate signal. Same-source repeat remains allowed; a different source URL for the same property is blocked.
+- Regression test covers vk_sent_at=NULL, vk_status=error, outbox error and non-empty vk_message_ids. CI HEAD 30fef771685f8cd3ef9911a0855595b0df578c10: 761 passed, 10 skipped, 38 subtests; py_compile passed (push 48790309858).
+
+---
+
 ## 2026-12-11 — serialize source relinking against VK outbox
 
 - create_or_update_property_from_draft() now locks the latest catalog_vk_outbox row before locking an existing source row when a target property link is requested, even when the callback does not request a new VK send. The outbox lock selects the latest intent deterministically.
