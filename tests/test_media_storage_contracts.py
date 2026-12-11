@@ -189,15 +189,21 @@ def test_create_cloudru_client_requires_https_and_complete_credentials():
         })
 
 
-def test_create_cloudru_client_rejects_unapproved_endpoint():
+def test_create_cloudru_client_rejects_unapproved_endpoint_and_embedded_credentials():
     from media_storage import create_cloudru_s3_client
 
+    base = {
+        "CLOUDRU_S3_REGION": "ru-central-1",
+        "CLOUDRU_S3_ACCESS_KEY_ID": "tenant:key",
+        "CLOUDRU_S3_SECRET_ACCESS_KEY": "secret",
+    }
     with pytest.raises(RuntimeError, match="approved endpoint"):
         create_cloudru_s3_client({
-            "CLOUDRU_S3_ENDPOINT": "https://attacker.example",
-            "CLOUDRU_S3_REGION": "ru-central-1",
-            "CLOUDRU_S3_ACCESS_KEY_ID": "tenant:key",
-            "CLOUDRU_S3_SECRET_ACCESS_KEY": "secret",
+            **base, "CLOUDRU_S3_ENDPOINT": "https://attacker.example",
+        })
+    with pytest.raises(RuntimeError, match="approved endpoint"):
+        create_cloudru_s3_client({
+            **base, "CLOUDRU_S3_ENDPOINT": "https://embedded:credential@s3.cloud.ru",
         })
 
 
