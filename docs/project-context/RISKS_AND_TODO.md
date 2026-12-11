@@ -8,7 +8,7 @@
 
 - app._telegram_post_state() and team_worker_api._telegram_post_state() now default to allow_redirects=False; a 3xx response is treated as unknown, suppressing automatic resend. A confirmed Bot API JSON rejection remains a rejection even when the HTTP status is 4xx/5xx.
 - vk_database._telegram_send() defaults to redirects disabled for draft/callback messages.
-- Regression coverage includes 307 in webhook and Worker send wrappers plus VK-draft helper defaults. All discovered Telegram API POST call sites in app.py, vk_workflow.py and vk_database.py now disable redirects, including callback acknowledgements and staging setWebhook. CI HEAD 832b93c2e1af9dcbf4ae2d9d7371176f78522114: 753 passed, 10 skipped, 38 subtests; py_compile passed (push 48784714455; PR 48784722572 and 48784722618 success).
+- Regression coverage includes 307 in webhook and Worker send wrappers plus VK-draft helper defaults. All discovered Telegram API POST call sites in app.py, vk_workflow.py and vk_database.py now disable redirects, including callback acknowledgements and staging setWebhook. CI HEAD 7e4ed82efb0de04652e0abc457be526b4eb542ea: 754 passed, 10 skipped, 38 subtests; py_compile passed (push 48785258761; PR 48785268259 and 48785265468 success). A dedicated regression verifies that a 307 media response does not trigger a Telegram text fallback.
 - Follow-up closed: all discovered direct Telegram API POST call sites in app.py, vk_workflow.py and vk_database.py were changed to allow_redirects=False. Durable listing delivery treats 3xx as unknown and suppresses text fallback. No remaining Telegram POST call sites were found in the additional production modules inspected.
 
 ---
