@@ -23,6 +23,16 @@
 - Latest code-tested commit `94ce6035cf766a317d54321f45470d811655fc9c` includes Cloud.ru PUT response closure and its regression test. Python tests + py_compile succeeded (PR run [48818568912](https://github.com/KiraFox777/vk-to-telegram/actions/runs/48818568912)); disposable PostgreSQL 16 migrations 001–011 + media integration succeeded (run [48818568894](https://github.com/KiraFox777/vk-to-telegram/actions/runs/48818568894)).
 - **Security blocker remains:** the earlier staging Aiven `DATABASE_URL` exposure in PR #205 is not undone by log redaction. Treat that credential as compromised until rotation and dependent secret-store updates are confirmed. No rotation is recorded; do not use it for staging work. No secret is reproduced here.
 
+
+### Render topology — live read-only snapshot 2026-12-11
+
+- Render workspace contains four web services and no `background_worker` service. All four services are `autoDeploy=no`; no deployment/configuration was changed.
+- Production `vk-to-telegram-1` (`srv-d90ja4btqb8s73ft58a0`) is a Free web service in Oregon, branch `production-hotfix-base-20261205`; latest live deploy is `414f530b3d2a5925b7c7fab67efeebf0562d9d5e` (2026-12-09).
+- Frankfurt `vk-to-telegram-test-fra` (`srv-dc7loojm8hqs738499bg`) is a Free web service on `feature/postgres-foundation`; latest live deploy `0cb88aaae0e19ebd0974a5ab4914cac2f8cfe65d` (2026-12-07).
+- Frankfurt `kiraf-add-object-acceptance-fra` (`srv-dcc5cr6q1p3s738efk3g`) is a Free web service on `test/add-object-atomic-enqueue-recovery`; latest live deploy `b4d2f5c5aadee5f848afcc584c5b94575b6b26aa` (2026-12-09).
+- Render also has a separate Free PostgreSQL resource `vk-to-telegram-staging-pg` in Oregon, status available, expiration 2026-12-19. It is not the Aiven staging database; no application DB wiring was inspected or assumed.
+- This snapshot confirms that the Frankfurt services are not running the current cumulative PR #245 code and that no dedicated Render background Worker is listed. It does not prove which DB the Telegram webhook owner uses. Do not start a Worker or run migrations until the compromised Aiven credential is rotated and DB identity/CDP profile ownership are verified.
+
 ### Worker sending-lease heartbeat bound (2026-12-11)
 
 - The team Worker API transitions jobs to `sending` with a 120-second lease. The local Worker previously allowed `AVITO_WORKER_LEASE_RENEW_SECONDS` up to 300 seconds, so a custom interval could exceed the sending lease and let an active delivery expire before its first heartbeat.
