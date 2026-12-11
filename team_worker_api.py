@@ -39,6 +39,8 @@ from vk_action_policy import vk_actions_enabled
 team_worker_api = Blueprint("team_worker_api", __name__)
 logger = logging.getLogger(__name__)
 _catalog_vk_executor_lock = threading.Lock()
+_catalog_vk_pending_lock = threading.Lock()
+_catalog_vk_pending = False
 
 
 class _CatalogVKLeaseHeartbeat:
@@ -1169,24 +1171,52 @@ def _process_catalog_vk_delivery_one_step(worker: str) -> bool:
 
 
 def _run_catalog_vk_delivery_worker(worker: str) -> None:
+    global _catalog_vk_pending
     try:
-        # One run can finish a ten-photo album plus its final text post.
-        for _step in range(12):
-            if not _process_catalog_vk_delivery_one_step(worker):
+        # Drain the currently visible queue, including multi-photo deliveries.
+        # A concurrent schedule request sets _catalog_vk_pending so work added
+        # during the final idle check cannot be stranded behind the single-flight
+        # process-local lock.
+        while True:
+            did_work = False
+            try:
+                for _step in range(12):
+                    if not _process_catalog_vk_delivery_one_step(worker):
+                        break
+                    did_work = True
+            except Exception as exc:
+                logger.warning(
+                    "CATALOG_VK_BACKGROUND_STEP_FAILED error_type=%s",
+                    type(exc).__name__,
+                )
                 break
-    except Exception as exc:
-        logger.warning(
-            "CATALOG_VK_BACKGROUND_STEP_FAILED error_type=%s",
-            type(exc).__name__,
-        )
+
+            if did_work:
+                continue
+
+            with _catalog_vk_pending_lock:
+                if _catalog_vk_pending:
+                    _catalog_vk_pending = False
+                    continue
+            break
     finally:
-        _catalog_vk_executor_lock.release()
+        # Release and inspect the pending flag under the same lock used by
+        # schedule_catalog_vk_delivery(), closing the idle-check/release race.
+        with _catalog_vk_pending_lock:
+            _catalog_vk_executor_lock.release()
+            restart = _catalog_vk_pending
+            _catalog_vk_pending = False
+        if restart:
+            schedule_catalog_vk_delivery(worker)
 
 
 def schedule_catalog_vk_delivery(worker: str) -> bool:
-    """Start at most one bounded outbox step; PostgreSQL remains the durable queue."""
-    if not _catalog_vk_executor_lock.acquire(blocking=False):
-        return False
+    """Start or signal the single-flight durable outbox drainer."""
+    global _catalog_vk_pending
+    with _catalog_vk_pending_lock:
+        if not _catalog_vk_executor_lock.acquire(blocking=False):
+            _catalog_vk_pending = True
+            return False
     try:
         thread = threading.Thread(
             target=_run_catalog_vk_delivery_worker,
@@ -1197,7 +1227,9 @@ def schedule_catalog_vk_delivery(worker: str) -> bool:
         thread.start()
         return True
     except Exception as exc:
-        _catalog_vk_executor_lock.release()
+        with _catalog_vk_pending_lock:
+            _catalog_vk_executor_lock.release()
+            _catalog_vk_pending = False
         logger.warning(
             "CATALOG_VK_BACKGROUND_START_FAILED error_type=%s",
             type(exc).__name__,
