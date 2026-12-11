@@ -220,6 +220,15 @@ def test_embedded_media_executor_is_opt_in_and_acceptance_only(monkeypatch):
         lambda **kwargs: starts.append(kwargs) or SimpleNamespace(is_alive=lambda: True),
     )
     monkeypatch.setattr(app_module, "_MEDIA_SYNC_EXECUTOR_HANDLE", None)
+    monkeypatch.delenv("MEDIA_SYNC_EXECUTOR_ENABLED", raising=False)
+    monkeypatch.setenv("RENDER_SERVICE_ID", "srv-dcc5cr6q1p3s738efk3g")
+    monkeypatch.setenv("TEAM_BOT_QUEUE_ENABLED", "true")
+    monkeypatch.setenv("TEAM_BOT_AUTH_ENABLED", "true")
+    monkeypatch.setenv("TELEGRAM_WEBHOOK_SECRET", "test-secret")
+    monkeypatch.setattr(app_module, "TG_BOT_TOKEN", "staging-token")
+    assert app_module._start_staging_media_executor() is None
+    assert starts == []
+
     monkeypatch.setenv("MEDIA_SYNC_EXECUTOR_ENABLED", "true")
     monkeypatch.setenv("RENDER_SERVICE_ID", "srv-dc7loojm8hqs738499bg")
     monkeypatch.setenv("TEAM_BOT_QUEUE_ENABLED", "true")
