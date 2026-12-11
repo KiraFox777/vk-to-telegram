@@ -1,3 +1,12 @@
+## 2026-12-11 — documentation handoff refresh
+
+- Обновлён навигационный документ `docs/project-context/README.md`: зафиксированы известные GitHub main/staging checkpoints, отдельная локальная staging-разработка PR205 и границы подтверждённых фактов.
+- По сохранённым локальным материалам 07–08.12 описан `poll_catalog_vk_delivery()` в локальном `avito_worker.py`: запрос `POST /catalog-vk/process-next`, timeout 210 секунд, изоляция ошибок catalog polling от основной очереди Worker.
+- Логи 08.12 показывают повторяющиеся `CATALOG_VK_POLL_OK` и `TEAM_WORKER_CLAIM_OK`; также фиксируются отдельные `ReadTimeout` и `RENDER_CONNECTION_ERROR`. Успешный polling не приравнивается к подтверждённой VK-доставке.
+- В доступной фиксации нет точных commit SHA, полного списка файлов и итогов проверок рабочих сессий 10–11.12. Эти данные оставлены как непроверенные, без выдуманных результатов.
+- GitHub main, локальный staging clone PR205, staging Render и production Render явно разделены; staging/production deploy, migrations, Worker/live parsers и внешние отправки этим обновлением не выполнялись.
+- Обновлены `GIT_STATE.md` и `RISKS_AND_TODO.md` для безопасного продолжения и устранения устаревших предположений.
+
 ## 2026-11-20 — зафиксировано решение об изоляции staging Telegram
 
 - Пользователь уточнил: фактически сейчас один Telegram-бот; он обслуживает прежнюю функциональность через `vk-to-telegram-1`. Прежнее предположение, что тестовый бот уже существует, было ошибочным.
