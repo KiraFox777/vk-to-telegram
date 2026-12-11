@@ -9,6 +9,14 @@
 
 
 
+### Avito/Cian queue acknowledgement and error logging (2026-12-11)
+
+- Cian acceptance acknowledgements now use the shared Telegram delivery classifier; ambiguous/rejected acknowledgements are logged without claiming the already-enqueued job failed.
+- Unhandled Cian/Avito queue preparation failures now return retryable HTTP 503 rather than acknowledging the webhook and sending a potentially false “queue failed” message. Durable event-key uniqueness makes replay after a committed enqueue idempotent.
+- Removed raw exception/traceback logging from the affected Telegram notice/queue paths; logs contain exception types only, avoiding Bot API URLs that embed the bot token.
+- Regression tests cover unknown acknowledgement outcomes for both Cian and Avito.
+- CI on `3452e6d5495d1c0d107bef173997457fbd3a74ab`: **767 passed, 10 skipped, 38 subtests passed; py_compile passed** (push run [48792568770](https://github.com/KiraFox777/vk-to-telegram/actions/runs/48792568770); PR runs [48792580372](https://github.com/KiraFox777/vk-to-telegram/actions/runs/48792580372) and [48792580596](https://github.com/KiraFox777/vk-to-telegram/actions/runs/48792580596) success).
+
 ### Telegram listing editor redirect hardening (2026-12-11)
 
 - Audited all 22 Telegram POST call sites in `telegram_listing_callbacks.py` (callback acknowledgements, editor updates, photo operations, and notifications) and routed them through one helper that forcibly sets `allow_redirects=False`.
