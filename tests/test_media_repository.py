@@ -136,6 +136,9 @@ def test_claim_next_job_uses_skip_locked_and_returns_source_metadata():
     assert result["operation"] == "ingest_source"
     assert "FOR UPDATE SKIP LOCKED" in cursor.queries[1]
     assert "UPDATE media_assets AS asset" in cursor.queries[0]
+    assert "lease_until <= clock_timestamp()" in cursor.queries[0]
+    assert "next_attempt_at <= clock_timestamp()" in cursor.queries[1]
+    assert "lease_until = clock_timestamp()" in cursor.queries[1]
     assert "failed_permanent" in cursor.queries[0]
 
 
@@ -170,7 +173,7 @@ def test_renew_media_lease_is_bound_to_owner_and_unexpired_lease():
     assert media.renew_media_sync_lease(
         JOB_ID, worker_id="worker-1", connection=Database(cursor),
     )
-    assert "lease_owner = %s AND lease_until > NOW()" in cursor.queries[0]
+    assert "lease_owner = %s AND lease_until > clock_timestamp()" in cursor.queries[0]
 
 
 def test_complete_media_job_requires_upload_or_verify_lease_and_persists_verified_asset():
@@ -185,6 +188,7 @@ def test_complete_media_job_requires_upload_or_verify_lease_and_persists_verifie
     )
     assert result is True
     assert "SELECT media_asset_id, operation" in cursor.queries[0]
+    assert "lease_until > clock_timestamp()" in cursor.queries[0]
     assert "status = 'ready'" in cursor.queries[1]
     assert "status = 'succeeded'" in cursor.queries[2]
     assert "INSERT INTO property_media" in cursor.queries[3]
@@ -256,7 +260,8 @@ def test_retry_media_job_moves_to_retry_wait_or_dead_letter():
     )
     assert result == "retry_wait"
     assert "SELECT media_asset_id, attempts" in cursor.queries[0]
-    assert "next_attempt_at = NOW()" in cursor.queries[1]
+    assert "lease_until > clock_timestamp()" in cursor.queries[0]
+    assert "next_attempt_at = clock_timestamp()" in cursor.queries[1]
     assert "status = %s" in cursor.queries[1]
     assert "retry_wait" in cursor.params[1]
 
@@ -442,3 +447,14 @@ def test_reconcile_telegram_draft_media_recovers_persisted_file_ids(monkeypatch)
     ]
     assert calls[0][1]["draft_id"] == str(draft_id)
     assert isinstance(calls[0][1]["connection"], Database)
+
+
+def test_defer_media_job_requires_wall_clock_unexpired_lease():
+    cursor = Cursor([(UUID(ASSET_ID),), (UUID(JOB_ID),)])
+    result = media.defer_media_sync_job(
+        JOB_ID, "runtime credentials unavailable", worker_id="worker-1",
+        connection=Database(cursor),
+    )
+    assert result == "retry_wait"
+    assert "lease_until > clock_timestamp()" in cursor.queries[0]
+    assert "next_attempt_at = clock_timestamp()" in cursor.queries[1]

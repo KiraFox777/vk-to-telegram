@@ -363,7 +363,7 @@ def claim_next_media_sync_job(
                             completed_at = CASE WHEN attempts >= max_attempts
                                                 THEN NOW() ELSE NULL END,
                             last_error = COALESCE(last_error, 'Media sync lease expired')
-                        WHERE status = 'leased' AND lease_until <= NOW()
+                        WHERE status = 'leased' AND lease_until <= clock_timestamp()
                           AND (%s::text[] IS NULL OR EXISTS (
                               SELECT 1 FROM media_assets AS expired_asset
                               WHERE expired_asset.id = media_sync_jobs.media_asset_id
@@ -388,7 +388,7 @@ def claim_next_media_sync_job(
                         SELECT id
                         FROM media_sync_jobs
                         WHERE status IN ('pending', 'retry_wait')
-                          AND next_attempt_at <= NOW()
+                          AND next_attempt_at <= clock_timestamp()
                           AND attempts < max_attempts
                           AND (%s::text[] IS NULL OR EXISTS (
                               SELECT 1 FROM media_assets AS eligible_asset
@@ -404,7 +404,7 @@ def claim_next_media_sync_job(
                     SET status = 'leased',
                         attempts = job.attempts + 1,
                         lease_owner = %s,
-                        lease_until = NOW() + (%s * INTERVAL '1 second'),
+                        lease_until = clock_timestamp() + (%s * INTERVAL '1 second'),
                         updated_at = NOW()
                     FROM candidate, media_assets AS asset
                     WHERE job.id = candidate.id
@@ -466,10 +466,10 @@ def renew_media_sync_lease(
                 cursor.execute(
                     """
                     UPDATE media_sync_jobs
-                    SET lease_until = NOW() + (%s * INTERVAL '1 second'),
+                    SET lease_until = clock_timestamp() + (%s * INTERVAL '1 second'),
                         updated_at = NOW()
                     WHERE id = %s AND status = 'leased'
-                      AND lease_owner = %s AND lease_until > NOW()
+                      AND lease_owner = %s AND lease_until > clock_timestamp()
                     RETURNING id
                     """,
                     (lease, normalized_id, worker),
@@ -508,7 +508,7 @@ def complete_media_sync_job(
                     SELECT media_asset_id, operation
                     FROM media_sync_jobs
                     WHERE id = %s AND status = 'leased'
-                      AND lease_owner = %s AND lease_until > NOW()
+                      AND lease_owner = %s AND lease_until > clock_timestamp()
                     FOR UPDATE
                     """,
                     (normalized_id, worker),
@@ -581,7 +581,7 @@ def retry_media_sync_job(
                     SELECT media_asset_id, attempts, max_attempts, operation
                     FROM media_sync_jobs
                     WHERE id = %s AND status = 'leased'
-                      AND lease_owner = %s AND lease_until > NOW()
+                      AND lease_owner = %s AND lease_until > clock_timestamp()
                     FOR UPDATE
                     """,
                     (normalized_id, worker),
@@ -599,7 +599,7 @@ def retry_media_sync_job(
                     """
                     UPDATE media_sync_jobs
                     SET status = %s,
-                        next_attempt_at = NOW() + (%s * INTERVAL '1 second'),
+                        next_attempt_at = clock_timestamp() + (%s * INTERVAL '1 second'),
                         lease_owner = NULL, lease_until = NULL,
                         last_error = %s, updated_at = NOW(),
                         completed_at = CASE WHEN %s THEN NOW() ELSE NULL END
@@ -639,7 +639,7 @@ def defer_media_sync_job(
                     SELECT media_asset_id
                     FROM media_sync_jobs
                     WHERE id = %s AND status = 'leased'
-                      AND lease_owner = %s AND lease_until > NOW()
+                      AND lease_owner = %s AND lease_until > clock_timestamp()
                     FOR UPDATE
                     """,
                     (normalized_id, worker),
@@ -653,7 +653,7 @@ def defer_media_sync_job(
                     UPDATE media_sync_jobs
                     SET status = 'retry_wait',
                         attempts = GREATEST(attempts - 1, 0),
-                        next_attempt_at = NOW() + (%s * INTERVAL '1 second'),
+                        next_attempt_at = clock_timestamp() + (%s * INTERVAL '1 second'),
                         lease_owner = NULL, lease_until = NULL,
                         last_error = %s, updated_at = NOW(), completed_at = NULL
                     WHERE id = %s AND status = 'leased' AND lease_owner = %s
