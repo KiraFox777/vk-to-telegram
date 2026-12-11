@@ -1708,7 +1708,8 @@ def finish_catalog_vk_delivery(
                         updated_at = NOW()
                     WHERE id = %s AND status IN ('processing', 'sending')
                       AND lease_owner = %s AND lease_until > clock_timestamp()
-                    RETURNING source_listing_id, draft_id, user_id
+                    RETURNING source_listing_id, draft_id, user_id,
+                        completed_at IS NOT NULL
                     """,
                     (
                         normalized_status, encoded_result, safe_error,
@@ -1758,17 +1759,21 @@ def finish_catalog_vk_delivery(
                     """,
                     (normalized_status, finalized[1], finalized[2]),
                 )
-                cursor.execute(
-                    """
-                    INSERT INTO catalog_vk_notification_outbox
-                        (id, delivery_id, telegram_chat_id, message_text)
-                    SELECT %s, id, telegram_chat_id, %s
-                    FROM catalog_vk_outbox
-                    WHERE id = %s
-                    ON CONFLICT (delivery_id) DO NOTHING
-                    """,
-                    (str(uuid4()), _catalog_vk_notification_text(normalized_status), normalized_id),
-                )
+                # An error with a live retry budget is not a final outcome.
+                # Do not consume the one-notice-per-delivery slot until the
+                # delivery succeeds, becomes ambiguous/blocked, or exhausts retries.
+                if normalized_status != "error" or finalized[3]:
+                    cursor.execute(
+                        """
+                        INSERT INTO catalog_vk_notification_outbox
+                            (id, delivery_id, telegram_chat_id, message_text)
+                        SELECT %s, id, telegram_chat_id, %s
+                        FROM catalog_vk_outbox
+                        WHERE id = %s
+                        ON CONFLICT (delivery_id) DO NOTHING
+                        """,
+                        (str(uuid4()), _catalog_vk_notification_text(normalized_status), normalized_id),
+                    )
                 return True
 
     return _with_connection(connection, operation)
