@@ -1,3 +1,13 @@
+## 2026-12-11 — VK owner notices wait for final delivery outcome
+
+- Исправлен lifecycle `catalog_vk_notification_outbox`: `finish_catalog_vk_delivery()` раньше создавал owner notice при любом `error`, включая retryable transient errors. Из-за уникального `delivery_id` такое уведомление могло занять слот до последующего успешного retry.
+- Теперь retryable `error` не создаёт уведомление; success/partial/unknown/blocked уведомляются сразу, terminal error — только после исчерпания retry budget (`completed_at IS NOT NULL`). Поздний успех после временного сбоя сможет создать правильное success notice.
+- Добавлен regression coverage для retryable error и terminal error.
+- CI на HEAD `1287808851b920213b120d0d98f9fe20d4c6c761`: **747 passed, 10 skipped, 38 subtests passed; py_compile passed** (push run 48776623989; PR runs 48776634370 и 48776635860 success).
+- Только код/тесты; реальные Telegram/VK API и базы данных не затрагивались.
+
+---
+
 ## 2026-12-11 — VK outbox repeat enqueue preserves publication history
 
 - Исправлен конфликт между `_insert_catalog_vk_outbox()` и migration 009: ранее при конфликте с активной доставкой код пытался обновить все исторические строки `status='error'` для того же source listing.
