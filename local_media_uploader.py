@@ -467,10 +467,15 @@ def sync_spool_once(
             not manifest.get("draft_id")
             or any(not photo.get("asset_id") for photo in manifest.get("photos") or [])
         ):
-            manifest = _recover_job_link(
+            recovered_manifest = _recover_job_link(
                 manifest, api_base=base, secret=secret, worker_id=worker_id,
                 session=session, root=spool_root, logger=log,
             )
+            # A missing server-side registration (404) is the normal first-upload
+            # path. Keep the durable local draft manifest and register the assets
+            # below; only replace it when recovery actually returned a record.
+            if recovered_manifest is not None:
+                manifest = recovered_manifest
         if not manifest or not manifest.get("draft_id"):
             continue
         for photo in manifest.get("photos") or []:
