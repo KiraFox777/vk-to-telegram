@@ -1,3 +1,16 @@
+## 2026-12-11 — Cian challenge recovery across same-context tabs
+
+- If the original Cian listing is still blocked, the loader now checks other Cian tabs in the same CDP context. Only a tab with an observed challenge marker can trigger recovery; once that tab becomes ready, the original listing is reloaded once with wait_until=commit. No CAPTCHA automation or bypass.
+- Added regression test for challenge in another tab and original-page reload.
+
+## 2026-12-11 — exact Render identity for acceptance worker target
+
+- Added the Frankfurt acceptance service to the approved staging identities and exact service URL mapping. A known staging service ID cannot be paired with another staging service URL; Render workers must match the configured identity exactly.
+- Added regression tests for correct acceptance mapping and cross-pair rejection. No service was restarted or deployed.
+- CI on f3a44d7c383f4a676770f1ee83a1ab3ee16806d9: **756 passed, 10 skipped, 38 subtests passed; py_compile passed** (push 48786260620; PR runs 48786271034 and 48786268490 success).
+
+---
+
 ## 2026-12-11 — regression test for redirected Telegram media send
 
 - Добавлен тест для legacy VK wall-post delivery: HTTP 307 при отправке media album классифицируется как unknown; повторный sendMessage fallback не выполняется. Проверяется allow_redirects=False и единственный POST.
