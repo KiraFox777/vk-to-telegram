@@ -5,6 +5,22 @@ from unittest.mock import Mock, patch
 import app as server
 
 
+def test_telegram_post_state_disables_redirects_and_quarantines_3xx():
+    response = Mock(ok=True, status_code=307)
+    response.json.return_value = {"ok": True}
+
+    with patch.object(server.requests, "post", return_value=response) as post:
+        state, actual = server._telegram_post_state(
+            "https://api.telegram.org/botTEST/sendMessage",
+            json={"chat_id": 1, "text": "test"},
+            timeout=10,
+        )
+
+    assert state is None
+    assert actual is response
+    assert post.call_args.kwargs["allow_redirects"] is False
+
+
 class WorkerApiTests(unittest.TestCase):
     def test_vk_actions_default_off_for_team_queue_with_explicit_opt_in(self):
         self.assertFalse(server._worker_vk_actions_enabled(True, None))
