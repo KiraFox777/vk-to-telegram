@@ -1,3 +1,36 @@
+# Архитектура KiraF — актуальная модель на 2026-12-11
+
+> Раздел ниже дополняет исходное описание архитектуры от 2026-11-12. Старые описания in-memory queue и ранних staging путей — исторические; различать legacy и PostgreSQL team queue.
+
+## Runtime paths
+
+| Путь | Назначение | Runtime / границы |
+|---|---|---|
+| Legacy `/worker/*` | Старый Avito/Cian processing path | In-memory `avito_queue.py`; локальный parser Worker; не смешивать с PostgreSQL team queue |
+| PostgreSQL `/team-worker/*` | Durable team queue и jobs для отдельного staging/second-bot контура | PostgreSQL leases, claim/heartbeat/complete/fail; локальный Worker выполняет browser parsing |
+| Catalog VK `/catalog-vk/process-next` | Durable VK publication outbox processing | Worker выполняет fenced outbox шаги; lease owner и delivery ID передаются sender |
+| Telegram/VK webhooks | Приём входящих событий | Durable `incoming_events` claims; retryable до необратимой отправки, ambiguous outcome -> `unknown` |
+| Youla | Отдельный server-side путь | Синхронный parser/delivery path; pre-delivery failures должны оставаться retryable |
+
+## Слои надёжности
+
+1. **Ingress/idempotency:** уникальный event key, stable provider identity, claim token и статусы `processing/sending/done/error/unknown`. Active processing duplicate может вернуть retryable response; terminal/sending/unknown duplicate не инициирует повторную внешнюю отправку.
+2. **Durable queue:** enqueue idempotent; потерянный ответ после commit не должен создавать вторую задачу; claim/lease fenced по worker identity и сроку действия.
+3. **Worker execution:** heartbeat может ограниченно восстанавливаться после transient network/timeout/5xx; постоянная ошибка или потеря lease запрещает отправку результата. Parser Worker локальный, так как использует управляемые Chrome/CDP профили и ручное прохождение CAPTCHA.
+4. **External delivery:** подтверждённый success, явный rejection и ambiguous result различаются. При неоднозначном результате не выполняется blind retry; фиксируется `unknown` и требуется reconciliation.
+5. **Catalog/VK outbox:** outbox и source listing/draft меняют состояния транзакционно; финализация fenced по живому lease; повторная публикация соблюдает edit/new policy и не должна порождать дубликаты.
+6. **Migration safety:** read-only preflight отделён от apply; migration workflow manual-only, typed confirmation, exact staging DB validation.
+
+## Важная граница гарантий
+
+Проект не обещает exactly-once для внешних Telegram/VK API: удалённая система может принять запрос, а подтверждение/запись результата потеряться. Правильное безопасное поведение — остановиться в `unknown`, не делать автоматический повтор, обеспечить durable evidence и ручную сверку.
+
+## Текущая готовность
+
+Кодовая реализация этих слоёв собрана в Draft PR #245, а не в main/production. Unit/mock/CI coverage успешна на указанном HEAD; staging runtime wiring, миграция 010, изолированный staging Worker, CDP mapping и полный E2E ещё не подтверждены. Не трактовать эту архитектурную документацию как разрешение на запуск.
+
+---
+
 # Архитектура проекта
 
 Дата актуализации: **2026-11-12**. Описание относится к GitHub main после merge PR #30 (commit 59df5d5).
