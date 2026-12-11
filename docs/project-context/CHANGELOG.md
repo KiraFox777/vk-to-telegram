@@ -1,3 +1,10 @@
+## 2026-12-11 — regression test for redirected Telegram media send
+
+- Добавлен тест для legacy VK wall-post delivery: HTTP 307 при отправке media album классифицируется как unknown; повторный sendMessage fallback не выполняется. Проверяется allow_redirects=False и единственный POST.
+- CI на 7e4ed82efb0de04652e0abc457be526b4eb542ea: **754 passed, 10 skipped, 38 subtests passed; py_compile passed** (push 48785258761; PR runs 48785268259 и 48785265468 success).
+
+---
+
 ## 2026-12-11 — Telegram redirects disabled across discovered senders
 
 - Расширен аудит за пределы app.py: vk_workflow._send_message(), legacy callbackQuery acknowledgements в vk_workflow.py и vk_database.py также теперь используют allow_redirects=False. VK-draft helper и Worker helper сохраняют безопасные defaults.
