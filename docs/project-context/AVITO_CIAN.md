@@ -1,6 +1,14 @@
 # Avito и Cian: парсинг, Chrome, Playwright, фотографии
 
-Дата актуализации: **2026-12-07**. Описан текущий код GitHub `feature/postgres-foundation`; исторические runtime checkpoints ниже не означают, что браузер или Worker сейчас запущены.
+Дата актуализации: **2026-12-11**. Текущий кодовый источник — интеграционная ветка `fix/telegram-legacy-callback-idempotency`, PR #245 (Draft/Open/unmerged); исторические runtime checkpoints ниже не означают, что браузер или Worker сейчас запущены.
+
+
+## Актуальное состояние Cian/Worker — 2026-12-11
+
+- Cian loader по-прежнему подключается к уже запущенному Chrome через CDP и не запускает браузер самостоятельно. В code config staging CDP URL остаётся `http://127.0.0.1:9224`.
+- Добавлено восстановление после ручного challenge в другой вкладке того же CDP browser context: loader должен сначала увидеть challenge marker в соседней Cian-вкладке, дождаться, пока эта вкладка станет ready, и один раз перезагрузить исходный URL с `wait_until=commit`. CAPTCHA не решается и не обходится автоматически.
+- Важный runtime blocker: текущая конфигурация ожидает staging CDP port 9224, но фактическое соответствие активного Chrome process → user-data profile → port не подтверждено повторно. Не запускать staging Worker, пока read-only проверкой не подтверждено, что 9224 принадлежит именно staging Cian profile. Не закрывать и не перенаправлять Chrome profiles без отдельного согласия.
+- Результаты CI не являются browser E2E: в этой сессии Chrome profiles не открывались, CAPTCHA не проходилась, Cian объявления не загружались, Worker не запускался.
 
 ## Общий путь
 
