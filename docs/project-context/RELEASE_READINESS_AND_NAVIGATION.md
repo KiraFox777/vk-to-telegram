@@ -2,7 +2,7 @@
 
 > Назначение: единая навигационная карта для следующих инженерных сессий. Документ помогает быстро найти первоисточник, восстановить состояние проекта и продолжить работу без повторного полного аудита. Это индекс и план исполнения, а не замена тематическим документам.
 >
-> Последняя сверка содержимого GitHub: **2026-12-11**. Перед любым действием сверять live GitHub: ветки, PR HEAD, CI, Render и фактическую схему БД могут измениться.
+> Последняя сверка содержимого GitHub: **2026-12-11**, PR #245 HEAD `4b84a91502bc323cf6bf8aa061f6d67e86998709`. Перед любым действием сверять live GitHub: ветки, PR HEAD, CI, Render и фактическую схему БД могут измениться.
 
 ## 1. Быстрый старт для следующего чата
 
@@ -37,7 +37,7 @@
 | [PR #245](https://github.com/KiraFox777/vk-to-telegram/pull/245) | Draft/Open/unmerged, GitHub mergeable=true; validated code HEAD `3ab156cbf0ada6549cd9796aa139d604d7e786c5`; 705 ahead / 0 behind / 142 files. | Сам PR — актуальный источник live HEAD, diff и CI. |
 | `feature/postgres-foundation` | Более ранняя foundation/staging ветка; не путать с main и текущей integration branch. | [GIT_STATE](GIT_STATE.md) |
 | [PR #204](https://github.com/KiraFox777/vk-to-telegram/pull/204) | Единственный уникальный тестовый сценарий attempt accounting адаптирован к актуальному progress-aware SQL в #245; буквальная строка из старого diff была stale. PR остаётся открытым как source history. | PR #204 diff + `tests/test_property_catalog.py` |
-| [PR #205](https://github.com/KiraFox777/vk-to-telegram/pull/205) | Add Object atomic enqueue/recovery; критические части портированы, но ветка не влита целиком. Сверить остаточный diff отдельно. | PR #205 + compare с #245 |
+| [PR #205](https://github.com/KiraFox777/vk-to-telegram/pull/205) | Core atomic outbox/source-listing, lease fencing, sender handoff, retry accounting и Cian recovery ported; startup migration switch и webhook-target override намеренно excluded. Не merge wholesale. | PR #205 body/patch + current code/tests |
 | [PR #211](https://github.com/KiraFox777/vk-to-telegram/pull/211) | Отдельный docs-only Draft PR; не часть cumulative #245. Не использовать как источник более свежего runtime-контекста без сравнения дат. | PR #211 |
 | [PR #172/#173](https://github.com/KiraFox777/vk-to-telegram/pull/173) | Source/design PRs for Add Object Stage 3. Their docs and media code are selectively integrated into #245; migration is `011_media_ingestion.sql` after existing 009/010. Source PRs remain open as history; no runtime resources were provisioned. | Stage 3 docs, PR #172, PR #173 |
 
@@ -130,9 +130,9 @@ Validated code snapshot 2026-12-11: PR #245 Draft/Open/unmerged, `mergeable=true
 ### P1 — PostgreSQL и staging identity (read-only)
 
 - [ ] Подтвердить, что Telegram webhook owner и Frankfurt Worker API смотрят в один и тот же staging Aiven DB identity.
-- [ ] Не читать и не выводить DATABASE_URL/пароли/токены; использовать только безопасный fingerprint в read-only транзакции.
+- [ ] Не читать и не выводить DATABASE_URL/пароли/токены; использовать только безопасный fingerprint в read-only транзакции. Aiven staging не путать с отдельным Render Free PostgreSQL resource.
 - [ ] Запустить только разрешённые read-only preflight/schema checks после подтверждения target.
-- [ ] Проверить migration ledger и checksums 001–009.
+- [ ] Последнее подтверждённое Aiven ledger 001–009 (2026-12-09); read-only проверить статус/checksums 010/011 после безопасной ротации staging credential.
 - [ ] Проверить migration 010 SQL/checksum, prerequisites, FK/unique target и отсутствие конфликтующей таблицы.
 - [ ] Проверить незавершённые jobs/events и неоднозначные sending outcomes, ничего не сбрасывая и не меняя.
 
@@ -145,7 +145,7 @@ Validated code snapshot 2026-12-11: PR #245 Draft/Open/unmerged, `mergeable=true
 - [ ] Проверить recovery истёкшего processing; sending без достоверного результата — только unknown/quarantine, не автоматический resend.
 - [ ] Подтвердить один ожидаемый Worker owner и отсутствие конкурирующих локальных процессов.
 - [ ] Проверить service identity и точный Render URL/ID acceptance service.
-- [ ] Только после DB/queue gate планировать изолированный staging Worker запуск отдельным разрешённым окном.
+- [ ] Только после credential rotation, DB/queue gate и отдельного CDP profile plan можно планировать изолированный staging Worker запуск отдельным разрешённым окном. Единственный текущий local Worker production-only; не трогать его.
 
 **Выход P2:** предсказуемые lease/retry/recovery semantics и безопасная готовность staging Worker.
 

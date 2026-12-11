@@ -70,6 +70,13 @@
 - app.py warms PostgreSQL drivers synchronously during module startup before request dispatch. This imports libraries only and opens no DB connection; the staging dependency probe remains read-only/backgrounded.
 - Targeted SQL contract tests updated. CI: 757 passed, 10 skipped, 38 subtests; py_compile success.
 
+### Operational safety and staging blockers (2026-12-11)
+
+- Единственный локальный Windows Worker обслуживает production и не должен использоваться для staging, останавливаться или перенастраиваться.
+- Staging webhook-owner и Frankfurt Worker API пока не доказаны как одна Aiven database identity. Aiven staging и отдельный Render Free PostgreSQL resource — разные targets; не считать их взаимозаменяемыми.
+- В PR #205 записано, что staging Aiven DATABASE_URL credential попал в pytest output. Ротация не подтверждена; до неё credential считать раскрытым. Не копировать URL/пароль в чат, PR или документацию; любые secret rotations — отдельная согласованная операция.
+- Второй staging Telegram bot создан, но текущая webhook/secret/DB wiring и полный E2E readiness не подтверждены.
+
 ### Cian и staging worker follow-up (2026-12-11)
 
 - Cian loader теперь может восстановить исходную страницу объявления после ручного прохождения challenge в другой вкладке того же Chrome context: challenge в соседней вкладке должен быть реально обнаружен до перехода в ready; затем исходная страница перезагружается один раз с wait_until=commit. CAPTCHA не обходится и не решается автоматически.
@@ -89,10 +96,10 @@
 - Репозиторий: [KiraFox777/vk-to-telegram](https://github.com/KiraFox777/vk-to-telegram).
 - Авторитетная стабильная ветка: `main`, HEAD `520cefa6468d58c83ef8972c2b5b9bd1fdc32329`. Это baseline; интеграционная разработка ведётся отдельно.
 - Основная рабочая интеграционная ветка: `fix/telegram-legacy-callback-idempotency`.
-- Её cumulative integration PR: [#245](https://github.com/KiraFox777/vk-to-telegram/pull/245), base `main`, Draft/Open, **не слит**, GitHub `mergeable=true`. Проверенный кодовый HEAD `3ab156cbf0ada6549cd9796aa139d604d7e786c5`; на этой точке 705 commits ahead / 0 behind / 142 changed files. Python suite: 952 passed, 11 skipped, 38 subtests; PostgreSQL 16 full migration chain 001–011: 2 passed. Stage 3 media ingestion из source PRs #172/#173 включён в эту cumulative ветку. Локальный Worker получил graceful shutdown и spool capacity guard (10 GiB high-water / 2 GiB free reserve по умолчанию); автоматическое удаление spool-файлов не реализовано. Runtime acceptance не выполнена.
+- Её cumulative integration PR: [#245](https://github.com/KiraFox777/vk-to-telegram/pull/245), base `main`, Draft/Open, **не слит**, GitHub `mergeable=true`. Проверенный кодовый HEAD `4b84a91502bc323cf6bf8aa061f6d67e86998709`; на этой точке 715 commits ahead / 0 behind / 142 changed files. CI: **959 passed, 11 skipped, 38 subtests**, py_compile passed; disposable PostgreSQL 16 migration chain 001–011 + media repository: **2 passed** (runs 48814124177 / 48814126032). Stage 3 media ingestion из source PRs #172/#173 включён. Локальный Worker получил graceful shutdown и spool capacity guard (10 GiB high-water / 2 GiB free reserve по умолчанию); автоматическое удаление spool-файлов не реализовано. Это code validation, не staging acceptance.
 - PR #245 собирает PostgreSQL foundation и cumulative stack Cian/Worker, catalog/VK outbox и webhook idempotency. Он не означает, что код уже находится в `main`, развернут на Render или принят staging/production.
 - `feature/postgres-foundation` — более ранняя долгоживущая foundation/staging ветка, от которой развивалась значительная часть stack. Её нельзя путать с текущей интеграционной веткой PR #245 и с `main`.
-- [PR #211](https://github.com/KiraFox777/vk-to-telegram/pull/211), branch `docs/current-ops-checkpoint-2026-12-10`, — отдельный старый Draft docs-only PR в `main`; он не входит в PR #245. Его документы могут быть исторически полезны, но не являются текущей рабочей веткой и не должны перезаписывать более свежую handoff-информацию из PR #245.
+- [PR #211](https://github.com/KiraFox777/vk-to-telegram/pull/211), branch `docs/current-ops-checkpoint-2026-12-10`, — отдельный Draft docs-only PR в `main`, не входит в #245. Его полезные safety facts перенесены в актуальный handoff: единственный локальный Windows Worker production-only; staging DB identity не подтверждена; Aiven и Render Free PostgreSQL — разные ресурсы; в Render workspace не обнаружен отдельный background Worker. Сам PR остаётся открытым.
 
 ### Карта активных веток и PR — назначение
 
@@ -130,8 +137,8 @@
 | #244 | `fix/telegram-legacy-callback-idempotency` | Защита legacy Telegram callbacks от webhook replay; stable callback ID + sender identity. | В ancestry #245. |
 
 **Другие открытые ветки вне cumulative PR #245:**
-- [PR #204](https://github.com/KiraFox777/vk-to-telegram/pull/204), `fix/catalog-vk-outbox-send-retry-limit` — его единственный уникальный тестовый сценарий сверён с текущим SQL и адаптирован к progress-aware attempt guard; буквальный predicate из PR #204 устарел. PR остаётся открытым как source history, поведенческих изменений для переноса не осталось.
-- [PR #205](https://github.com/KiraFox777/vk-to-telegram/pull/205), `test/add-object-atomic-enqueue-recovery` — Add Object outbox atomic enqueue/recovery. Критические изменения перенесены в #245, но ветка не влита целиком; нужна отдельная сверка оставшегося уникального diff.
+- [PR #204](https://github.com/KiraFox777/vk-to-telegram/pull/204), `fix/catalog-vk-outbox-send-retry-limit` — его тестовый intent адаптирован к текущему progress-aware SQL guard в #245; буквальный predicate из старого diff устарел. PR остаётся открытым как source history.
+- [PR #205](https://github.com/KiraFox777/vk-to-telegram/pull/205), `test/add-object-atomic-enqueue-recovery` — ключевые atomic outbox/source-listing transitions, lease fencing, attempt accounting, sender handoff и Cian recovery присутствуют в #245. Startup migration switch и configurable webhook target override сознательно не перенесены; branch remains open and must not be merged wholesale. В PR #205 зафиксировано раскрытие staging Aiven DB credential в pytest output; credential считается скомпрометированным до подтверждённой ротации.
 - [PR #211](https://github.com/KiraFox777/vk-to-telegram/pull/211), `docs/current-ops-checkpoint-2026-12-10` — отдельная документационная ветка в main, не входит в #245.
 
 **Закрытые / заменённые этапы:** #233 заменён successor #234; #228 заменён restacked #230; #227/#226 заменены #229. Не восстанавливать старые ветки без сравнения их diff и актуального PR ancestry.
@@ -169,19 +176,19 @@
 
 ### Текущие release blockers / неизвестные факты
 
-1. Полный 114-file cumulative diff #245 всё ещё требует line-level review и сверки duplicate/superseded PR, main-only workflow/bootstrap и runtime paths. Ancestry активного stack #208–#210, #215–#222, #225, #229–#244 сверена; PR #217 содержит только superseded assertion commit; тестовый сценарий PR #204 теперь покрыт в #245 актуальным progress-aware assertion; буквальная строка из старого diff была устаревшей. Это не заменяет line-level review.
-2. Не доказано, что staging webhook-owner и Frankfurt Worker API используют одну и ту же staging Aiven database. Значения DATABASE_URL/секретов не читались.
-3. Staging Aiven migrations 001–009 ранее подтверждены в ledger; migration 010 добавлена позднее в PR #245 и остаётся unapplied. Сначала read-only preflight, затем отдельное разрешение перед apply.
-4. В Render workspace не обнаружен отдельный background Worker/Workflow; parser Worker локальный из-за Chrome/CDP и ручной CAPTCHA. Нужен изолированный staging Worker, но не запускать его до проверки DB identity, очереди и CDP profile.
+1. PR #245: 142 changed files, 715 commits ahead. Ключевые functional PR #204/#205 changes selectively reconciled; remaining review is risk-focused (migrations, startup workflows, runtime paths), not a blind merge of diverged branches. PR #217's remaining assertion is superseded.
+2. Не доказано, что staging webhook-owner и Frankfurt Worker API используют одну и ту же staging Aiven database. Значения DATABASE_URL/секретов не читались. Render Free PostgreSQL resource не считать этой Aiven DB.
+3. Staging Aiven ledger 001–009 — последнее подтверждённое состояние (2026-12-09); migrations 010 и 011 не подтверждены как применённые и должны считаться pending до нового read-only preflight. Disposable PostgreSQL CI применил 001–011, но это не staging acceptance. Любое применение — только после отдельного разрешения.
+4. Единственный локальный Windows Worker production-only по подтверждённому оператором правилу: не использовать его для staging, не останавливать и не перенастраивать. Отдельный staging Worker/Render Background Worker не provisioned. Не запускать его до credential rotation, DB identity/queue preflight и проверки отдельного CDP profile.
 5. Cian Worker config ожидает CDP port 9224, но прежняя browser audit связывала 9224 с primary profile и 9231 с тестовым. Текущий mapping port ↔ user-data-dir не подтверждён.
 6. Ранее были PostgreSQL pool/connectivity timeouts и HTTP 503; первопричина Aiven connectivity не установлена. Нельзя запускать Worker против неподтверждённой очереди.
 7. Второй staging Telegram bot создан, но текущая webhook/secret/DB wiring и полный E2E readiness не подтверждены.
-8. Stage 3 media ingestion из source PRs #172/#173 теперь селективно интегрирован в #245: media repository/executor, Cloud.ru adapter, Telegram ingest, локальный Worker spool/uploader и API. Media migration перенумерована в `011_media_ingestion.sql`; disposable PostgreSQL 16 CI применил миграции 001–011 и прошёл 2 проверки. PR #172/#173 остаются открытыми как source/design history; не закрывать их без отдельной сверки. Migration 011 не применялась к Aiven, Render Background Worker не создан, Cloud.ru bucket/credentials не настроены, local flags остаются false.
+8. Stage 3 media ingestion из source PRs #172/#173 селективно интегрирован в #245: media repository/executor, Cloud.ru adapter, Telegram ingest, локальный Worker spool/uploader и API. Migration `011_media_ingestion.sql` проверена в disposable PostgreSQL CI, но не применялась к Aiven. Cloud.ru bucket/credentials и Render Background Worker не provisioned; local flags остаются false. Graceful shutdown и spool capacity guard проверены CI; automatic cleanup запрещён до утверждения retention policy.
 8. Полный staging E2E Avito/Cian/Youla → Telegram, catalog/draft/notification и restart recovery ещё требует контролируемого отдельного окна. CAPTCHA только вручную.
 
 ### Что запрещено без отдельного явного разрешения
 
-Не merge-ить PR; не deploy/restart; не менять Render env/webhooks/infra; не применять миграции; не писать в реальные DB/queue; не запускать staging Worker на живой очереди; не отправлять реальные Telegram сообщения и не публиковать VK; не выполнять listing actions; не обходить CAPTCHA; не читать/раскрывать секреты. Не изменять локальные пользовательские worktrees, stash или защищённые Chrome profiles.
+Не merge-ить PR; не deploy/restart; не менять Render env/webhooks/infra; не применять миграции; не писать в реальные DB/queue; не использовать единственный production-only local Worker для staging; не запускать staging Worker на живой очереди; не отправлять реальные Telegram сообщения и не публиковать VK; не выполнять listing actions; не обходить CAPTCHA; не читать/раскрывать секреты. Не изменять локальные пользовательские worktrees, stash или защищённые Chrome profiles.
 
 ### Как следующему чату продолжать
 

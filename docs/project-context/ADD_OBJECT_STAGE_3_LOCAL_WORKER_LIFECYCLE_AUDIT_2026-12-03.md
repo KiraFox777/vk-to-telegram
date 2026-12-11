@@ -28,13 +28,13 @@ The uploader now returns a LocalMediaUploaderHandle that owns its stop event and
 
 The main loop uses the shutdown event for idle and connection-backoff waits, so shutdown does not wait for a full polling interval. If the uploader is blocked in a network request beyond the grace period, the process does not wait indefinitely: the thread remains daemonized and the durable manifest plus deterministic object key/HEAD reconciliation preserve restart recovery.
 
-Regression coverage was added for completing an already claimed job without claiming another, stopping and joining the uploader without waiting for its configured polling interval, and main-loop signal-handler restoration/uploader cleanup. Validation is pending the CI run for the new integration commit. No local Worker was started and no runtime flags were enabled.
+Regression coverage was added for completing an already claimed job without claiming another, stopping and joining the uploader without waiting for its configured polling interval, and main-loop signal-handler restoration/uploader cleanup. CI on integration HEAD `4b84a91502bc323cf6bf8aa061f6d67e86998709` passed: Python suite 959 passed, 11 skipped, 38 subtests; py_compile passed. No local Worker was started and no runtime flags were enabled.
 
 ### 3. Worker flag combination can route a media manifest through the legacy endpoint
 
 `process_job()` attaches `_local_media_manifest` when local spool and local upload flags are enabled, but this condition does not also require `TEAM_QUEUE_MODE`. The same function selects `/worker/complete` when team queue mode is disabled. Meanwhile, `main()` starts the uploader only when all three conditions are met (upload enabled, spool enabled, PostgreSQL team queue enabled), and otherwise only logs a warning.
 
-Therefore, the combination `LOCAL_MEDIA_SPOOL_ENABLED=true`, `LOCAL_MEDIA_UPLOAD_ENABLED=true`, `TEAM_BOT_QUEUE_ENABLED=false` can persist local originals, attach the manifest to a legacy completion request, and leave the uploader stopped. The correction now gates manifest attachment and uploader startup through `local_media_upload_mode_enabled()`, which requires all three flags. Spool-only mode remains possible and does not attach a manifest. A parametrized test covers all eight boolean combinations. The test is committed but not yet verified by a successful CI run. The local media flags remain disabled pending full validation.
+Therefore, the combination `LOCAL_MEDIA_SPOOL_ENABLED=true`, `LOCAL_MEDIA_UPLOAD_ENABLED=true`, `TEAM_BOT_QUEUE_ENABLED=false` can persist local originals, attach the manifest to a legacy completion request, and leave the uploader stopped. The correction now gates manifest attachment and uploader startup through `local_media_upload_mode_enabled()`, which requires all three flags. Spool-only mode remains possible and does not attach a manifest. A parametrized test covers all eight boolean combinations. The integration-level flag matrix is covered by the successful CI run on `4b84a91502bc323cf6bf8aa061f6d67e86998709` (959 passed, 11 skipped, 38 subtests). The local media flags remain disabled pending runtime acceptance.
 
 This is a static control-flow finding; the legacy endpoint's runtime handling was not exercised.
 
@@ -78,15 +78,15 @@ Do not move spool persistence into an untracked fire-and-forget thread: that wou
 
 The PostgreSQL claim transaction reclaims expired leases, moves exhausted jobs to dead-letter, makes retryable jobs eligible again, and claims one job with `FOR UPDATE SKIP LOCKED`. Completion and retry paths verify the lease owner and active lease before mutating the job. Direct local upload completion is a separate transaction and does not invent a background lease.
 
-Static review did not identify a new queue correctness defect in the reviewed paths. This conclusion is not a substitute for the PostgreSQL integration workflow running on the current code head.
+Static review did not identify a new queue correctness defect in the reviewed paths. The current integration head also passed the disposable PostgreSQL 16 workflow applying migrations 001–011 and running media repository tests (2 passed). This is not a substitute for staging/Cloud.ru acceptance.
 
 ## Next safe actions
 
-1. Diagnose the GitHub Actions job-start failure from available workflow metadata/settings, then obtain real Python, PostgreSQL and UI/cache results on the current PR head. The latest push run still has `steps: null`; no test execution evidence is available.
-2. Extend the flag-matrix regression coverage to assert endpoint and manifest behavior at the `process_job()` integration boundary, not only the pure predicate.
-3. Add coordinated, bounded shutdown for the main Worker, lease heartbeat and uploader with tests.
-4. Design spool capacity monitoring and retention rules; do not delete any data automatically until acceptance criteria are agreed.
-5. Only after CI and code review, plan Windows/VPN and T1/T2 acceptance. Keep all local flags disabled until then.
+1. Keep the local media flags disabled until the staging Aiven credential exposure recorded in PR #205 is safely rotated and the webhook-owner / Frankfurt Worker API database identity is proven read-only.
+2. Define an operator-reviewed spool retention policy. The capacity guard is implemented, but no automatic deletion is allowed; do not remove READY originals until remote verification, grace period and recovery rules are agreed.
+3. Recheck staging Aiven migration ledger 001–011 read-only after credential rotation. Last confirmed ledger was 001–009 on 2026-12-09; disposable PostgreSQL CI does not prove staging migration state.
+4. Provision/configure a separate staging media worker and private Cloud.ru bucket only after the DB/queue gates and explicit infrastructure approval. The sole local Windows Worker is production-only and must not be used for staging.
+5. After those gates, schedule separately approved Windows/VPN/CDP/Cloud.ru acceptance. CAPTCHA remains manual. No production or staging mutations are authorized by this code work.
 
 ## Guardrails unchanged
 

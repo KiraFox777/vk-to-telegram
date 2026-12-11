@@ -1,6 +1,6 @@
 # Git state — current source of truth
 
-Текущий источник истины: [единый handoff](README.md#актуальная-контрольная-точка-kiraf--2026-12-11-единый-handoff-для-следующей-сессии) и live [PR #245](https://github.com/KiraFox777/vk-to-telegram/pull/245). `main` HEAD `520cefa6468d58c83ef8972c2b5b9bd1fdc32329`; проверенный integration code HEAD `3ab156cbf0ada6549cd9796aa139d604d7e786c5`; 705 ahead / 0 behind / 142 files; GitHub mergeable=true, Draft/Open/unmerged. Python tests 952 passed / 11 skipped / 38 subtests; disposable PostgreSQL 16 migrations 001–011: 2 passed. Это code validation, не staging acceptance.
+Текущий источник истины: [единый handoff](README.md) и live [PR #245](https://github.com/KiraFox777/vk-to-telegram/pull/245). `main` HEAD `520cefa6468d58c83ef8972c2b5b9bd1fdc32329`; проверенный integration HEAD `4b84a91502bc323cf6bf8aa061f6d67e86998709`; 715 ahead / 0 behind / 142 files; GitHub mergeable=true, Draft/Open/unmerged. Python tests 959 passed / 11 skipped / 38 subtests; disposable PostgreSQL 16 migrations 001–011: 2 passed. Это code validation, не staging acceptance.
 
 Последние изменения в интеграционной ветке:
 - Team Worker sending lease is 120 seconds; the local worker heartbeat is now clamped to 10–60 seconds so configured intervals cannot exceed the active sending lease. Regression test covers a 300-second environment setting.
@@ -13,7 +13,9 @@
 - Lease ownership/renewal/expiry в team_jobs.py и team_events.py используют PostgreSQL clock_timestamp(), а не transaction-stable NOW().
 - VK duplicate guards учитывают исторический vk_sent_at: retryable error после предыдущей успешной публикации не позволяет другой source URL того же property создать дубль.
 - PR #204: его единственный уникальный тестовый intent по attempt accounting адаптирован к текущему progress-aware SQL в #245; буквальный predicate из старого diff не соответствовал текущему SQL. PR остаётся открытым.
-- PR #205 reconciled selectively; startup migration switch и configurable webhook target override из него намеренно не портированы. Миграции остаются manual-only, webhook setup сохраняет строгую staging guard.
+- PR #205: key atomic outbox/source-listing, lease fencing, sender handoff, retry accounting и Cian recovery behavior присутствуют в #245. Startup migration switch и configurable webhook target override намеренно не портированы; не сливать diverged branch wholesale.
+- PR #204: тестовый intent attempt accounting адаптирован к progress-aware SQL; буквальный predicate из старого diff stale.
+- PR #211: docs-only; safety facts (production-only local Worker, unverified DB identity, Aiven vs Render Free PostgreSQL distinction) перенесены в актуальный handoff.
 - VK outbox repeat enqueue использует append-only history; owner notification создаётся только после финального исхода.
 - Source relink теперь fenced по последнему outbox intent, vk_sent_at и непустому vk_message_ids; legacy publication evidence сохраняется даже если timestamp неизвестен.
 
@@ -229,6 +231,8 @@ PR перенёс shared Avito/Cian worker в main, убрал прямой Cian
 - feature/postgres-foundation HEAD: 2f83177f9328c0c35cf3aa9a585e15a11ce4f434 (merge PR #119).
 - Сравнение main → feature: ahead 1 / behind 0, changed files 0; дерево исходников совпадает. Дополнительный commit в feature — merge commit для сохранения истории.
 - Render vk-to-telegram-test отслеживает feature/postgres-foundation, Auto Deploy OFF; live deploy всё ещё d06ef5e822c1b8a4b915c64fde4c42b93812cd17 от 19.11.2026.
+- Единственный локальный Worker production-only; не использовать для staging и не останавливать/перенастраивать.
+- PR #205 сообщает о раскрытии staging Aiven DATABASE_URL credential в pytest output; ротация не подтверждена, до неё credential считать скомпрометированным.
 - Render deploy не запускался; service settings/env, Aiven, Telegram token/webhook не менялись.
 - PR #98, #64, #63, #62, #60, #59 и #58, у которых feature/postgres-foundation является base, оставлены открытыми. Часть теперь mergeable=false; не закрывать/не сливать без сохранения и проверки уникального содержимого.
 - Следующий стоп-гейт: Render DATABASE_URL target и наличие/отсутствие production Telegram credentials на staging service не подтверждены. До проверки не запускать deploy, webhook mutation, migrations, Worker или реальные парсеры.
