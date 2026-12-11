@@ -187,6 +187,13 @@ def _configure_frankfurt_staging_telegram_webhook():
 
 
 
+def _sanitize_telegram_webhook_error(value) -> str:
+    """Redact Bot API URLs/tokens and normalize untrusted Telegram error text."""
+    safe = re.sub(r"https?://\S+", "[url]", str(value or ""))
+    safe = re.sub(r"\bbot\d+:[A-Za-z0-9_-]+", "[bot-token]", safe, flags=re.IGNORECASE)
+    return re.sub(r"[\r\n\t]+", " ", safe).strip()[:240] or "[none]"
+
+
 def _start_staging_telegram_webhook_probe():
     # One-shot, read-only diagnostic. Never log the Bot API URL/token or webhook secret.
     queue_flag = os.getenv("TEAM_BOT_QUEUE_ENABLED", "").strip().lower() in {"1", "true", "yes", "on"}
@@ -218,10 +225,9 @@ def _start_staging_telegram_webhook_probe():
             webhook_url = str(info.get("url") or "")
             parsed = urlparse(webhook_url)
             safe_path = parsed.path if parsed.path == "/telegram" else ("[other-path]" if parsed.path else "")
-            raw_last_error = str(info.get("last_error_message") or "")
-            safe_last_error = re.sub(r"https?://\\S+", "[url]", raw_last_error)
-            safe_last_error = re.sub(r"bot\\d+:[A-Za-z0-9_-]+", "[bot-token]", safe_last_error)
-            safe_last_error = re.sub(r"[\\r\\n\\t]+", " ", safe_last_error).strip()[:240] or "[none]"
+            safe_last_error = _sanitize_telegram_webhook_error(
+                info.get("last_error_message")
+            )
             print(
                 "STAGING_TELEGRAM_WEBHOOK_INFO "
                 f"configured={bool(webhook_url)} host={parsed.hostname or ''} path={safe_path} "
