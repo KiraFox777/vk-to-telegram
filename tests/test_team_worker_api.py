@@ -440,6 +440,8 @@ def test_deliver_uses_listing_text_itself_as_control_card_when_no_photos(monkeyp
         "draft_id": "12345678-1234-5678-1234-567812345678",
         "media_message_ids": [],
         "control_message_id": 201,
+        "local_media_registered": False,
+        "local_media_assets": [],
     }
 
 

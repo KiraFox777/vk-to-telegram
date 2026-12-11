@@ -291,7 +291,7 @@ def test_batch_enqueue_telegram_media_is_draft_scoped_and_ordered():
     second_ref = hashlib.sha256(b"draft-123\0second-file").hexdigest()
     cursor = Cursor()
     fetch_results = iter([
-        [],
+        [(0,)],
         [
             (UUID(ASSET_ID), second_ref, "source_pending"),
         ],

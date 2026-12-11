@@ -40,7 +40,7 @@ class Response:
 class FakeSession:
     def __init__(self, post_responses=None, get_response=None, put_status=200):
         self.post_responses = list(post_responses or [])
-        self.get_response = get_response
+        self.get_response = get_response if get_response is not None else Response(404, {"status": "error"})
         self.put_status = put_status
         self.posts = []
         self.gets = []
