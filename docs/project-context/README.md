@@ -2,6 +2,9 @@
 
 > **Этот блок — источник актуального состояния для новых чатов.** Исторические записи ниже сохранены намеренно, но даты/ветки/SHA из них не описывают текущее состояние, если расходятся с этим блоком и фактическим GitHub.
 
+> **Навигация для следующей инженерной сессии:** сначала открой [Карту проекта и план выхода на стабильный релиз](RELEASE_READINESS_AND_NAVIGATION.md). В ней собраны ссылки на все ключевые документы, карта кода, текущие release gates, последовательность закрытия блокеров и правила продолжения. Это индекс; фактическое состояние веток/PR/CI всегда перепроверять в GitHub.
+
+
 
 
 
@@ -182,11 +185,12 @@
 
 ### Как следующему чату продолжать
 
-1. Сначала прочитать этот блок в `docs/project-context/README.md`, затем [GIT_STATE.md](GIT_STATE.md), [RISKS_AND_TODO.md](RISKS_AND_TODO.md), [ARCHITECTURE.md](ARCHITECTURE.md), [CATALOG_VK_ROLLOUT_CHECKLIST.md](CATALOG_VK_ROLLOUT_CHECKLIST.md), [CHANGELOG.md](CHANGELOG.md), [TELEGRAM_DELIVERY_RELIABILITY.md](TELEGRAM_DELIVERY_RELIABILITY.md).
-2. Проверить GitHub PR #245: текущие head SHA, base/head, CI и changed files. Не считать SHA из handoff текущим без проверки.
-3. Продолжать в `fix/telegram-legacy-callback-idempotency` и обновлять PR #245; не создавать дублирующий integration PR и не начинать работу с `main`/устаревшей feature ветки.
-4. Выбрать следующий крупный незакрытый correctness/release blocker и продолжить без повторного аудита уже подтверждённых участков.
-5. Оставить PR Draft и не выполнять запрещённые live операции.
+1. Открыть [RELEASE_READINESS_AND_NAVIGATION.md](RELEASE_READINESS_AND_NAVIGATION.md) — главный индекс документов, карта кода и план release-readiness.
+2. Затем прочитать актуальные [GIT_STATE.md](GIT_STATE.md), [RISKS_AND_TODO.md](RISKS_AND_TODO.md), [ARCHITECTURE.md](ARCHITECTURE.md) и только тематические документы по выбранному блокеру.
+3. Проверить live GitHub PR #245: точные HEAD/base, CI, changed files, ancestry и незакрытые уникальные diff. Старые SHA считать только историческими.
+4. Продолжать в `fix/telegram-legacy-callback-idempotency` и cumulative PR #245, если live GitHub не показывает более актуальную схему; не создавать дублирующий integration PR.
+5. Выбрать следующий release blocker по зависимостям, закрыть его кодом/тестами и обновить тематический документ, RISKS_AND_TODO и CHANGELOG.
+6. Сохранять Draft и не выполнять merge, deploy, migration, DB/queue writes, Worker start или реальные внешние отправки без отдельного разрешения.
 
 ---
 
