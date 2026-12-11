@@ -24,7 +24,7 @@
 - Staging webhook-owner и Frankfurt Worker API — разные сервисы. Фактическое совпадение их DATABASE_URL на одной Aiven DB не подтверждено; значения секретов не читались.
 - Второй Telegram staging bot @KiraF_StagingBot создан ранее, но актуальная webhook/secret/DB wiring и полный E2E readiness не подтверждены.
 - Cian ServicePipe challenge/blank-page поведение окончательно не решено. CAPTCHA остаётся ручной.
-- Основной локальный Worker обслуживает production. Не использовать его для staging и не останавливать/перенастраивать. Отдельный staging local Worker с изолированными Chrome-профилями должен быть запущен и проверен отдельно; его текущая активность не подтверждена.
+- Основной локальный Worker обслуживает production. Не использовать его для staging и не останавливать/перенастраивать. Отдельный staging local Worker с изолированными Chrome-профилями должен быть запущен и проверен отдельно; его текущая активность не подтверждена. Конфигурация ожидает Cian CDP port 9224, но прежняя browser-аудит-сессия связывала 9224 с primary profile и 9231 с тестовым профилем; фактическое соответствие порта и user-data-dir не подтверждено. До read-only проверки не запускать staging Worker.
 
 ### Release blockers
 
