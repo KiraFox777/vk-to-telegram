@@ -1,3 +1,12 @@
+## 2026-12-11 — current integration consolidation checkpoint
+
+- PR #245 now targets the current `main` history: main HEAD `520cefa6468d58c83ef8972c2b5b9bd1fdc32329`; integration HEAD `ca0d1823a2d876988afa074c7d3f72f8763a5429`; 680 commits ahead / 0 behind / 114 changed files; GitHub reports `mergeable=true`. The integration branch includes the Release Readiness/navigation map and links from root README, current handoff, and legacy context entry point.
+- CI on exact integration HEAD passed Python tests and compile (run [48806603907](https://github.com/KiraFox777/vk-to-telegram/actions/runs/48806603907)). No merge into main, deploy, migration, DB/queue write, Worker start, or external send occurred.
+- Ancestry checked for stacked PRs #208–#210, #215–#222, #225, #229–#244. PR #217's one remaining commit only changes a test assertion to the already-current `clock_timestamp()` guard; current code/tests supersede it. PR #204 is a test-only patch with a stale assertion that does not match progress-aware retry accounting. PR #205's core atomic send behavior is selectively ported; its remaining branch-only behavior is not to be merged wholesale.
+- PR #172/#173 Stage 3 media ingestion is separate and not included. It contains a large Cloud.ru S3 + PostgreSQL durable media pipeline and local spool/uploader. Its `009_media_ingestion.sql` collides with existing `009_catalog_vk_repeat_publications.sql` and `010_catalog_vk_notification_outbox.sql`; integration must renumber it to 011 and update migration/schema-contract/preflight references. The latest visible CI attempt failed before job steps were exposed; a single retry was requested to distinguish runner startup failure from test failure. Feature flags remain default-off; no bucket, credentials, migration or runtime activation was performed.
+
+---
+
 ## 2026-12-11 — preserve legacy VK message-ID evidence
 
 - Migration 009 intentionally does not backfill vk_sent_at from generic updated_at values. For legacy source listings whose vk_sent_at remains NULL, non-empty vk_message_ids are now treated as durable publication evidence in get_property_vk_publications(), claim_source_listing_vk_delivery(), claim_next_catalog_vk_delivery() and the source-relink guard.
