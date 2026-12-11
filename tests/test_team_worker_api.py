@@ -1249,5 +1249,5 @@ def test_catalog_vk_drainer_continues_past_one_twelve_step_batch(monkeypatch):
 
     api._run_catalog_vk_delivery_worker("worker-drain")
 
-    assert len(calls) == 14
+    assert len(calls) == 15
     assert api._catalog_vk_executor_lock.locked() is False
