@@ -1547,6 +1547,10 @@ def update_catalog_vk_delivery_progress(
     return _with_connection(connection, operation)
 
 
+class _CatalogVKSourceStatusConflict(RuntimeError):
+    """The linked source listing cannot enter the outbox-owned sending state."""
+
+
 def mark_catalog_vk_delivery_sending(
     delivery_id: str, *, worker_id: str, lease_seconds: int = 300, connection=None,
 ) -> bool:
@@ -1563,6 +1567,9 @@ def mark_catalog_vk_delivery_sending(
     def operation(db):
         with db.transaction():
             with db.cursor() as cursor:
+                # The outbox row is always locked first. This is the same order
+                # used by catalog finalization/recovery and prevents a stale
+                # source-status transition from racing a recovered lease.
                 cursor.execute(
                     """
                     UPDATE catalog_vk_outbox
@@ -1571,13 +1578,37 @@ def mark_catalog_vk_delivery_sending(
                         updated_at = NOW()
                     WHERE id = %s AND status = 'processing'
                       AND lease_owner = %s AND lease_until > clock_timestamp()
-                    RETURNING id
+                    RETURNING source_listing_id
                     """,
                     (lease, normalized_id, worker),
                 )
-                return cursor.fetchone() is not None
+                row = cursor.fetchone()
+                if row is None:
+                    return False
 
-    return _with_connection(connection, operation)
+                # Repeat publication of the same source is allowed, so a prior
+                # sent state may transition back to sending only under this
+                # fresh outbox claim. Other states are not silently overwritten.
+                cursor.execute(
+                    """
+                    UPDATE source_listings
+                    SET vk_status = 'sending', vk_error = NULL, updated_at = NOW()
+                    WHERE id = %s AND vk_status IN ('pending', 'error', 'sent')
+                    RETURNING id
+                    """,
+                    (row[0],),
+                )
+                if cursor.fetchone() is None:
+                    # Raising inside the transaction rolls the outbox update
+                    # back as well; never leave outbox='sending' with a stale
+                    # source-listing state.
+                    raise _CatalogVKSourceStatusConflict()
+                return True
+
+    try:
+        return _with_connection(connection, operation)
+    except _CatalogVKSourceStatusConflict:
+        return False
 
 
 
