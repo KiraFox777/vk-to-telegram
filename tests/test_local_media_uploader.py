@@ -33,9 +33,13 @@ class Response:
     def __init__(self, status_code, body=None):
         self.status_code = status_code
         self._body = body or {}
+        self.closed = False
 
     def json(self):
         return self._body
+
+    def close(self):
+        self.closed = True
 
 
 class FakeSession:
@@ -119,6 +123,29 @@ def test_sync_spool_upload_registers_puts_and_commits_ready(tmp_path):
     assert "X-Local-Secret" not in put_kwargs["headers"]
     assert put_kwargs["headers"]["x-amz-meta-sha256"] == hashlib.sha256(raw).hexdigest()
     assert len(session.posts) == 3
+
+
+def test_internal_api_redirect_is_not_followed_and_response_is_closed(tmp_path):
+    _spool(tmp_path, "redirect-job")
+    set_job_draft_id("redirect-job", "draft-123", root=tmp_path)
+    redirect = Response(302, {"status": "error"})
+    session = FakeSession(post_responses=[redirect])
+
+    assert sync_spool_once(
+        api_base="https://frankfurt.example.test",
+        secret="test-secret",
+        worker_id="worker-test",
+        root=tmp_path,
+        session=session,
+    ) is True
+
+    request_kwargs = session.posts[0][1]
+    assert request_kwargs["allow_redirects"] is False
+    assert request_kwargs["headers"]["X-Local-Secret"] == "test-secret"
+    assert redirect.closed is True
+    photo = load_job_manifest("redirect-job", root=tmp_path)["photos"][0]
+    assert photo["upload_state"] == "retry_wait"
+    assert photo["last_error_category"] == "api_http_302"
 
 
 def test_sync_spool_recovers_draft_and_asset_after_lost_completion_response(tmp_path):
