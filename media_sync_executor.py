@@ -267,6 +267,10 @@ def process_one_telegram_media_job(
             "MEDIA_SYNC_STAGE stage=telegram_download source=telegram duration_ms=%.1f bytes=%s",
             (time.perf_counter() - download_started) * 1000, len(data),
         )
+        # Do not begin a new external side effect if the heartbeat has
+        # already confirmed that this worker no longer owns the job.
+        if heartbeat.lost.is_set():
+            raise RuntimeError("Media job lease was lost before Cloud.ru upload")
         version = int(job.get("media_version") or 1)
         key = f"media/{job['media_asset_id']}/v{version}/original.{extension}"
         cloud_started = time.perf_counter()
