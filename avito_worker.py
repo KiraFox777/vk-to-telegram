@@ -306,7 +306,9 @@ class _LeaseHeartbeat:
     def __init__(self, job_id):
         self.job_id = str(job_id)
         interval = int(os.getenv("AVITO_WORKER_LEASE_RENEW_SECONDS", "60"))
-        self.interval = max(10, min(interval, 300))
+        # The API's sending lease is 120 seconds. Renew at most every 60 seconds
+        # so a configured long poll interval cannot let a live send expire first.
+        self.interval = max(10, min(interval, 60))
         retry_window = int(os.getenv("AVITO_WORKER_LEASE_RETRY_WINDOW_SECONDS", "180"))
         self.retry_window = max(30, min(retry_window, 300))
         retry_delay = int(os.getenv("AVITO_WORKER_LEASE_RETRY_DELAY_SECONDS", "5"))
