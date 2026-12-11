@@ -684,6 +684,7 @@ def set_source_listing_vk_status(
     source_listing_id: str, *, status: str, error: str | None = None,
     message_ids: list[int | str] | None = None,
     expected_statuses: list[str] | tuple[str, ...] | None = None,
+    publication_mode: str = "send",
     connection=None,
 ) -> bool:
     allowed = {"pending", "sending", "sent", "error", "unknown", "blocked"}
@@ -697,6 +698,9 @@ def set_source_listing_vk_status(
             raise ValueError("unsupported expected VK delivery status")
     safe_error = str(error or "").strip()[:1000] or None
     encoded_ids = json.dumps([str(value) for value in (message_ids or [])])
+    normalized_publication_mode = str(publication_mode or "send").strip().lower()
+    if normalized_publication_mode not in {"send", "edit"}:
+        raise ValueError("publication_mode must be send or edit")
     from uuid import UUID
     try:
         normalized_id = str(UUID(str(source_listing_id)))
@@ -710,14 +714,20 @@ def set_source_listing_vk_status(
                     """
                     UPDATE source_listings
                     SET vk_status = %s, vk_error = %s,
-                        vk_message_ids = %s::jsonb, updated_at = NOW()
+                        vk_message_ids = %s::jsonb,
+                        vk_sent_at = CASE
+                            WHEN %s IN ('sent', 'partial') AND %s <> 'edit'
+                                 AND jsonb_array_length(%s::jsonb) > 0
+                            THEN clock_timestamp() ELSE vk_sent_at END,
+                        updated_at = NOW()
                     WHERE id = %s
                       AND (%s::text[] IS NULL OR vk_status = ANY(%s::text[]))
                     RETURNING id
                     """,
                     (
-                        normalized_status, safe_error, encoded_ids, normalized_id,
-                        expected, expected,
+                        normalized_status, safe_error, encoded_ids,
+                        normalized_status, normalized_publication_mode, encoded_ids,
+                        normalized_id, expected, expected,
                     ),
                 )
                 return cursor.fetchone() is not None
@@ -735,6 +745,7 @@ def set_catalog_vk_delivery_source_status(
     error: str | None = None,
     message_ids: list[int | str] | None = None,
     expected_outbox_statuses: list[str] | tuple[str, ...] = ("processing", "sending"),
+    publication_mode: str = "send",
     connection=None,
 ) -> bool:
     """Update a source status only while this worker owns a live outbox lease."""
@@ -757,6 +768,9 @@ def set_catalog_vk_delivery_source_status(
         raise ValueError("delivery_id and source_listing_id must be valid UUIDs") from exc
     safe_error = str(error or "").strip()[:1000] or None
     encoded_ids = json.dumps([str(value) for value in (message_ids or [])])
+    normalized_publication_mode = str(publication_mode or "send").strip().lower()
+    if normalized_publication_mode not in {"send", "edit"}:
+        raise ValueError("publication_mode must be send or edit")
 
     def operation(db):
         with db.transaction():
@@ -785,12 +799,17 @@ def set_catalog_vk_delivery_source_status(
                             WHEN %s::jsonb <> '[]'::jsonb THEN %s::jsonb
                             ELSE vk_message_ids
                         END,
+                        vk_sent_at = CASE
+                            WHEN %s IN ('sent', 'partial') AND %s <> 'edit'
+                                 AND jsonb_array_length(%s::jsonb) > 0
+                            THEN clock_timestamp() ELSE vk_sent_at END,
                         updated_at = NOW()
                     WHERE id = %s
                     RETURNING id
                     """,
                     (
                         normalized_status, safe_error, encoded_ids,
+                        encoded_ids, normalized_status, normalized_publication_mode,
                         encoded_ids, normalized_listing_id,
                     ),
                 )
@@ -812,7 +831,7 @@ def get_source_listing_vk_status(
         with db.cursor() as cursor:
             cursor.execute(
                 """
-                SELECT vk_status, vk_error, vk_message_ids
+                SELECT vk_status, vk_error, vk_message_ids, vk_sent_at
                 FROM source_listings WHERE id = %s
                 """,
                 (normalized_id,),
@@ -821,7 +840,10 @@ def get_source_listing_vk_status(
             if row is None:
                 return None
             ids = row[2] if isinstance(row[2], list) else json.loads(row[2] or "[]")
-            return {"status": row[0], "error": row[1], "message_ids": ids}
+            return {
+                "status": row[0], "error": row[1], "message_ids": ids,
+                "sent_at": row[3].isoformat() if row[3] else None,
+            }
 
     return _with_connection(connection, operation)
 
@@ -1726,10 +1748,18 @@ def finish_catalog_vk_delivery(
                             WHEN %s::jsonb <> '[]'::jsonb THEN %s::jsonb
                             ELSE vk_message_ids
                         END,
+                        vk_sent_at = CASE
+                            WHEN %s IN ('sent', 'partial')
+                                 AND COALESCE((%s::jsonb)->>'publication_mode', 'send') <> 'edit'
+                                 AND jsonb_array_length(%s::jsonb) > 0
+                            THEN clock_timestamp() ELSE vk_sent_at END,
                         updated_at = NOW()
                     WHERE id = %s
                     """,
-                    (source_status, safe_error, encoded_ids, encoded_ids, finalized[0]),
+                    (
+                        source_status, safe_error, encoded_ids, encoded_ids,
+                        normalized_status, encoded_result, encoded_ids, finalized[0],
+                    ),
                 )
                 cursor.execute(
                     """
