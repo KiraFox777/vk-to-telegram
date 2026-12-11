@@ -1,3 +1,11 @@
+## 2026-12-11 — lease fences use PostgreSQL wall-clock time
+
+- Replaced transaction-stable NOW() with clock_timestamp() in team_jobs lease ownership, renewal and expiry checks, and in team_events claim, heartbeat, sending and finish lease checks. This prevents a transaction delayed on a lock from using an old transaction-start timestamp to validate a lease.
+- app.py now warms PostgreSQL drivers synchronously during startup before serving requests; this is import-only and does not connect to the database. The staging dependency probe remains read-only and backgrounded.
+- Updated SQL contract tests. CI on 61934fe10e406d59f4dc176fcd0ad282b9c94f6c: **757 passed, 10 skipped, 38 subtests passed; py_compile passed** (push 48787162099; PR runs 48787175602 and 48787169687 success).
+
+---
+
 ## 2026-12-11 — Cian challenge recovery across same-context tabs
 
 - If the original Cian listing is still blocked, the loader now checks other Cian tabs in the same CDP context. Only a tab with an observed challenge marker can trigger recovery; once that tab becomes ready, the original listing is reloaded once with wait_until=commit. No CAPTCHA automation or bypass.
