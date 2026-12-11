@@ -1,8 +1,49 @@
 # vk-to-telegram
 
-## Актуальная контрольная точка — 2026-12-10
+## Актуальная инженерная контрольная точка — 2026-12-11
 
-Текущая разработка парсера/Worker ведётся в трёх открытых Draft PR: [#208](https://github.com/KiraFox777/vk-to-telegram/pull/208) → [#209](https://github.com/KiraFox777/vk-to-telegram/pull/209) → [#210](https://github.com/KiraFox777/vk-to-telegram/pull/210). Все последние проверенные CI runs зелёные; PR не слиты и runtime не обновлялся. CIAN initial ServicePipe challenge и staging E2E gate остаются открытыми задачами. Подробный актуальный handoff и ограничения: [docs/project-context/README.md](docs/project-context/README.md).
+Проверено read-only по GitHub и Render. Это статус разработки, не разрешение на merge, migration или deployment.
+
+### GitHub / интеграция
+
+- Текущий main: 271b4f3574d385ac5ca120f55f72794f7716cb3e.
+- feature/postgres-foundation: a78efa7649266bb49379d45913e8228837d14243; отдельное сравнение с main ранее показывало 177 commits ahead / 0 behind / 108 changed files. Эта ветка не считается автоматически интегрированной в main или production.
+- [PR #245](https://github.com/KiraFox777/vk-to-telegram/pull/245) — cumulative integration candidate стека #208–#244 и последующих согласованных исправлений: 482 commits ahead / 0 behind, 123 changed files, Draft, unmerged; head 5ae8def8acc957eadc2c796d54a3ea388278e2bc. CI run 48691805291: **740 passed, 10 skipped, 38 subtests passed; py_compile passed**. Это автоматическая проверка кода, не staging/production acceptance.
+- 10 skipped включают opt-in PostgreSQL acceptance tests, которые создают/удаляют изолированную схему. Они не запускались против staging Aiven в этой сессии, поскольку это реальные DB writes и требует отдельного разрешения.
+- PR #208–#210 охватывают Cian/Worker; #215–#222, #225, #229–#236 — catalog/VK outbox; #237–#244 — webhook/idempotency. Их ancestry представлена в PR #245, но весь 123-file diff требует review до интеграции.
+- PR #205 остаётся открытым отдельно. В #245 перенесены атомарный переход outbox/source-listing в sending, reuse уже полученного outbox lease без повторного legacy claim, PostgreSQL acceptance suite и безопасная политика повторной VK-публикации/редактирования. Ветка #205 не сливалась целиком; оставшиеся уникальные изменения требуют отдельной сверки.
+- PR #211 — отдельная документационная ветка; она остаётся Draft и не слита.
+
+### Что подтверждено
+
+- NULL lease recovery: processing может быть безопасно reclaimed; sending с отсутствующим lease переводится в unknown; неизвестный внешний результат автоматически не отправляется повторно.
+- VK outbox sender повторно использует live claim, уже полученный Worker-ом; второй legacy source claim не выполняется.
+- Повторная VK-публикация менее чем через 24 часа редактирует существующие сообщения при совпадающем числе текстовых частей и успешной подготовке фотографий. При неоднозначном результате, несовпадении частей или неполной подготовке фотографий повторная публикация блокируется. После 24 часов создаётся новая публикация.
+- Миграции staging Aiven 001–009 подтверждены в ledger; read-only audit показывал 9 recorded, 0 pending, 0 unknown и 0 checksum mismatches. Migration 010 добавлена позднее в PR #245 и остаётся unapplied.
+- В Render workspace ранее обнаружены четыре web services; отдельного Render background worker и Render Workflow нет.
+- Staging webhook-owner и Frankfurt Worker API — разные сервисы. Фактическое совпадение их DATABASE_URL на одной Aiven DB не подтверждено; значения секретов не читались.
+- Второй Telegram staging bot @KiraF_StagingBot создан ранее, но актуальная webhook/secret/DB wiring и полный E2E readiness не подтверждены.
+- Cian ServicePipe challenge/blank-page поведение окончательно не решено. CAPTCHA остаётся ручной.
+- Основной локальный Worker обслуживает production. Не использовать его для staging и не останавливать/перенастраивать.
+
+### Release blockers
+
+1. Завершить line-level review полного 123-file diff PR #245 и подтвердить, что все нужные main-only workflows/bootstrap и текущие runtime paths сохранены.
+2. Read-only доказать, что staging webhook-owner и Worker API используют одну staging Aiven defaultdb; не читать и не раскрывать значения секретов.
+3. Провести read-only preflight migration 010 и получить отдельное разрешение до её применения. Не применять миграции автоматически.
+4. Устранить/объяснить staging PostgreSQL pool/connectivity и webhook/callback timeout симптомы; не запускать Worker на неизвестной очереди.
+5. Подготовить и отдельно согласовать запуск изолированного staging Worker; в текущем Render inventory отдельного background worker нет.
+6. Провести контролируемый staging E2E Avito/Cian/Youla → Telegram, каталог/черновики/уведомления и восстановление после рестарта. VK публикации — только после отдельного подтверждения; CAPTCHA вручную.
+7. Проверить полный пользовательский цикл второго бота, роли/доступы, повторные действия, уведомления и restart recovery.
+8. После закрытия blockers подготовить единый staging и production rollout checklist с точными SHA, migration state и rollback-планом.
+
+### Безопасность
+
+Никаких merge, deploy/restart, env/webhook mutation, migrations, DB/queue writes, Worker запусков, реальных Telegram/VK отправок или публикаций этим этапом не выполнялось. Production runtime не трогали. Секреты остаются вне Git и документации.
+
+Подробные технические отчёты Cian/Render/Worker и результаты PR/CI находятся в docs/agent-tasks/reports/ и связанных PR.
+
+---
 
 Автоматизация обработки объявлений недвижимости с Youla, Avito и Cian, Telegram и VK.
 
