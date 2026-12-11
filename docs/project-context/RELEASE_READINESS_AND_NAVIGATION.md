@@ -132,7 +132,7 @@ Validated code snapshot 2026-12-11: PR #245 remains Draft/Open/unmerged, `mergea
 - [x] Снять live snapshot main и PR #245: HEAD, base, checks, changed files, commits; синхронизировать main history в integration branch.
 - [ ] Сверить все 142 изменённых файла и выполнить line-level review cumulative diff.
 - [x] Проверить ancestry активного stack #208–#210, #215–#222, #225, #229–#232, #234–#244: текущие heads являются ancestors integration head, кроме одного superseded test-only commit PR #217. тестовый intent PR #204 адаптирован под progress-aware SQL в #245; PR #205 остаётся предметом selective residual-diff reconciliation.
-- [x] Селективно интегрировать Stage 3 media code/docs из PR #172/#173, перенумеровать media migration в 011, объединить schema contracts и включить disposable PostgreSQL 16 validation в PR CI. Остались live staging prerequisites: Aiven migration 011, private Cloud.ru bucket, Frankfurt Render Background Worker, separate staging Telegram bot, Windows/VPN tests.
+- [x] Селективно интегрировать Stage 3 media code/docs из PR #172/#173, перенумеровать media migration в 011, объединить schema contracts и включить disposable PostgreSQL 16 validation в PR CI. Остались live staging prerequisites: подтверждение Aiven migrations 010/011, private Cloud.ru bucket/credentials, approved execution mechanism for standalone Telegram `media_sync_executor.py` (existing Frankfurt Web Services do not invoke it; no Render Background Worker is to be created), second-bot live wiring, Windows/VPN acceptance.
 - [ ] Выявить файлы, добавленные только в PR, и main-only workflows/bootstrap/runtime differences.
 - [ ] Установить последний code-tested SHA, отделив его от docs-only HEAD.
 - [ ] Убедиться, что документация не содержит конфликтующих текущих контрольных точек; старые блоки явно исторические.
@@ -157,7 +157,7 @@ Validated code snapshot 2026-12-11: PR #245 remains Draft/Open/unmerged, `mergea
 - [ ] Проверить recovery истёкшего processing; sending без достоверного результата — только unknown/quarantine, не автоматический resend.
 - [ ] Подтвердить один ожидаемый Worker owner и отсутствие конкурирующих локальных процессов.
 - [ ] Проверить service identity и точный Render URL/ID acceptance service.
-- [ ] Только после credential rotation, DB/queue gate и отдельного CDP profile plan можно планировать изолированный staging Worker запуск отдельным разрешённым окном. Единственный текущий local Worker production-only; не трогать его.
+- [ ] Текущий dedicated local staging Worker на ПК выключен; не запускать до credential rotation, доказательства exact DB/queue identity и отдельного CDP profile isolation plan. Production Worker и его профили остаются отдельными и не должны переиспользоваться. Frankfurt Render Web Services остаются действующей staging-инфраструктурой; Render Background Worker не создавать. Для Telegram media queue отдельно согласовать execution mechanism: standalone `media_sync_executor.py` сейчас не wired into Web Service startup.
 
 **Выход P2:** предсказуемые lease/retry/recovery semantics и безопасная готовность staging Worker.
 
