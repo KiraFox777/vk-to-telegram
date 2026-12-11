@@ -117,9 +117,9 @@ Live snapshot 2026-12-11 после синхронизации: PR #245 Draft/Op
 
 ### P0 — подтвердить baseline и интеграционную целостность
 
-- [ ] Снять live snapshot main и PR #245: HEAD, base, checks, changed files, commits.
-- [ ] Сверить все 123 (или актуальное число) изменённых файлов и выполнить line-level review cumulative diff.
-- [ ] Проверить PR ancestry: какие ветки уже включены, какие superseded, какие имеют уникальный остаточный diff (#204/#205/#211).
+- [x] Снять live snapshot main и PR #245: HEAD, base, checks, changed files, commits; синхронизировать main history в integration branch.
+- [ ] Сверить все 114 изменённых файлов и выполнить line-level review cumulative diff.
+- [x] Проверить ancestry активного stack #208–#210, #215–#222, #225, #229–#244: текущие heads являются ancestors integration head, кроме одного superseded test-only commit PR #217. PR #204 содержит устаревшее test-only assertion; PR #205 требует selective residual-diff reconciliation. PR #172/#173 Stage 3 media ingestion остаются отдельным блоком.
 - [ ] Выявить файлы, добавленные только в PR, и main-only workflows/bootstrap/runtime differences.
 - [ ] Установить последний code-tested SHA, отделив его от docs-only HEAD.
 - [ ] Убедиться, что документация не содержит конфликтующих текущих контрольных точек; старые блоки явно исторические.
