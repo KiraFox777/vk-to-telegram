@@ -70,6 +70,26 @@ def validate_staging_database_url(database_url: str | None) -> None:
         )
 
 
+def connect_staging_database(database_url, *, autocommit=False, connect_fn=None):
+    """Connect only to the approved staging target and redact driver errors.
+
+    connect_fn is injectable for tests. The original driver exception is
+    intentionally suppressed because PostgreSQL drivers may include DSN
+    details in their exception text.
+    """
+    validate_staging_database_url(database_url)
+    if connect_fn is None:
+        import psycopg
+        connect_fn = psycopg.connect
+    try:
+        return connect_fn(str(database_url), autocommit=autocommit)
+    except Exception as exc:
+        error_type = type(exc).__name__
+        raise RuntimeError(
+            f"Staging PostgreSQL connection failed ({error_type})"
+        ) from None
+
+
 def resolve_database_environment(environ=None) -> str:
     """Resolve explicit local mode or a known Render service ID; fail closed otherwise."""
     env = os.environ if environ is None else environ

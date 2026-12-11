@@ -7,6 +7,7 @@ from worker_config import (
     STAGING_AVITO_PROFILE, STAGING_CIAN_PROFILE, STAGING_CIAN_CDP_URL,
     resolve_avito_chrome_profile, resolve_render_url,
     resolve_database_environment, validate_staging_database_url,
+    connect_staging_database,
     validate_worker_environment,
 )
 
@@ -18,6 +19,20 @@ STAGING_DATABASE_URL = (
 
 
 class WorkerConfigTests(unittest.TestCase):
+    def test_staging_connection_driver_errors_never_expose_database_url(self):
+        def failing_connect(database_url, **kwargs):
+            raise RuntimeError(f"driver error for {database_url}")
+
+        with self.assertRaises(RuntimeError) as raised:
+            connect_staging_database(
+                STAGING_DATABASE_URL,
+                connect_fn=failing_connect,
+            )
+
+        self.assertIn("Staging PostgreSQL connection failed (RuntimeError)", str(raised.exception))
+        self.assertNotIn(STAGING_DATABASE_URL, str(raised.exception))
+        self.assertNotIn("fake-password", str(raised.exception))
+
     def test_confirmed_render_service_ids_resolve_environment(self):
         for service_id in (
             "srv-dbv15mgm7kps739u5lh0",

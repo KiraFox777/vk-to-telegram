@@ -15,7 +15,7 @@ from uuid import uuid4
 import pytest
 
 import property_catalog
-from worker_config import validate_staging_database_url
+from worker_config import connect_staging_database
 
 
 pytestmark = pytest.mark.skipif(
@@ -34,18 +34,18 @@ MIGRATIONS_DIR = REPOSITORY_ROOT / "migrations"
 @pytest.fixture(scope="function")
 def staging_acceptance_db():
     database_url = os.getenv("KIRAF_STAGING_ACCEPTANCE_DATABASE_URL", "")
-    validate_staging_database_url(database_url)
+    # Validate the target and suppress driver errors that could contain DSN details.
 
     import psycopg
     from psycopg import sql
 
     schema = "kiraf_accept_" + uuid4().hex
 
-    with psycopg.connect(database_url, autocommit=True) as admin:
+    with connect_staging_database(database_url, autocommit=True) as admin:
         admin.execute(sql.SQL("CREATE SCHEMA {}").format(sql.Identifier(schema)))
 
     def open_connection():
-        connection = psycopg.connect(database_url)
+        connection = connect_staging_database(database_url)
         connection.execute(
             sql.SQL("SET search_path TO {}").format(sql.Identifier(schema))
         )
@@ -69,7 +69,7 @@ def staging_acceptance_db():
             "connect": open_connection,
         }
     finally:
-        with psycopg.connect(database_url, autocommit=True) as admin:
+        with connect_staging_database(database_url, autocommit=True) as admin:
             admin.execute(
                 sql.SQL("DROP SCHEMA IF EXISTS {} CASCADE").format(sql.Identifier(schema))
             )
