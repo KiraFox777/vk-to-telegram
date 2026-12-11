@@ -1166,3 +1166,63 @@ def test_catalog_vk_notification_honors_telegram_retry_after(monkeypatch):
     assert finished[0]["status"] == "error"
     assert finished[0]["retry_after_seconds"] == 7200
 
+
+
+
+def test_catalog_vk_source_send_transition_conflict_is_finalized_unknown(client, monkeypatch):
+    import telegram_listing_callbacks
+    import vk_database
+
+    delivery = _catalog_delivery_fixture()
+    finished = []
+    sent = []
+    monkeypatch.setenv("TG_BOT_TOKEN", "test-telegram-token")
+    monkeypatch.setattr(api, "recover_expired_catalog_vk_deliveries", lambda: [])
+    monkeypatch.setattr(api, "_process_catalog_vk_notification_one_step", lambda worker: False)
+    monkeypatch.setattr(api, "schedule_catalog_vk_delivery", lambda worker: (api._process_catalog_vk_delivery_one_step(worker), True)[1])
+    monkeypatch.setattr(api, "claim_next_catalog_vk_delivery", lambda **kwargs: delivery)
+    monkeypatch.setattr(api, "vk_actions_enabled", lambda: True)
+    monkeypatch.setattr(api, "_require_production_vk_delivery", lambda: None)
+    monkeypatch.setattr(api, "mark_catalog_vk_delivery_sending", lambda *a, **k: False)
+    monkeypatch.setattr(
+        telegram_listing_callbacks, "_load_draft_photos",
+        lambda payload, token: ([], None),
+    )
+    monkeypatch.setattr(
+        vk_database, "send_catalog_listing_to_vk",
+        lambda listing: sent.append(listing) or pytest.fail("VK send must not start after failed sending transition"),
+    )
+    monkeypatch.setattr(
+        api, "finish_catalog_vk_delivery",
+        lambda *a, **k: finished.append((a, k)) or True,
+    )
+    monkeypatch.setattr(api, "update_listing_draft", lambda *a, **k: True)
+
+    response = client.post("/catalog-vk/process-next")
+
+    assert response.status_code == 200
+    assert response.get_json()["scheduled"] is True
+    assert sent == []
+    assert finished[0][1]["status"] == "unknown"
+    assert "Could not enter sending" in finished[0][1]["error"]
+    assert finished[0][1]["result"]["vk_status"] == "unknown"
+
+
+def test_catalog_vk_worker_attempts_notice_created_by_property_duplicate_block(client, monkeypatch):
+    notification_steps = []
+    monkeypatch.setattr(api, "recover_expired_catalog_vk_deliveries", lambda: [])
+    monkeypatch.setattr(
+        api, "_process_catalog_vk_notification_one_step",
+        lambda worker: notification_steps.append(worker) or len(notification_steps) == 2,
+    )
+    monkeypatch.setattr(api, "claim_next_catalog_vk_delivery", lambda **kwargs: None)
+    monkeypatch.setattr(
+        api, "schedule_catalog_vk_delivery",
+        lambda worker: (api._process_catalog_vk_delivery_one_step(worker), True)[1],
+    )
+
+    response = client.post("/catalog-vk/process-next")
+
+    assert response.status_code == 200
+    assert response.get_json()["scheduled"] is True
+    assert len(notification_steps) == 2
