@@ -115,7 +115,14 @@ def _configure_frankfurt_staging_telegram_webhook():
     if not enabled:
         return False
 
-    # Hard guard: this operation must never run on Oregon or production.
+    diagnostics_only = os.getenv(
+        "STAGING_TELEGRAM_WEBHOOK_DIAGNOSTICS_ONLY", ""
+    ).strip().lower() in {"1", "true", "yes", "on"}
+    if diagnostics_only:
+        print("STAGING_TELEGRAM_WEBHOOK_SETUP skipped reason=diagnostics_only", flush=True)
+        return False
+
+    # Hard guard: this operation must never run outside the observed acceptance owner.
     if os.getenv("RENDER_SERVICE_ID", "").strip() != "srv-dcc5cr6q1p3s738efk3g":
         print("STAGING_TELEGRAM_WEBHOOK_SETUP skipped reason=wrong_render_service", flush=True)
         return False
