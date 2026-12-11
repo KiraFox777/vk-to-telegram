@@ -46,7 +46,7 @@ def _quarantine_expired_sending(cursor, platform: str, event_key: str) -> bool:
         SELECT claim_token
         FROM incoming_events
         WHERE platform = %s AND event_key = %s AND outcome = 'sending'
-          AND received_at <= NOW() - (%s * INTERVAL '1 second')
+          AND received_at <= clock_timestamp() - (%s * INTERVAL '1 second')
         FOR UPDATE
         """,
         (platform, event_key, EVENT_LEASE_SECONDS),
@@ -64,7 +64,7 @@ def _quarantine_expired_sending(cursor, platform: str, event_key: str) -> bool:
         WHERE platform = %s AND event_key = %s
           AND claim_token IS NOT DISTINCT FROM %s::uuid
           AND outcome = 'sending'
-          AND received_at <= NOW() - (%s * INTERVAL '1 second')
+          AND received_at <= clock_timestamp() - (%s * INTERVAL '1 second')
         """,
         (platform, event_key, row[0], EVENT_LEASE_SECONDS),
     )
@@ -87,7 +87,7 @@ def renew_incoming_event(platform, event_key, claim_token) -> bool:
                     SET outcome = 'unknown', processed_at = NOW()
                     WHERE platform = %s AND event_key = %s
                       AND claim_token = %s::uuid AND outcome = 'sending'
-                      AND received_at <= NOW() - (%s * INTERVAL '1 second')
+                      AND received_at <= clock_timestamp() - (%s * INTERVAL '1 second')
                     """,
                     (platform, event_key, claim_token, EVENT_LEASE_SECONDS),
                 )
@@ -96,11 +96,11 @@ def renew_incoming_event(platform, event_key, claim_token) -> bool:
                 cursor.execute(
                     """
                     UPDATE incoming_events
-                    SET received_at = NOW()
+                    SET received_at = clock_timestamp()
                     WHERE platform = %s AND event_key = %s
                       AND claim_token = %s::uuid
                       AND outcome IN ('processing', 'sending')
-                      AND received_at > NOW() - (%s * INTERVAL '1 second')
+                      AND received_at > clock_timestamp() - (%s * INTERVAL '1 second')
                     """,
                     (platform, event_key, claim_token, EVENT_LEASE_SECONDS),
                 )
@@ -241,14 +241,14 @@ def claim_incoming_event(platform, event_key, sender_platform_user_id) -> bool |
                     VALUES (%s, %s, %s, NOW(), NULL, 'processing', %s::uuid)
                     ON CONFLICT (platform, event_key) DO UPDATE
                     SET sender_platform_user_id = EXCLUDED.sender_platform_user_id,
-                        received_at = NOW(),
+                        received_at = clock_timestamp(),
                         processed_at = NULL,
                         outcome = 'processing',
                         claim_token = EXCLUDED.claim_token
                     WHERE incoming_events.outcome = 'error'
                        OR (
                             incoming_events.outcome = 'processing'
-                            AND incoming_events.received_at <= NOW() - (%s * INTERVAL '1 second')
+                            AND incoming_events.received_at <= clock_timestamp() - (%s * INTERVAL '1 second')
                        )
                     RETURNING event_key, claim_token
                     """,
@@ -295,10 +295,10 @@ def begin_incoming_event_sending(platform, event_key) -> bool:
                     cursor.execute(
                         """
                         UPDATE incoming_events
-                        SET outcome = 'sending', received_at = NOW()
+                        SET outcome = 'sending', received_at = clock_timestamp()
                         WHERE platform = %s AND event_key = %s
                           AND claim_token = %s::uuid AND outcome = 'processing'
-                          AND received_at > NOW() - (%s * INTERVAL '1 second')
+                          AND received_at > clock_timestamp() - (%s * INTERVAL '1 second')
                         RETURNING event_key
                         """,
                         (platform, event_key, claim_token, EVENT_LEASE_SECONDS),
@@ -349,7 +349,7 @@ def finish_incoming_event(platform, event_key, outcome: str) -> bool:
                             SET outcome = 'unknown', processed_at = NOW()
                             WHERE platform = %s AND event_key = %s
                               AND claim_token = %s::uuid AND outcome = 'sending'
-                              AND received_at <= NOW() - (%s * INTERVAL '1 second')
+                              AND received_at <= clock_timestamp() - (%s * INTERVAL '1 second')
                             """,
                             (platform, event_key, claim_token, EVENT_LEASE_SECONDS),
                         )
@@ -366,7 +366,7 @@ def finish_incoming_event(platform, event_key, outcome: str) -> bool:
                             SET processed_at = NOW(), outcome = %s
                             WHERE platform = %s AND event_key = %s
                               AND claim_token = %s::uuid AND {allowed_states_sql}
-                              AND received_at > NOW() - (%s * INTERVAL '1 second')
+                              AND received_at > clock_timestamp() - (%s * INTERVAL '1 second')
                             RETURNING event_key
                             """,
                             (
