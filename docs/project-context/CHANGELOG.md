@@ -1,3 +1,12 @@
+## 2026-12-11 — Telegram listing editor POST redirects disabled
+
+- Centralized all 22 Telegram Bot API POST calls in `telegram_listing_callbacks.py` through a helper that forces `allow_redirects=False`.
+- HTTP 3xx is rejected as an unconfirmed response so an API redirect cannot be mistaken for successful delivery.
+- Added regression coverage for redirect suppression and HTTP 307 handling; no live Telegram API calls.
+- CI on `5b8c6825f6b238a29666e6430e22dfd3e254f325`: **765 passed, 10 skipped, 38 subtests passed; py_compile passed** (push 48792001634; PR 48792009362 and 48792012116 success).
+
+---
+
 ## 2026-12-11 — VK private message webhook retries before durable enqueue
 
 - VK `message_new` authorization/database outages and unhandled pre-enqueue failures now return HTTP 503 / `retry` instead of acknowledging and potentially losing the callback.
