@@ -78,21 +78,32 @@ def _request_json(
 ):
     try:
         response = getattr(session, method)(
-            url, headers=headers, json=json_body, timeout=timeout,
+            url,
+            headers=headers,
+            json=json_body,
+            timeout=timeout,
+            # The custom X-Local-Secret header is an API credential. Never let
+            # requests forward it to a redirect target, including another host.
+            allow_redirects=False,
         )
     except requests.RequestException as exc:
         raise LocalMediaUploadError(f"api_network_{type(exc).__name__.lower()}") from None
-    status = int(getattr(response, "status_code", 0) or 0)
-    if status < 200 or status >= 300:
-        permanent = status in set(permanent_statuses)
-        raise LocalMediaUploadError(f"api_http_{status}", permanent=permanent)
     try:
-        body = response.json()
-    except (ValueError, AttributeError):
-        raise LocalMediaUploadError("api_invalid_json") from None
-    if not isinstance(body, dict) or body.get("status") != "ok":
-        raise LocalMediaUploadError("api_rejected_response")
-    return body
+        status = int(getattr(response, "status_code", 0) or 0)
+        if status < 200 or status >= 300:
+            permanent = status in set(permanent_statuses)
+            raise LocalMediaUploadError(f"api_http_{status}", permanent=permanent)
+        try:
+            body = response.json()
+        except (ValueError, AttributeError):
+            raise LocalMediaUploadError("api_invalid_json") from None
+        if not isinstance(body, dict) or body.get("status") != "ok":
+            raise LocalMediaUploadError("api_rejected_response")
+        return body
+    finally:
+        close = getattr(response, "close", None)
+        if callable(close):
+            close()
 
 
 def _verify_local_photo(root: Path, photo: dict) -> Path:
