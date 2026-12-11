@@ -12,6 +12,7 @@
 - Worker config проверяет точное соответствие acceptance Render service ID и URL. PostgreSQL drivers прогреваются при старте приложения без DB connection.
 - Lease ownership/renewal/expiry в team_jobs.py и team_events.py используют PostgreSQL clock_timestamp(), а не transaction-stable NOW().
 - VK duplicate guards учитывают исторический vk_sent_at: retryable error после предыдущей успешной публикации не позволяет другой source URL того же property создать дубль.
+- PR #204: его единственное уникальное изменение — 5-line regression assertion attempt accounting — портировано в #245; отдельный PR остаётся открытым, не закрывать автоматически.
 - PR #205 reconciled selectively; startup migration switch и configurable webhook target override из него намеренно не портированы. Миграции остаются manual-only, webhook setup сохраняет строгую staging guard.
 - VK outbox repeat enqueue использует append-only history; owner notification создаётся только после финального исхода.
 - Source relink теперь fenced по последнему outbox intent, vk_sent_at и непустому vk_message_ids; legacy publication evidence сохраняется даже если timestamp неизвестен.

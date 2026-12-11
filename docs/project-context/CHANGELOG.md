@@ -1,3 +1,12 @@
+## 2026-12-11 — PR #204 attempt-accounting regression reconciled
+
+- Compared the complete PR #204 patch with the current cumulative integration branch.
+- Its only unique change is a test assertion that the progress-aware error attempt guard appears in both SQL CASE expressions.
+- Ported that assertion into the existing test for finish_catalog_vk_delivery; no runtime behavior or SQL was changed.
+- PR #204 remains open as source history; its unique code/test change is now represented in #245.
+
+---
+
 ## 2026-12-11 — Local media spool capacity guard
 
 - Added read-only spool metrics: total bytes, pending bytes, valid manifest count, oldest pending age and filesystem free space.

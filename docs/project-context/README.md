@@ -89,7 +89,7 @@
 - Репозиторий: [KiraFox777/vk-to-telegram](https://github.com/KiraFox777/vk-to-telegram).
 - Авторитетная стабильная ветка: `main`, HEAD `520cefa6468d58c83ef8972c2b5b9bd1fdc32329`. Это baseline; интеграционная разработка ведётся отдельно.
 - Основная рабочая интеграционная ветка: `fix/telegram-legacy-callback-idempotency`.
-- Её cumulative integration PR: [#245](https://github.com/KiraFox777/vk-to-telegram/pull/245), base `main`, Draft/Open, **не слит**, GitHub `mergeable=true`. Проверенный кодовый HEAD `3ab156cbf0ada6549cd9796aa139d604d7e786c5`; на этой точке 705 commits ahead / 0 behind / 142 changed files. Python suite: 952 passed, 11 skipped, 38 subtests; PostgreSQL 16 full migration chain 001–011: 2 passed. Stage 3 media ingestion из source PRs #172/#173 включён в эту cumulative ветку. Runtime acceptance не выполнена.
+- Её cumulative integration PR: [#245](https://github.com/KiraFox777/vk-to-telegram/pull/245), base `main`, Draft/Open, **не слит**, GitHub `mergeable=true`. Проверенный кодовый HEAD `3ab156cbf0ada6549cd9796aa139d604d7e786c5`; на этой точке 705 commits ahead / 0 behind / 142 changed files. Python suite: 952 passed, 11 skipped, 38 subtests; PostgreSQL 16 full migration chain 001–011: 2 passed. Stage 3 media ingestion из source PRs #172/#173 включён в эту cumulative ветку. Локальный Worker получил graceful shutdown и spool capacity guard (10 GiB high-water / 2 GiB free reserve по умолчанию); автоматическое удаление spool-файлов не реализовано. Runtime acceptance не выполнена.
 - PR #245 собирает PostgreSQL foundation и cumulative stack Cian/Worker, catalog/VK outbox и webhook idempotency. Он не означает, что код уже находится в `main`, развернут на Render или принят staging/production.
 - `feature/postgres-foundation` — более ранняя долгоживущая foundation/staging ветка, от которой развивалась значительная часть stack. Её нельзя путать с текущей интеграционной веткой PR #245 и с `main`.
 - [PR #211](https://github.com/KiraFox777/vk-to-telegram/pull/211), branch `docs/current-ops-checkpoint-2026-12-10`, — отдельный старый Draft docs-only PR в `main`; он не входит в PR #245. Его документы могут быть исторически полезны, но не являются текущей рабочей веткой и не должны перезаписывать более свежую handoff-информацию из PR #245.
@@ -130,7 +130,7 @@
 | #244 | `fix/telegram-legacy-callback-idempotency` | Защита legacy Telegram callbacks от webhook replay; stable callback ID + sender identity. | В ancestry #245. |
 
 **Другие открытые ветки вне cumulative PR #245:**
-- [PR #204](https://github.com/KiraFox777/vk-to-telegram/pull/204), `fix/catalog-vk-outbox-send-retry-limit` — отдельная работа по retry limit/attempt accounting; не считать автоматически включённой.
+- [PR #204](https://github.com/KiraFox777/vk-to-telegram/pull/204), `fix/catalog-vk-outbox-send-retry-limit` — его единственное уникальное изменение (5-line regression assertion attempt accounting) перенесено в #245; текущий SQL содержит соответствующий guard дважды. PR остаётся открытым как source history, поведенческих изменений для переноса не осталось.
 - [PR #205](https://github.com/KiraFox777/vk-to-telegram/pull/205), `test/add-object-atomic-enqueue-recovery` — Add Object outbox atomic enqueue/recovery. Критические изменения перенесены в #245, но ветка не влита целиком; нужна отдельная сверка оставшегося уникального diff.
 - [PR #211](https://github.com/KiraFox777/vk-to-telegram/pull/211), `docs/current-ops-checkpoint-2026-12-10` — отдельная документационная ветка в main, не входит в #245.
 
@@ -169,7 +169,7 @@
 
 ### Текущие release blockers / неизвестные факты
 
-1. Полный 114-file cumulative diff #245 всё ещё требует line-level review и сверки duplicate/superseded PR, main-only workflow/bootstrap и runtime paths. Ancestry активного stack #208–#210, #215–#222, #225, #229–#244 сверена; PR #217 содержит только superseded assertion commit, PR #204 — устаревший test-only assertion. Это не заменяет line-level review.
+1. Полный 114-file cumulative diff #245 всё ещё требует line-level review и сверки duplicate/superseded PR, main-only workflow/bootstrap и runtime paths. Ancestry активного stack #208–#210, #215–#222, #225, #229–#244 сверена; PR #217 содержит только superseded assertion commit; единственная test-only assertion из PR #204 теперь портирована в #245. Это не заменяет line-level review.
 2. Не доказано, что staging webhook-owner и Frankfurt Worker API используют одну и ту же staging Aiven database. Значения DATABASE_URL/секретов не читались.
 3. Staging Aiven migrations 001–009 ранее подтверждены в ledger; migration 010 добавлена позднее в PR #245 и остаётся unapplied. Сначала read-only preflight, затем отдельное разрешение перед apply.
 4. В Render workspace не обнаружен отдельный background Worker/Workflow; parser Worker локальный из-за Chrome/CDP и ручной CAPTCHA. Нужен изолированный staging Worker, но не запускать его до проверки DB identity, очереди и CDP profile.
