@@ -1100,42 +1100,104 @@ def vk_callback():
             return "ok"
         try:
             actor = authorize_vk_update(data)
-            obj = data.get("object") or {}
-            payload = obj.get("payload") or {}
-            if isinstance(payload, str):
-                try:
-                    payload = json.loads(payload)
-                except ValueError:
-                    payload = {}
-            action = payload.get("action") if isinstance(payload, dict) else None
-            peer_id = obj.get("peer_id")
-            user_id = obj.get("user_id")
-            event_id = obj.get("event_id") or data.get("event_id")
-            if action == "users":
-                answer_vk_message_event(event_id, user_id, peer_id, "Команда")
-                send_vk_message(
-                    peer_id,
-                    execute_team_command(actor, "users"),
-                    keyboard=_team_vk_keyboard(actor),
-                )
-            elif action == "profile":
-                answer_vk_message_event(event_id, user_id, peer_id, "Профиль")
-                role_labels = {"admin": "Администратор", "moderator": "Модератор", "user": "Пользователь"}
-                send_vk_message(
-                    peer_id,
-                    f"Ваш профиль\nID VK: {user_id}\nВнутренний ID: {actor['id']}\nРоль: {role_labels.get(actor['role'], actor['role'])}",
-                    keyboard=_team_vk_keyboard(actor),
-                )
-            elif action == "help":
-                answer_vk_message_event(event_id, user_id, peer_id, "Помощь")
-                _send_team_vk_menu(peer_id, actor, intro="Чтобы разобрать объявление, отправьте ссылку Avito, Циан или Youla.")
-            else:
-                answer_vk_message_event(event_id, user_id, peer_id, "Действие не поддерживается")
-                _send_team_vk_menu(peer_id, actor)
         except NotAuthorized:
             app.logger.warning("TEAM_AUTH_DENIED: VK callback ignored")
+            return "ok"
         except Exception:
-            app.logger.exception("VK team callback failed")
+            app.logger.exception("VK team callback authorization unavailable")
+            return "retry", 503
+
+        obj = data.get("object") or {}
+        payload = obj.get("payload") or {}
+        if isinstance(payload, str):
+            try:
+                payload = json.loads(payload)
+            except ValueError:
+                payload = {}
+        action = payload.get("action") if isinstance(payload, dict) else None
+        peer_id = obj.get("peer_id")
+        user_id = obj.get("user_id")
+        event_id = obj.get("event_id") or data.get("event_id")
+        if (
+            not event_id
+            or user_id is None
+            or not str(user_id).isdigit()
+            or int(user_id) <= 0
+            or peer_id is None
+            or str(peer_id) != str(user_id)
+        ):
+            app.logger.warning("VK team callback missing stable private event identity")
+            return "retry", 503
+
+        event_key = str(event_id).strip()
+        try:
+            claimed = claim_incoming_event("vk", event_key, user_id)
+        except Exception:
+            app.logger.exception("VK team callback durable claim unavailable")
+            return "retry", 503
+        if claimed is None:
+            return "retry", 503
+        if not claimed:
+            return "ok"
+
+        # Prepare all local/read-only content before entering the irreversible
+        # sending state. Once either VK API call begins, failures are ambiguous
+        # and the event must never be automatically replayed.
+        try:
+            keyboard = _team_vk_keyboard(actor)
+            if action == "users":
+                snackbar = "Команда"
+                response_text = execute_team_command(actor, "users")
+            elif action == "profile":
+                snackbar = "Профиль"
+                role_labels = {"admin": "Администратор", "moderator": "Модератор", "user": "Пользователь"}
+                response_text = (
+                    f"Ваш профиль\nID VK: {user_id}\nВнутренний ID: {actor['id']}\n"
+                    f"Роль: {role_labels.get(actor['role'], actor['role'])}"
+                )
+            elif action == "help":
+                snackbar = "Помощь"
+                response_text = "Чтобы разобрать объявление, отправьте ссылку Avito, Циан или Youla."
+            else:
+                snackbar = "Действие не поддерживается"
+                response_text = "Внутренний бот команды.\nОтправьте ссылку Avito, Циан или Youla отдельным сообщением."
+        except Exception:
+            try:
+                finish_incoming_event("vk", event_key, "error")
+            except Exception:
+                app.logger.exception("Could not release VK callback after preparation failure")
+            app.logger.exception("VK team callback preparation failed")
+            return "retry", 503
+
+        try:
+            if not ensure_incoming_event_claim("vk", event_key):
+                return "retry", 503
+            if not begin_incoming_event_sending("vk", event_key):
+                return "retry", 503
+        except Exception:
+            try:
+                finish_incoming_event("vk", event_key, "error")
+            except Exception:
+                app.logger.exception("Could not release VK callback after sending-transition failure")
+            app.logger.exception("VK team callback sending transition failed")
+            return "retry", 503
+
+        try:
+            answer_vk_message_event(event_id, user_id, peer_id, snackbar)
+            send_vk_message(peer_id, response_text, keyboard=keyboard)
+        except Exception:
+            try:
+                finish_incoming_event("vk", event_key, "unknown")
+            except Exception:
+                app.logger.exception("Could not quarantine uncertain VK callback delivery")
+            app.logger.exception("VK team callback delivery outcome is unknown")
+            return "ok"
+
+        try:
+            if not finish_incoming_event("vk", event_key, "done"):
+                app.logger.error("VK team callback delivery confirmed but durable completion was not recorded")
+        except Exception:
+            app.logger.exception("VK team callback completion acknowledgement failed")
         return "ok"
 
     if data.get("type") == "message_new" and (queue_enabled() or team_auth_enabled()):
