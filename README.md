@@ -8,7 +8,7 @@
 
 - Текущий main: 271b4f3574d385ac5ca120f55f72794f7716cb3e.
 - feature/postgres-foundation: a78efa7649266bb49379d45913e8228837d14243; отдельное сравнение с main ранее показывало 177 commits ahead / 0 behind / 108 changed files. Эта ветка не считается автоматически интегрированной в main или production.
-- [PR #245](https://github.com/KiraFox777/vk-to-telegram/pull/245) — cumulative integration candidate стека #208–#244 и последующих согласованных исправлений: 482 commits ahead / 0 behind, 123 changed files, Draft, unmerged; head 5ae8def8acc957eadc2c796d54a3ea388278e2bc. CI run 48691805291: **740 passed, 10 skipped, 38 subtests passed; py_compile passed**. Это автоматическая проверка кода, не staging/production acceptance.
+- [PR #245](https://github.com/KiraFox777/vk-to-telegram/pull/245) — cumulative integration candidate стека #208–#244 и последующих согласованных исправлений: 495 commits ahead / 0 behind, 123 changed files, Draft, unmerged; head 72c376ac4216b195d451c8c964e109a71c793a01. CI run 48692703591: **744 passed, 10 skipped, 38 subtests passed; py_compile passed**. Это автоматическая проверка кода, не staging/production acceptance.
 - 10 skipped включают opt-in PostgreSQL acceptance tests, которые создают/удаляют изолированную схему. Они не запускались против staging Aiven в этой сессии, поскольку это реальные DB writes и требует отдельного разрешения.
 - PR #208–#210 охватывают Cian/Worker; #215–#222, #225, #229–#236 — catalog/VK outbox; #237–#244 — webhook/idempotency. Их ancestry представлена в PR #245, но весь 123-file diff требует review до интеграции.
 - PR #205 остаётся открытым отдельно. В #245 перенесены атомарный переход outbox/source-listing в sending, reuse уже полученного outbox lease без повторного legacy claim, PostgreSQL acceptance suite и безопасная политика повторной VK-публикации/редактирования. Ветка #205 не сливалась целиком; оставшиеся уникальные изменения требуют отдельной сверки.
@@ -20,11 +20,11 @@
 - VK outbox sender повторно использует live claim, уже полученный Worker-ом; второй legacy source claim не выполняется.
 - Повторная VK-публикация менее чем через 24 часа редактирует существующие сообщения при совпадающем числе текстовых частей и успешной подготовке фотографий. При неоднозначном результате, несовпадении частей или неполной подготовке фотографий повторная публикация блокируется. После 24 часов создаётся новая публикация.
 - Миграции staging Aiven 001–009 подтверждены в ledger; read-only audit показывал 9 recorded, 0 pending, 0 unknown и 0 checksum mismatches. Migration 010 добавлена позднее в PR #245 и остаётся unapplied.
-- В Render workspace ранее обнаружены четыре web services; отдельного Render background worker и Render Workflow нет.
+- В Render workspace ранее обнаружены четыре web services; отдельного Render background worker и Render Workflow нет. Парсер Worker запускается отдельным локальным процессом из-за контролируемых Chrome-профилей и ручного Cian CAPTCHA; в PostgreSQL queue mode он опрашивает /catalog-vk/process-next, а Render web service выполняет fenced outbox шаги.
 - Staging webhook-owner и Frankfurt Worker API — разные сервисы. Фактическое совпадение их DATABASE_URL на одной Aiven DB не подтверждено; значения секретов не читались.
 - Второй Telegram staging bot @KiraF_StagingBot создан ранее, но актуальная webhook/secret/DB wiring и полный E2E readiness не подтверждены.
 - Cian ServicePipe challenge/blank-page поведение окончательно не решено. CAPTCHA остаётся ручной.
-- Основной локальный Worker обслуживает production. Не использовать его для staging и не останавливать/перенастраивать.
+- Основной локальный Worker обслуживает production. Не использовать его для staging и не останавливать/перенастраивать. Отдельный staging local Worker с изолированными Chrome-профилями должен быть запущен и проверен отдельно; его текущая активность не подтверждена.
 
 ### Release blockers
 
