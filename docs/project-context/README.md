@@ -7,6 +7,13 @@
 
 
 
+
+### Catalog source relink guard (2026-12-11)
+
+- Explicit relink of an existing source listing now serializes against the latest outbox row before locking the source row. It is rejected while a VK intent is pending/processing/sending/unknown, or if the source has sent/partial/unknown state or a non-null vk_sent_at. This prevents a relink from changing source_listings.property_id while a queued outbox still carries the old property_id, and prevents moving a source after its historical VK publication.
+- Relink remains allowed for un-published terminal error/blocked records; a new explicit VK intent can then be created against the new property. Same-property updates and same-source repeat publication remain supported.
+- Regression tests cover active outbox, historical publication timestamp, and legacy sent status. CI: 760 passed, 10 skipped, 38 subtests; py_compile success.
+
 ### Webhook authorization diagnostics (2026-12-11)
 
 - Telegram team authorization now logs start and elapsed milliseconds on successful authorization, and logs the exception type on unavailable auth. It does not log tokens, user IDs, or authorization payloads.
@@ -43,7 +50,7 @@
 - Репозиторий: [KiraFox777/vk-to-telegram](https://github.com/KiraFox777/vk-to-telegram).
 - Авторитетная стабильная ветка: `main`, HEAD `271b4f3574d385ac5ca120f55f72794f7716cb3e`. Это текущий baseline, а не ветка, в которой сейчас ведётся интеграционная разработка.
 - Основная рабочая интеграционная ветка этой сессии: `fix/telegram-legacy-callback-idempotency`.
-- Её единственный cumulative integration PR: [#245](https://github.com/KiraFox777/vk-to-telegram/pull/245), base `main`, Draft, Open, **не слит**. Последний подтверждённый code-validation HEAD: `29413f5c70205f6ce9eca0dacddf30322707e122` (757 passed, 10 skipped, 38 subtests; py_compile success; push run 48788163477, PR runs 48788172024 и 48788169068 success). Точный текущий HEAD всегда сверять в PR #245. Последний diff остаётся крупной интеграционной поверхностью; точные commits/changed files всегда брать из live PR #245. Compare ранее показывал 500+ commits ahead / 0 behind / 123 changed files. Это большой интеграционный diff, а не кандидат на слепой merge.
+- Её единственный cumulative integration PR: [#245](https://github.com/KiraFox777/vk-to-telegram/pull/245), base `main`, Draft, Open, **не слит**. Последний подтверждённый code-validation HEAD: `b984cc783b7eddf8fde9d0f698f45c81b23a9564` (760 passed, 10 skipped, 38 subtests; py_compile success; push run 48789608548, PR runs 48789619624 и 48789616519 success). Точный текущий HEAD всегда сверять в PR #245. Последний diff остаётся крупной интеграционной поверхностью; точные commits/changed files всегда брать из live PR #245. Compare ранее показывал 500+ commits ahead / 0 behind / 123 changed files. Это большой интеграционный diff, а не кандидат на слепой merge.
 - PR #245 собирает PostgreSQL foundation и cumulative stack Cian/Worker, catalog/VK outbox и webhook idempotency. Он не означает, что код уже находится в `main`, развернут на Render или принят staging/production.
 - `feature/postgres-foundation` — более ранняя долгоживущая foundation/staging ветка, от которой развивалась значительная часть stack. Её нельзя путать с текущей интеграционной веткой PR #245 и с `main`.
 - [PR #211](https://github.com/KiraFox777/vk-to-telegram/pull/211), branch `docs/current-ops-checkpoint-2026-12-10`, — отдельный старый Draft docs-only PR в `main`; он не входит в PR #245. Его документы могут быть исторически полезны, но не являются текущей рабочей веткой и не должны перезаписывать более свежую handoff-информацию из PR #245.
