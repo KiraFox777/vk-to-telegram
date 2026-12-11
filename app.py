@@ -1608,12 +1608,61 @@ def telegram_webhook():
             app.logger.exception("TEAM_AUTH_UNAVAILABLE: Telegram update blocked")
             return jsonify({"ok": False, "error": "authorization_unavailable"}), 503
 
-    if callback_query and is_vkdb_callback(callback_query):
-        handle_vkdb_callback(callback_query, TG_BOT_TOKEN)
-        return jsonify({"ok": True})
+    if callback_query and (is_vkdb_callback(callback_query) or is_vk_callback(callback_query)):
+        callback_id = callback_query.get("id")
+        callback_actor = callback_query.get("from") or {}
+        callback_user_id = callback_actor.get("id")
+        if (
+            not isinstance(callback_id, str) or not callback_id.strip()
+            or callback_user_id is None
+            or not str(callback_user_id).isdigit()
+            or int(callback_user_id) <= 0
+        ):
+            app.logger.warning("TELEGRAM_LEGACY_CALLBACK_IDENTITY_MISSING")
+            return jsonify({"ok": False, "error": "callback_identity_missing"}), 503
 
-    if callback_query and is_vk_callback(callback_query):
-        handle_vk_callback(callback_query, TG_BOT_TOKEN)
+        callback_event_key = f"callback:{callback_id.strip()}"
+        try:
+            claimed = claim_incoming_event("telegram", callback_event_key, int(callback_user_id))
+        except Exception:
+            app.logger.exception("TELEGRAM_LEGACY_CALLBACK_CLAIM_UNAVAILABLE")
+            return jsonify({"ok": False, "error": "callback_claim_unavailable"}), 503
+        if claimed is None:
+            return jsonify({"ok": False, "error": "callback_processing"}), 503
+        if not claimed:
+            return jsonify({"ok": True})
+
+        try:
+            if not ensure_incoming_event_claim("telegram", callback_event_key):
+                return jsonify({"ok": False, "error": "callback_claim_lost"}), 503
+            if not begin_incoming_event_sending("telegram", callback_event_key):
+                return jsonify({"ok": False, "error": "callback_send_transition_failed"}), 503
+        except Exception:
+            try:
+                finish_incoming_event("telegram", callback_event_key, "error")
+            except Exception:
+                app.logger.exception("TELEGRAM_LEGACY_CALLBACK_CLAIM_RELEASE_FAILED")
+            app.logger.exception("TELEGRAM_LEGACY_CALLBACK_SEND_TRANSITION_FAILED")
+            return jsonify({"ok": False, "error": "callback_send_transition_failed"}), 503
+
+        try:
+            if is_vkdb_callback(callback_query):
+                handle_vkdb_callback(callback_query, TG_BOT_TOKEN)
+            else:
+                handle_vk_callback(callback_query, TG_BOT_TOKEN)
+        except Exception:
+            try:
+                finish_incoming_event("telegram", callback_event_key, "unknown")
+            except Exception:
+                app.logger.exception("TELEGRAM_LEGACY_CALLBACK_QUARANTINE_FAILED")
+            app.logger.exception("TELEGRAM_LEGACY_CALLBACK_OUTCOME_UNKNOWN")
+            return jsonify({"ok": True})
+
+        try:
+            if not finish_incoming_event("telegram", callback_event_key, "done"):
+                app.logger.error("TELEGRAM_LEGACY_CALLBACK_COMPLETION_NOT_RECORDED")
+        except Exception:
+            app.logger.exception("TELEGRAM_LEGACY_CALLBACK_COMPLETION_ACK_FAILED")
         return jsonify({"ok": True})
 
     if callback_query:
