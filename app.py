@@ -2117,8 +2117,11 @@ def telegram_webhook():
                                     timeout=30,
                                 allow_redirects=False,
                                 )
-                            except Exception:
-                                app.logger.exception("Could not send previous Cian notice to Telegram")
+                            except Exception as exc:
+                                app.logger.warning(
+                                    "Could not send previous Cian notice error_type=%s",
+                                    type(exc).__name__,
+                                )
                         sender_id = (message.get("from") or {}).get("id")
                         event_key = _telegram_queue_event_key(data, message)
                         try:
@@ -2137,41 +2140,35 @@ def telegram_webhook():
                             return jsonify({"ok": False, "error": "queue_unavailable"}), 503
                     else:
                         job_id = enqueue(resolved_url, chat_id)
-                    ack = requests.post(
+                    ack_state, ack_response = _telegram_post_state(
                         f"https://api.telegram.org/bot{TG_BOT_TOKEN}/sendMessage",
                         json={
                             "chat_id": chat_id,
                             "text": "Объявление Циан принято в обработку."
                         },
                         timeout=30,
-                    allow_redirects=False,
                     )
-                    try:
-                        ack_data = ack.json()
-                    except ValueError:
-                        ack_data = {}
-                    if not ack.ok or not ack_data.get("ok"):
-                        app.logger.error(
-                            "CIAN QUEUE ACK FAILED: HTTP %s; response=%s",
-                            ack.status_code,
-                            ack.text[:500],
+                    if ack_state is True:
+                        print("CIAN QUEUED:", job_id, "TELEGRAM_ACK: confirmed")
+                    elif ack_state is False:
+                        app.logger.warning(
+                            "CIAN_ACCEPTANCE_ACK_REJECTED http_status=%s",
+                            getattr(ack_response, "status_code", None),
+                        )
+                    else:
+                        app.logger.warning(
+                            "CIAN_ACCEPTANCE_ACK_OUTCOME_UNKNOWN http_status=%s",
+                            getattr(ack_response, "status_code", None),
                         )
                     print("CIAN QUEUED:", job_id)
 
-                except Exception:
-                    app.logger.exception("CIAN QUEUE ERROR")
-                    try:
-                        requests.post(
-                            f"https://api.telegram.org/bot{TG_BOT_TOKEN}/sendMessage",
-                            json={
-                                "chat_id": chat_id,
-                                "text": "Не удалось поставить объявление Циан в очередь."
-                            },
-                            timeout=30,
-                        allow_redirects=False,
-                        )
-                    except Exception:
-                        app.logger.exception("Failed to notify about Cian enqueue error")
+                except Exception as exc:
+                    # Do not acknowledge a callback whose enqueue/URL preparation
+                    # failed. A retry is idempotent when the durable insert committed.
+                    app.logger.error(
+                        "CIAN QUEUE ERROR error_type=%s", type(exc).__name__
+                    )
+                    return jsonify({"ok": False, "error": "queue_unavailable"}), 503
 
                 return jsonify({"ok": True})
 
@@ -2214,8 +2211,11 @@ def telegram_webhook():
                                     timeout=30,
                                 allow_redirects=False,
                                 )
-                            except Exception:
-                                app.logger.exception("Could not send previous Avito notice to Telegram")
+                            except Exception as exc:
+                                app.logger.warning(
+                                    "Could not send previous Avito notice error_type=%s",
+                                    type(exc).__name__,
+                                )
                         sender_id = (message.get("from") or {}).get("id")
                         event_key = _telegram_queue_event_key(data, message)
                         try:
@@ -2266,17 +2266,13 @@ def telegram_webhook():
                         )
                         print("AVITO QUEUED:", job_id, "TELEGRAM_ACK: unknown")
 
-                except Exception as e:
-                    print("AVITO QUEUE ERROR:", repr(e))
-                    requests.post(
-                        f"https://api.telegram.org/bot{TG_BOT_TOKEN}/sendMessage",
-                        json={
-                            "chat_id": chat_id,
-                            "text": "Не удалось поставить объявление Avito в очередь."
-                        },
-                        timeout=30,
-                    allow_redirects=False,
+                except Exception as exc:
+                    # Never expose request exception text (it may contain a
+                    # token-bearing Bot API URL); ask Telegram to retry safely.
+                    app.logger.error(
+                        "AVITO QUEUE ERROR error_type=%s", type(exc).__name__
                     )
+                    return jsonify({"ok": False, "error": "queue_unavailable"}), 503
 
 
             # ==================================================
