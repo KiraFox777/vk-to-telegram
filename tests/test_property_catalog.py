@@ -562,6 +562,7 @@ def test_claim_next_catalog_vk_delivery_uses_skip_locked_and_returns_payload():
     assert any("FOR UPDATE SKIP LOCKED" in query for query in cursor.queries)
     assert any("next_photo_index" in query and "attempts = CASE" in query for query in cursor.queries)
     expired_processing_recovery = cursor.queries[0]
+    assert "lease_until IS NULL OR lease_until <= clock_timestamp()" in expired_processing_recovery
     assert "attempts = attempts + CASE" in expired_processing_recovery
     assert "next_photo_index" in expired_processing_recovery
     assert "photo_count" in expired_processing_recovery
@@ -837,6 +838,7 @@ def test_recover_expired_catalog_vk_delivery_marks_source_and_outbox_unknown():
     }]
     assert "FOR UPDATE SKIP LOCKED" in cursor.queries[0]
     assert "status = 'sending'" in cursor.queries[0]
+    assert "lease_until IS NULL OR lease_until <= clock_timestamp()" in cursor.queries[0]
     assert "status = 'processing'" in cursor.queries[0]
     assert "attempts >= %s" in cursor.queries[0]
     assert "UPDATE source_listings AS source" in cursor.queries[1]
@@ -850,6 +852,8 @@ def test_recover_expired_catalog_vk_delivery_marks_source_and_outbox_unknown():
     assert "draft.user_id = delivery.user_id" in cursor.queries[3]
     assert "INSERT INTO catalog_vk_notification_outbox" in cursor.queries[4]
     assert "ON CONFLICT (delivery_id) DO NOTHING" in cursor.queries[4]
+    assert "lease_until IS NULL OR lease_until <= clock_timestamp()" in cursor.queries[0]
+    assert "lease_until IS NULL OR lease_until <= clock_timestamp()" in cursor.queries[2]
 
 
 def test_recover_expired_catalog_vk_processing_exhaustion_marks_error():
@@ -911,6 +915,7 @@ def test_claim_catalog_vk_notification_uses_skip_locked_and_live_lease():
         "attempts": 2,
     }
     assert "FOR UPDATE SKIP LOCKED" in cursor.queries[1]
+    assert "lease_until IS NULL OR lease_until <= clock_timestamp()" in cursor.queries[0]
     assert "status IN ('pending', 'error')" in cursor.queries[1]
     assert "attempts < 5" in cursor.queries[1]
     assert "lease_until =" in cursor.queries[1]
