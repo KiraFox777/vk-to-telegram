@@ -1006,7 +1006,6 @@ def _send_database_draft(tg_token, chat_id, draft_id, draft, *, notify=True):
     # otherwise the operation is blocked rather than leaving stale fragments or
     # creating a duplicate publication.
     if draft.get("_catalog_vk_outbox_managed"):
-        previous_vk = None
         try:
             previous_vk = get_source_listing_vk_status(source_listing_id)
         except Exception as exc:
@@ -1014,11 +1013,34 @@ def _send_database_draft(tg_token, chat_id, draft_id, draft, *, notify=True):
                 "VK_PREVIOUS_PUBLICATION_LOOKUP_FAILED error_type=%s",
                 type(exc).__name__,
             )
-        sent_at_value = previous_vk.get("sent_at") if isinstance(previous_vk, dict) else None
-        old_ids = [
-            str(value) for value in (previous_vk.get("message_ids") or [])
-        ] if isinstance(previous_vk, dict) else []
-        if sent_at_value and old_ids:
+            previous_vk = None
+        if not isinstance(previous_vk, dict):
+            draft["status"] = "error"
+            persist_status(
+                draft, "error",
+                error="Could not verify the previous VK publication before sending",
+                expected_statuses=["sending"],
+            )
+            return _database_send_result(
+                notify, tg_token, chat_id, draft,
+                "Не удалось проверить предыдущую публикацию в VK. Новую отправку не запускал.",
+            )
+
+        sent_at_value = previous_vk.get("sent_at")
+        old_ids = [str(value) for value in (previous_vk.get("message_ids") or [])]
+        if sent_at_value:
+            if not old_ids:
+                draft["status"] = "error"
+                persist_status(
+                    draft, "error",
+                    error="VK publication timestamp exists but its message IDs are missing",
+                    expected_statuses=["sending"],
+                )
+                return _database_send_result(
+                    notify, tg_token, chat_id, draft,
+                    "В базе есть время предыдущей публикации, но нет ID сообщения VK. "
+                    "Повторную отправку остановил для ручной проверки.",
+                )
             try:
                 from datetime import datetime, timezone
 
@@ -1026,9 +1048,21 @@ def _send_database_draft(tg_token, chat_id, draft_id, draft, *, notify=True):
                 if sent_at.tzinfo is None:
                     sent_at = sent_at.replace(tzinfo=timezone.utc)
                 age_seconds = (datetime.now(timezone.utc) - sent_at).total_seconds()
-                can_edit_recent = 0 <= age_seconds < 24 * 60 * 60
+                if age_seconds < 0:
+                    raise ValueError("publication timestamp is in the future")
+                can_edit_recent = age_seconds < 24 * 60 * 60
             except (TypeError, ValueError, OverflowError):
-                can_edit_recent = False
+                draft["status"] = "error"
+                persist_status(
+                    draft, "error",
+                    error="VK publication timestamp is invalid",
+                    expected_statuses=["sending"],
+                )
+                return _database_send_result(
+                    notify, tg_token, chat_id, draft,
+                    "Не удалось проверить время предыдущей публикации VK. "
+                    "Новая отправка остановлена для ручной проверки.",
+                )
             if can_edit_recent:
                 if len(old_ids) != len(chunks):
                     draft["status"] = "blocked"
@@ -1072,10 +1106,16 @@ def _send_database_draft(tg_token, chat_id, draft_id, draft, *, notify=True):
                 draft["_vk_message_ids"] = list(old_ids)
                 draft["_vk_publication_mode"] = "edit"
                 draft["status"] = "sent"
-                persist_status(
+                if not persist_status(
                     draft, "sent", message_ids=old_ids,
                     expected_statuses=["sending"], publication_mode="edit",
-                )
+                ):
+                    draft["status"] = "send_unknown"
+                    return _database_send_result(
+                        notify, tg_token, chat_id, draft,
+                        "VK подтвердил изменение, но PostgreSQL не подтвердил сохранение результата. "
+                        "Повторную отправку не запускал; проверь публикацию вручную.",
+                    )
                 return _database_send_result(
                     notify, tg_token, chat_id, draft,
                     "Объявление обновлено в существующей публикации VK.",
