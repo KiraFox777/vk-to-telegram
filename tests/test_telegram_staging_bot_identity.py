@@ -105,3 +105,29 @@ def test_webhook_setup_rejects_redirect_or_non_staging_identity(monkeypatch):
     assert app_module._configure_frankfurt_staging_telegram_webhook() is False
     assert len(calls) == 1
     assert calls[0][1]["allow_redirects"] is False
+
+
+def test_production_probe_does_not_apply_staging_bot_username(monkeypatch, capsys):
+    monkeypatch.setenv("TEAM_BOT_QUEUE_ENABLED", "true")
+    monkeypatch.setenv("TEAM_BOT_AUTH_ENABLED", "true")
+    monkeypatch.setenv("RENDER_SERVICE_ID", "srv-d90ja4btqb8s73ft58a0")
+    monkeypatch.delenv("STAGING_TELEGRAM_WEBHOOK_SET_ON_START", raising=False)
+    monkeypatch.setattr(app_module, "TG_BOT_TOKEN", "production-token")
+    monkeypatch.setattr(app_module.threading, "Thread", ImmediateThread)
+
+    calls = []
+
+    def fake_get(url, **kwargs):
+        calls.append((url, kwargs))
+        return FakeResponse({"ok": True, "result": {"url": "https://production.example/telegram"}})
+
+    monkeypatch.setattr(app_module.requests, "get", fake_get)
+
+    app_module._start_staging_telegram_webhook_probe()
+
+    assert len(calls) == 1
+    assert calls[0][0].endswith("/getWebhookInfo")
+    assert calls[0][1]["allow_redirects"] is False
+    output = capsys.readouterr().out
+    assert "bot_identity=mismatch" not in output
+    assert "production-token" not in output
