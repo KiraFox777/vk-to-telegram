@@ -257,6 +257,25 @@ def test_frankfurt_staging_webhook_setup_refuses_wrong_bot_identity(monkeypatch)
     assert app_module._configure_frankfurt_staging_telegram_webhook() is False
 
 
+def test_staging_webhook_error_sanitizer_redacts_urls_tokens_and_control_chars():
+    raw = (
+        "Webhook failed https://api.telegram.org/bot123456:ABC_secret/sendMessage "
+        "bot987654:XYZ_secret\\r\\nsecond line\\twith tab"
+    )
+
+    safe = app_module._sanitize_telegram_webhook_error(raw)
+
+    assert "https://api.telegram.org" not in safe
+    assert "123456:ABC_secret" not in safe
+    assert "987654:XYZ_secret" not in safe
+    assert "[url]" in safe
+    assert "[bot-token]" in safe
+    assert "\\r" not in safe
+    assert "\\n" not in safe
+    assert "\\t" not in safe
+    assert "second line with tab" in safe
+
+
 def test_telegram_update_type_classifies_callback_and_unknown_payloads():
     assert app_module._telegram_update_type({"callback_query": {"id": "x"}}) == "callback_query"
     assert app_module._telegram_update_type({"message": {"text": "private"}}) == "message"
