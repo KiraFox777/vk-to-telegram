@@ -717,3 +717,16 @@
 - Active processing duplicates remain retryable; terminal/sending duplicates are acknowledged without a second Telegram send.
 - Added claim fencing immediately before Telegram media/text requests and regression coverage for confirmed, rejected, ambiguous, duplicate, active, missing-identity and database-failure paths.
 - Uses the existing `incoming_events` schema and claim-token migration; no new migration was added. Production behavior is unchanged until the Draft PR is reviewed, merged and deployed.
+
+
+## 2026-12-11 — cumulative KiraF integration and webhook idempotency (Draft PR #245)
+
+- Создан/поддерживается единый cumulative integration candidate в `fix/telegram-legacy-callback-idempotency`, PR #245 → `main`. Он собирает PostgreSQL foundation, Cian/Worker (#208–#210), catalog/VK outbox (#215–#222, #225, #229–#236) и webhook/event idempotency (#237–#244). PR Draft и не слит.
+- Доведены durable incoming-event guards для публичных VK wall posts, private VK message events и legacy Telegram callbacks; pre-send failures остаются retryable, active processing duplicates различаются от terminal/sending duplicates, uncertain external delivery становится `unknown`.
+- В catalog/VK outbox добавлены lease fencing/heartbeat/recovery, атомарная финализация outbox + source listing + persistent draft, notification outbox и lock-order hardening.
+- Перенесены критические части PR #205: atomic outbox/source-listing transition to sending, reuse live outbox claim в sender и безопасная политика edit/new VK publication. Сам PR #205 целиком не сливался.
+- Migration workflow переведён на manual-only typed confirmation; read-only preflight проверяет schema prerequisites. Migrations 001–009 recorded; migration 010 остаётся unapplied.
+- Исправлена очистка Telegram webhook diagnostic error text: URL/Bot API token/control characters теперь корректно redacted; добавлен regression test.
+- CI code-validation: 745 passed, 10 skipped, 38 subtests passed, py_compile success (run 48773740855); последующие push/PR checks на HEAD 0185001 также success. Opt-in PostgreSQL acceptance tests не запускались против staging DB.
+- Никаких merge/deploy/restart, env/webhook mutation, migration apply, real DB/queue writes, Worker start или реальных Telegram/VK отправок в этом цикле не выполнялось.
+
