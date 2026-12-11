@@ -116,7 +116,7 @@ def _configure_frankfurt_staging_telegram_webhook():
         return False
 
     # Hard guard: this operation must never run on Oregon or production.
-    if os.getenv("RENDER_SERVICE_ID", "").strip() != "srv-dc7loojm8hqs738499bg":
+    if os.getenv("RENDER_SERVICE_ID", "").strip() != "srv-dcc5cr6q1p3s738efk3g":
         print("STAGING_TELEGRAM_WEBHOOK_SETUP skipped reason=wrong_render_service", flush=True)
         return False
 
@@ -127,7 +127,7 @@ def _configure_frankfurt_staging_telegram_webhook():
         print("STAGING_TELEGRAM_WEBHOOK_SETUP skipped reason=configuration_incomplete", flush=True)
         return False
 
-    target_url = "https://vk-to-telegram-test-fra.onrender.com/telegram"
+    target_url = "https://kiraf-add-object-acceptance-fra.onrender.com/telegram"
     api_base = f"https://api.telegram.org/bot{TG_BOT_TOKEN}"
 
     try:
@@ -157,7 +157,7 @@ def _configure_frankfurt_staging_telegram_webhook():
                 "drop_pending_updates": "false",
             },
             timeout=(5, 10),
-        allow_redirects=False,
+            allow_redirects=False,
         )
         set_body = (
             set_response.json()
@@ -192,7 +192,7 @@ def _configure_frankfurt_staging_telegram_webhook():
 
         print(
             "STAGING_TELEGRAM_WEBHOOK_SETUP success "
-            "bot=@KiraF_StagingBot host=vk-to-telegram-test-fra.onrender.com path=/telegram",
+            "bot=@KiraF_StagingBot host=kiraf-add-object-acceptance-fra.onrender.com path=/telegram",
             flush=True,
         )
         return True
