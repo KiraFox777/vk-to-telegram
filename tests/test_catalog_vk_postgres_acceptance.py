@@ -529,3 +529,30 @@ def test_null_notification_sending_lease_is_quarantined_unknown(staging_acceptan
             )
             assert cursor.fetchone()[0] == "unknown"
         connection.commit()
+
+
+
+def test_outbox_send_transition_rolls_back_when_source_status_conflicts(staging_acceptance_db):
+    db = staging_acceptance_db
+    seeded = _seed_delivery(db)
+
+    claimed = property_catalog.claim_next_catalog_vk_delivery(
+        worker_id="acceptance-worker",
+    )
+    assert claimed is not None
+
+    with db["connect"]() as connection:
+        with connection.cursor() as cursor:
+            cursor.execute(
+                "UPDATE source_listings SET vk_status = 'unknown' WHERE id = %s",
+                (seeded["listing_id"],),
+            )
+        connection.commit()
+
+    changed = property_catalog.mark_catalog_vk_delivery_sending(
+        seeded["delivery_id"], worker_id="acceptance-worker",
+    )
+    assert changed is False
+    assert _read_statuses(db, seeded["delivery_id"], seeded["listing_id"])[:2] == (
+        "processing", "unknown",
+    )
