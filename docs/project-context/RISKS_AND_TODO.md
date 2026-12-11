@@ -4,8 +4,14 @@
 
 Этот файл ниже сохраняет детальный инженерный журнал рисков и устранённых проблем. Более старые runtime наблюдения необходимо трактовать с учётом дат и последующих уточнений.
 
----
+## 2026-12-11 — Telegram redirect hardening
 
+- app._telegram_post_state() and team_worker_api._telegram_post_state() now default to allow_redirects=False; a 3xx response is treated as unknown, suppressing automatic resend. A confirmed Bot API JSON rejection remains a rejection even when the HTTP status is 4xx/5xx.
+- vk_database._telegram_send() defaults to redirects disabled for draft/callback messages.
+- Regression coverage includes 307 in webhook and Worker send wrappers plus VK-draft helper defaults. CI HEAD 5627059ba645766ec87a1c10a7dd7d4bdc30a073: 752 passed, 10 skipped, 38 subtests; py_compile passed (push 48783636891; PR 48783644789 and 48783643599 success).
+- Remaining gap: several legacy direct Telegram requests.post call sites in app.py bypass these helpers. Audit and harden individually; do not describe the whole application as redirect-safe yet.
+
+---
 
 ## 2026-12-11 — VK outbox integration follow-up
 
