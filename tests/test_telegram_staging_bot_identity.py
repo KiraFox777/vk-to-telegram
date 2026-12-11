@@ -136,3 +136,20 @@ def test_production_probe_does_not_apply_staging_bot_username(monkeypatch, capsy
     output = capsys.readouterr().out
     assert "bot_identity=mismatch" not in output
     assert "production-token" not in output
+
+
+def test_acceptance_service_identity_probe_does_not_expand_webhook_setup_target(monkeypatch):
+    monkeypatch.setenv("STAGING_TELEGRAM_WEBHOOK_SET_ON_START", "true")
+    monkeypatch.setenv("RENDER_SERVICE_ID", "srv-dcc5cr6q1p3s738efk3g")
+    monkeypatch.setenv("TEAM_BOT_QUEUE_ENABLED", "true")
+    monkeypatch.setenv("TEAM_BOT_AUTH_ENABLED", "true")
+    monkeypatch.setenv("TELEGRAM_WEBHOOK_SECRET", "test-secret")
+    monkeypatch.setattr(app_module, "TG_BOT_TOKEN", "staging-token")
+
+    def unexpected_request(*args, **kwargs):
+        raise AssertionError("acceptance service must not mutate webhook through the test-FRA setup path")
+
+    monkeypatch.setattr(app_module.requests, "get", unexpected_request)
+    monkeypatch.setattr(app_module.requests, "post", unexpected_request)
+
+    assert app_module._configure_frankfurt_staging_telegram_webhook() is False
