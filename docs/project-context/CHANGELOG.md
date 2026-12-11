@@ -1,3 +1,13 @@
+## 2026-12-11 — VK private message webhook retries before durable enqueue
+
+- VK `message_new` authorization/database outages and unhandled pre-enqueue failures now return HTTP 503 / `retry` instead of acknowledging and potentially losing the callback.
+- A retry after a committed enqueue is safe because the VK event key is unique and returns the existing job.
+- An unexpected failure after synchronous VK Youla has entered `sending` remains `unknown` and is acknowledged to prevent a duplicate external delivery.
+- Regression tests cover authorization and URL-resolution outages plus the existing irreversible-send quarantine.
+- CI on `a6b5fce2a01b223e31d1b08a5ea54b34c7e26d0b`: **763 passed, 10 skipped, 38 subtests passed; py_compile passed** (push 48791301433; PR 48791311490 and 48791310253 success).
+
+---
+
 ## 2026-12-11 — legacy VK message IDs remain duplicate evidence
 
 - Extended property duplicate checks and relink guard to treat non-empty vk_message_ids as publication evidence. Migration 009 intentionally leaves unknown historical vk_sent_at timestamps NULL; a later repeat error must not erase the older publication fact.
