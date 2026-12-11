@@ -231,6 +231,7 @@ def _require_production_vk_delivery() -> None:
 
 
 def _telegram_post_state(endpoint: str, **kwargs):
+    kwargs.setdefault("allow_redirects", False)
     try:
         response = requests.post(endpoint, **kwargs)
     except requests.exceptions.ConnectTimeout:
@@ -238,6 +239,9 @@ def _telegram_post_state(endpoint: str, **kwargs):
     except Exception:
         return None, None
 
+    status_code = getattr(response, "status_code", None)
+    if isinstance(status_code, int) and not 200 <= status_code < 300:
+        return None, response
     try:
         body = response.json()
     except (ValueError, AttributeError):
