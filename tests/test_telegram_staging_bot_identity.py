@@ -89,7 +89,7 @@ def test_startup_probe_stops_on_wrong_staging_bot_identity(monkeypatch, capsys, 
 
 def test_webhook_setup_rejects_redirect_or_non_staging_identity(monkeypatch):
     monkeypatch.setenv("STAGING_TELEGRAM_WEBHOOK_SET_ON_START", "true")
-    monkeypatch.setenv("RENDER_SERVICE_ID", "srv-dc7loojm8hqs738499bg")
+    monkeypatch.setenv("RENDER_SERVICE_ID", "srv-dcc5cr6q1p3s738efk3g")
     monkeypatch.setenv("TEAM_BOT_QUEUE_ENABLED", "true")
     monkeypatch.setenv("TEAM_BOT_AUTH_ENABLED", "true")
     monkeypatch.setenv("TELEGRAM_WEBHOOK_SECRET", "test-secret")
@@ -138,9 +138,9 @@ def test_production_probe_does_not_apply_staging_bot_username(monkeypatch, capsy
     assert "production-token" not in output
 
 
-def test_acceptance_service_identity_probe_does_not_expand_webhook_setup_target(monkeypatch):
+def test_test_fra_service_cannot_mutate_acceptance_webhook(monkeypatch):
     monkeypatch.setenv("STAGING_TELEGRAM_WEBHOOK_SET_ON_START", "true")
-    monkeypatch.setenv("RENDER_SERVICE_ID", "srv-dcc5cr6q1p3s738efk3g")
+    monkeypatch.setenv("RENDER_SERVICE_ID", "srv-dc7loojm8hqs738499bg")
     monkeypatch.setenv("TEAM_BOT_QUEUE_ENABLED", "true")
     monkeypatch.setenv("TEAM_BOT_AUTH_ENABLED", "true")
     monkeypatch.setenv("TELEGRAM_WEBHOOK_SECRET", "test-secret")
