@@ -123,7 +123,7 @@ def test_existing_source_listing_updates_only_non_empty_fields_and_keeps_vk_stat
     property_id = UUID("11111111-1111-4111-8111-111111111111")
     listing_id = UUID("22222222-2222-4222-8222-222222222222")
     cursor = Cursor([
-        (listing_id, property_id, "ready", "sent", None),
+        (listing_id, property_id, "ready", "sent", None, True),
         ("ready", "sent"),
     ])
     result = property_catalog.create_or_update_property_from_draft(
@@ -407,6 +407,7 @@ def test_get_property_vk_publications_excludes_current_source_listing():
     assert result[0]["source_listing_id"] == str(previous_listing)
     assert "vk_status IN ('sent', 'sending', 'unknown')" in cursor.queries[0]
     assert "vk_sent_at IS NOT NULL" in cursor.queries[0]
+    assert "jsonb_array_length(vk_message_ids)" in cursor.queries[0]
     assert cursor.params[0] == (str(property_id), str(current_listing), str(current_listing))
 
 
@@ -425,6 +426,7 @@ def test_atomic_vk_delivery_claim_updates_only_pending_or_error_status():
     assert "FOR UPDATE" in cursor.queries[2]
     assert "vk_status IN ('sent', 'sending', 'unknown')" in cursor.queries[3]
     assert "vk_sent_at IS NOT NULL" in cursor.queries[3]
+    assert "jsonb_array_length(vk_message_ids)" in cursor.queries[3]
     assert "vk_status IN ('pending', 'error')" in cursor.queries[4]
 
 
@@ -611,6 +613,7 @@ def test_claim_next_catalog_vk_delivery_blocks_existing_publication_for_same_pro
     assert "source.property_id = %s" in duplicate_check
     assert "source.vk_status IN ('sent', 'sending', 'unknown')" in duplicate_check
     assert "source.vk_sent_at IS NOT NULL" in duplicate_check
+    assert "jsonb_array_length(source.vk_message_ids)" in duplicate_check
     assert "delivery.status IN ('processing', 'sending', 'sent', 'partial', 'unknown')" in duplicate_check
     assert any("SET status = 'blocked'" in query for query in cursor.queries)
     assert any("UPDATE source_listings" in query and "vk_status = 'blocked'" in query for query in cursor.queries)
@@ -1020,7 +1023,7 @@ def test_catalog_save_locks_existing_outbox_before_source_listing() -> None:
     draft_id = "33333333-3333-4333-8333-333333333333"
     property_id = UUID("11111111-1111-4111-8111-111111111111")
     listing_id = UUID("22222222-2222-4222-8222-222222222222")
-    existing = (listing_id, property_id, "ready", "pending", None)
+    existing = (listing_id, property_id, "ready", "pending", None, False)
     cursor = Cursor([
         existing, (delivery_id, "pending"), existing,
         ("ready", "pending"),
@@ -1076,7 +1079,7 @@ def test_property_relink_is_blocked_by_active_or_historical_vk_delivery(
     listing_id = UUID("22222222-2222-4222-8222-222222222222")
     delivery_row = (UUID("44444444-4444-4444-8444-444444444444"), outbox_status) if outbox_status else None
     cursor = Cursor([
-        (listing_id, property_id, "ready", vk_status, vk_sent_at),
+        (listing_id, property_id, "ready", vk_status, vk_sent_at, bool(vk_sent_at)),
         delivery_row,
         (listing_id, property_id, "ready", vk_status, vk_sent_at),
     ])
