@@ -223,13 +223,18 @@ def test_worker_identity_uses_valid_per_process_header(client, monkeypatch):
         assert api._worker_identity() == "worker-instance-123"
 
 
-def test_worker_identity_ignores_invalid_header(client, monkeypatch):
+def test_worker_identity_uses_unique_fallback_when_header_is_invalid(client, monkeypatch):
     monkeypatch.undo()
     monkeypatch.setenv("TEAM_BOT_WORKER_ID", "configured-worker")
     with client.application.test_request_context(
         headers={"X-Worker-ID": "bad worker id"}
     ):
-        assert api._worker_identity() == "configured-worker"
+        first = api._worker_identity()
+        second = api._worker_identity()
+    assert first.startswith("configured-worker-")
+    assert second.startswith("configured-worker-")
+    assert first != second
+    assert len(first) <= 128
 
 
 def test_complete_retries_only_after_confirmed_telegram_rejection(client, monkeypatch):
