@@ -158,6 +158,10 @@ def test_vk_message_event_reauthenticates_and_shows_profile(monkeypatch):
     actor = {"id": 12, "role": "moderator", "is_active": True}
     authorized = []
     monkeypatch.setattr(app_module, "authorize_vk_update", lambda update: authorized.append(update) or actor)
+    monkeypatch.setattr(app_module, "claim_incoming_event", lambda *args: True)
+    monkeypatch.setattr(app_module, "ensure_incoming_event_claim", lambda *args: True)
+    monkeypatch.setattr(app_module, "begin_incoming_event_sending", lambda *args: True)
+    monkeypatch.setattr(app_module, "finish_incoming_event", lambda *args: True)
     answered = []
     sent = []
     monkeypatch.setattr(
