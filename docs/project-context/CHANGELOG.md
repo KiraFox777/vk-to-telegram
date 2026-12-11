@@ -1,3 +1,10 @@
+## 2026-12-11 — Telegram webhook authorization timing logs
+
+- Added bounded auth-stage diagnostics: start marker, successful elapsed milliseconds, and exception type on authorization-unavailable. No credentials or user identifiers are logged.
+- CI on 29413f5c70205f6ce9eca0dacddf30322707e122: **757 passed, 10 skipped, 38 subtests passed; py_compile passed** (push 48788163477; PR runs 48788172024 and 48788169068 success).
+
+---
+
 ## 2026-12-11 — VK duplicate guard honors historical publication timestamp
 
 - Cross-source property duplicate checks now include vk_sent_at IS NOT NULL. A later repeat attempt that fails and changes vk_status to error no longer erases evidence of an earlier successful publication, so another source URL for the same property remains blocked.
