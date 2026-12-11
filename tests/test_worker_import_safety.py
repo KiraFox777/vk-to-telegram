@@ -326,8 +326,12 @@ def test_initialize_worker_orders_validation_logging_and_runtime_settings(monkey
         "LOCAL_MEDIA_UPLOAD_ENABLED",
         "LOCAL_MEDIA_UPLOAD_POLL_SECONDS",
         "LOCAL_MEDIA_SPOOL_DIR",
+        "LOCAL_MEDIA_SPOOL_MAX_BYTES",
+        "LOCAL_MEDIA_SPOOL_MIN_FREE_BYTES",
     ]
     assert worker.RENDER_URL is render_url
+    assert worker.LOCAL_MEDIA_SPOOL_MAX_BYTES == 10 * 1024 ** 3
+    assert worker.LOCAL_MEDIA_SPOOL_MIN_FREE_BYTES == 2 * 1024 ** 3
     assert worker._WORKER_INITIALIZED is True
     assert worker.LOCAL_MEDIA_SPOOL_ENABLED is False
     assert worker.LOCAL_MEDIA_UPLOAD_ENABLED is False
