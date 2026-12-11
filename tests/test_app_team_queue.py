@@ -101,6 +101,37 @@ def test_vk_private_message_retries_when_authorization_is_unavailable(monkeypatc
     assert response.get_data(as_text=True) == "retry"
 
 
+def test_vk_private_message_retries_when_url_resolution_fails(monkeypatch):
+    monkeypatch.setattr(app_module, "VK_SECRET", "secret")
+    monkeypatch.setattr(app_module, "queue_enabled", lambda: True)
+    monkeypatch.setattr(app_module, "team_auth_enabled", lambda: True)
+    monkeypatch.setattr(
+        app_module, "authorize_vk_update",
+        lambda update: {"id": 4, "role": "user", "is_active": True},
+    )
+
+    def fail_resolution(_url):
+        raise RuntimeError("temporary resolver outage")
+
+    monkeypatch.setattr(app_module, "resolve_url", fail_resolution)
+    monkeypatch.setattr(
+        app_module, "enqueue_for_user",
+        lambda **kwargs: pytest.fail("must not enqueue an unresolved URL"),
+    )
+    response = app_module.app.test_client().post("/", json={
+        "type": "message_new",
+        "secret": "secret",
+        "event_id": "vk-resolve-retry-1",
+        "object": {"message": {
+            "from_id": 7654321, "peer_id": 7654321,
+            "text": "https://www.avito.ru/item/42",
+        }},
+    })
+
+    assert response.status_code == 503
+    assert response.get_data(as_text=True) == "retry"
+
+
 def test_telegram_listing_uses_persistent_queue_when_enabled(monkeypatch):
     monkeypatch.setattr(app_module, "queue_enabled", lambda: True)
     monkeypatch.setattr(app_module, "team_auth_enabled", lambda: True)
