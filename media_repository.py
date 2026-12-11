@@ -517,6 +517,24 @@ def complete_media_sync_job(
                 if row is None or row[1] not in {"ingest_source", "upload_object", "verify_object"}:
                     return False
                 asset_id = row[0]
+                # Re-check the wall-clock lease at the durable state transition.
+                # The row lock serializes reclaimers; this predicate also prevents
+                # a lease that expires during the transaction from being accepted.
+                cursor.execute(
+                    """
+                    UPDATE media_sync_jobs
+                    SET status = 'succeeded', result = %s::jsonb,
+                        lease_owner = NULL, lease_until = NULL,
+                        completed_at = NOW(), updated_at = NOW(), last_error = NULL
+                    WHERE id = %s AND status = 'leased' AND lease_owner = %s
+                      AND lease_until > clock_timestamp()
+                    RETURNING id
+                    """,
+                    (encoded_result, normalized_id, worker),
+                )
+                completed = cursor.fetchone() is not None
+                if not completed:
+                    return False
                 cursor.execute(
                     """
                     UPDATE media_assets
@@ -529,18 +547,6 @@ def complete_media_sync_job(
                     """,
                     (storage_provider, storage_key, mime_type, size_bytes, checksum_sha256, asset_id),
                 )
-                cursor.execute(
-                    """
-                    UPDATE media_sync_jobs
-                    SET status = 'succeeded', result = %s::jsonb,
-                        lease_owner = NULL, lease_until = NULL,
-                        completed_at = NOW(), updated_at = NOW(), last_error = NULL
-                    WHERE id = %s AND status = 'leased' AND lease_owner = %s
-                    RETURNING id
-                    """,
-                    (encoded_result, normalized_id, worker),
-                )
-                completed = cursor.fetchone() is not None
                 if completed:
                     cursor.execute(
                         """
