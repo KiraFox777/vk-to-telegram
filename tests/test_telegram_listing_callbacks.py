@@ -1503,6 +1503,79 @@ def test_catalog_add_does_not_overwrite_atomic_vk_delivery_status(monkeypatch):
     assert draft_updates == []
 
 
+@pytest.mark.parametrize(("attempts", "retryable"), [(2, True), (3, False)])
+def test_catalog_add_reports_vk_retry_budget_accurately(monkeypatch, attempts, retryable):
+    edits = []
+    monkeypatch.setattr(callbacks, "_catalog_vk_outbox_enabled", lambda: True)
+    monkeypatch.setattr(callbacks, "invalidate_listing_ui_session", lambda *a, **k: None)
+    monkeypatch.setattr(callbacks, "link_draft_media_to_property", lambda *a, **k: None)
+    monkeypatch.setattr(
+        callbacks, "create_or_update_property_from_draft",
+        lambda **kwargs: {
+            "property_id": "11111111-1111-4111-8111-111111111111",
+            "source_listing_id": "22222222-2222-4222-8222-222222222222",
+            "vk_delivery": {
+                "id": "44444444-4444-4444-8444-444444444444",
+                "status": "error",
+                "attempts": attempts,
+            },
+        },
+    )
+    monkeypatch.setattr(callbacks, "update_listing_draft", lambda *a, **k: True)
+    monkeypatch.setattr(
+        callbacks, "_edit_control_message",
+        lambda *a, **k: edits.append((a, k)),
+    )
+
+    result = callbacks._prepare_property_catalog_add(
+        token="test-token", chat_id="123", draft_id="33333333-3333-4333-8333-333333333333",
+        actor={"id": 7}, payload={}, result={"title": "Дом"}, send_to_vk=True,
+    )
+
+    assert result["retryable"] is retryable
+    if retryable:
+        assert "автоматически после паузы" in result["text"]
+        assert "ожидает автоматического повтора" in edits[0][0][2]
+    else:
+        assert "автоматический повтор не выполняется" in result["text"]
+        assert "требуется ручная проверка" in edits[0][0][2]
+
+
+def test_catalog_add_enqueue_failure_reports_no_automatic_retry(monkeypatch):
+    edits = []
+    draft_updates = []
+    monkeypatch.setattr(callbacks, "_catalog_vk_outbox_enabled", lambda: True)
+    monkeypatch.setattr(callbacks, "invalidate_listing_ui_session", lambda *a, **k: None)
+    monkeypatch.setattr(callbacks, "link_draft_media_to_property", lambda *a, **k: None)
+    monkeypatch.setattr(
+        callbacks, "create_or_update_property_from_draft",
+        lambda **kwargs: {
+            "property_id": "11111111-1111-4111-8111-111111111111",
+            "source_listing_id": "22222222-2222-4222-8222-222222222222",
+            "vk_delivery_error": "simulated outbox insert failure",
+        },
+    )
+    monkeypatch.setattr(
+        callbacks, "update_listing_draft",
+        lambda *a, **k: draft_updates.append((a, k)) or True,
+    )
+    monkeypatch.setattr(
+        callbacks, "_edit_control_message",
+        lambda *a, **k: edits.append((a, k)),
+    )
+
+    result = callbacks._prepare_property_catalog_add(
+        token="test-token", chat_id="123", draft_id="33333333-3333-4333-8333-333333333333",
+        actor={"id": 7}, payload={}, result={"title": "Дом"}, send_to_vk=True,
+    )
+
+    assert result["status"] == "error"
+    assert "Автоматического повтора нет" in result["text"]
+    assert "ручная проверка причины" in result["text"]
+    assert "задача не создана" in edits[0][0][2]
+    assert draft_updates[0][1]["changes"]["vk_status"] == "error"
+
+
 
 
 def test_catalog_vk_schedule_uses_unique_lease_owner_for_same_actor(monkeypatch):
