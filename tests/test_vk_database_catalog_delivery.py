@@ -443,3 +443,35 @@ def test_outbox_repeat_does_not_edit_recent_publication_with_partial_photo_resto
     assert result["status"] == "blocked"
     assert result["publication_mode"] == "edit"
     assert result["vk_message_ids"] == ["987654"]
+
+
+@pytest.mark.parametrize(
+    ("sender", "args"),
+    [
+        (vk_database._send_vk_message, ("vk-token", "listing text")),
+        (vk_database._edit_vk_message, ("vk-token", "123", "listing text")),
+    ],
+)
+def test_vk_message_api_does_not_follow_redirects(monkeypatch, sender, args):
+    calls = []
+
+    class RedirectResponse:
+        status_code = 307
+
+        @staticmethod
+        def raise_for_status():
+            return None
+
+    def fake_post(url, **kwargs):
+        calls.append((url, kwargs))
+        return RedirectResponse()
+
+    monkeypatch.setattr(vk_database.requests, "post", fake_post)
+    monkeypatch.setattr(vk_database, "VK_DB_GROUP_ID", "123")
+
+    with pytest.raises(vk_database.VKSendUnknown, match="redirect"):
+        sender(*args)
+
+    assert len(calls) == 1
+    assert calls[0][1]["allow_redirects"] is False
+    assert "access_token" in calls[0][1]["data"]
