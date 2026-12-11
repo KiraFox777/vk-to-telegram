@@ -1,11 +1,265 @@
-## 2026-12-11 — documentation handoff refresh
+## 2026-12-11 — Worker heartbeat cannot outlive sending lease
 
-- Обновлён навигационный документ `docs/project-context/README.md`: зафиксированы известные GitHub main/staging checkpoints, отдельная локальная staging-разработка PR205 и границы подтверждённых фактов.
-- По сохранённым локальным материалам 07–08.12 описан `poll_catalog_vk_delivery()` в локальном `avito_worker.py`: запрос `POST /catalog-vk/process-next`, timeout 210 секунд, изоляция ошибок catalog polling от основной очереди Worker.
-- Логи 08.12 показывают повторяющиеся `CATALOG_VK_POLL_OK` и `TEAM_WORKER_CLAIM_OK`; также фиксируются отдельные `ReadTimeout` и `RENDER_CONNECTION_ERROR`. Успешный polling не приравнивается к подтверждённой VK-доставке.
-- В доступной фиксации нет точных commit SHA, полного списка файлов и итогов проверок рабочих сессий 10–11.12. Эти данные оставлены как непроверенные, без выдуманных результатов.
-- GitHub main, локальный staging clone PR205, staging Render и production Render явно разделены; staging/production deploy, migrations, Worker/live parsers и внешние отправки этим обновлением не выполнялись.
-- Обновлены `GIT_STATE.md` и `RISKS_AND_TODO.md` для безопасного продолжения и устранения устаревших предположений.
+- The team Worker API's sending lease is 120 seconds; the local heartbeat interval is now capped at 60 seconds (minimum 10), even if `AVITO_WORKER_LEASE_RENEW_SECONDS` is configured higher.
+- Added a regression test proving a configured 300-second interval is clamped to 60 seconds; documented the lease relationship in QUEUE_WORKER.md.
+- CI on `e9edd64a2a8fe8bd40222eadb17469481f0932f1`: **768 passed, 10 skipped, 38 subtests passed; py_compile passed** (push 48793424386; PR 48793432781 and 48793434276 success).
+
+---
+
+## 2026-12-11 — Avito/Cian queue acknowledgement reliability
+
+- Cian acceptance ack now uses the shared Telegram delivery classifier; ambiguous acknowledgements no longer trigger a false queue-failure message after enqueue.
+- Unhandled Cian/Avito pre-enqueue failures return HTTP 503 for provider retry; durable event keys make post-commit retries idempotent.
+- Replaced raw exception/traceback logging in the affected paths with exception-type-only diagnostics to avoid leaking Bot API token-bearing URLs.
+- Regression tests cover unknown acknowledgement outcomes for both sources.
+- CI on `3452e6d5495d1c0d107bef173997457fbd3a74ab`: **767 passed, 10 skipped, 38 subtests passed; py_compile passed** (push 48792568770; PR 48792580372 and 48792580596 success).
+
+---
+
+## 2026-12-11 — Telegram listing editor POST redirects disabled
+
+- Centralized all 22 Telegram Bot API POST calls in `telegram_listing_callbacks.py` through a helper that forces `allow_redirects=False`.
+- HTTP 3xx is rejected as an unconfirmed response so an API redirect cannot be mistaken for successful delivery.
+- Added regression coverage for redirect suppression and HTTP 307 handling; no live Telegram API calls.
+- CI on `5b8c6825f6b238a29666e6430e22dfd3e254f325`: **765 passed, 10 skipped, 38 subtests passed; py_compile passed** (push 48792001634; PR 48792009362 and 48792012116 success).
+
+---
+
+## 2026-12-11 — VK private message webhook retries before durable enqueue
+
+- VK `message_new` authorization/database outages and unhandled pre-enqueue failures now return HTTP 503 / `retry` instead of acknowledging and potentially losing the callback.
+- A retry after a committed enqueue is safe because the VK event key is unique and returns the existing job.
+- An unexpected failure after synchronous VK Youla has entered `sending` remains `unknown` and is acknowledged to prevent a duplicate external delivery.
+- Regression tests cover authorization and URL-resolution outages plus the existing irreversible-send quarantine.
+- CI on `a6b5fce2a01b223e31d1b08a5ea54b34c7e26d0b`: **763 passed, 10 skipped, 38 subtests passed; py_compile passed** (push 48791301433; PR 48791311490 and 48791310253 success).
+
+---
+
+## 2026-12-11 — legacy VK message IDs remain duplicate evidence
+
+- Extended property duplicate checks and relink guard to treat non-empty vk_message_ids as publication evidence. Migration 009 intentionally leaves unknown historical vk_sent_at timestamps NULL; a later repeat error must not erase the older publication fact.
+- Same-source explicit repeat remains supported; other source URLs linked to that property remain blocked.
+- CI on 30fef771685f8cd3ef9911a0855595b0df578c10: **761 passed, 10 skipped, 38 subtests passed; py_compile passed** (push 48790309858).
+
+---
+
+
+## 2026-12-11 — source relink is fenced against VK outbox state
+
+- When an existing source listing is explicitly linked to another property, the save now locks the latest outbox row before the source row and rejects relinking if a VK intent is pending/processing/sending/unknown or if the source has a historical publication (`vk_sent_at`, sent/partial/unknown status). This prevents stale outbox property IDs and avoids moving a source after publication.
+- Unpublished terminal error/blocked records may still be relinked; same-source repeat publication remains supported.
+- CI on b984cc783b7eddf8fde9d0f698f45c81b23a9564: **760 passed, 10 skipped, 38 subtests passed; py_compile passed** (push 48789608548; PR runs 48789619624 and 48789616519 success).
+
+---
+
+## 2026-12-11 — Telegram webhook authorization timing logs
+
+- Added bounded auth-stage diagnostics: start marker, successful elapsed milliseconds, and exception type on authorization-unavailable. No credentials or user identifiers are logged.
+- CI on 29413f5c70205f6ce9eca0dacddf30322707e122: **757 passed, 10 skipped, 38 subtests passed; py_compile passed** (push 48788163477; PR runs 48788172024 and 48788169068 success).
+
+---
+
+## 2026-12-11 — VK duplicate guard honors historical publication timestamp
+
+- Cross-source property duplicate checks now include vk_sent_at IS NOT NULL. A later repeat attempt that fails and changes vk_status to error no longer erases evidence of an earlier successful publication, so another source URL for the same property remains blocked.
+- Applied to direct publication lookup, legacy atomic claim, and durable catalog outbox claim. Same-source repeat intent remains supported.
+- CI on 3a044903eddb7778994ee4b7181499a3e532d311: **757 passed, 10 skipped, 38 subtests passed; py_compile passed** (push 48787775862; PR runs 48787788956 and 48787785518 success).
+
+---
+
+## 2026-12-11 — lease fences use PostgreSQL wall-clock time
+
+- Replaced transaction-stable NOW() with clock_timestamp() in team_jobs lease ownership, renewal and expiry checks, and in team_events claim, heartbeat, sending and finish lease checks. This prevents a transaction delayed on a lock from using an old transaction-start timestamp to validate a lease.
+- app.py now warms PostgreSQL drivers synchronously during startup before serving requests; this is import-only and does not connect to the database. The staging dependency probe remains read-only and backgrounded.
+- Updated SQL contract tests. CI on 61934fe10e406d59f4dc176fcd0ad282b9c94f6c: **757 passed, 10 skipped, 38 subtests passed; py_compile passed** (push 48787162099; PR runs 48787175602 and 48787169687 success).
+
+---
+
+## 2026-12-11 — Cian challenge recovery across same-context tabs
+
+- If the original Cian listing is still blocked, the loader now checks other Cian tabs in the same CDP context. Only a tab with an observed challenge marker can trigger recovery; once that tab becomes ready, the original listing is reloaded once with wait_until=commit. No CAPTCHA automation or bypass.
+- Added regression test for challenge in another tab and original-page reload.
+
+## 2026-12-11 — exact Render identity for acceptance worker target
+
+- Added the Frankfurt acceptance service to the approved staging identities and exact service URL mapping. A known staging service ID cannot be paired with another staging service URL; Render workers must match the configured identity exactly.
+- Added regression tests for correct acceptance mapping and cross-pair rejection. No service was restarted or deployed.
+- CI on f3a44d7c383f4a676770f1ee83a1ab3ee16806d9: **756 passed, 10 skipped, 38 subtests passed; py_compile passed** (push 48786260620; PR runs 48786271034 and 48786268490 success).
+
+---
+
+## 2026-12-11 — regression test for redirected Telegram media send
+
+- Добавлен тест для legacy VK wall-post delivery: HTTP 307 при отправке media album классифицируется как unknown; повторный sendMessage fallback не выполняется. Проверяется allow_redirects=False и единственный POST.
+- CI на 7e4ed82efb0de04652e0abc457be526b4eb542ea: **754 passed, 10 skipped, 38 subtests passed; py_compile passed** (push 48785258761; PR runs 48785268259 и 48785265468 success).
+
+---
+
+## 2026-12-11 — Telegram redirects disabled across discovered senders
+
+- Расширен аудит за пределы app.py: vk_workflow._send_message(), legacy callbackQuery acknowledgements в vk_workflow.py и vk_database.py также теперь используют allow_redirects=False. VK-draft helper и Worker helper сохраняют безопасные defaults.
+- Проверены остальные production modules с сетевыми отправками; дополнительные Telegram requests.post call sites не обнаружены. VK API requests остаются отдельным контуром и уже защищены собственными redirect checks.
+- Добавлен regression test для vk_workflow Telegram sender. CI на 832b93c2e1af9dcbf4ae2d9d7371176f78522114: **753 passed, 10 skipped, 38 subtests passed; py_compile passed** (push 48784714455; PR runs 48784722572 и 48784722618 success).
+
+---
+
+## 2026-12-11 — all direct Telegram POST calls disable redirects
+
+- Завершён аудит app.py: все прямые Telegram API POST-вызовы (включая sendMessage/sendPhoto/sendMediaGroup и staging setWebhook) теперь передают allow_redirects=False. Централизованный _telegram_post_state уже отключает redirects по умолчанию; vk_database._telegram_send также безопасен по умолчанию.
+- В основном listing delivery path 3xx классифицируется как unknown, поэтому не запускается небезопасный text fallback после неоднозначного media ответа.
+- CI на 03de79e07130ee58a35e66f92289e95473786455: **752 passed, 10 skipped, 38 subtests passed; py_compile passed** (push 48784341117; PR runs 48784352203 и 48784348165 success).
+
+---
+
+## 2026-12-11 — Telegram send wrappers do not follow redirects
+
+- app._telegram_post_state() and team_worker_api._telegram_post_state() now set allow_redirects=False by default. 3xx responses are classified as unknown, preventing automatic retry/fallback after an ambiguous redirect. Confirmed Bot API JSON rejections retain their existing rejection semantics.
+- vk_database._telegram_send() now disables redirects by default for VK-draft Telegram messages.
+- Regression tests cover HTTP 307 on webhook/Worker helpers and the VK draft helper default.
+- CI on 5627059ba645766ec87a1c10a7dd7d4bdc30a073: **752 passed, 10 skipped, 38 subtests passed; py_compile passed** (push 48783636891; PR runs 48783644789 and 48783643599 success).
+- Remaining scope gap: direct legacy Telegram POST call sites in app.py outside the centralized helpers have not yet all been audited/hardened.
+
+---
+
+## 2026-12-11 — VK API redirects disabled for credential-bearing requests
+
+- Все VK API POST-вызовы в `vk_database.py` теперь передают `allow_redirects=False`: `photos.getMessagesUploadServer`, upload endpoint, `photos.saveMessagesPhoto`, `messages.edit`, `messages.send`.
+- Redirect upload/API endpoints отклоняется до дальнейшей обработки; redirect от `messages.edit/send` переводится в `VKSendUnknown`, поскольку удалённый результат может быть неоднозначен. Автоматический fallback на новую публикацию не выполняется.
+- Причина: VK access token передаётся в POST body; автоматическое следование 307/308 могло бы переслать тело запроса на другой host. Теперь это предотвращено на транспортном уровне.
+- Добавлены regression tests, проверяющие запрет redirects и fail-closed поведение messages.edit/send.
+- CI на HEAD `867642da7ef6d52a1143a27dec1aabf32c38598a`: **749 passed, 10 skipped, 38 subtests passed; py_compile passed** (push run 48777859513; PR runs 48777866764 и 48777868709 success).
+- Только код/тесты; внешние VK/Telegram API, базы данных и Render не затрагивались.
+
+---
+
+## 2026-12-11 — VK owner notices wait for final delivery outcome
+
+- Исправлен lifecycle `catalog_vk_notification_outbox`: `finish_catalog_vk_delivery()` раньше создавал owner notice при любом `error`, включая retryable transient errors. Из-за уникального `delivery_id` такое уведомление могло занять слот до последующего успешного retry.
+- Теперь retryable `error` не создаёт уведомление; success/partial/unknown/blocked уведомляются сразу, terminal error — только после исчерпания retry budget (`completed_at IS NOT NULL`). Поздний успех после временного сбоя сможет создать правильное success notice.
+- Добавлен regression coverage для retryable error и terminal error.
+- CI на HEAD `1287808851b920213b120d0d98f9fe20d4c6c761`: **747 passed, 10 skipped, 38 subtests passed; py_compile passed** (push run 48776623989; PR runs 48776634370 и 48776635860 success).
+- Только код/тесты; реальные Telegram/VK API и базы данных не затрагивались.
+
+---
+
+## 2026-12-11 — VK outbox repeat enqueue preserves publication history
+
+- Исправлен конфликт между `_insert_catalog_vk_outbox()` и migration 009: ранее при конфликте с активной доставкой код пытался обновить все исторические строки `status='error'` для того же source listing.
+- Теперь после `ON CONFLICT DO NOTHING` выбирается только активная запись (`pending/processing/sending/unknown`) в соответствии с partial unique index. Исторические `error` записи не переписываются; новый пользовательский repeat intent получает новый UUID.
+- Обновлены regression tests: повторный enqueue возвращает текущую активную доставку без сброса photo progress; новая публикация создаёт новую запись после terminal error history.
+- CI на HEAD `db7904f6b4af673053faf330b93ab603159927b8`: **746 passed, 10 skipped, 38 subtests passed; py_compile passed** (run 48776108825; PR runs 48776117686 и 48776119439 success).
+- Только код и тесты; DB, migration 010, staging Worker, Render, Telegram и VK не затрагивались.
+
+---
+
+## 2026-12-07 — Frankfurt staging runtime and Avito/Cian E2E checkpoint
+
+- Зафиксированы успешные staging проверки двух Cian и двух Avito jobs, а также дополнительная обработка Avito после перезапуска локального staging Worker с Frankfurt Render URL.
+- Read-only проверка Frankfurt Render подтвердила active service, live deploy, настроенный Telegram webhook, включённые queue/auth и PostgreSQL health. Это не является доказательством исправности всех catalog/VK delivery paths.
+- Повторяющийся локальный `CATALOG_VK_QUEUE_POLL_FAILED error_type=HTTPError` остаётся нерасследованным: HTTP status/body пока не логируются; нормальная parser queue продолжает работать. Причина не приписывается auth, DB или региону без доказательств.
+- Зафиксированы отдельные staging Chrome profiles для Avito/Cian и Cian CDP loopback 9224. Локальная Cian network/JS/console диагностика остаётся незакоммиченным изменением и должна быть перенесена отдельно.
+- Попытка blanket rebase остановлена из-за пересечения уже слитых изменений; локальная ветка и незакоммиченная диагностика восстановлены. См. [STAGING_RUNTIME_CHECKPOINT_2026-12-07.md](STAGING_RUNTIME_CHECKPOINT_2026-12-07.md).
+- Production, production Worker/Chrome, secrets и deploy не менялись.
+
+## 2026-12-05 — Youla Telegram photo fetch failure regression
+
+- Зафиксирован production-инцидент: Youla page parse завершился успешно, но Telegram отклонил `sendMediaGroup` с HTTP 400 `WEBPAGE_CURL_FAILED` (`failed to send message #2`), поскольку Telegram не смог скачать один из внешних photo URL.
+- В тестовой ветке добавлен точный regression case: при подтверждённом отказе альбома выполняется ровно одна текстовая fallback-отправка; последующие VK controls разрешены только после подтверждённой доставки.
+- Существующая политика неоднозначных исходов сохранена: `ReadTimeout` / общий `ConnectionError` не вызывают fallback или автоматический resend, чтобы не создавать дубли.
+- Обновлены `ARCHITECTURE.md` и отдельный incident note `YOULA_TELEGRAM_PHOTO_DELIVERY_2026-12-05.md`.
+- Только mocks/unit tests; live Telegram/Youla/VK API, Render, production и deploy не затрагивались. Production оставлен без изменений.
+
+## 2026-12-04 — Avito price meta attribute-order fix (PR #187)
+
+- PR [#187](https://github.com/KiraFox777/vk-to-telegram/pull/187) merged в `feature/postgres-foundation`; merge commit `4bc6fbd22884eb4ef5440df6bbec6eb9e99680e0`.
+- Извлечение `product:price:amount` теперь использует BeautifulSoup и не зависит от порядка `property` / `content` атрибутов в HTML.
+- Добавлен regression test, где `content` указан раньше `property`.
+- Все 3 pre-merge CI checks прошли. Post-merge CI выполняется отдельно; runtime/E2E не запускался.
+
+---
+
+## 2026-12-04 — Avito JSON fallback Unicode fix (PR #185)
+
+- PR [#185](https://github.com/KiraFox777/vk-to-telegram/pull/185) merged в `feature/postgres-foundation`; merge commit `460c1cbed373d39b01441cb536b789ebcff4ab12`.
+- `decode_avito_string()` теперь использует JSON string decoding вместо безусловного UTF-8 → `unicode_escape`, сохраняя обычную кириллицу и поддерживая JSON escape sequences.
+- Добавлен regression test для адреса с literal Cyrillic; существующая fixture продолжает проверять `\\uXXXX` fallback.
+- Все 3 pre-merge CI checks прошли. Post-merge CI проверяется отдельно.
+- Browser/runtime/E2E, Worker, Render, DB и внешние API не запускались.
+
+## 2026-12-04 — project-context checkpoint refreshed (PR #184)
+
+- PR [#184](https://github.com/KiraFox777/vk-to-telegram/pull/184) merged в `feature/postgres-foundation`; merge commit `e4897660fd7a983d97852e7b7894ff64a850f2a7`.
+- Обновлены project-context README, Avito/Cian overview, Git state и changelog. Production code не менялся.
+
+---
+
+## 2026-12-04 — Avito HTML fixtures merged (PR #183)
+
+- PR [#183](https://github.com/KiraFox777/vk-to-telegram/pull/183) merged в `feature/postgres-foundation` методом squash; merge commit `7da81cf4da57128a9abb2b94d2ebffe6b6e95d4e`.
+- Добавлены две синтетические HTML fixtures и 11 regression tests для извлечения цены, описания, адреса, координат, характеристик и photo URL; проверяются дедупликация и порядок фотографий.
+- Изменены только fixtures, tests и документация; production `avito_parser.py` не менялся.
+- Все 3 GitHub Actions checks на PR HEAD `ac1e5bb9bc351d4ee36316ec2d8b7eaf6d72cac3` прошли до merge. Post-merge check на merge commit был поставлен в очередь.
+- Runtime/E2E не выполнялись; Chrome/Playwright, Worker, Render, DB и внешние API не запускались.
+
+## 2026-12-04 — Avito diagnostics opt-in merged (PR #180)
+
+- PR [#180](https://github.com/KiraFox777/vk-to-telegram/pull/180) merged в `feature/postgres-foundation`; merge commit `73ea883e0b2c96f453ab3b1988d49736f28da482`.
+- HTML и screenshot страницы Avito больше не сохраняются без явного opt-in. Требуются одновременно `AVITO_SAVE_PAGE_DIAGNOSTICS=1` (или true/yes/on) и непустой `AVITO_DIAGNOSTICS_DIR`.
+- Диагностическая запись best-effort: ошибка логируется и не должна ломать parsing path.
+- CI прошёл; локальный целевой тест, сообщённый пользователем, — 11 passed. Runtime/E2E не выполнялись.
+
+## 2026-12-04 — portable Avito Chrome launch merged (PR #177)
+
+- PR [#177](https://github.com/KiraFox777/vk-to-telegram/pull/177) merged в `feature/postgres-foundation`; merge commit `531eb4773ee30764233a34589eb8765701679361`.
+- Убран machine-specific Windows Chrome executable path. Default — Playwright channel `chrome`; optional overrides: `AVITO_CHROME_EXECUTABLE_PATH` и `AVITO_CHROME_CHANNEL`.
+- Persistent profile resolver и CAPTCHA/navigation flow не менялись. CI и целевые локальные тесты прошли; browser runtime после изменения не запускался.
+
+---
+
+## 2026-12-04 — Avito page diagnostics теперь opt-in
+
+- Убрано безусловное сохранение `avito_page.html` и `avito_page.png` в рабочую директорию после загрузки объявления.
+- Сохранение разрешено только при одновременном явном включении `AVITO_SAVE_PAGE_DIAGNOSTICS=1` (также принимаются true/yes/on) и заданной `AVITO_DIAGNOSTICS_DIR`; файлы создаются только в этой директории.
+- Добавлены mock-based regression tests для выключенного режима, неполной конфигурации и сохранения в заданный каталог.
+- Обновлены инструкции Avito/Cian и локальной настройки. CAPTCHA flow, navigation, Chrome launch options и `resolve_avito_chrome_profile()` не менялись.
+- Chrome/Playwright, Avito/Cian, Worker, Render, DB и внешние API не запускались; runtime/E2E не проверялись.
+
+---
+
+## 2026-12-04 — переносимая конфигурация Chrome для Avito
+
+- Убран жёсткий Windows executable path из `avito_parser_playwright.py`. По умолчанию Playwright использует установленный Google Chrome через `channel="chrome"`, сохраняя видимый браузер и существующий persistent profile.
+- Добавлена необязательная переменная `AVITO_CHROME_EXECUTABLE_PATH` для явного пути к браузеру; она имеет приоритет над channel. `AVITO_CHROME_CHANNEL` позволяет выбрать другой установленный Playwright browser channel.
+- Добавлены regression tests для default channel, explicit executable, alternate channel и отсутствия machine-specific Windows path.
+- Подробности: [AVITO_CHROME_PORTABLE_LAUNCH_2026-12-04.md](AVITO_CHROME_PORTABLE_LAUNCH_2026-12-04.md).
+- Chrome/Playwright, Avito/Cian, Worker, Render, DB и внешние API не запускались. Runtime/E2E не подтверждены.
+
+---
+
+## 2026-12-04 — Avito/Cian отвязаны от district resolver в Youla
+
+- Добавлен общий `district_resolver.py`: алгоритм извлечения улицы и приоритеты районных правил перенесены из `youla_parser.py` без намеренного изменения поведения; JSON-справочники загружаются при первом непустом запросе.
+- Вынесена чистая нормализация ключей обученных правил в `district_rule_keys.py`; `district_learning.py` использует её без зависимости resolver от DB-модуля.
+- Avito и Cian импортируют общий resolver напрямую. В Youla оставлены совместимые `get_district_by_address` и `set_learned_district_rules`; setter синхронизирует обученный snapshot с общим resolver. Поддержана прежняя подмена `youla_parser._LEARNED_DISTRICT_RULES` в тестах.
+- Добавлены regression tests для curated exact rule, special house rule, learned exact fallback и отсутствия импорта районной логики из Youla в Avito/Cian.
+- Код: commit [1866be9](https://github.com/KiraFox777/vk-to-telegram/commit/1866be99a13d8d826cd200579cde30a2c8c29255), branch `feature/avito-parser-decoupling-20261204-clean`. GitHub Actions [Python tests #47338917703](https://github.com/KiraFox777/vk-to-telegram/actions/runs/47338917703) — success, включая шаг компиляции.
+- Локальные Windows-тесты пользователем ещё не запускались; Render, Worker, Chrome/Playwright, Avito и Cian не запускались. Это code/CI validation, не E2E.
+- Следующие отдельные этапы: убрать жёсткий Windows Chrome path в `avito_parser_playwright.py`; сделать Avito page dumps opt-in; добавить synthetic HTML fixtures для Avito.
+
+---
+
+## 2026-12-01 — staging E2E Avito → PostgreSQL queue → local Worker → Telegram пройден
+
+- На staging Render `vk-to-telegram-test` подключён второй Telegram-бот `@KiraF_StagingBot`, а локальный Worker запущен из отдельной clone `D:\БОТ\GITgabClone\KiraF-Staging\vk-to-telegram-staging` через `start_worker_staging.bat`.
+- Пользователь отправил один и тот же Avito URL дважды. Сервер создал два самостоятельных queue jobs; локальный Worker забрал и завершил оба. Render logs подтвердили два `AVITO QUEUED`, два успешных claim и два completion HTTP 200; затем очередь стала пустой.
+- Пользователь предоставил Telegram export: два ack о принятии и два результата объявления с 10 фотографиями. E2E считается успешно пройденным.
+- Staging DB — Aiven `proba-postgres-test/defaultdb`; Render PostgreSQL connector к этой БД неприменим. Прямой SQL-аудит статусов именно этих двух job после E2E не выполнялся — не утверждать обратное.
+- PR #124 фиксирует 362 tests + 33 subtests и compile checks. PR #124 на контрольной точке остаётся открытым; его код не считать слитым в production main.
+- Copilot участвовал в coding workflow; GitHub PR/commit metadata не содержит достоверной построчной атрибуции agent vs ручных изменений. В handoff зафиксированы проверяемый scope PR и CI, без выдуманного авторства.
+- Уточнено продуктовое решение: одна кнопка «Добавить объект» должна запускать сохранение и в общей PostgreSQL базе недвижимости, и в VK «Домики 3.0». Нужны независимые статусы, идемпотентность и обработка частичного/неизвестного результата.
+- Полный handoff: [STAGING_E2E_AND_HANDOFF_2026-12-01.md](STAGING_E2E_AND_HANDOFF_2026-12-01.md). Production bot, Render, DB и local clone не изменялись.
+
+---
 
 ## 2026-11-20 — зафиксировано решение об изоляции staging Telegram
 
@@ -546,3 +800,87 @@
 - После merge сравнение main vs feature: ahead 1 / behind 0, changed files 0; исходное дерево feature совпадает с main.
 - Render vk-to-telegram-test уже отслеживает эту ветку, Auto Deploy OFF; live deploy остался на старом commit d06ef5e822c1b8a4b915c64fde4c42b93812cd17. Deploy не запускался.
 - Старые Draft PR, использующие feature branch как base, сохранены и требуют отдельной reconciliation; никакие PR/ветки не удалялись.
+
+
+---
+
+## 2026-12-02 — завершение Telegram editor и Frankfurt staging
+
+- PR #150–#163 довели Telegram listing editor до согласованного пользователем интерфейса и логики: фотоальбом/control message, текстовые режимы, quick choices, district picker/learning, мгновенный ввод цены/залога, телефон change/keep, foreigners opt-in + remove, финальный layout.
+- Последний PR #163 merged; Frankfurt deploy `dep-dc85bfuk1f9s73anh55g` LIVE на `715f0bf8357a3bff0c3633c1a0560cd047a25d6f`.
+- Redis UI cache отключён на Frankfurt; PostgreSQL fallback и connection pooling остаются активными. Callback telemetry показывает быстрый ACK и значительно более короткий UI roundtrip, с отдельными медленными выбросами.
+- Обновлены контрольные точки архитектуры, очереди, плана и рисков. Полный итог: [EDITOR_COMPLETION_AND_FRANKFURT_CHECKPOINT_2026-12-02.md](EDITOR_COMPLETION_AND_FRANKFURT_CHECKPOINT_2026-12-02.md).
+- Oregon Render resources не удалялись: требуется отдельная проверка зависимостей.
+
+## 2026-12-04 — Avito synthetic HTML fixtures (rebased)
+
+- Перенесены две синтетические HTML fixtures и 11 regression tests на актуальную ветку diagnostics opt-in, основанную на `feature/postgres-foundation`.
+- Проверяется извлечение цены, описания, адреса, координат, характеристик и photo URL, включая дедупликацию и сохранение порядка.
+- Production `avito_parser.py` не менялся; тесты не запускают Chrome/Playwright, сеть, Worker или внешние API.
+- На исходной stacked-ветке локальная combined-проверка дала **22 passed in 1.04s** (результат пользователя). GitHub Actions для rebased HEAD `0f35a0802aaba7a16a38fa5dd531cd885bbcf2dc`: обе проверки `tests` завершились успешно.
+
+
+
+## 2026-12-06 — Avito characteristics section boundary
+
+- В `extract_avito_characteristics()` добавлена проверка границы между заголовком и следующим списком: если раньше встречается следующий заголовок раздела, список не присваивается предыдущему разделу.
+- Добавлен регрессионный тест на раздел без собственного списка, за которым следует раздел с характеристикой.
+- Изменения не затрагивают browser/Worker/runtime, Render, БД и внешние API. Реальный Avito HTML/E2E не проверялся; итог CI фиксируется после завершения PR checks.
+
+
+## 2026-12-06 — Avito JSON description fallback whitespace
+
+- Исправлен JSON fallback описания: шаблон принимает допустимые пробелы и переносы вокруг двоеточия после ключа `description`.
+- Добавлен regression test для JSON-only description без HTML-блока и meta description.
+- Изменение ограничено extraction helper и тестами; runtime/browser E2E не выполнялись. CI должен подтвердить suite до merge.
+
+
+
+## 2026-12-10 — webhook event and team queue recovery hardening (Draft PRs #237–#239)
+
+- PR #237: expired legacy `incoming_events` rows in `sending` with NULL `claim_token` are now quarantined as `unknown`; UUID-bearing claims remain fenced with `IS NOT DISTINCT FROM`. CI: 691 passed, 38 subtests passed; compile passed.
+- PR #238: Telegram queue event keys preserve `update_id=0`; fallback keys include both chat and message IDs, and missing stable identifiers fail closed. CI: 695 passed, 38 subtests passed; compile passed.
+- PR #239: nullable `jobs.lease_until` is handled explicitly: NULL `processing` rows are recoverable, while NULL `sending` rows are quarantined as `unknown` and never automatically resent. CI: 697 passed, 38 subtests passed; compile passed.
+- All three PRs remain Draft and unmerged, stacked in order #237 → #238 → #239. Validation is unit/mock/static only. No live database, migration, Worker, Render, Telegram or VK operation was performed.
+
+
+## 2026-12-11 — retry webhook delivery when queue enqueue is uncertain (Draft PR)
+
+- Telegram Avito/Cian and VK Avito/Cian webhook handlers now return a retryable HTTP 503 when durable job enqueue raises an exception, instead of acknowledging the incoming event as successful.
+- This covers the lost-commit-response case: if PostgreSQL committed before the connection failed, the retried event hits the unique `(source_platform, external_event_key)` index and `enqueue_job()` returns the existing job ID; if it did not commit, the retry can insert it.
+- Added route regression tests for Telegram Avito, Telegram Cian and VK enqueue failures.
+- No live database, Worker, Render, Telegram or VK API operation was performed.
+
+- Follow-up review found the synchronous Telegram Youla claim path still used the unscoped `message:<message_id>` fallback. It now reuses the chat-scoped event-key helper from PR #238; regression test covers equal message IDs in different chats.
+
+
+## 2026-12-11 — preserve retries for synchronous Youla pre-delivery failures
+
+- VK Youla now returns a retryable Callback API response when the durable incoming-event claim, parser, or pre-delivery claim validation fails. Previously the broad handler caught these failures and returned `ok`, permanently acknowledging an event that had not been delivered.
+- Telegram Youla now returns HTTP 503 for retryable pre-delivery failures and for explicit Telegram delivery rejection instead of returning HTTP 200 after marking the event retryable.
+- `finish_incoming_event(..., "error")` can release the current claim from either `processing` or `sending`, but only while its lease is active. This supports a definitive external rejection without misclassifying ambiguous outcomes; `unknown` and `done` remain restricted to `sending`.
+- Added route and repository regression tests for these cases.
+
+- Active incoming-event duplicates now return a distinct busy result (`None`) instead of being conflated with terminal/sending duplicates. Telegram and VK keep webhook delivery retryable while another handler is still in the pre-send processing stage; this prevents an immediate duplicate callback from acknowledging an event whose first handler may have crashed. Sending/done/unknown duplicates remain acknowledged to avoid duplicate external delivery.
+
+
+## 2026-12-11 — durable idempotency for public VK wall posts (Draft PR #242)
+
+- Replaced process-local `PROCESSED_POSTS` / `UNCERTAIN_POSTS` with PostgreSQL `incoming_events` claims scoped by VK group and wall post ID.
+- Public wall-post sends now enter `sending` before Telegram delivery. Confirmed success becomes `done`; explicit rejection becomes retryable `error` and returns VK 503; ambiguous results become durable `unknown` and are never automatically resent.
+- Active processing duplicates remain retryable; terminal/sending duplicates are acknowledged without a second Telegram send.
+- Added claim fencing immediately before Telegram media/text requests and regression coverage for confirmed, rejected, ambiguous, duplicate, active, missing-identity and database-failure paths.
+- Uses the existing `incoming_events` schema and claim-token migration; no new migration was added. Production behavior is unchanged until the Draft PR is reviewed, merged and deployed.
+
+
+## 2026-12-11 — cumulative KiraF integration and webhook idempotency (Draft PR #245)
+
+- Создан/поддерживается единый cumulative integration candidate в `fix/telegram-legacy-callback-idempotency`, PR #245 → `main`. Он собирает PostgreSQL foundation, Cian/Worker (#208–#210), catalog/VK outbox (#215–#222, #225, #229–#236) и webhook/event idempotency (#237–#244). PR Draft и не слит.
+- Доведены durable incoming-event guards для публичных VK wall posts, private VK message events и legacy Telegram callbacks; pre-send failures остаются retryable, active processing duplicates различаются от terminal/sending duplicates, uncertain external delivery становится `unknown`.
+- В catalog/VK outbox добавлены lease fencing/heartbeat/recovery, атомарная финализация outbox + source listing + persistent draft, notification outbox и lock-order hardening.
+- Перенесены критические части PR #205: atomic outbox/source-listing transition to sending, reuse live outbox claim в sender и безопасная политика edit/new VK publication. Сам PR #205 целиком не сливался.
+- Migration workflow переведён на manual-only typed confirmation; read-only preflight проверяет schema prerequisites. Migrations 001–009 recorded; migration 010 остаётся unapplied.
+- Исправлена очистка Telegram webhook diagnostic error text: URL/Bot API token/control characters теперь корректно redacted; добавлен regression test.
+- CI code-validation: 745 passed, 10 skipped, 38 subtests passed, py_compile success (run 48773740855); последующие push/PR checks на HEAD 0185001 также success. Opt-in PostgreSQL acceptance tests не запускались против staging DB.
+- Никаких merge/deploy/restart, env/webhook mutation, migration apply, real DB/queue writes, Worker start или реальных Telegram/VK отправок в этом цикле не выполнялось.
+
