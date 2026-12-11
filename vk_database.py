@@ -885,7 +885,12 @@ def _send_database_draft(tg_token, chat_id, draft_id, draft, *, notify=True):
 
     source_listing_id = draft.get("property_source_listing_id")
     property_id = draft.get("property_id")
-    if property_id and source_listing_id:
+    outbox_managed = bool(
+        draft.get("_catalog_vk_outbox_managed")
+        and draft.get("_catalog_vk_delivery_id")
+        and draft.get("_catalog_vk_worker_id")
+    )
+    if property_id and source_listing_id and not outbox_managed:
         try:
             previous_publications = get_property_vk_publications(
                 property_id, exclude_source_listing_id=source_listing_id,
@@ -942,14 +947,20 @@ def _send_database_draft(tg_token, chat_id, draft_id, draft, *, notify=True):
             )
         draft["status"] = "sending"
 
-    try:
-        claim = claim_source_listing_vk_delivery(source_listing_id)
-    except Exception:
-        draft["status"] = "editing"
-        return _database_send_result(
-            notify, tg_token, chat_id, draft,
-            "Не удалось атомарно зарезервировать отправку в PostgreSQL. В VK ничего не отправлял.",
-        )
+    if outbox_managed:
+        # team_worker_api has already claimed the outbox row and atomically
+        # moved the linked source listing to sending under that live lease.
+        # Do not attempt a second legacy source-listing claim here.
+        claim = {"claimed": True, "status": "sending", "error": None}
+    else:
+        try:
+            claim = claim_source_listing_vk_delivery(source_listing_id)
+        except Exception:
+            draft["status"] = "editing"
+            return _database_send_result(
+                notify, tg_token, chat_id, draft,
+                "Не удалось атомарно зарезервировать отправку в PostgreSQL. В VK ничего не отправлял.",
+            )
     if claim is None:
         draft["status"] = "editing"
         return _database_send_result(
