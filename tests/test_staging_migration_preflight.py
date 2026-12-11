@@ -106,5 +106,7 @@ def test_migration_workflow_requires_manual_confirmation() -> None:
     source = (ROOT / ".github" / "workflows" / "staging-postgres-migrate.yml").read_text(encoding="utf-8")
     assert "workflow_dispatch:" in source
     assert "inputs.confirmation == 'APPLY_STAGING_MIGRATION'" in source
+    assert "github.ref == 'refs/heads/main'" in source
+    assert "github.ref == 'refs/heads/feature/postgres-foundation'" in source
     assert "\n  push:" not in source
     assert "staging-migration-authorization-20261207" not in source
