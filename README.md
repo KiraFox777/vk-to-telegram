@@ -3,7 +3,7 @@
 ## Текущая инженерная контрольная точка — 2026-12-11
 
 **Рабочая интеграционная ветка:** `fix/telegram-legacy-callback-idempotency`.  
-**Главный PR:** [#245](https://github.com/KiraFox777/vk-to-telegram/pull/245) → `main`, Draft / Open / не слит. Последний подтверждённый code-validation HEAD: `e9edd64a2a8fe8bd40222eadb17469481f0932f1`; Это крупная интеграционная поверхность; точные commits/changed files всегда брать из live PR #245. Точный текущий HEAD проверять в PR #245. `main` — baseline `271b4f3574d385ac5ca120f55f72794f7716cb3e`.
+**Главный PR:** [#245](https://github.com/KiraFox777/vk-to-telegram/pull/245) → `main`, Draft / Open / не слит, GitHub `mergeable=true`. Текущий HEAD: `ca0d1823a2d876988afa074c7d3f72f8763a5429`; 680 commits ahead, 0 behind, 114 changed files. `main` — baseline `520cefa6468d58c83ef8972c2b5b9bd1fdc32329`. Сам PR не слит.
 
 **Карта проекта и Release Readiness:** [RELEASE_READINESS_AND_NAVIGATION.md](docs/project-context/RELEASE_READINESS_AND_NAVIGATION.md) — быстрый порядок чтения, Git-карта, навигация по подсистемам, матрица готовности и план выхода на RC.
 
