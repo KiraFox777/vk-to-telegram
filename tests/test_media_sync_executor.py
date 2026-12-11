@@ -331,6 +331,41 @@ def test_lost_lease_during_cloud_upload_cannot_commit_or_mutate_job(monkeypatch)
     assert retry_calls[0][1]["worker_id"] == "worker-A"
 
 
+def test_process_one_skips_cloud_put_when_heartbeat_already_lost_lease(monkeypatch):
+    job = {
+        "attempts": 1,
+        "id": "job-id",
+        "media_asset_id": "asset-id",
+        "source_reference": {"kind": "telegram_file_id", "file_id": "file-id"},
+        "media_version": 1,
+    }
+    monkeypatch.setattr(executor, "claim_next_media_sync_job", lambda **kwargs: dict(job))
+
+    class LostHeartbeat:
+        class Flag:
+            def is_set(self):
+                return True
+        lost = Flag()
+        def stop(self):
+            pass
+
+    monkeypatch.setattr(executor, "_LeaseHeartbeat", lambda *args, **kwargs: LostHeartbeat())
+    monkeypatch.setattr(
+        executor, "upload_verified_bytes",
+        lambda *args, **kwargs: pytest.fail("stale worker must not start a Cloud.ru PUT"),
+    )
+    monkeypatch.setattr(
+        executor, "retry_media_sync_job",
+        lambda *args, **kwargs: None,
+    )
+
+    result = executor.process_one_telegram_media_job(
+        worker_id="worker-A", session=FakeSession(), s3_client=object(),
+        bucket="private-bucket", token="test-token",
+    )
+    assert result["status"] == "lease_lost"
+
+
 def test_process_one_dead_letters_invalid_image_without_repeated_retries(monkeypatch):
     job = {
         "id": "job-id",
