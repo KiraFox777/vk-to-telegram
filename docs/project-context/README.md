@@ -14,50 +14,45 @@
 
 ### Карта активных веток и PR — назначение
 
-| PR / ветка | Назначение | Состояние / отношение к #245 |
-|---|---|---|
-| #245 `fix/telegram-legacy-callback-idempotency` | Главная cumulative integration ветка: объединённая проверка PostgreSQL foundation, Worker, catalog/VK outbox, migrations/preflight, webhook/callback reliability | Draft, Open, не слит; текущая рабочая ветка |
-| #208 `fix/cian-cdp-navigation-polling` | Ограниченное ожидание навигации Cian и устойчивое polling readiness | В ancestry #245 |
+В таблице перечислены все PR-ветки cumulative chain, а не только диапазоны номеров. Их Draft/open статус не означает, что каждая ветка должна отдельно попасть в main: интегрировать следует cumulative PR #245 после review.
+
+| PR | Ветка | За что отвечает | Отношение к #245 |
+|---|---|---|---|
+| #245 | `fix/telegram-legacy-callback-idempotency` | Главная cumulative integration ветка: PostgreSQL foundation, Worker, catalog/VK outbox, migrations/preflight, webhook/callback reliability. | Draft, Open, не слит; текущая рабочая ветка. |
+| #208 | `fix/cian-cdp-navigation-polling` | Ограниченное ожидание навигации Cian и polling readiness. | В ancestry #245. |
+| #209 | `diagnostics/cian-blank-page-poll-snapshots` | Диагностика blank-page/ServicePipe; фиксация main-document response после ручного refresh; удалён доказанно проблемный глобальный заголовок. | В ancestry #245. |
+| #210 | `fix/worker-lease-retry-cian-stability` | Worker lease heartbeat retry/backoff, lost-claim recovery и Cian integration follow-up. | В ancestry #245. |
+| #215 | `fix/catalog-vk-outbox-partial-conflict` | Conflict target для partial unique index VK outbox. | В ancestry #245. |
+| #216 | `fix/catalog-vk-draft-lease-conflict` | Защита persistent draft от перезаписи устаревшим lease finisher. | В ancestry #245. |
+| #217 | `fix/catalog-vk-outbox-lease-fencing` | Fencing outbox status writes по текущему живому lease. | В ancestry #245. |
+| #218 | `fix/catalog-vk-outbox-attempt-accounting` | Корректный учёт retry/send attempts. | В ancestry #245. |
+| #219 | `fix/catalog-vk-sending-lease-heartbeat` | Продление VK sending lease во время долгой отправки. | В ancestry #245. |
+| #220 | `fix/catalog-vk-exhausted-processing-recovery` | Recovery exhausted expired processing rows; sending остаётся unknown. | В ancestry #245. |
+| #221 | `fix/catalog-vk-final-status-atomicity` | Атомарная финализация outbox и source listing. | В ancestry #245. |
+| #222 | `fix/catalog-vk-notice-ack-validation` | Проверка Telegram owner-notice acknowledgement. | В ancestry #245. |
+| #225 | `feat/catalog-vk-durable-notifications` | Durable Telegram owner-notification outbox для VK/catalog событий. | В ancestry #245. |
+| #229 | `fix/staging-driver-warmup-restacked-2026-12-10` | Warm up PostgreSQL drivers до startup probe; integration fixes. | В ancestry #245. |
+| #230 | `feat/staging-migration-readonly-preflight-restacked-2026-12-10` | Read-only preflight для staging migrations. | В ancestry #245. |
+| #231 | `fix/staging-preflight-null-source-conflicts` | Не считать NULL source IDs ложными migration conflicts. | В ancestry #245. |
+| #232 | `fix/staging-preflight-column-prerequisites` | Проверка prerequisites для требуемых columns. | В ancestry #245. |
+| #234 | `fix/staging-preflight-notification-fk-contract-restacked` | FK prerequisites notification outbox; successor закрытого #233. | В ancestry #245. |
+| #235 | `fix/staging-preflight-single-column-fk-check` | Отклонение composite FK targets там, где ожидается single-column FK. | В ancestry #245. |
+| #236 | `fix/catalog-vk-enqueue-lock-order` | Единый advisory/source lock order; предотвращение enqueue/finalization deadlocks. | В ancestry #245. |
+| #237 | `fix/incoming-event-legacy-sending-quarantine` | Quarantine старых incoming events в sending без claim token. | В ancestry #245. |
+| #238 | `fix/telegram-fallback-event-key-scope` | Scope Telegram fallback event keys по chat, а не только message ID. | В ancestry #245. |
+| #239 | `fix/team-queue-null-lease-recovery` | Recover NULL processing leases; NULL sending leases переводить в unknown. | В ancestry #245. |
+| #240 | `fix/webhook-retry-on-queue-enqueue-failure` | Retry webhook delivery при uncertain durable enqueue. | В ancestry #245. |
+| #241 | `fix/incoming-event-retryable-pre-send-failures` | Retry synchronous Youla/webhook pre-delivery failures; active-processing duplicate остаётся retryable. | В ancestry #245. |
+| #242 | `fix/vk-wall-post-durable-idempotency` | Durable idempotency public VK wall posts по group ID + post ID. | В ancestry #245. |
+| #243 | `fix/vk-message-event-durable-idempotency` | Durable idempotency private VK message_event с проверкой event/peer identity. | В ancestry #245. |
+| #244 | `fix/telegram-legacy-callback-idempotency` | Защита legacy Telegram callbacks от webhook replay; stable callback ID + sender identity. | В ancestry #245. |
 
 **Другие открытые ветки вне cumulative PR #245:**
 - [PR #204](https://github.com/KiraFox777/vk-to-telegram/pull/204), `fix/catalog-vk-outbox-send-retry-limit` — отдельная работа по retry limit/attempt accounting; не считать автоматически включённой.
 - [PR #205](https://github.com/KiraFox777/vk-to-telegram/pull/205), `test/add-object-atomic-enqueue-recovery` — Add Object outbox atomic enqueue/recovery. Критические изменения перенесены в #245, но ветка не влита целиком; нужна отдельная сверка оставшегося уникального diff.
 - [PR #211](https://github.com/KiraFox777/vk-to-telegram/pull/211), `docs/current-ops-checkpoint-2026-12-10` — отдельная документационная ветка в main, не входит в #245.
 
-**Закрытые / заменённые этапы, которые нельзя повторно интегрировать вслепую:** #233 заменён successor #234; #228 заменён restacked #230; #227/#226 заменены #229. Проверять актуальное состояние PR в GitHub, прежде чем восстанавливать старую ветку.
-
-| #209 `diagnostics/cian-blank-page-poll-snapshots` | Диагностика blank-page/ServicePipe, фиксация реального main-document response, удаление доказанно проблемного глобального заголовка | В ancestry #245 |
-| #210 `fix/worker-lease-retry-cian-stability` | Worker lease heartbeat retry/backoff, lost-claim recovery и Cian integration follow-up | В ancestry #245 |
-| PR / branch | Responsibility | State |
-|---|---|---|
-| #215 `fix/catalog-vk-outbox-partial-conflict` | Согласовать conflict target с partial unique index VK outbox. | В ancestry #245; Draft / не слит отдельно |
-| #216 `fix/catalog-vk-draft-lease-conflict` | Не позволять устаревшему lease finisher перезаписывать статус persistent draft. | В ancestry #245; Draft / не слит отдельно |
-| #217 `fix/catalog-vk-outbox-lease-fencing` | Fencing всех outbox status writes по текущему живому lease. | В ancestry #245; Draft / не слит отдельно |
-| #218 `fix/catalog-vk-outbox-attempt-accounting` | Корректный учёт retry attempts и send attempts. | В ancestry #245; Draft / не слит отдельно |
-| #219 `fix/catalog-vk-sending-lease-heartbeat` | Продление VK sending lease во время долгой отправки. | В ancestry #245; Draft / не слит отдельно |
-| #220 `fix/catalog-vk-exhausted-processing-recovery` | Reconcile exhausted expired processing rows; sending остаётся unknown. | В ancestry #245; Draft / не слит отдельно |
-| #221 `fix/catalog-vk-final-status-atomicity` | Финализация outbox и source listing в одной транзакции. | В ancestry #245; Draft / не слит отдельно |
-| #222 `fix/catalog-vk-notice-ack-validation` | Проверка Telegram owner-notice acknowledgement. | В ancestry #245; Draft / не слит отдельно |
-| #225 `feat/catalog-vk-durable-notifications` | Durable Telegram owner-notification outbox для VK/catalog событий. | В ancestry #245; Draft / не слит отдельно |
-| #229 `fix/staging-driver-warmup-restacked-2026-12-10` | Warm up PostgreSQL drivers до startup probe; integration fixes. | В ancestry #245; Draft / не слит отдельно |
-| #230 `feat/staging-migration-readonly-preflight-restacked-2026-12-10` | Read-only preflight для staging migrations. | В ancestry #245; Draft / не слит отдельно |
-| #231 `fix/staging-preflight-null-source-conflicts` | Не считать NULL source IDs ложными migration conflicts. | В ancestry #245; Draft / не слит отдельно |
-| #232 `fix/staging-preflight-column-prerequisites` | Проверять prerequisites существования нужных columns. | В ancestry #245; Draft / не слит отдельно |
-| #234 `fix/staging-preflight-notification-fk-contract-restacked` | Проверять FK prerequisites notification outbox; successor закрытого #233. | В ancestry #245; Draft / не слит отдельно |
-| #235 `fix/staging-preflight-single-column-fk-check` | Отклонять composite FK targets там, где ожидается single-column FK. | В ancestry #245; Draft / не слит отдельно |
-| #236 `fix/catalog-vk-enqueue-lock-order` | Единый advisory/source lock order, предотвращение enqueue/finalization deadlocks. | В ancestry #245; Draft / не слит отдельно |
-| #237 `fix/incoming-event-legacy-sending-quarantine` | Quarantine старых incoming events в sending без claim token. | В ancestry #245; Draft / не слит отдельно |
-| #238 `fix/telegram-fallback-event-key-scope` | Scope Telegram fallback event keys по chat, а не только message ID. | В ancestry #245; Draft / не слит отдельно |
-| #239 `fix/team-queue-null-lease-recovery` | Recover NULL processing leases; NULL sending leases переводить в unknown. | В ancestry #245; Draft / не слит отдельно |
-| #240 `fix/webhook-retry-on-queue-enqueue-failure` | Retry webhook delivery при uncertain durable enqueue. | В ancestry #245; Draft / не слит отдельно |
-| #241 `fix/incoming-event-retryable-pre-send-failures` | Retry synchronous Youla/webhook pre-delivery failures; active-processing duplicate остаётся retryable. | В ancestry #245; Draft / не слит отдельно |
-| #242 `fix/vk-wall-post-durable-idempotency` | Durable idempotency public VK wall posts по group ID + post ID. | В ancestry #245; Draft / не слит отдельно |
-| #243 `fix/vk-message-event-durable-idempotency` | Durable idempotency private VK message_event с проверкой event/peer identity. | В ancestry #245; Draft / не слит отдельно |
-| #244 `fix/telegram-legacy-callback-idempotency` | Защита legacy Telegram callbacks от webhook replay; stable callback ID + sender identity. | В ancestry #245; Draft / не слит отдельно |
-| #211 `docs/current-ops-checkpoint-2026-12-10` | Отдельная документационная синхронизация | Draft, не входит в #245 |
-| #205 `test/add-object-atomic-enqueue-recovery` | Add Object VK outbox atomicity/recovery | Отдельный открытый PR; критические части перенесены в #245, ветка целиком не влита |
-| #204 `fix/catalog-vk-outbox-send-retry-limit` | Отдельная проверка/документация retry accounting VK outbox | Отдельный открытый PR; не считать автоматически частью #245 |
-| #208–#244 — отдельные PR/ветки, а не самостоятельные production releases | Каждая ветка решает узкий этап; cumulative integration проверяется только на точном HEAD #245 | Не merge-ить по отдельности без проверки актуального ancestry/base/head |
+**Закрытые / заменённые этапы:** #233 заменён successor #234; #228 заменён restacked #230; #227/#226 заменены #229. Не восстанавливать старые ветки без сравнения их diff и актуального PR ancestry.
 
 ### Что уже сделано в cumulative stack
 
