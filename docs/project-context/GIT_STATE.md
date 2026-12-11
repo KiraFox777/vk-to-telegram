@@ -1,8 +1,17 @@
 # Git state — current source of truth
 
-Актуальная интеграционная карта, назначения веток/PR, текущий HEAD, CI, сделанное и правила продолжения собраны в [единый handoff](README.md#актуальная-контрольная-точка-kiraf--2026-12-11-единый-handoff-для-следующей-сессии). На последней подтверждённой code-validation точке PR #245 имел HEAD `867642da7ef6d52a1143a27dec1aabf32c38598a`, 545 commits и 123 changed files; CI: **749 passed, 10 skipped, 38 subtests passed; py_compile passed** (run [48777859513](https://github.com/KiraFox777/vk-to-telegram/actions/runs/48777859513)). Перед продолжением всегда сверять live HEAD/CI в [PR #245](https://github.com/KiraFox777/vk-to-telegram/pull/245). PR остаётся Draft/Open, base `main`, не слит.
+Актуальная интеграционная карта, назначения веток/PR, текущий code-validation HEAD, CI, сделанное и правила продолжения собраны в [единый handoff](README.md#актуальная-контрольная-точка-kiraf--2026-12-11-единый-handoff-для-следующей-сессии). Последний подтверждённый code-validation HEAD: `29413f5c70205f6ce9eca0dacddf30322707e122`; CI: **757 passed, 10 skipped, 38 subtests passed; py_compile passed** (push [48788163477](https://github.com/KiraFox777/vk-to-telegram/actions/runs/48788163477), PR [48788172024](https://github.com/KiraFox777/vk-to-telegram/actions/runs/48788172024) и [48788169068](https://github.com/KiraFox777/vk-to-telegram/actions/runs/48788169068)). Текущий PR #245 может содержать дополнительные docs-only commits; всегда сверять live HEAD/CI в [PR #245](https://github.com/KiraFox777/vk-to-telegram). PR остаётся Draft/Open, base `main`, не слит.
 
-Последнее изменение в интеграционной ветке исправляет VK outbox repeat enqueue: terminal `error` rows не переиспользуются и не переписываются; каждая новая пользовательская попытка создаёт отдельную запись, а повторный запрос возвращает активную запись по partial unique index. Migration 009 задаёт именно такую append-only историю. Дополнительно owner notification создаётся только после финального исхода: retryable `error` не занимает единственный notification slot; если отправка позже успешна, владелец получает корректное success notice. При исчерпании retry budget уведомляется окончательная ошибка. Все VK API POST-вызовы также выполняются с `allow_redirects=False`; redirects на messages.edit/send классифицируются как `unknown`, чтобы не пересылать access token в теле POST на другой host.
+Последние изменения в интеграционной ветке:
+- Telegram redirects отключены во всех обнаруженных API POST call sites в app.py, vk_workflow.py, vk_database.py и Worker wrappers; 3xx в durable listing delivery — unknown, без небезопасного media-to-text fallback.
+- Cian loader поддерживает ручное прохождение challenge в другой вкладке того же CDP browser context и один reload исходной страницы; CAPTCHA не обходится.
+- Worker config проверяет точное соответствие acceptance Render service ID и URL. PostgreSQL drivers прогреваются при старте приложения без DB connection.
+- Lease ownership/renewal/expiry в team_jobs.py и team_events.py используют PostgreSQL clock_timestamp(), а не transaction-stable NOW().
+- VK duplicate guards учитывают исторический vk_sent_at: retryable error после предыдущей успешной публикации не позволяет другой source URL того же property создать дубль.
+- PR #205 reconciled selectively; startup migration switch и configurable webhook target override из него намеренно не портированы. Миграции остаются manual-only, webhook setup сохраняет строгую staging guard.
+- VK outbox repeat enqueue использует append-only history; owner notification создаётся только после финального исхода.
+
+Перед продолжением всегда сверять live PR #245 и не считать CI доказательством runtime/staging acceptance.
 
 Ниже сохранён исторический журнал Git-состояний. Старые разделы не удалялись; их ветки и SHA действительны только для дат соответствующих записей.
 
