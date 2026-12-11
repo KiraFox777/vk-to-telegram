@@ -3,6 +3,23 @@ import pytest
 import vk_database
 
 
+def test_telegram_draft_sender_disables_redirects_by_default(monkeypatch):
+    calls = []
+
+    class Response:
+        status_code = 200
+
+    def fake_post(url, **kwargs):
+        calls.append((url, kwargs))
+        return Response()
+
+    monkeypatch.setattr(vk_database.requests, "post", fake_post)
+    vk_database._telegram_send("test-token", 123, "test")
+
+    assert len(calls) == 1
+    assert calls[0][1]["allow_redirects"] is False
+
+
 def test_database_vk_send_is_blocked_by_queue_runtime_policy(monkeypatch):
     monkeypatch.setenv("TEAM_BOT_QUEUE_ENABLED", "true")
     monkeypatch.setenv("WORKER_VK_ACTIONS_ENABLED", "false")
