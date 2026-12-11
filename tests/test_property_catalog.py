@@ -531,7 +531,7 @@ def test_enqueue_catalog_vk_delivery_is_idempotent_and_stores_only_photo_file_id
 
 def test_enqueue_catalog_vk_delivery_returns_existing_active_request():
     delivery_id = UUID("44444444-4444-4444-8444-444444444444")
-    cursor = Cursor([None, None, (delivery_id, "sending", 1)])
+    cursor = Cursor([None, (delivery_id, "sending", 1)])
     result = property_catalog.enqueue_catalog_vk_delivery(
         source_listing_id="22222222-2222-4222-8222-222222222222",
         property_id="11111111-1111-4111-8111-111111111111",
@@ -541,7 +541,10 @@ def test_enqueue_catalog_vk_delivery_returns_existing_active_request():
     assert result == {
         "id": str(delivery_id), "status": "sending", "attempts": 1, "created": False,
     }
-    assert len(cursor.queries) == 3
+    assert len(cursor.queries) == 2
+    assert "UPDATE catalog_vk_outbox" not in cursor.queries[1]
+    assert "status IN ('pending', 'processing', 'sending', 'unknown')" in cursor.queries[1]
+    assert "ORDER BY created_at DESC, id DESC" in cursor.queries[1]
 
 
 def test_claim_next_catalog_vk_delivery_uses_skip_locked_and_returns_payload():
