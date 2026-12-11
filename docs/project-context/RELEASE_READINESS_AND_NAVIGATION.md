@@ -2,7 +2,7 @@
 
 > Назначение: единая навигационная карта для следующих инженерных сессий. Документ помогает быстро найти первоисточник, восстановить состояние проекта и продолжить работу без повторного полного аудита. Это индекс и план исполнения, а не замена тематическим документам.
 >
-> Последняя сверка содержимого GitHub: **2026-12-11**; latest validated integration HEAD `94ce6035cf766a317d54321f45470d811655fc9c` (Python/py_compile and disposable PostgreSQL migration CI succeeded). Точный live PR #245 HEAD и docs-only commit count проверять по самому PR, не фиксировать здесь как вечное значение. Перед любым действием сверять live GitHub: ветки, PR HEAD, CI, Render и фактическую схему БД могут измениться.
+> Последняя сверка содержимого GitHub: **2026-12-11**; latest code-tested commit `94ce6035cf766a317d54321f45470d811655fc9c` (Python/py_compile and disposable PostgreSQL migration CI succeeded). Точный live PR #245 HEAD и docs-only commit count проверять по самому PR, не фиксировать здесь как вечное значение. Перед любым действием сверять live GitHub: ветки, PR HEAD, CI, Render и фактическую схему БД могут измениться.
 
 ## 1. Быстрый старт для следующего чата
 
