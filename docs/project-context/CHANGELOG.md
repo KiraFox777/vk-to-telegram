@@ -1,3 +1,14 @@
+## 2026-12-11 — VK API redirects disabled for credential-bearing requests
+
+- Все VK API POST-вызовы в `vk_database.py` теперь передают `allow_redirects=False`: `photos.getMessagesUploadServer`, upload endpoint, `photos.saveMessagesPhoto`, `messages.edit`, `messages.send`.
+- Redirect upload/API endpoints отклоняется до дальнейшей обработки; redirect от `messages.edit/send` переводится в `VKSendUnknown`, поскольку удалённый результат может быть неоднозначен. Автоматический fallback на новую публикацию не выполняется.
+- Причина: VK access token передаётся в POST body; автоматическое следование 307/308 могло бы переслать тело запроса на другой host. Теперь это предотвращено на транспортном уровне.
+- Добавлены regression tests, проверяющие запрет redirects и fail-closed поведение messages.edit/send.
+- CI на HEAD `867642da7ef6d52a1143a27dec1aabf32c38598a`: **749 passed, 10 skipped, 38 subtests passed; py_compile passed** (push run 48777859513; PR runs 48777866764 и 48777868709 success).
+- Только код/тесты; внешние VK/Telegram API, базы данных и Render не затрагивались.
+
+---
+
 ## 2026-12-11 — VK owner notices wait for final delivery outcome
 
 - Исправлен lifecycle `catalog_vk_notification_outbox`: `finish_catalog_vk_delivery()` раньше создавал owner notice при любом `error`, включая retryable transient errors. Из-за уникального `delivery_id` такое уведомление могло занять слот до последующего успешного retry.
