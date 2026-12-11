@@ -270,3 +270,23 @@ VPN всегда должен оставаться включённым при �
 - Последний live deploy остаётся d06ef5e822c1b8a4b915c64fde4c42b93812cd17 от 2026-11-19. Сервис не перезапускался и всё ещё работает на прежнем артефакте.
 - Открытые PR #98, #64, #63, #62, #60, #59 и #58, использующие feature/postgres-foundation как base, сохранены; часть теперь имеет mergeable=false. Их head branches и commits не удалялись. PR #98 не сливать вслепую: в нём устаревшие утверждения о Cian launcher; полезные Task 014 runtime findings уже отражены в main docs.
 - Следующий gate: безопасно подтвердить Render DATABASE_URL target (Aiven staging defaultdb) и отсутствие production Telegram credentials на test service; настроить только staging flags/secrets, затем создать/подключить второй Telegram-бот. До этого не запускать deploy, webhook mutation, migrations, Worker или реальные парсеры.
+
+
+## Контрольная точка — 11.12.2026: staging PR205 и Avito/Worker logs
+
+- Сохранённые локальные материалы указывают на отдельный staging-клон `D:\БОТ\GITgabClone\KiraF-Staging\vk-to-telegram-pr205`; рядом использовался `vk-to-telegram-staging-sync`. Это не доказывает, что каталоги чистые, синхронизированы между собой или соответствуют GitHub branch HEAD.
+- Локальная версия `avito_worker.py` из материалов 08.12 содержит `poll_catalog_vk_delivery()`: при `TEAM_QUEUE_MODE` вызывает `POST /catalog-vk/process-next` с timeout 210 секунд; исключения catalog polling логируются как `CATALOG_VK_QUEUE_POLL_FAILED`, после чего Worker продолжает обычный claim cycle.
+- В логах 08.12 есть многократные `CATALOG_VK_POLL_OK` и `TEAM_WORKER_CLAIM_OK job_available=False`. Это подтверждает успешные polling/claim ответы в показанном отрезке, но не факт успешной доставки VK item.
+- В логах также есть `ReadTimeout` при catalog poll и `RENDER_CONNECTION_ERROR`. Не считать сетевую проблему устранённой только из-за последующих успешных polling записей; оценивать частоту, временные интервалы и полные traceback.
+- В материалах 07.12 есть повторяющиеся Render connection errors и traceback во время Cian processing. Не объединять эти сбои с catalog VK poll без анализа полного traceback и точного исходного файла.
+- Рабочие сессии 10–11.12 продолжали проверку Avito/Worker logs, но в доступных доказательствах нет полного diff, точного branch/HEAD, перечня затронутых файлов и финального набора тестов. До новой сверки эти детали считаются неизвестными.
+
+### Следующие безопасные проверки
+
+1. Read-only снять `git status -sb`, `git log -1 --oneline`, `git diff --stat` отдельно в каждом staging/local clone и сопоставить с удалёнными refs.
+2. Установить, где находится код `poll_catalog_vk_delivery()`: локальная незакоммиченная версия, PR205 branch или уже merged commit. Не переносить его повторно.
+3. Разделить диагностику на пять независимых потоков: Avito parsing, Cian parsing/Chrome, Render transport, PostgreSQL team queue/lease и catalog VK outbox.
+4. Для `CATALOG_VK_POLL_OK scheduled=True` отдельно проверить последующий lifecycle конкретного outbox item; сам polling не доказывает VK API success.
+5. Сверить логи после 08.12 с актуальным временем и версиями кода, не опираясь на старые tail excerpts как на текущую картину.
+
+До отдельного разрешения не запускать production/staging Worker loop, реальные парсеры, внешние Telegram/VK отправки, migrations, webhook changes или Render deploy. Не менять production service. VPN должен оставаться включённым при Avito/Cian checks; CAPTCHA решается вручную.
