@@ -2,7 +2,7 @@
 
 > Назначение: единая навигационная карта для следующих инженерных сессий. Документ помогает быстро найти первоисточник, восстановить состояние проекта и продолжить работу без повторного полного аудита. Это индекс и план исполнения, а не замена тематическим документам.
 >
-> Последняя сверка содержимого GitHub: **2026-12-11**; latest code-tested commit `40bfa85d1860b672652ffcfc0d9c1f3e7d1ff4db` (Python CI 986 passed, py_compile succeeded; disposable PostgreSQL integration passed on preceding code SHA). Точный live PR #245 HEAD и docs-only commit count проверять по самому PR, не фиксировать здесь как вечное значение. Перед любым действием сверять live GitHub: ветки, PR HEAD, CI, Render и фактическую схему БД могут измениться.
+> Последняя сверка содержимого GitHub: **2026-12-11**; latest code-tested commit `540030f152bbb265c9a86290f73e6d716e09b415` (Python CI 988 passed, py_compile succeeded; disposable PostgreSQL integration passed on preceding code SHA). Точный live PR #245 HEAD и docs-only commit count проверять по самому PR, не фиксировать здесь как вечное значение. Перед любым действием сверять live GitHub: ветки, PR HEAD, CI, Render и фактическую схему БД могут измениться.
 
 ## 1. Быстрый старт для следующего чата
 
@@ -34,7 +34,7 @@
 |---|---|---|
 | `main` | Стабильная базовая ветка, HEAD на 2026-12-11: `520cefa6468d58c83ef8972c2b5b9bd1fdc32329`. | [GitHub main](https://github.com/KiraFox777/vk-to-telegram/tree/main), [GIT_STATE](GIT_STATE.md) |
 | `fix/telegram-legacy-callback-idempotency` | Текущая cumulative integration branch, включает `main` как merge parent. | [Branch](https://github.com/KiraFox777/vk-to-telegram/tree/fix/telegram-legacy-callback-idempotency) |
-| [PR #245](https://github.com/KiraFox777/vk-to-telegram/pull/245) | Draft/Open/unmerged, GitHub mergeable=true; latest code-tested SHA `40bfa85d1860b672652ffcfc0d9c1f3e7d1ff4db`; 145 changed files at last live check. | Сам PR — актуальный источник live HEAD, commit count, diff и CI. |
+| [PR #245](https://github.com/KiraFox777/vk-to-telegram/pull/245) | Draft/Open/unmerged, GitHub mergeable=true; latest code-tested SHA `540030f152bbb265c9a86290f73e6d716e09b415`; 145 changed files at last live check. | Сам PR — актуальный источник live HEAD, commit count, diff и CI. |
 | `feature/postgres-foundation` | Более ранняя foundation/staging ветка; не путать с main и текущей integration branch. | [GIT_STATE](GIT_STATE.md) |
 | [PR #204](https://github.com/KiraFox777/vk-to-telegram/pull/204) | Единственный уникальный тестовый сценарий attempt accounting адаптирован к актуальному progress-aware SQL в #245; буквальная строка из старого diff была stale. PR остаётся открытым как source history. | PR #204 diff + `tests/test_property_catalog.py` |
 | [PR #205](https://github.com/KiraFox777/vk-to-telegram/pull/205) | Core atomic outbox/source-listing, lease fencing, sender handoff, retry accounting и Cian recovery ported; startup migration switch и webhook-target override намеренно excluded. Не merge wholesale. | PR #205 body/patch + current code/tests |
@@ -142,7 +142,7 @@ Validated code-and-test snapshot 2026-12-11: PR #245 remains Draft/Open/unmerged
 ### P1 — PostgreSQL и staging identity (read-only)
 
 - [x] Read-only Render evidence (2026-12-11 16:44 UTC) identifies acceptance `srv-dcc5cr6q1p3s738efk3g` as the observed webhook owner (`@KiraF_StagingBot`, `setWebhook` to its own host, pending=0); test-FRA had no logs in the same window. PR code's static setter is now acceptance-only; test-FRA is denied and diagnostics-only mode blocks all API calls. No live webhook was changed.
-- [ ] Owner must confirm acceptance as the intended long-term webhook owner and approve the PR's static target before deployment. Separately select the exact local staging Worker `RENDER_SERVICE_URL`: `worker_config.py` accepts several staging URLs without automatic webhook-owner pairing. Do not change live webhook or local Worker configuration before approval.
+- [ ] Owner must confirm acceptance as the intended long-term webhook owner and approve the PR's static target before deployment. The local staging team Worker now fails closed unless `TEAM_BOT_WEBHOOK_OWNER_SERVICE_ID` is the acceptance service ID and `RENDER_SERVICE_URL` exactly matches the acceptance URL. The example placeholder must be replaced only after owner confirmation; do not change live webhook or local Worker files/config before approval.
 - [ ] Подтвердить, что выбранный Telegram webhook owner и соответствующий Frankfurt Worker API смотрят в один и тот же staging Aiven DB identity.
 - [ ] Не читать и не выводить DATABASE_URL/пароли/токены; использовать только безопасный fingerprint в read-only транзакции. Aiven staging не путать с отдельным Render Free PostgreSQL resource.
 - [ ] Запустить только разрешённые read-only preflight/schema checks после подтверждения target.
