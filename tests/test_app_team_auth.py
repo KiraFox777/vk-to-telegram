@@ -173,6 +173,10 @@ def test_frankfurt_staging_webhook_setup_sets_and_verifies_only_staging_bot(monk
     monkeypatch.setenv("TEAM_BOT_QUEUE_ENABLED", "true")
     monkeypatch.setenv("TEAM_BOT_AUTH_ENABLED", "true")
     monkeypatch.setenv("TELEGRAM_WEBHOOK_SECRET", "staging_secret_123")
+    monkeypatch.setenv("STAGING_TELEGRAM_WEBHOOK_DIAGNOSTICS_ONLY", "false")
+    monkeypatch.setenv("STAGING_TELEGRAM_WEBHOOK_SERVICE_ID", "srv-dc7loojm8hqs738499bg")
+    monkeypatch.setenv("STAGING_TELEGRAM_WEBHOOK_URL", "https://wrong.example/telegram")
+    monkeypatch.setenv("STAGING_TELEGRAM_WEBHOOK_BOT_USERNAME", "WrongBot")
     monkeypatch.setattr(app_module, "TG_BOT_TOKEN", "staging-bot-token")
 
     get_calls = []
