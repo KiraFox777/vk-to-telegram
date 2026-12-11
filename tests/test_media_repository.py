@@ -174,6 +174,7 @@ def test_renew_media_lease_is_bound_to_owner_and_unexpired_lease():
         JOB_ID, worker_id="worker-1", connection=Database(cursor),
     )
     assert "lease_owner = %s AND lease_until > clock_timestamp()" in cursor.queries[0]
+    assert "lease_until = clock_timestamp()" in cursor.queries[0]
 
 
 def test_complete_media_job_requires_upload_or_verify_lease_and_persists_verified_asset():
