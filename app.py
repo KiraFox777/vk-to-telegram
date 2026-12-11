@@ -1384,8 +1384,14 @@ def vk_callback():
             app.logger.info("VK team job queued: %s", job_id)
         except NotAuthorized:
             app.logger.warning("TEAM_AUTH_DENIED: VK private message ignored")
-        except Exception:
-            app.logger.exception("VK team queue failed")
+        except Exception as exc:
+            # Until enqueue commits, acknowledging this callback can lose the
+            # listing. Once it has committed, the event-key unique constraint
+            # makes a VK retry idempotent and returns the same job.
+            app.logger.error(
+                "VK team queue failed error_type=%s", type(exc).__name__
+            )
+            return "retry", 503
         return "ok"
 
     # --------------------------------------------------------
