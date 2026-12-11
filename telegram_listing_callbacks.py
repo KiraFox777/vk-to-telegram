@@ -68,9 +68,15 @@ def _telegram_session():
 
 
 def _telegram_post(url, *args, **kwargs):
-    """Send a Telegram Bot API POST without following redirects."""
+    """Send a Telegram Bot API POST without following or accepting redirects."""
     kwargs["allow_redirects"] = False
-    return _telegram_post(url, *args, **kwargs)
+    response = _telegram_session().post(url, *args, **kwargs)
+    status_code = getattr(response, "status_code", None)
+    if isinstance(status_code, int) and 300 <= status_code < 400:
+        raise requests.RequestException(
+            "Telegram Bot API redirect response was not followed"
+        )
+    return response
 
 
 _FIELD_LABELS = {
