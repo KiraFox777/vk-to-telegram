@@ -73,8 +73,11 @@ def download_telegram_photo(
     api = f"https://api.telegram.org/bot{normalized_token}"
     response = session.get(
         f"{api}/getFile", params={"file_id": normalized_id}, timeout=timeout,
+        allow_redirects=False,
     )
     try:
+        if 300 <= getattr(response, "status_code", 0) < 400:
+            raise requests.HTTPError("Telegram getFile returned a redirect", response=response)
         response.raise_for_status()
         body = response.json()
     finally:
@@ -92,11 +95,13 @@ def download_telegram_photo(
 
     download = session.get(
         f"https://api.telegram.org/file/bot{normalized_token}/{file_path}",
-        stream=True, timeout=timeout,
+        stream=True, timeout=timeout, allow_redirects=False,
     )
     chunks = []
     total = 0
     try:
+        if 300 <= getattr(download, "status_code", 0) < 400:
+            raise requests.HTTPError("Telegram file download returned a redirect", response=download)
         download.raise_for_status()
         declared_size = download.headers.get("Content-Length")
         if declared_size:
