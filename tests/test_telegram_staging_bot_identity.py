@@ -27,10 +27,11 @@ def _identity(username="KiraF_StagingBot", is_bot=True):
     return {"ok": True, "result": {"username": username, "is_bot": is_bot}}
 
 
-def test_startup_probe_checks_staging_bot_identity_without_changing_webhook(monkeypatch, capsys):
+@pytest.mark.parametrize("service_id", ["srv-dc7loojm8hqs738499bg", "srv-dcc5cr6q1p3s738efk3g"])
+def test_startup_probe_checks_staging_bot_identity_without_changing_webhook(monkeypatch, capsys, service_id):
     monkeypatch.setenv("TEAM_BOT_QUEUE_ENABLED", "true")
     monkeypatch.setenv("TEAM_BOT_AUTH_ENABLED", "true")
-    monkeypatch.setenv("RENDER_SERVICE_ID", "srv-dc7loojm8hqs738499bg")
+    monkeypatch.setenv("RENDER_SERVICE_ID", service_id)
     monkeypatch.delenv("STAGING_TELEGRAM_WEBHOOK_SET_ON_START", raising=False)
     monkeypatch.setattr(app_module, "TG_BOT_TOKEN", "staging-token")
     monkeypatch.setattr(app_module.threading, "Thread", ImmediateThread)
@@ -58,11 +59,12 @@ def test_startup_probe_checks_staging_bot_identity_without_changing_webhook(monk
     assert "staging-token" not in output
 
 
+@pytest.mark.parametrize("service_id", ["srv-dc7loojm8hqs738499bg", "srv-dcc5cr6q1p3s738efk3g"])
 @pytest.mark.parametrize(("username", "is_bot"), [("ProductionBot", True), ("KiraF_StagingBot", False)])
-def test_startup_probe_stops_on_wrong_staging_bot_identity(monkeypatch, capsys, username, is_bot):
+def test_startup_probe_stops_on_wrong_staging_bot_identity(monkeypatch, capsys, username, is_bot, service_id):
     monkeypatch.setenv("TEAM_BOT_QUEUE_ENABLED", "true")
     monkeypatch.setenv("TEAM_BOT_AUTH_ENABLED", "true")
-    monkeypatch.setenv("RENDER_SERVICE_ID", "srv-dc7loojm8hqs738499bg")
+    monkeypatch.setenv("RENDER_SERVICE_ID", service_id)
     monkeypatch.delenv("STAGING_TELEGRAM_WEBHOOK_SET_ON_START", raising=False)
     monkeypatch.setattr(app_module, "TG_BOT_TOKEN", "wrong-token")
     monkeypatch.setattr(app_module.threading, "Thread", ImmediateThread)
