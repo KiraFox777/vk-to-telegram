@@ -228,30 +228,31 @@ def _start_staging_telegram_webhook_probe():
 
     def probe():
         try:
-            # Verify that this service's single configured token belongs to the
-            # dedicated staging bot even when webhook setup is intentionally off.
-            identity_response = requests.get(
-                f"https://api.telegram.org/bot{TG_BOT_TOKEN}/getMe",
-                timeout=(5, 10), allow_redirects=False,
-            )
-            identity_body = (
-                identity_response.json()
-                if 200 <= identity_response.status_code < 300 else {}
-            )
-            identity = identity_body.get("result") if isinstance(identity_body, dict) else None
-            if not (
-                isinstance(identity_body, dict)
-                and identity_body.get("ok") is True
-                and isinstance(identity, dict)
-                and identity.get("is_bot") is True
-                and identity.get("username") == "KiraF_StagingBot"
-            ):
-                print(
-                    "STAGING_TELEGRAM_WEBHOOK_PROBE bot_identity=mismatch expected=@KiraF_StagingBot",
-                    flush=True,
+            # The Frankfurt service has a dedicated second bot. Never apply
+            # that identity expectation to production or the legacy Oregon service.
+            if os.getenv("RENDER_SERVICE_ID", "").strip() == "srv-dc7loojm8hqs738499bg":
+                identity_response = requests.get(
+                    f"https://api.telegram.org/bot{TG_BOT_TOKEN}/getMe",
+                    timeout=(5, 10), allow_redirects=False,
                 )
-                return
-            print("STAGING_TELEGRAM_WEBHOOK_PROBE bot_identity=verified username=@KiraF_StagingBot", flush=True)
+                identity_body = (
+                    identity_response.json()
+                    if 200 <= identity_response.status_code < 300 else {}
+                )
+                identity = identity_body.get("result") if isinstance(identity_body, dict) else None
+                if not (
+                    isinstance(identity_body, dict)
+                    and identity_body.get("ok") is True
+                    and isinstance(identity, dict)
+                    and identity.get("is_bot") is True
+                    and identity.get("username") == "KiraF_StagingBot"
+                ):
+                    print(
+                        "STAGING_TELEGRAM_WEBHOOK_PROBE bot_identity=mismatch expected=@KiraF_StagingBot",
+                        flush=True,
+                    )
+                    return
+                print("STAGING_TELEGRAM_WEBHOOK_PROBE bot_identity=verified username=@KiraF_StagingBot", flush=True)
             _configure_frankfurt_staging_telegram_webhook()
             response = requests.get(
                 f"https://api.telegram.org/bot{TG_BOT_TOKEN}/getWebhookInfo",
