@@ -22,6 +22,13 @@
 - VK outbox repeat enqueue использует append-only history; owner notification создаётся только после финального исхода.
 - Source relink теперь fenced по последнему outbox intent, vk_sent_at и непустому vk_message_ids; legacy publication evidence сохраняется даже если timestamp неизвестен.
 
+
+### Live residual PR comparison — 2026-12-11
+
+- PR #204 is still open; its only residual file is `tests/test_property_catalog.py`. The five-line assertion on that branch uses an older SQL literal. The cumulative branch already has the adapted progress-aware assertion for `status='processing'`, `next_photo_index`, and `photo_count`; no separate runtime code change was identified in #204.
+- PR #205 remains open on a diverged 119-commit / 26-file branch. The cumulative branch contains the critical atomic outbox/source-listing `sending` transition, lease fencing, sender claim handoff, repeat/edit publication behavior, conditional draft updates, and PostgreSQL acceptance tests. However, the residual branch diff has not been reconciled line-by-line; do not merge #205 wholesale. Startup migrations and configurable webhook-target overrides remain intentionally excluded.
+- PR #211 remains an old docs-only Draft based on a stale `main` SHA and diverges from the current cumulative branch. Current safety/handoff facts are selectively carried into the maintained project-context docs; do not merge the old docs branch wholesale.
+
 Перед продолжением всегда сверять live PR #245 и не считать CI доказательством runtime/staging acceptance.
 
 Ниже сохранён исторический журнал Git-состояний. Старые разделы не удалялись; их ветки и SHA действительны только для дат соответствующих записей.
