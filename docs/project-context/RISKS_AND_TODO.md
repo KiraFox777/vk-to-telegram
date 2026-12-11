@@ -1,3 +1,13 @@
+## 2026-12-11 — VK outbox integration follow-up
+
+- The cumulative integration branch now includes the critical PR #205 source/outbox atomic send transition: under the same live outbox lease, catalog_vk_outbox moves from processing to sending and its source_listings row moves from pending/error/sent to sending in one transaction. A source-state conflict rolls the outbox transition back.
+- Catalog VK outbox recovery now treats a missing lease timestamp as expired: processing is reclaimable, while sending is quarantined as unknown. Notification rows in sending with a NULL lease are also quarantined as unknown; no uncertain external send is automatically repeated.
+- Migration 009's source_listings.vk_sent_at is now used by the sender. A deliberate repeat within 24 hours edits the existing VK message(s) in place only when the text-part count is unchanged and photo preparation succeeded. If the count differs or photo restoration is partial, the existing post is left unchanged and the delivery is blocked for manual reconciliation. After 24 hours, a new publication is created and its timestamp/message IDs replace the previous current publication metadata. An uncertain edit is quarantined; it never falls back to a new send.
+- If the previous VK publication state cannot be read, the sender fails closed before any external VK action. An edit does not reset vk_sent_at; a new send does.
+- Added opt-in isolated PostgreSQL acceptance tests for NULL-lease recovery and rollback of a conflicting source-listing transition. They are skipped by ordinary CI unless a separately approved acceptance DB is provided; they were not run against the live staging database in this session.
+- The PR #205 branch is not merged wholesale. Its remaining branch-only changes still require targeted reconciliation; this follow-up ports the relevant atomic transition and acceptance coverage, not the entire branch.
+- CI on the current integration head must pass before these code changes can be treated as validated. No staging/production migration, DB write, Worker start, VK/Telegram send, deployment, or Render mutation was performed.
+
 ## 2026-12-10 — Durable Telegram owner-notification outbox
 
 - New migration `010_catalog_vk_notification_outbox.sql` creates a separate notification queue linked one-to-one with each VK outbox delivery. It is an explicit migration; do not deploy the code until migration 010 has been applied to the intended production PostgreSQL database through the approved migration procedure.
