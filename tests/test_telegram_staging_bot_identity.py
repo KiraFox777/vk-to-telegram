@@ -364,3 +364,40 @@ def test_startup_probe_does_not_start_executor_when_webhook_info_is_not_ok(monke
     app_module._start_staging_telegram_webhook_probe()
 
     assert starts == []
+
+
+
+def test_embedded_media_executor_shutdown_stops_and_joins_handle(monkeypatch, capsys):
+    calls = []
+
+    class FakeHandle:
+        def stop(self):
+            calls.append("stop")
+
+        def join(self, timeout=None):
+            calls.append(("join", timeout))
+            return True
+
+    handle = FakeHandle()
+    monkeypatch.setattr(app_module, "_MEDIA_SYNC_EXECUTOR_HANDLE", handle)
+
+    assert app_module._stop_staging_media_executor(timeout=3.0) is True
+    assert calls == ["stop", ("join", 3.0)]
+    assert app_module._MEDIA_SYNC_EXECUTOR_HANDLE is None
+    assert "MEDIA_SYNC_EXECUTOR stopped" in capsys.readouterr().out
+
+
+def test_embedded_media_executor_shutdown_reports_timeout_without_clearing_handle(monkeypatch, capsys):
+    class FakeHandle:
+        def stop(self):
+            pass
+
+        def join(self, timeout=None):
+            return False
+
+    handle = FakeHandle()
+    monkeypatch.setattr(app_module, "_MEDIA_SYNC_EXECUTOR_HANDLE", handle)
+
+    assert app_module._stop_staging_media_executor(timeout=0.01) is False
+    assert app_module._MEDIA_SYNC_EXECUTOR_HANDLE is handle
+    assert "MEDIA_SYNC_EXECUTOR shutdown_timeout" in capsys.readouterr().out
