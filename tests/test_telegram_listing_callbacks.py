@@ -23,6 +23,24 @@ def test_telegram_post_never_follows_redirects(monkeypatch):
     assert calls["kwargs"]["allow_redirects"] is False
 
 
+def test_telegram_post_rejects_redirect_response(monkeypatch):
+    calls = []
+
+    class Response:
+        status_code = 307
+
+    class Session:
+        def post(self, url, *args, **kwargs):
+            calls.append(kwargs)
+            return Response()
+
+    monkeypatch.setattr(callbacks, "_telegram_session", lambda: Session())
+    with pytest.raises(requests.RequestException, match="redirect response was not followed"):
+        callbacks._telegram_post("https://api.telegram.org/bot123:token/sendMessage")
+
+    assert calls == [{"allow_redirects": False}]
+
+
 def _callback(action="publish", chat_id=123, message_id=456):
     return {
         "id": "callback-1",
