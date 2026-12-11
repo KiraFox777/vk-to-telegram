@@ -1,3 +1,11 @@
+## 2026-12-11 — documentation correction CI confirmation
+
+- The Stage 3 topology/runbook documentation correction passed Python CI on docs-only HEAD `5983098210b817fb39049e57989ea10f153dfde1`: **967 passed, 11 skipped, 38 subtests**, `py_compile` passed (push run [48831003562](https://github.com/KiraFox777/vk-to-telegram/actions/runs/48831003562)).
+- Media PostgreSQL integration was skipped for this documentation-only push; the immediately preceding code/documentation HEAD `87e63bc568092cd06f7e4eb2c409ad0a62f8fb89` had a successful disposable PostgreSQL 16 migration/media integration run with **2 passed** (run [48829651408](https://github.com/KiraFox777/vk-to-telegram/actions/runs/48829651408)).
+- No code, local Worker, Render resource, database, secret, webhook or migration was changed.
+
+---
+
 ## 2026-12-11 — clarify active staging Worker topology in legacy Stage 3 docs
 
 - Marked the 2026-12-03 Render Background Worker runbook as a superseded optional design, not an instruction to create a Render service. Current staging remains on existing Frankfurt Render Web Services; no Render Background Worker is required.
