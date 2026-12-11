@@ -919,7 +919,9 @@ def _process_catalog_vk_delivery_one_step(worker: str) -> bool:
         return False
 
     if delivery is None:
-        return False
+        # A concurrent property-level duplicate block may have created a
+        # durable owner notice inside claim_next_catalog_vk_delivery().
+        return _process_catalog_vk_notification_one_step(worker)
 
     delivery_id = delivery["id"]
     source_listing_id = delivery["source_listing_id"]
@@ -1068,7 +1070,24 @@ def _process_catalog_vk_delivery_one_step(worker: str) -> bool:
     if not mark_catalog_vk_delivery_sending(
         delivery_id, worker_id=worker, lease_seconds=300,
     ):
-        return False
+        # No VK request has started. If the source state or lease fence rejects
+        # the transition, terminalize this attempt as unknown rather than leave
+        # a processing row to be reclaimed repeatedly against an incompatible
+        # source-listing state.
+        finish(
+            "unknown",
+            error="Could not enter sending under the current outbox lease and source-listing state",
+            result={
+                "vk_status": "unknown",
+                "vk_message_ids": [],
+                "photo_count": photo_count,
+                "next_photo_index": photo_count,
+                "vk_attachments": attachments,
+                "photo_stats": photo_stats,
+                "publication_mode": "send",
+            },
+        )
+        return True
 
     listing.update({
         "property_id": delivery["property_id"],
