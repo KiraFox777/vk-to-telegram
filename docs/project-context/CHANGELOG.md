@@ -18,19 +18,9 @@
 
 ---
 
-## 2026-12-11 — redact staging PostgreSQL pool failures
-
-- Staging pool checkout and shutdown logs no longer emit exception tracebacks; they record only the exception type.
-- Added regression coverage with a fake driver/pool error containing a DSN to verify that the URL/password are absent from logs and surfaced errors.
-- The opt-in acceptance fixture uses the target-validating, DSN-redacting connection helper added in the preceding commit.
-- Preventative log hygiene only: the previously exposed Aiven staging credential remains unrotated until separately confirmed.
-
----
-
 ## 2026-12-11 — VK photo rendition selection and final CI checkpoint
 
 - VK wall-post photo extraction now chooses the largest valid rendition by width × height rather than assuming the last sizes[] entry is largest. Invalid or empty URLs are ignored.
-- The authenticated local media API helper forces `allow_redirects=False` and closes responses; HTTP 3xx cannot forward `X-Local-Secret` to a redirect target. Regression covers HTTP 302 and retry-wait.
 - Added a regression test selecting the largest rendition from a mixed-size response.
 - Latest code-tested SHA: `d9566f70f6169282889a0a8a300a134eeee62da1`; Python CI **962 passed, 11 skipped, 38 subtests**, py_compile passed (run 48816470043).
 - Disposable PostgreSQL 16 migration chain 001–011 and media repository integration: **2 passed** (run 48816470043).

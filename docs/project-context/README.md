@@ -11,20 +11,13 @@
 
 
 
-### Local media API redirect protection and VK rendition selection (2026-12-11)
+### Current integration hardening (2026-12-11)
 
-- The authenticated local media API helper in `local_media_uploader.py` forces `allow_redirects=False` and closes each response. A 3xx is a retryable API failure, not a redirect; `X-Local-Secret` is never forwarded to another host. Regression covers HTTP 302, response closure and retry-wait.
-- Local spool capacity guard is read-only and fail-open for optional copies: 10 GiB high-water / 2 GiB free reserve by default, metrics include total/pending bytes, valid manifests, oldest pending age and free disk. No automatic deletion.
-- VK `send_to_tg` selects the largest valid photo rendition by width × height rather than assuming the last `sizes[]` entry is largest.
-- Latest code-tested SHA `d9566f70f6169282889a0a8a300a134eeee62da1`: **962 passed, 11 skipped, 38 subtests; py_compile passed**; disposable PostgreSQL 16 migrations 001–011 + media repository **2 passed**. See run links in `CHANGELOG.md` and `RELEASE_READINESS_AND_NAVIGATION.md`.
-- **Security blocker:** PR #205 records a staging Aiven `DATABASE_URL` credential exposed in pytest output. Treat the affected credential as compromised until rotation and dependent secret-store updates are confirmed. No rotation is recorded; do not use it for staging work. No secret is reproduced here.
-
-### Staging PostgreSQL secret redaction and local media redirect hardening (2026-12-11)
-
-- The opt-in staging acceptance fixture now uses `connect_staging_database()`, which validates the approved staging target and suppresses raw PostgreSQL driver exceptions; tracebacks are tested to exclude the DSN/password.
-- Staging pool checkout and shutdown logs now record only exception types; they no longer emit exception tracebacks that may contain connection details. Regression tests inject a fake DSN into driver/pool exceptions and assert it is absent from both errors and logs.
-- The local media uploader's authenticated API helper forces `allow_redirects=False` and closes responses; HTTP 3xx cannot forward `X-Local-Secret` to a redirect target. Regression covers HTTP 302, response closure and retry-wait.
-- Local spool capacity guard is read-only/fail-open for optional copies: 10 GiB high-water / 2 GiB free reserve by default, metrics include total/pending bytes, valid manifests, oldest pending age and free disk. No automatic deletion.
+- Staging acceptance connections use `connect_staging_database()`: validate the approved target and suppress raw PostgreSQL driver exceptions; regression checks both exception text and formatted traceback for DSN/password leakage.
+- Staging pool checkout and shutdown logs emit exception types only; they do not emit driver/pool tracebacks. Tests inject fake DSNs into failing pool operations and assert they are absent from errors and logs.
+- The authenticated local media API helper in `local_media_uploader.py` forces `allow_redirects=False` and closes responses. HTTP 3xx is a retryable failure, not a redirect; `X-Local-Secret` is never forwarded to another host. Regression covers HTTP 302, response closure and retry-wait.
+- Local spool capacity guard is read-only/fail-open for optional copies: 10 GiB high-water / 2 GiB free reserve by default, with total/pending bytes, valid manifest count, oldest pending age and free disk metrics. No automatic deletion.
+- Local media manifest attachment and uploader startup now share `local_media_upload_mode_enabled()`, which requires local spool, local upload and PostgreSQL team queue mode. Spool-only mode remains possible; the legacy queue cannot receive a manifest while the uploader is stopped.
 - VK `send_to_tg` selects the largest valid photo rendition by width × height rather than assuming the last `sizes[]` entry is largest.
 - Latest validated code SHA `d9566f70f6169282889a0a8a300a134eeee62da1`: **962 passed, 11 skipped, 38 subtests; py_compile passed** (PR run [48816470043](https://github.com/KiraFox777/vk-to-telegram/actions/runs/48816470043)); disposable PostgreSQL 16 migrations 001–011 + media repository **2 passed** (run [48816469942](https://github.com/KiraFox777/vk-to-telegram/actions/runs/48816469942)).
 - **Security blocker remains:** the earlier staging Aiven `DATABASE_URL` exposure in PR #205 is not undone by log redaction. Treat that credential as compromised until rotation and dependent secret-store updates are confirmed. No rotation is recorded; do not use it for staging work. No secret is reproduced here.
