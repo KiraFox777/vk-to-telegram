@@ -1,3 +1,13 @@
+## 2026-12-11 — Graceful local media uploader shutdown
+
+- Added an explicit uploader lifecycle handle with a stop event and bounded join.
+- The local Worker now handles SIGINT/SIGTERM as graceful shutdown requests, stops taking new jobs, completes any job already claimed, stops its lease heartbeat, then stops the uploader and waits up to five seconds.
+- Idle polling and connection backoff are interruptible; a blocked upload cannot hold process shutdown indefinitely, and the existing manifest/HEAD reconciliation remains the restart fallback.
+- Added regression tests for claimed-job completion, uploader stop/join, and Worker cleanup/signal restoration.
+- CI validation is pending for the integration commit; local media flags remain disabled and no Worker/runtime resource was started or changed.
+
+---
+
 ## 2026-12-11 — Worker heartbeat cannot outlive sending lease
 
 - The team Worker API's sending lease is 120 seconds; the local heartbeat interval is now capped at 60 seconds (minimum 10), even if `AVITO_WORKER_LEASE_RENEW_SECONDS` is configured higher.

@@ -15,6 +15,7 @@ from local_media_uploader import (
     LocalMediaUploadError,
     _safe_presigned_url,
     sync_spool_once,
+    start_uploader_thread,
 )
 
 
@@ -406,3 +407,24 @@ def test_empty_spool_is_a_quiet_noop(tmp_path):
         root=tmp_path / "not-created",
         session=FakeSession(),
     ) is False
+
+
+
+def test_uploader_handle_stops_and_joins_without_waiting_for_poll_interval(monkeypatch):
+    import local_media_uploader
+
+    monkeypatch.setattr(
+        local_media_uploader, "sync_spool_once", lambda **kwargs: False,
+    )
+    handle = start_uploader_thread(
+        api_base="https://frankfurt.example.test",
+        secret="test-secret",
+        worker_id="worker-test",
+        poll_seconds=120,
+    )
+    try:
+        handle.stop()
+        assert handle.join(timeout=1) is True
+    finally:
+        handle.stop()
+        handle.join(timeout=1)

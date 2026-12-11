@@ -4,6 +4,7 @@ import os
 import sys
 import threading
 import time
+import signal
 from uuid import uuid4
 from pathlib import Path
 from urllib.parse import urlparse
@@ -757,30 +758,88 @@ def main():
     print(f"Local listing worker started. Render: {RENDER_URL}")
     print(f"Polling interval: {POLL_SECONDS}s")
     print(f"Queue mode: {'PostgreSQL team queue' if TEAM_QUEUE_MODE else 'legacy in-memory queue'}")
-    if LOCAL_MEDIA_UPLOAD_ENABLED:
-        if local_media_upload_mode_enabled():
-            start_uploader_thread(
-                api_base=RENDER_URL,
-                secret=WORKER_SECRET,
-                worker_id=WORKER_INSTANCE_ID,
-                root=LOCAL_MEDIA_SPOOL_DIR,
-                poll_seconds=LOCAL_MEDIA_UPLOAD_POLL_SECONDS,
-                logger=transfer_logger,
-            )
-            transfer_logger.info("LOCAL_MEDIA_UPLOADER_STARTED poll_seconds=%s", LOCAL_MEDIA_UPLOAD_POLL_SECONDS)
-        else:
+
+    uploader_handle = None
+    shutdown_event = threading.Event()
+    shutdown_signal = {"number": None}
+
+    def request_shutdown(signum, _frame):
+        shutdown_signal["number"] = signum
+        shutdown_event.set()
+
+    previous_handlers = {}
+    for signum in (getattr(signal, "SIGINT", None), getattr(signal, "SIGTERM", None)):
+        if signum is None:
+            continue
+        try:
+            previous_handlers[signum] = signal.getsignal(signum)
+            signal.signal(signum, request_shutdown)
+        except (ValueError, OSError) as exc:
             transfer_logger.warning(
-                "LOCAL_MEDIA_UPLOADER_NOT_STARTED requires spool + upload + PostgreSQL team queue; "
-                "local upload manifest will not be sent"
+                "WORKER_SIGNAL_HANDLER_UNAVAILABLE signal=%s error_type=%s",
+                signum, type(exc).__name__,
             )
 
+    try:
+        if LOCAL_MEDIA_UPLOAD_ENABLED:
+            if local_media_upload_mode_enabled():
+                uploader_handle = start_uploader_thread(
+                    api_base=RENDER_URL,
+                    secret=WORKER_SECRET,
+                    worker_id=WORKER_INSTANCE_ID,
+                    root=LOCAL_MEDIA_SPOOL_DIR,
+                    poll_seconds=LOCAL_MEDIA_UPLOAD_POLL_SECONDS,
+                    logger=transfer_logger,
+                )
+                transfer_logger.info(
+                    "LOCAL_MEDIA_UPLOADER_STARTED poll_seconds=%s",
+                    LOCAL_MEDIA_UPLOAD_POLL_SECONDS,
+                )
+            else:
+                transfer_logger.warning(
+                    "LOCAL_MEDIA_UPLOADER_NOT_STARTED requires spool + upload + PostgreSQL team queue; "
+                    "local upload manifest will not be sent"
+                )
+
+        _run_worker_loop(shutdown_event)
+    finally:
+        shutdown_event.set()
+        try:
+            if uploader_handle is not None:
+                uploader_handle.stop()
+                if uploader_handle.join(timeout=5):
+                    transfer_logger.info("LOCAL_MEDIA_UPLOADER_STOPPED")
+                else:
+                    transfer_logger.warning(
+                        "LOCAL_MEDIA_UPLOADER_STOP_TIMEOUT grace_seconds=5; "
+                        "restart reconciliation remains available"
+                    )
+        finally:
+            for signum, previous_handler in previous_handlers.items():
+                try:
+                    signal.signal(signum, previous_handler)
+                except (ValueError, OSError) as exc:
+                    transfer_logger.warning(
+                        "WORKER_SIGNAL_HANDLER_RESTORE_FAILED signal=%s error_type=%s",
+                        signum, type(exc).__name__,
+                    )
+        if shutdown_signal["number"] is not None:
+            transfer_logger.info(
+                "WORKER_SHUTDOWN_COMPLETE signal=%s",
+                shutdown_signal["number"],
+            )
+
+
+def _run_worker_loop(shutdown_event):
     connection_backoff_seconds = POLL_SECONDS
 
-    while True:
+    while not shutdown_event.is_set():
         try:
             # The same already-running local worker also drains the durable
             # catalog VK outbox; failures must not starve the parser queue.
             poll_catalog_vk_delivery()
+            if shutdown_event.is_set():
+                break
 
             claim_path = "/team-worker/claim" if TEAM_QUEUE_MODE else "/worker/claim"
             data = post(claim_path)
@@ -789,7 +848,7 @@ def main():
             connection_backoff_seconds = POLL_SECONDS
             job = data.get("job")
             if not job:
-                time.sleep(POLL_SECONDS)
+                shutdown_event.wait(POLL_SECONDS)
                 continue
 
             heartbeat = _LeaseHeartbeat(job["id"]) if TEAM_QUEUE_MODE else None
@@ -823,8 +882,9 @@ def main():
                 next_delay,
             )
             print("Ошибка соединения с Render; повтор через", retry_delay, "сек.")
-            time.sleep(retry_delay)
+            shutdown_event.wait(retry_delay)
             connection_backoff_seconds = next_delay
+
 
 
 if __name__ == "__main__":

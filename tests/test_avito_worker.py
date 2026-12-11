@@ -575,3 +575,68 @@ def test_render_connection_backoff_grows_to_cap(current_delay, base_delay, expec
         current_delay, base_delay
     ) == expected
 
+
+
+
+def test_worker_loop_finishes_a_claimed_job_then_stops_claiming(monkeypatch):
+    shutdown_event = worker.threading.Event()
+    claimed_jobs = []
+    monkeypatch.setattr(worker, "TEAM_QUEUE_MODE", False)
+    monkeypatch.setattr(worker, "POLL_SECONDS", 1)
+    monkeypatch.setattr(worker, "poll_catalog_vk_delivery", lambda: None)
+
+    def claim_and_request_shutdown(path):
+        assert path == "/worker/claim"
+        shutdown_event.set()
+        return {"job": {"id": "shutdown-job", "url": AVITO_URL}}
+
+    monkeypatch.setattr(worker, "post", claim_and_request_shutdown)
+    monkeypatch.setattr(
+        worker, "process_job",
+        lambda job, lease_guard=None: claimed_jobs.append(job["id"]),
+    )
+
+    worker._run_worker_loop(shutdown_event)
+
+    assert claimed_jobs == ["shutdown-job"]
+
+
+def test_main_stops_uploader_and_restores_signal_handlers(monkeypatch):
+    events = []
+
+    class FakeUploaderHandle:
+        def stop(self):
+            events.append("stop")
+
+        def join(self, timeout=None):
+            events.append(("join", timeout))
+            return True
+
+    class FakeSignal:
+        SIGINT = 2
+        SIGTERM = 15
+
+        @staticmethod
+        def getsignal(signum):
+            return f"previous-{signum}"
+
+        @staticmethod
+        def signal(signum, handler):
+            events.append(("signal", signum, handler))
+            if callable(handler):
+                handler(signum, None)
+
+    handle = FakeUploaderHandle()
+    monkeypatch.setattr(worker, "signal", FakeSignal)
+    monkeypatch.setattr(worker, "initialize_worker", lambda: None)
+    monkeypatch.setattr(worker, "WORKER_SECRET", "test-secret")
+    monkeypatch.setattr(worker, "LOCAL_MEDIA_UPLOAD_ENABLED", True)
+    monkeypatch.setattr(worker, "local_media_upload_mode_enabled", lambda: True)
+    monkeypatch.setattr(worker, "start_uploader_thread", lambda **kwargs: handle)
+
+    worker.main()
+
+    assert "stop" in events
+    assert ("join", 5) in events
+    assert ("signal", 2, "previous-2") in events
+    assert ("signal", 15, "previous-15") in events

@@ -593,6 +593,21 @@ def sync_spool_once(
     return False
 
 
+class LocalMediaUploaderHandle:
+    """Owns the uploader stop signal and provides a bounded thread join."""
+
+    def __init__(self, thread: threading.Thread, stop_event: threading.Event):
+        self._thread = thread
+        self._stop_event = stop_event
+
+    def stop(self) -> None:
+        self._stop_event.set()
+
+    def join(self, timeout: float | None = None) -> bool:
+        self._thread.join(timeout=timeout)
+        return not self._thread.is_alive()
+
+
 def start_uploader_thread(
     *,
     api_base: str,
@@ -601,7 +616,7 @@ def start_uploader_thread(
     root: str | Path | None = None,
     poll_seconds: int = 15,
     logger: logging.Logger | None = None,
-) -> threading.Thread:
+) -> LocalMediaUploaderHandle:
     """Start a single bounded daemon uploader; never starts a parser/browser job."""
     log = logger or logging.getLogger(__name__)
     interval = max(5, min(int(poll_seconds), 120))
@@ -623,4 +638,4 @@ def start_uploader_thread(
         target=run, name="local-media-uploader", daemon=True,
     )
     thread.start()
-    return thread
+    return LocalMediaUploaderHandle(thread, stop_event)

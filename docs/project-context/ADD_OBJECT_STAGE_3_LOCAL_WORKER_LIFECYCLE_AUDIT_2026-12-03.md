@@ -22,13 +22,13 @@ Status: historical review checkpoint for Draft PR #173. Update 2026-12-11: the r
 
 These are static code findings. They do not replace Windows/VPN runtime acceptance or live Cloud.ru verification.
 
-### 2. Daemon-thread shutdown is abrupt but recoverable
+### 2. Bounded uploader shutdown is implemented in the integration branch
 
-The uploader thread is marked daemon and its stop event is private to the thread starter; the main Worker does not retain a shutdown handle. A normal process exit can therefore terminate an in-flight upload rather than waiting for a graceful uploader stop.
+The uploader now returns a LocalMediaUploaderHandle that owns its stop event and exposes stop() plus bounded join(timeout). The main Worker retains this handle, installs SIGINT/SIGTERM handlers, stops taking new jobs after a shutdown request, lets an already claimed job finish its normal completion/failure path, stops the lease heartbeat through the existing per-job finally, then signals the uploader and joins it for at most five seconds.
 
-This is not currently a data-integrity defect because the manifest is durably marked before PUT, the PUT uses a deterministic key and the next process can reconcile with HEAD. It can, however, create an avoidable interrupted transfer and delay the next retry. Before enabling the uploader on the Windows machine, add a small lifecycle improvement: retain the thread/stop handle, signal it on Worker shutdown, and join for a bounded grace period. Do not block indefinitely on network I/O; after the grace period, process exit remains safe through the existing restart protocol.
+The main loop uses the shutdown event for idle and connection-backoff waits, so shutdown does not wait for a full polling interval. If the uploader is blocked in a network request beyond the grace period, the process does not wait indefinitely: the thread remains daemonized and the durable manifest plus deterministic object key/HEAD reconciliation preserve restart recovery.
 
-No lifecycle code change is made in this checkpoint because the latest workflow jobs report `steps: null`, and the corresponding downloadable job-log blobs are unavailable. This proves that no test-step evidence is available, but it does not prove whether the underlying cause is runner allocation, workflow setup, or another GitHub Actions failure. Changing thread lifecycle without executable regression coverage would reduce confidence.
+Regression coverage was added for completing an already claimed job without claiming another, stopping and joining the uploader without waiting for its configured polling interval, and main-loop signal-handler restoration/uploader cleanup. Validation is pending the CI run for the new integration commit. No local Worker was started and no runtime flags were enabled.
 
 ### 3. Worker flag combination can route a media manifest through the legacy endpoint
 
@@ -54,9 +54,11 @@ Expected configuration contract for regression coverage (S = spool, U = upload, 
 
 The invariant is that a local upload manifest is attached only when all three flags are enabled. Spool-only mode must never implicitly advertise cloud upload. The current regression test verifies the three-flag predicate for all eight combinations; endpoint/manifest integration behavior should remain part of the full Worker test suite.
 
-### 4. Shutdown requires coordination at both Worker and uploader levels
+### 4. Shutdown coordination is now covered by code and regression tests
 
-`main()` currently runs an unconditional `while True` loop and does not install a process-stop event/signal path. The uploader starter returns a `Thread`, but the stop event remains private inside `start_uploader_thread()`. A complete graceful-stop change must therefore: expose a bounded stop method/handle from the uploader, let the main loop stop claiming new jobs, finish or safely abandon the current leased job, stop its heartbeat, signal the uploader, and join it for a bounded grace period. Do not join indefinitely while a network request is blocked; existing spool state and server reconciliation remain the crash-recovery fallback.
+The integration branch now implements the lifecycle contract: the main loop stops claiming after SIGINT/SIGTERM, completes a job already returned by claim, always stops that job's heartbeat, then signals the uploader and performs a five-second bounded join. The uploader stop event wakes its idle wait immediately. A blocked upload may outlive the grace period, but daemon-thread exit and the existing manifest/HEAD reconciliation keep restart recovery safe.
+
+The remaining acceptance item is runtime verification on the actual Windows/VPN Worker after the local media feature is explicitly approved for activation. This code change does not enable any media flags or start a Worker.
 
 ### 5. Spool capacity/retention is the main operational gap
 
