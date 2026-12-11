@@ -4,14 +4,15 @@
 
 ## Текущая интеграционная работа
 
-Снимок live GitHub на **2026-12-11**, после коммита `9aef3ee97e800e49233d9225d42bf1fd1fd3e34a`:
+Проверка GitHub на **2026-12-11** перед документационной синхронизацией:
 
 - Репозиторий: [KiraFox777/vk-to-telegram](https://github.com/KiraFox777/vk-to-telegram).
 - Интеграционная ветка: `fix/telegram-legacy-callback-idempotency`.
 - Главный PR: [#245](https://github.com/KiraFox777/vk-to-telegram/pull/245), base `main`.
 - Live PR state: **Open / Draft / not merged / mergeable=true**; base SHA `520cefa6468d58c83ef8972c2b5b9bd1fdc32329`.
-- Live PR HEAD: `9aef3ee97e800e49233d9225d42bf1fd1fd3e34a`; GitHub Refs API для ветки указывает на тот же SHA. PR head ref — `fix/telegram-legacy-callback-idempotency`; base SHA — `520cefa6468d58c83ef8972c2b5b9bd1fdc32329`.
-- PR #245: **Open / Draft / not merged / mergeable=true**. Текущий HEAD — code/test-changing commit `9aef3ee97e800e49233d9225d42bf1fd1fd3e34a`, его непосредственный parent — docs-only `b872e72df1d25c42610ad8e9616974d68b52bf2e`.
+- На момент независимой проверки PR #245 и GitHub Refs API совпадали на `9aef3ee97e800e49233d9225d42bf1fd1fd3e34a`; PR head ref — `fix/telegram-legacy-callback-idempotency`, base SHA — `520cefa6468d58c83ef8972c2b5b9bd1fdc32329`.
+- PR #245 тогда был **Open / Draft / not merged / mergeable=true**. Code/test HEAD `9aef3ee…` имел непосредственный parent — docs-only `b872e72df1d25c42610ad8e9616974d68b52bf2e`.
+- Эта документационная синхронизация добавляет docs-only descendant(s) поверх code/test checkpoint `9aef3ee…`; точный текущий PR/branch HEAD следует читать из live GitHub, а не угадывать по self-referential snapshot в этом файле.
 - Ancestry подтверждена GitHub compare и commit parents: `54c6bbbbef7ad1654a5ca13cb459115bde2a5262` → `b872e72df1d25c42610ad8e9616974d68b52bf2e` → `9aef3ee97e800e49233d9225d42bf1fd1fd3e34a`. Все три SHA существуют; `9aef3ee…` — потомок `b872e72…` на один commit.
 - Расхождение старых записей: root README и прежний GIT_STATE указывали на `54c6…`; PR description — на `b872…`; оба значения были промежуточными предками, а не текущим HEAD. Handoff содержал опечатанный SHA `54c6bbbbef7ad165e5c45dcb7892f6aa184ad96d`, которого GitHub не находит. Текущая контрольная точка теперь едина: `9aef3ee…`.
 - PR diff содержит **154 файла**. Последний commit `9aef3ee…` изменяет ровно `media_sync_executor.py` и `tests/test_media_sync_executor.py` (19 additions/7 deletions и 30 additions соответственно). CI evidence всегда относится только к SHA, который checkout'ил соответствующий workflow.

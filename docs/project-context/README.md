@@ -19,7 +19,7 @@ KiraF обрабатывает объявления с Youla, Avito и Cian, д�
 | Главный интеграционный PR | [PR #245](https://github.com/KiraFox777/vk-to-telegram/pull/245) |
 | Базовая ветка PR | `main` |
 
-Live PR #245 и GitHub branch ref перепроверены 2026-12-11: **Open, Draft, unmerged, mergeable**; base SHA `520cefa6468d58c83ef8972c2b5b9bd1fdc32329`, PR HEAD и branch HEAD совпадают: `9aef3ee97e800e49233d9225d42bf1fd1fd3e34a`. Последний commit — code/test-changing; его родитель — docs-only `b872e72df1d25c42610ad8e9616974d68b52bf2e`. Точная Git/CI-картина и привязка запусков к SHA ведётся в [GIT_STATE.md](GIT_STATE.md).
+Live PR #245 и GitHub branch ref перепроверены 2026-12-11: **Open, Draft, unmerged, mergeable**; base SHA `520cefa6468d58c83ef8972c2b5b9bd1fdc32329`. Перед этой документационной синхронизацией PR HEAD и branch HEAD совпадали на `9aef3ee97e800e49233d9225d42bf1fd1fd3e34a`; текущий HEAD после синхронизации — docs-only потомок этого code/test checkpoint. Для точного live SHA проверяйте PR #245 и GitHub Refs API. Непосредственный parent code commit — docs-only `b872e72df1d25c42610ad8e9616974d68b52bf2e`. Точная Git/CI-картина и привязка запусков к SHA ведётся в [GIT_STATE.md](GIT_STATE.md).
 
 ## 3. Что подтверждено кодом и CI
 

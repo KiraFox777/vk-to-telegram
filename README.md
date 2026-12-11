@@ -20,7 +20,7 @@ KiraF объединяет обработку объявлений с Youla, Avi
 
 - Интеграционная работа ведётся в [PR #245](https://github.com/KiraFox777/vk-to-telegram/pull/245), ветка `fix/telegram-legacy-callback-idempotency`, base `main`.
 - PR намеренно остаётся **Draft / Open / unmerged**. Это не разрешение на merge или deployment.
-- Live PR HEAD и HEAD ветки: `9aef3ee97e800e49233d9225d42bf1fd1fd3e34a` (последний commit изменяет `media_sync_executor.py` и `tests/test_media_sync_executor.py`).
+- Live PR HEAD и HEAD ветки: docs-only commit(ы), добавленные после code/test checkpoint `9aef3ee97e800e49233d9225d42bf1fd1fd3e34a`; точный текущий HEAD всегда сверять в live PR #245 и GitHub Refs API. Последний code/test commit изменяет `media_sync_executor.py` и `tests/test_media_sync_executor.py`.
 - На этом точном SHA push run [48876992651](https://github.com/KiraFox777/vk-to-telegram/actions/runs/48876992651): `tests` — success (**1029 passed, 11 skipped, 38 subtests passed**), `py_compile` — success; `media-postgres` — skipped.
 - На том же SHA PR run [48877004767](https://github.com/KiraFox777/vk-to-telegram/actions/runs/48877004767): `tests` и `media-postgres` — success; Python suite дал те же результаты, PostgreSQL 16 disposable integration — **2 passed**. Подробная привязка CI к SHA и ограничениям — в [GIT_STATE.md](docs/project-context/GIT_STATE.md).
 
