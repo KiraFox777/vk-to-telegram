@@ -157,7 +157,8 @@ def test_vk_status_update_is_bound_to_source_listing_id():
     )
     assert changed is True
     assert cursor.params[0] == (
-        "sent", None, '["123", "124"]', str(listing_id), None, None,
+        "sent", None, '["123", "124"]', "sent", "send", '["123", "124"]',
+        str(listing_id), None, None,
     )
 
 
@@ -357,7 +358,8 @@ def test_catalog_vk_source_status_update_requires_live_owned_outbox_lease():
         str(delivery_id), str(listing_id), ["sending"], "worker-test",
     )
     assert cursor.params[1] == (
-        "unknown", "test", '["123"]', '["123"]', str(listing_id),
+        "unknown", "test", '["123"]', '["123"]', "unknown", "send", '["123"]',
+        str(listing_id),
     )
 
 
@@ -375,7 +377,8 @@ def test_catalog_vk_source_status_update_preserves_message_ids_when_omitted():
     assert changed is True
     assert "ELSE vk_message_ids" in cursor.queries[1]
     assert cursor.params[1] == (
-        "unknown", "sender outcome uncertain", "[]", "[]", str(listing_id),
+        "unknown", "sender outcome uncertain", "[]", "[]", "unknown", "send",
+        "[]", str(listing_id),
     )
 
 
@@ -685,6 +688,9 @@ def test_finish_catalog_vk_delivery_persists_terminal_or_retryable_state(status)
     assert cursor.params[1][0] == expected_source_status
     assert cursor.params[1][1] == "test error"
     assert json.loads(cursor.params[1][2]) == ["vk-message-1"]
+    assert "vk_sent_at = CASE" in cursor.queries[1]
+    assert cursor.params[1][4] == status
+    assert cursor.params[1][5] == json.dumps({"photos_uploaded": 2, "vk_message_ids": ["vk-message-1"]})
     assert "UPDATE listing_drafts" in cursor.queries[2]
     assert cursor.params[2] == (status, "draft-1", 7)
     assert "INSERT INTO catalog_vk_notification_outbox" in cursor.queries[3]
@@ -1052,3 +1058,20 @@ def test_catalog_save_survives_missing_outbox_schema_when_lock_preflight_fails()
     assert result["vk_delivery_error"] == "RuntimeError"
     assert any("ROLLBACK TO SAVEPOINT catalog_vk_outbox_lock" in q for q in cursor.queries)
     assert not any("INSERT INTO catalog_vk_outbox" in q for q in cursor.queries)
+
+
+
+def test_get_source_listing_vk_status_returns_persisted_publication_time():
+    from datetime import datetime, timezone
+
+    listing_id = UUID("22222222-2222-4222-8222-222222222222")
+    sent_at = datetime(2026, 12, 10, 12, 30, tzinfo=timezone.utc)
+    cursor = Cursor([("sent", None, '["123"]', sent_at)])
+    result = property_catalog.get_source_listing_vk_status(
+        str(listing_id), connection=Database(cursor),
+    )
+    assert result == {
+        "status": "sent", "error": None, "message_ids": ["123"],
+        "sent_at": sent_at.isoformat(),
+    }
+    assert "vk_sent_at" in cursor.queries[0]
