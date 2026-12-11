@@ -1,9 +1,9 @@
 ## 2026-12-11 — PR #204 attempt-accounting regression reconciled
 
 - Compared the complete PR #204 patch with the current cumulative integration branch.
-- Its only unique change is a test assertion that the progress-aware error attempt guard appears in both SQL CASE expressions.
-- Ported that assertion into the existing test for finish_catalog_vk_delivery; no runtime behavior or SQL was changed.
-- PR #204 remains open as source history; its unique code/test change is now represented in #245.
+- The PR's literal predicate was stale: the current SQL additionally gates the attempt increment on next_photo_index being below photo_count.
+- Added an equivalent regression assertion requiring both CASE expressions to contain the same progress-aware guard.
+- No runtime behavior or SQL was changed. PR #204 remains open as source history.
 
 ---
 

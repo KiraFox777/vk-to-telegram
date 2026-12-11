@@ -687,8 +687,12 @@ def test_finish_catalog_vk_delivery_persists_terminal_or_retryable_state(status)
     if status == "error":
         # A final text-send attempt is counted when claimed after photo steps;
         # finalization must not count the same attempt a second time.
-        expected_attempt_guard = "WHEN %s = 'error' AND status = 'processing' THEN 1"
+        expected_attempt_guard = "WHEN %s = 'error' AND status = 'processing'"
+        progress_guard = "COALESCE((result->>'next_photo_index')::integer, 0)"
+        photo_count_guard = "COALESCE((result->>'photo_count')::integer, 0)"
         assert cursor.queries[0].count(expected_attempt_guard) == 2
+        assert cursor.queries[0].count(progress_guard) == 2
+        assert cursor.queries[0].count(photo_count_guard) == 2
     assert "lease_until > clock_timestamp()" in cursor.queries[0]
     assert "next_photo_index" in cursor.queries[0]
     assert "photo_count" in cursor.queries[0]
