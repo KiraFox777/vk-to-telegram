@@ -290,6 +290,203 @@ def test_catalog_vk_outbox_poll_is_disabled_outside_team_queue_mode(monkeypatch)
 
 
 
+def test_opt_in_spool_persists_photos_before_existing_render_delivery():
+    parsed = {"source": "avito", "title": "Spool order", "photos": ["base64-photo"]}
+    job = {"id": "spool-job-1", "url": AVITO_URL}
+    events = []
+
+    def persist(**kwargs):
+        events.append("spool")
+        assert kwargs["worker_job_id"] == "spool-job-1"
+        assert kwargs["source_platform"] == "avito"
+        assert kwargs["photo_payloads"] == ["base64-photo"]
+        return {"photos": [{"photo_index": 0}]}
+
+    def send(path, payload=None, log_response=False, timeout=180):
+        events.append("render")
+        assert payload == {"result": parsed}
+        return {"status": "ok"}
+
+    with (
+        patch.object(worker, "LOCAL_MEDIA_SPOOL_ENABLED", True),
+        patch.object(worker, "parse_avito_listing", return_value=parsed),
+        patch.object(worker, "persist_job_photos", side_effect=persist),
+        patch.object(worker, "get", return_value={"rules": []}),
+        patch.object(worker, "post", side_effect=send),
+    ):
+        worker.process_job(job)
+
+    assert events == ["spool", "render"]
+
+
+def test_opt_in_spool_failure_does_not_block_existing_delivery():
+    parsed = {"source": "cian", "title": "Spool failure", "photos": ["base64-photo"]}
+    job = {"id": "spool-job-2", "url": CIAN_URL}
+
+    with (
+        patch.object(worker, "LOCAL_MEDIA_SPOOL_ENABLED", True),
+        patch.object(worker, "parse_cian_listing", return_value=parsed),
+        patch.object(worker, "persist_job_photos", side_effect=RuntimeError("disk unavailable")),
+        patch.object(worker, "get", return_value={"rules": []}),
+        patch.object(worker, "post", return_value={"status": "ok"}) as post_mock,
+    ):
+        worker.process_job(job)
+
+    post_mock.assert_called_once_with(
+        "/worker/complete/spool-job-2",
+        {"result": parsed},
+        log_response=True,
+    )
+
+
+def test_local_upload_metadata_is_registered_before_delivery_and_draft_link_saved():
+    parsed = {"source": "avito", "title": "Local upload", "photos": ["base64-photo"]}
+    job = {"id": "spool-job-upload", "url": AVITO_URL}
+    persisted = {
+        "source_platform": "avito",
+        "media_version": 1,
+        "photos": [{
+            "photo_index": 0, "sort_order": 0, "mime_type": "image/jpeg",
+            "size_bytes": 1234, "checksum_sha256": "a" * 64,
+        }],
+    }
+    calls = []
+    def send(path, payload=None, log_response=False, timeout=180):
+        calls.append(payload["result"].get("_local_media_manifest"))
+        return {
+            "status": "ok",
+            "draft_id": "draft-upload-1",
+            "local_media_registered": True,
+        }
+
+    with (
+        patch.object(worker, "LOCAL_MEDIA_SPOOL_ENABLED", True),
+        patch.object(worker, "LOCAL_MEDIA_UPLOAD_ENABLED", True),
+        patch.object(worker, "TEAM_QUEUE_MODE", True),
+        patch.object(worker, "parse_avito_listing", return_value=parsed),
+        patch.object(worker, "persist_job_photos", return_value=persisted),
+        patch.object(worker, "set_job_draft_id") as link_draft,
+        patch.object(worker, "get", return_value={"rules": []}),
+        patch.object(worker, "post", side_effect=send),
+    ):
+        worker.process_job(job)
+
+    assert calls == [{
+        "worker_job_id": "spool-job-upload",
+        "source_platform": "avito",
+        "media_version": 1,
+        "photos": [{
+            "photo_index": 0, "sort_order": 0, "mime_type": "image/jpeg",
+            "size_bytes": 1234, "checksum_sha256": "a" * 64,
+        }],
+    }]
+    link_draft.assert_called_once_with(
+        "spool-job-upload", "draft-upload-1", root=worker.LOCAL_MEDIA_SPOOL_DIR,
+    )
+
+
+
+def test_local_media_spool_is_disabled_by_default_for_legacy_delivery():
+    parsed = {"source": "avito", "title": "Legacy", "photos": ["base64-photo"]}
+    job = {"id": "spool-job-3", "url": AVITO_URL}
+
+    with (
+        patch.object(worker, "LOCAL_MEDIA_SPOOL_ENABLED", False),
+        patch.object(worker, "parse_avito_listing", return_value=parsed),
+        patch.object(worker, "persist_job_photos") as persist,
+        patch.object(worker, "get", return_value={"rules": []}),
+        patch.object(worker, "post", return_value={"status": "ok"}),
+    ):
+        worker.process_job(job)
+
+    persist.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    "spool_enabled,upload_enabled,team_queue_enabled,expected",
+    [
+        (False, False, False, False),
+        (False, False, True, False),
+        (False, True, False, False),
+        (False, True, True, False),
+        (True, False, False, False),
+        (True, False, True, False),
+        (True, True, False, False),
+        (True, True, True, True),
+    ],
+)
+def test_local_media_upload_mode_requires_all_three_flags(
+    spool_enabled, upload_enabled, team_queue_enabled, expected,
+):
+    assert worker.local_media_upload_mode_enabled(
+        spool_enabled=spool_enabled,
+        upload_enabled=upload_enabled,
+        team_queue_enabled=team_queue_enabled,
+    ) is expected
+
+
+
+@pytest.mark.parametrize(
+    "spool_enabled,upload_enabled,team_queue_enabled,expected_endpoint,expected_manifest",
+    [
+        (False, False, False, "/worker/complete/flag-matrix-job", False),
+        (False, False, True, "/team-worker/complete/flag-matrix-job", False),
+        (False, True, False, "/worker/complete/flag-matrix-job", False),
+        (False, True, True, "/team-worker/complete/flag-matrix-job", False),
+        (True, False, False, "/worker/complete/flag-matrix-job", False),
+        (True, False, True, "/team-worker/complete/flag-matrix-job", False),
+        (True, True, False, "/worker/complete/flag-matrix-job", False),
+        (True, True, True, "/team-worker/complete/flag-matrix-job", True),
+    ],
+)
+def test_process_job_flag_matrix_routes_endpoint_and_manifest(
+    spool_enabled, upload_enabled, team_queue_enabled,
+    expected_endpoint, expected_manifest,
+):
+    parsed = {
+        "source": "avito",
+        "title": "Flag matrix",
+        "photos": ["base64-photo"],
+    }
+    persisted = {
+        "source_platform": "avito",
+        "media_version": 1,
+        "photos": [{
+            "photo_index": 0,
+            "sort_order": 0,
+            "mime_type": "image/jpeg",
+            "size_bytes": 1234,
+            "checksum_sha256": "a" * 64,
+        }],
+    }
+    with (
+        patch.object(worker, "LOCAL_MEDIA_SPOOL_ENABLED", spool_enabled),
+        patch.object(worker, "LOCAL_MEDIA_UPLOAD_ENABLED", upload_enabled),
+        patch.object(worker, "TEAM_QUEUE_MODE", team_queue_enabled),
+        patch.object(worker, "parse_avito_listing", return_value=dict(parsed)),
+        patch.object(worker, "parse_cian_listing") as parse_cian,
+        patch.object(worker, "persist_job_photos", return_value=persisted) as persist,
+        patch.object(worker, "get", return_value={"rules": []}),
+        patch.object(worker, "post", return_value={"status": "ok"}) as post_mock,
+    ):
+        worker.process_job({
+            "id": "flag-matrix-job",
+            "url": AVITO_URL,
+        })
+
+    assert post_mock.call_count == 1
+    args, kwargs = post_mock.call_args
+    assert args[0] == expected_endpoint
+    sent_result = args[1]["result"]
+    assert ("_local_media_manifest" in sent_result) is expected_manifest
+    if spool_enabled:
+        persist.assert_called_once()
+    else:
+        persist.assert_not_called()
+    parse_cian.assert_not_called()
+
+
+
 class _ImmediateRetryWait:
     def __init__(self):
         self.waits = []
