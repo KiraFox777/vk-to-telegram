@@ -1087,7 +1087,7 @@ def test_vk_edit_does_not_reset_original_publication_timestamp():
     )
     assert changed is True
     assert "vk_sent_at = CASE" in cursor.queries[0]
-    assert cursor.params[0][4] == "edit"
+    assert cursor.params[0][5] == "edit"
 
 
 
