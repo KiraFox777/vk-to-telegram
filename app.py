@@ -52,6 +52,10 @@ app = Flask(__name__)
 app.logger.setLevel(logging.INFO)
 app.register_blueprint(team_worker_api)
 
+# Warm PostgreSQL drivers on the single-threaded import path before Gunicorn
+# dispatches requests. This imports libraries only; it does not open a DB connection.
+warm_database_drivers()
+
 def _telegram_queue_event_key(update: dict, message: dict) -> str:
     """Return a stable Telegram event key, scoped safely when update_id is absent."""
     update_id = update.get("update_id")
@@ -263,18 +267,6 @@ def _start_staging_dependency_probe():
         if resolve_database_environment() != "staging":
             return
     except Exception:
-        return
-
-    # Import PostgreSQL drivers synchronously before the background probe.
-    # This avoids making the first webhook request wait on Python's import lock.
-    try:
-        warm_database_drivers()
-    except Exception as exc:
-        print(
-            f"STAGING_DEPENDENCY_PROBE driver=error "
-            f"error_type={type(exc).__name__}",
-            flush=True,
-        )
         return
 
     def probe():
