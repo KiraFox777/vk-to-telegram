@@ -2,7 +2,7 @@
 
 > Назначение: единая навигационная карта для следующих инженерных сессий. Документ помогает быстро найти первоисточник, восстановить состояние проекта и продолжить работу без повторного полного аудита. Это индекс и план исполнения, а не замена тематическим документам.
 >
-> Последняя сверка содержимого GitHub: **2026-12-11**; latest code-tested commit `7d8c7e0ffc767180687f35be99ddb842f9e826c6` (Python CI 981 passed, py_compile succeeded; disposable PostgreSQL integration passed on preceding code SHA). Точный live PR #245 HEAD и docs-only commit count проверять по самому PR, не фиксировать здесь как вечное значение. Перед любым действием сверять live GitHub: ветки, PR HEAD, CI, Render и фактическую схему БД могут измениться.
+> Последняя сверка содержимого GitHub: **2026-12-11**; latest code-tested commit `e75e1e507fae818cee066b61f55d78b6bf956045` (Python CI 985 passed, py_compile succeeded; disposable PostgreSQL integration passed on preceding code SHA). Точный live PR #245 HEAD и docs-only commit count проверять по самому PR, не фиксировать здесь как вечное значение. Перед любым действием сверять live GitHub: ветки, PR HEAD, CI, Render и фактическую схему БД могут измениться.
 
 ## 1. Быстрый старт для следующего чата
 
@@ -34,7 +34,7 @@
 |---|---|---|
 | `main` | Стабильная базовая ветка, HEAD на 2026-12-11: `520cefa6468d58c83ef8972c2b5b9bd1fdc32329`. | [GitHub main](https://github.com/KiraFox777/vk-to-telegram/tree/main), [GIT_STATE](GIT_STATE.md) |
 | `fix/telegram-legacy-callback-idempotency` | Текущая cumulative integration branch, включает `main` как merge parent. | [Branch](https://github.com/KiraFox777/vk-to-telegram/tree/fix/telegram-legacy-callback-idempotency) |
-| [PR #245](https://github.com/KiraFox777/vk-to-telegram/pull/245) | Draft/Open/unmerged, GitHub mergeable=true; latest code-tested SHA `7d8c7e0ffc767180687f35be99ddb842f9e826c6`; 144 changed files at last live check. | Сам PR — актуальный источник live HEAD, commit count, diff и CI. |
+| [PR #245](https://github.com/KiraFox777/vk-to-telegram/pull/245) | Draft/Open/unmerged, GitHub mergeable=true; latest code-tested SHA `e75e1e507fae818cee066b61f55d78b6bf956045`; 145 changed files at last live check. | Сам PR — актуальный источник live HEAD, commit count, diff и CI. |
 | `feature/postgres-foundation` | Более ранняя foundation/staging ветка; не путать с main и текущей integration branch. | [GIT_STATE](GIT_STATE.md) |
 | [PR #204](https://github.com/KiraFox777/vk-to-telegram/pull/204) | Единственный уникальный тестовый сценарий attempt accounting адаптирован к актуальному progress-aware SQL в #245; буквальная строка из старого diff была stale. PR остаётся открытым как source history. | PR #204 diff + `tests/test_property_catalog.py` |
 | [PR #205](https://github.com/KiraFox777/vk-to-telegram/pull/205) | Core atomic outbox/source-listing, lease fencing, sender handoff, retry accounting и Cian recovery ported; startup migration switch и webhook-target override намеренно excluded. Не merge wholesale. | PR #205 body/patch + current code/tests |
