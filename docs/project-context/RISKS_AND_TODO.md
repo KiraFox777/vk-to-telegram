@@ -9,6 +9,16 @@
 - Aiven ledger 001–009 was last confirmed on 2026-12-09. Migrations 010/011 are not confirmed applied; treat as pending until a new read-only preflight. No staging migration, Render mutation, live Telegram/VK send, or Worker start occurred in this work.
 
 
+### Render topology — live read-only snapshot 2026-12-11
+
+- Render workspace contains four web services and no `background_worker` service. All four services are `autoDeploy=no`; no deployment/configuration was changed.
+- Production `vk-to-telegram-1` (`srv-d90ja4btqb8s73ft58a0`) is a Free web service in Oregon, branch `production-hotfix-base-20261205`; latest live deploy is `414f530b3d2a5925b7c7fab67efeebf0562d9d5e` (2026-12-09).
+- Frankfurt `vk-to-telegram-test-fra` (`srv-dc7loojm8hqs738499bg`) is a Free web service on `feature/postgres-foundation`; latest live deploy `0cb88aaae0e19ebd0974a5ab4914cac2f8cfe65d` (2026-12-07).
+- Frankfurt `kiraf-add-object-acceptance-fra` (`srv-dcc5cr6q1p3s738efk3g`) is a Free web service on `test/add-object-atomic-enqueue-recovery`; latest live deploy `b4d2f5c5aadee5f848afcc584c5b94575b6b26aa` (2026-12-09).
+- Render also has a separate Free PostgreSQL resource `vk-to-telegram-staging-pg` in Oregon, status available, expiration 2026-12-19. It is not the Aiven staging database; no application DB wiring was inspected or assumed.
+- This snapshot confirms that the Frankfurt services are not running the current cumulative PR #245 code and that no dedicated Render background Worker is listed. It does not prove which DB the Telegram webhook owner uses. Do not start a Worker or run migrations until the compromised Aiven credential is rotated and DB identity/CDP profile ownership are verified.
+
+
 ---
 
 ## 2026-12-11 — preserve legacy VK message-ID evidence
