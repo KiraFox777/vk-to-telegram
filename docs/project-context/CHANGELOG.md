@@ -1,3 +1,12 @@
+## 2026-12-11 — fail-closed local Worker webhook-owner routing
+
+- Added `TEAM_BOT_WEBHOOK_OWNER_SERVICE_ID` as an explicit local staging team-worker setting. In queue/auth mode, `worker_config.resolve_render_url()` accepts only the current PR's static acceptance owner service ID and exact matching acceptance URL; missing ID, test-FRA, Oregon and mismatched URL fail closed.
+- Updated `.env.staging.example` to show the acceptance URL and a non-valid placeholder owner ID. The user's local `.env`, Windows Worker and Chrome/CDP profiles were not read or changed. The local staging Worker remains OFF.
+- Validation on code-and-test HEAD `540030f152bbb265c9a86290f73e6d716e09b415`: Python CI **988 passed, 11 skipped, 38 subtests**, `py_compile` passed (push run [48843923312](https://github.com/KiraFox777/vk-to-telegram/actions/runs/48843923312)). The PostgreSQL job was skipped because no migration/schema changed; the previous disposable PostgreSQL 16 migration/media integration passed **2 tests** on `bd63ea32c808a25e6844f369d33dbd5b2bafe199` (PR run [48840495067](https://github.com/KiraFox777/vk-to-telegram/actions/runs/48840495067)).
+- No live Worker, webhook, Render config, database, queue, secret, Cloud.ru bucket, Telegram/VK delivery or production resource was changed.
+
+---
+
 ## 2026-12-11 — opt-in media executor inside existing acceptance Web Service
 
 - Added `media_sync_executor.start_background_thread()`: a daemon poller with a unique per-process lease-owner ID and a stoppable handle. It does not create a Render service.
