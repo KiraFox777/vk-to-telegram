@@ -1,49 +1,261 @@
-# Контрольная точка документации — 2026-12-11
+## Актуальная контрольная точка KiraF — 2026-12-11 (единый handoff для следующей сессии)
 
-> Этот блок — верхнеуровневая актуальная передача. Исторические записи ниже сохранены; даты в них не означают, что состояние было повторно проверено сегодня.
+> **Этот блок — источник актуального состояния для новых чатов.** Исторические записи ниже сохранены намеренно, но даты/ветки/SHA из них не описывают текущее состояние, если расходятся с этим блоком и фактическим GitHub.
 
-## Подтверждённое состояние репозитория
 
-- Репозиторий: `KiraFox777/vk-to-telegram`.
-- Основная ветка: `main`.
-- Последняя подтверждённая **кодовая** контрольная точка main до этого документального обновления: `c59103320f330ba09644adf0095a30b4a0d571b0` (после PR #118, 30.11.2026).
-- 11.12.2026 в `main` последовательно внесены только документационные обновления: README/handoff, CHANGELOG, GIT_STATE, RISKS_AND_TODO, QUEUE_WORKER и пометка исторического статуса `PROJECT_CONTEXT_V1.md`. Эти commits не меняли исходный код приложения, тесты, workflow или Render-конфигурацию.
-- Последний подтверждённый кодовый baseline остаётся `c591033...`; текущий Git HEAD после документационных commits отличается и не должен трактоваться как новый кодовый релиз.
-- Staging branch: `feature/postgres-foundation`, известный HEAD `2f83177f9328c0c35cf3aa9a585e15a11ce4f434`; на контрольной точке 30.11 она была ahead 1 / behind 0 относительно main, с тем же деревом исходников.
-- Staging Render service `vk-to-telegram-test`: отслеживает `feature/postgres-foundation`, Auto Deploy OFF. Последний документально подтверждённый live deploy — `d06ef5e822c1b8a4b915c64fde4c42b93812cd17` от 19.11.2026. Не считать staging-код развёрнутым после последующих GitHub/local изменений.
-- Production `vk-to-telegram-1` не менять в рамках staging-проверок.
 
-## Последующая локальная staging-работа — 07–08.12.2026
 
-По сохранённым материалам из локального каталога `D:\БОТ\GITgabClone\KiraF-Staging\vk-to-telegram-pr205`:
 
-- В локальной версии `avito_worker.py` реализован вызов `poll_catalog_vk_delivery()`, который при `TEAM_QUEUE_MODE` опрашивает `POST /catalog-vk/process-next` с timeout 210 секунд.
-- Ошибка опроса catalog VK outbox изолируется: Worker пишет `CATALOG_VK_QUEUE_POLL_FAILED` и продолжает обычную очередь объявлений.
-- В основном цикле Worker catalog VK poll выполняется отдельно от `/team-worker/claim`; сбой catalog poll не должен останавливать обработку обычной очереди.
-- В логах 08.12 зафиксированы повторяющиеся `CATALOG_VK_POLL_OK` (включая `scheduled=True`) и `TEAM_WORKER_CLAIM_OK` с `job_available=False`. Это подтверждает успешные ответы polling в показанном интервале, но не подтверждает завершённую VK-доставку конкретной записи.
-- В тех же логах присутствовали отдельные `ReadTimeout` при catalog poll и `RENDER_CONNECTION_ERROR`. После восстановления соединения polling продолжался. Не объявлять сетевую проблему устранённой только по последующим успешным строкам.
-- Материалы 07.12 также содержат повторяющиеся ошибки Render connection и stack trace во время Cian processing; точную первопричину нужно устанавливать по полному traceback и соответствующей версии файла, не смешивая её с catalog polling.
 
-**Граница доказанного:** эти сведения относятся к локальному staging-клону/рабочей ветке PR205 и сохранённым логам. Они не доказывают, что изменения находятся в GitHub `main`, что staging Render обновлён, или что реальные VK-публикации/доставка успешно завершились.
 
-## Текущее состояние на 11.12.2026 — что нельзя предполагать
 
-- В недавних рабочих сессиях 10–11 декабря продолжалась проверка Avito/Worker logs. В доступной проверяемой документации нет точного итогового списка изменённых файлов, commit SHA, результатов тестов и финального диагноза этих сессий. Не придумывать их и не переносить старые findings как свежие.
-- Перед следующим изменением сверить отдельно: GitHub `main`, актуальную feature/staging ветку PR205, локальный staging-клон и production/staging Render. Не считать эти среды синхронизированными.
-- Зафиксировать точный HEAD, branch, dirty/untracked state и diff каждого рабочего каталога до любых переносов.
-- Последний подтверждённый статус staging secrets, `DATABASE_URL`, Telegram bot/webhook и queue/auth flags остаётся прежним: конфигурационные значения не читались; наличие правильного staging DB target и отдельного тестового Telegram bot не подтверждено; не включать flags и не запускать migrations/Worker/live parsers до отдельного безопасного preflight.
-- Не выполнять production deploy, реальные Telegram/VK отправки, VK wall post, webhook mutation или миграции без отдельного разрешения.
-- При проверках Avito/Cian VPN должен оставаться включённым. CAPTCHA/challenge проходится вручную в видимом Chrome; автоматический обход не реализовывать.
+### Worker sending-lease heartbeat bound (2026-12-11)
 
-## Как продолжать
+- The team Worker API transitions jobs to `sending` with a 120-second lease. The local Worker previously allowed `AVITO_WORKER_LEASE_RENEW_SECONDS` up to 300 seconds, so a custom interval could exceed the sending lease and let an active delivery expire before its first heartbeat.
+- The effective heartbeat interval is now clamped to 10–60 seconds. Added a regression test with a configured 300-second value; the effective interval remains 60 seconds.
+- `docs/project-context/QUEUE_WORKER.md` records the relationship between the 60-second cap and the 120-second sending lease.
+- CI on `e9edd64a2a8fe8bd40222eadb17469481f0932f1`: **768 passed, 10 skipped, 38 subtests passed; py_compile passed** (push run [48793424386](https://github.com/KiraFox777/vk-to-telegram/actions/runs/48793424386); PR runs [48793432781](https://github.com/KiraFox777/vk-to-telegram/actions/runs/48793432781) and [48793434276](https://github.com/KiraFox777/vk-to-telegram/actions/runs/48793434276) success).
 
-1. Сначала читать `GIT_STATE.md`, `RISKS_AND_TODO.md`, `AVITO_CIAN.md` и последние записи `CHANGELOG.md`.
-2. Затем сверить фактические Git-состояния main, PR205/staging-клона и рабочей локальной папки.
-3. По логам отделять Avito parser, Cian parser, Render transport, team queue и catalog VK outbox. Не считать один тип ошибки доказательством другого.
-4. Записывать для каждого изменения: файл, ветка, commit SHA, regression tests/CI, что запускалось и что не запускалось.
-5. Сначала обновлять тематический документ и changelog; README остаётся навигацией, а `PROJECT_CONTEXT_V1.md` — историческим агрегированным контекстом, не источником более свежих фактов.
+### Avito/Cian queue acknowledgement and error logging (2026-12-11)
 
-Подробные исторические записи ниже не удалялись и не переписывались.
+- Cian acceptance acknowledgements now use the shared Telegram delivery classifier; ambiguous/rejected acknowledgements are logged without claiming the already-enqueued job failed.
+- Unhandled Cian/Avito queue preparation failures now return retryable HTTP 503 rather than acknowledging the webhook and sending a potentially false “queue failed” message. Durable event-key uniqueness makes replay after a committed enqueue idempotent.
+- Removed raw exception/traceback logging from the affected Telegram notice/queue paths; logs contain exception types only, avoiding Bot API URLs that embed the bot token.
+- Regression tests cover unknown acknowledgement outcomes for both Cian and Avito.
+- CI on `3452e6d5495d1c0d107bef173997457fbd3a74ab`: **767 passed, 10 skipped, 38 subtests passed; py_compile passed** (push run [48792568770](https://github.com/KiraFox777/vk-to-telegram/actions/runs/48792568770); PR runs [48792580372](https://github.com/KiraFox777/vk-to-telegram/actions/runs/48792580372) and [48792580596](https://github.com/KiraFox777/vk-to-telegram/actions/runs/48792580596) success).
+
+### Telegram listing editor redirect hardening (2026-12-11)
+
+- Audited all 22 Telegram POST call sites in `telegram_listing_callbacks.py` (callback acknowledgements, editor updates, photo operations, and notifications) and routed them through one helper that forcibly sets `allow_redirects=False`.
+- The helper rejects HTTP 3xx as an unconfirmed response instead of allowing callers to interpret a redirect as a successful Telegram API response.
+- Regression tests cover the no-redirect default and explicit 307 rejection. No live Telegram calls were made.
+- CI on `5b8c6825f6b238a29666e6430e22dfd3e254f325`: **765 passed, 10 skipped, 38 subtests passed; py_compile passed** (push run [48792001634](https://github.com/KiraFox777/vk-to-telegram/actions/runs/48792001634); PR runs [48792009362](https://github.com/KiraFox777/vk-to-telegram/actions/runs/48792009362) and [48792012116](https://github.com/KiraFox777/vk-to-telegram/actions/runs/48792012116) success).
+
+### VK private message retry safety (2026-12-11)
+
+- In the VK `message_new` team path, a temporary authorization/database outage now returns `retry`, HTTP 503; it no longer gets acknowledged as `ok` before durable enqueue.
+- Unhandled failures before queue commit (including URL-resolution failures) also request a VK retry. The event-key uniqueness constraint makes a retry after a successful enqueue idempotent and returns the same job.
+- Once synchronous VK Youla delivery has entered the irreversible `sending` phase, unexpected errors are quarantined as `unknown` and acknowledged; they are never retried automatically.
+- Regression tests cover authorization outage, URL-resolution outage, and the existing post-`sending` unknown-outcome behavior.
+- CI on `a6b5fce2a01b223e31d1b08a5ea54b34c7e26d0b`: **763 passed, 10 skipped, 38 subtests passed; py_compile passed** (push run [48791301433](https://github.com/KiraFox777/vk-to-telegram/actions/runs/48791301433); PR runs [48791311490](https://github.com/KiraFox777/vk-to-telegram/actions/runs/48791311490) and [48791310253](https://github.com/KiraFox777/vk-to-telegram/actions/runs/48791310253) success).
+
+### Legacy VK publication evidence (2026-12-11)
+
+- Duplicate and relink guards now also inspect non-empty vk_message_ids. Migration 009 deliberately leaves legacy vk_sent_at timestamps NULL when no reliable timestamp exists; persisted VK message IDs remain durable evidence that the source was previously published, even if a later repeat failure changed vk_status to error. Same-source repeats remain allowed; a different source URL for the same property remains blocked.
+- Relink tests cover the legacy case where vk_sent_at is NULL and the current outbox/source status is error, but message IDs remain.
+- CI: 761 passed, 10 skipped, 38 subtests; py_compile success.
+
+### Catalog source relink guard (2026-12-11)
+
+- Explicit relink of an existing source listing now serializes against the latest outbox row before locking the source row. It is rejected while a VK intent is pending/processing/sending/unknown, or if the source has sent/partial/unknown state or a non-null vk_sent_at. This prevents a relink from changing source_listings.property_id while a queued outbox still carries the old property_id, and prevents moving a source after its historical VK publication.
+- Relink remains allowed for un-published terminal error/blocked records; a new explicit VK intent can then be created against the new property. Same-property updates and same-source repeat publication remain supported.
+- Regression tests cover active outbox, historical publication timestamp, and legacy sent status. CI: 760 passed, 10 skipped, 38 subtests; py_compile success.
+
+### Webhook authorization diagnostics (2026-12-11)
+
+- Telegram team authorization now logs start and elapsed milliseconds on successful authorization, and logs the exception type on unavailable auth. It does not log tokens, user IDs, or authorization payloads.
+- CI: 757 passed, 10 skipped, 38 subtests; py_compile success.
+
+### Catalog VK duplicate-history guard (2026-12-11)
+
+- Duplicate checks across different source URLs for the same property now include source_listings.vk_sent_at IS NOT NULL, in addition to current status/outbox state. A previous successful publication therefore remains a duplicate blocker even if a later explicit repeat attempt for that same source ends in retryable/terminal error and changes vk_status to error. Repeats for the same source listing remain allowed.
+- Applied to get_property_vk_publications(), claim_source_listing_vk_delivery() and claim_next_catalog_vk_delivery(); SQL tests now model the prior publication with current status error.
+- CI: 757 passed, 10 skipped, 38 subtests; py_compile success.
+
+### Lease fencing and startup warmup (2026-12-11)
+
+- Lease deadlines and expiry checks in team_jobs.py and team_events.py now use PostgreSQL clock_timestamp(), not transaction-stable NOW(). This ensures a transaction that waited on a row/advisory lock cannot validate or renew a lease using a stale transaction-start timestamp. property_catalog.py already used wall-clock lease checks.
+- app.py warms PostgreSQL drivers synchronously during module startup before request dispatch. This imports libraries only and opens no DB connection; the staging dependency probe remains read-only/backgrounded.
+- Targeted SQL contract tests updated. CI: 757 passed, 10 skipped, 38 subtests; py_compile success.
+
+### Cian и staging worker follow-up (2026-12-11)
+
+- Cian loader теперь может восстановить исходную страницу объявления после ручного прохождения challenge в другой вкладке того же Chrome context: challenge в соседней вкладке должен быть реально обнаружен до перехода в ready; затем исходная страница перезагружается один раз с wait_until=commit. CAPTCHA не обходится и не решается автоматически.
+- Worker config теперь распознаёт Frankfurt acceptance Render service только при точном соответствии RENDER_SERVICE_ID и RENDER_SERVICE_URL; произвольное смешивание staging service IDs/URLs отклоняется. Это только конфигурационная поддержка; сервис не перезапускался и не деплоился.
+- Regression tests покрывают другой Cian tab и точную привязку acceptance service identity. CI: 756 passed, 10 skipped, 38 subtests; py_compile success.
+
+### Последнее исправление — Telegram redirect safety (2026-12-11)
+
+- В app._telegram_post_state() и team_worker_api._telegram_post_state() по умолчанию отключено автоматическое следование HTTP redirects; ответы 3xx классифицируются как unknown, чтобы не допустить повторной отправки после неоднозначного результата.
+- В app._telegram_delivery_state() 3xx также fail-closed; подтверждённый Telegram JSON rejection при HTTP 4xx/5xx сохраняет прежнюю классификацию, не превращая известный отказ в unknown.
+- vk_database._telegram_send() теперь по умолчанию не следует redirects; явное значение параметра по-прежнему может переопределить поведение, но стандартный путь безопасен.
+- Regression tests покрывают 307 в webhook/Worker и default policy VK-draft sender. Это не означает, что все прямые requests.post в legacy app.py уже централизованы: оставшиеся legacy call sites требуют отдельного инвентарного аудита.
+- CI на 5627059ba645766ec87a1c10a7dd7d4bdc30a073: 752 passed, 10 skipped, 38 subtests passed; py_compile success. 10 skipped включают opt-in PostgreSQL acceptance tests.
+
+### Где находится работа сейчас
+
+- Репозиторий: [KiraFox777/vk-to-telegram](https://github.com/KiraFox777/vk-to-telegram).
+- Авторитетная стабильная ветка: `main`, HEAD `271b4f3574d385ac5ca120f55f72794f7716cb3e`. Это текущий baseline, а не ветка, в которой сейчас ведётся интеграционная разработка.
+- Основная рабочая интеграционная ветка этой сессии: `fix/telegram-legacy-callback-idempotency`.
+- Её единственный cumulative integration PR: [#245](https://github.com/KiraFox777/vk-to-telegram/pull/245), base `main`, Draft, Open, **не слит**. Последний подтверждённый code-validation HEAD: `30fef771685f8cd3ef9911a0855595b0df578c10` (761 passed, 10 skipped, 38 subtests; py_compile success; push run 48790309858; PR runs 48790321840 и 48790319040 success). Точный текущий HEAD всегда сверять в PR #245. Последний diff остаётся крупной интеграционной поверхностью; точные commits/changed files всегда брать из live PR #245. Compare ранее показывал 500+ commits ahead / 0 behind / 123 changed files. Это большой интеграционный diff, а не кандидат на слепой merge.
+- PR #245 собирает PostgreSQL foundation и cumulative stack Cian/Worker, catalog/VK outbox и webhook idempotency. Он не означает, что код уже находится в `main`, развернут на Render или принят staging/production.
+- `feature/postgres-foundation` — более ранняя долгоживущая foundation/staging ветка, от которой развивалась значительная часть stack. Её нельзя путать с текущей интеграционной веткой PR #245 и с `main`.
+- [PR #211](https://github.com/KiraFox777/vk-to-telegram/pull/211), branch `docs/current-ops-checkpoint-2026-12-10`, — отдельный старый Draft docs-only PR в `main`; он не входит в PR #245. Его документы могут быть исторически полезны, но не являются текущей рабочей веткой и не должны перезаписывать более свежую handoff-информацию из PR #245.
+
+### Карта активных веток и PR — назначение
+
+В таблице перечислены все PR-ветки cumulative chain, а не только диапазоны номеров. Их Draft/open статус не означает, что каждая ветка должна отдельно попасть в main: интегрировать следует cumulative PR #245 после review.
+
+| PR | Ветка | За что отвечает | Отношение к #245 |
+|---|---|---|---|
+| #245 | `fix/telegram-legacy-callback-idempotency` | Главная cumulative integration ветка: PostgreSQL foundation, Worker, catalog/VK outbox, migrations/preflight, webhook/callback reliability. | Draft, Open, не слит; текущая рабочая ветка. |
+| #208 | `fix/cian-cdp-navigation-polling` | Ограниченное ожидание навигации Cian и polling readiness. | В ancestry #245. |
+| #209 | `diagnostics/cian-blank-page-poll-snapshots` | Диагностика blank-page/ServicePipe; фиксация main-document response после ручного refresh; удалён доказанно проблемный глобальный заголовок. | В ancestry #245. |
+| #210 | `fix/worker-lease-retry-cian-stability` | Worker lease heartbeat retry/backoff, lost-claim recovery и Cian integration follow-up. | В ancestry #245. |
+| #215 | `fix/catalog-vk-outbox-partial-conflict` | Conflict target для partial unique index VK outbox. | В ancestry #245. |
+| #216 | `fix/catalog-vk-draft-lease-conflict` | Защита persistent draft от перезаписи устаревшим lease finisher. | В ancestry #245. |
+| #217 | `fix/catalog-vk-outbox-lease-fencing` | Fencing outbox status writes по текущему живому lease. | В ancestry #245. |
+| #218 | `fix/catalog-vk-outbox-attempt-accounting` | Корректный учёт retry/send attempts. | В ancestry #245. |
+| #219 | `fix/catalog-vk-sending-lease-heartbeat` | Продление VK sending lease во время долгой отправки. | В ancestry #245. |
+| #220 | `fix/catalog-vk-exhausted-processing-recovery` | Recovery exhausted expired processing rows; sending остаётся unknown. | В ancestry #245. |
+| #221 | `fix/catalog-vk-final-status-atomicity` | Атомарная финализация outbox и source listing. | В ancestry #245. |
+| #222 | `fix/catalog-vk-notice-ack-validation` | Проверка Telegram owner-notice acknowledgement. | В ancestry #245. |
+| #225 | `feat/catalog-vk-durable-notifications` | Durable Telegram owner-notification outbox для VK/catalog событий. | В ancestry #245. |
+| #229 | `fix/staging-driver-warmup-restacked-2026-12-10` | Warm up PostgreSQL drivers до startup probe; integration fixes. | В ancestry #245. |
+| #230 | `feat/staging-migration-readonly-preflight-restacked-2026-12-10` | Read-only preflight для staging migrations. | В ancestry #245. |
+| #231 | `fix/staging-preflight-null-source-conflicts` | Не считать NULL source IDs ложными migration conflicts. | В ancestry #245. |
+| #232 | `fix/staging-preflight-column-prerequisites` | Проверка prerequisites для требуемых columns. | В ancestry #245. |
+| #234 | `fix/staging-preflight-notification-fk-contract-restacked` | FK prerequisites notification outbox; successor закрытого #233. | В ancestry #245. |
+| #235 | `fix/staging-preflight-single-column-fk-check` | Отклонение composite FK targets там, где ожидается single-column FK. | В ancestry #245. |
+| #236 | `fix/catalog-vk-enqueue-lock-order` | Единый advisory/source lock order; предотвращение enqueue/finalization deadlocks. | В ancestry #245. |
+| #237 | `fix/incoming-event-legacy-sending-quarantine` | Quarantine старых incoming events в sending без claim token. | В ancestry #245. |
+| #238 | `fix/telegram-fallback-event-key-scope` | Scope Telegram fallback event keys по chat, а не только message ID. | В ancestry #245. |
+| #239 | `fix/team-queue-null-lease-recovery` | Recover NULL processing leases; NULL sending leases переводить в unknown. | В ancestry #245. |
+| #240 | `fix/webhook-retry-on-queue-enqueue-failure` | Retry webhook delivery при uncertain durable enqueue. | В ancestry #245. |
+| #241 | `fix/incoming-event-retryable-pre-send-failures` | Retry synchronous Youla/webhook pre-delivery failures; active-processing duplicate остаётся retryable. | В ancestry #245. |
+| #242 | `fix/vk-wall-post-durable-idempotency` | Durable idempotency public VK wall posts по group ID + post ID. | В ancestry #245. |
+| #243 | `fix/vk-message-event-durable-idempotency` | Durable idempotency private VK message_event с проверкой event/peer identity. | В ancestry #245. |
+| #244 | `fix/telegram-legacy-callback-idempotency` | Защита legacy Telegram callbacks от webhook replay; stable callback ID + sender identity. | В ancestry #245. |
+
+**Другие открытые ветки вне cumulative PR #245:**
+- [PR #204](https://github.com/KiraFox777/vk-to-telegram/pull/204), `fix/catalog-vk-outbox-send-retry-limit` — отдельная работа по retry limit/attempt accounting; не считать автоматически включённой.
+- [PR #205](https://github.com/KiraFox777/vk-to-telegram/pull/205), `test/add-object-atomic-enqueue-recovery` — Add Object outbox atomic enqueue/recovery. Критические изменения перенесены в #245, но ветка не влита целиком; нужна отдельная сверка оставшегося уникального diff.
+- [PR #211](https://github.com/KiraFox777/vk-to-telegram/pull/211), `docs/current-ops-checkpoint-2026-12-10` — отдельная документационная ветка в main, не входит в #245.
+
+**Закрытые / заменённые этапы:** #233 заменён successor #234; #228 заменён restacked #230; #227/#226 заменены #229. Не восстанавливать старые ветки без сравнения их diff и актуального PR ancestry.
+
+### Что уже сделано в cumulative stack
+
+- PostgreSQL team queue / durable incoming events: lease fencing, idempotent enqueue, восстановление после потерянного HTTP claim response, retryable pre-send failure, разделение active-processing duplicate и terminal/sending duplicate.
+- Webhook idempotency: публичные VK wall posts, private VK message events и legacy Telegram callbacks защищены durable claims; неопределённый внешний исход переводится в `unknown`, а не автоматически повторяется.
+- Catalog/VK outbox: fencing владельца/lease, корректный attempt accounting, heartbeat длительных отправок, транзакционная финализация outbox + source listing + persistent draft, восстановление expired processing/sending и безопасная обработка notification outbox.
+- Повторная VK публикация: в пределах 24 часов допускается edit только при неизменном числе текстовых частей и успешной подготовке фотографий; неоднозначный edit не запускает новую публикацию; после 24 часов создаётся новая публикация. При неизвестном предыдущем состоянии — fail closed.
+- Staging migrations: read-only preflight проверяет prerequisites/FK/columns; migration workflow manual-only, требует точную typed confirmation и проверку staging Aiven target. Миграции не запускаются автоматически по push.
+- Cian/Worker: bounded navigation/readiness polling, сохранение настоящего main-document HTTP response после ручного refresh, удаление глобального `Upgrade-Insecure-Requests`, ограниченное восстановление Worker lease heartbeat при transient network/5xx и backoff внешнего claim loop.
+- Диагностика Telegram webhook: исправлена очистка Bot API URL/token/control characters в `last_error_message`; добавлен regression test на ранее найденный переэкранированный regex.
+- Основные тесты и mock/unit coverage добавлены к каждому этапу. Это не доказывает runtime acceptance на реальной staging инфраструктуре.
+
+### Последняя проверка CI
+
+- Актуальный code-validation HEAD `db7904f6b4af673053faf330b93ab603159927b8`: **749 passed, 10 skipped, 38 subtests passed; py_compile passed** (push run [48777859513](https://github.com/KiraFox777/vk-to-telegram/actions/runs/48777859513)); PR runs [48777866764](https://github.com/KiraFox777/vk-to-telegram/actions/runs/48777866764) и [48777868709](https://github.com/KiraFox777/vk-to-telegram/actions/runs/48777868709) также success.
+- VK outbox repeat enqueue теперь append-only для terminal history: новая попытка получает новый UUID, активный delivery возвращается без переписывания error history/photo progress.
+- Telegram owner notice теперь создаётся только для окончательного результата доставки. Retryable `error` не занимает уникальный notification slot; уведомление об ошибке создаётся лишь когда исчерпан retry budget. Это позволяет последующей успешной попытке доставить корректное success notice.
+- Все VK API POST-вызовы (получение upload URL, загрузка/сохранение фото, messages.edit/send) теперь запрещают HTTP redirects. Redirect от messages.edit/send трактуется как `unknown`, без автоматического повторения; это не позволяет переслать `access_token` из POST body на другой host по 307/308. Добавлены redirect regression tests.
+
+- На code-validation commit `3b77cd29cfdf1cb05a85ffef816a4c1a6b47ade7`: **745 passed, 10 skipped, 38 subtests passed; py_compile passed** (run [48773740855](https://github.com/KiraFox777/vk-to-telegram/actions/runs/48773740855)).
+- Текущий на тот момент HEAD `0185001f5dd60c92271f94679488069bf54e8d19` получил успешные push/PR workflow runs [48773957873](https://github.com/KiraFox777/vk-to-telegram/actions/runs/48773957873), [48773965665](https://github.com/KiraFox777/vk-to-telegram/actions/runs/48773965665), [48773969809](https://github.com/KiraFox777/vk-to-telegram/actions/runs/48773969809). Push run подтвердил 745 passed, 10 skipped, 38 subtests passed; py_compile step success.
+- 10 skipped включают opt-in PostgreSQL acceptance tests, которые создают/удаляют изолированную схему в staging DB; в этой работе они не запускались без отдельного разрешения.
+- CI — автоматическая проверка кода, не доказательство staging/production readiness.
+
+### Что делает текущий инженерный проход
+
+Работа ведётся как cumulative reliability/release-readiness review, не как серия несвязанных маленьких PR:
+1. Проверять весь интегрированный путь webhook → durable event/job → Worker lease → parser/Telegram → catalog/VK outbox/notification.
+2. Искать расхождения между отдельными PR и конечным cumulative diff #245: транзакционные границы, owner/lease fencing, повторные события, uncertain external outcomes, миграционные prerequisites, main-only workflows.
+3. Исправлять найденные дефекты прямо в существующей ветке #245, добавлять регрессионные тесты, запускать CI и синхронизировать существующую документацию.
+4. После кода — закрывать runtime blockers только read-only проверками и готовить rollout/rollback checklist. Не объявлять готовность по одному зелёному CI.
+
+### Текущие release blockers / неизвестные факты
+
+1. Полный 123-file cumulative diff #245 требует line-level review и сверки ancestry, duplicate/superseded PR, main-only workflow/bootstrap и runtime paths.
+2. Не доказано, что staging webhook-owner и Frankfurt Worker API используют одну и ту же staging Aiven database. Значения DATABASE_URL/секретов не читались.
+3. Staging Aiven migrations 001–009 ранее подтверждены в ledger; migration 010 добавлена позднее в PR #245 и остаётся unapplied. Сначала read-only preflight, затем отдельное разрешение перед apply.
+4. В Render workspace не обнаружен отдельный background Worker/Workflow; parser Worker локальный из-за Chrome/CDP и ручной CAPTCHA. Нужен изолированный staging Worker, но не запускать его до проверки DB identity, очереди и CDP profile.
+5. Cian Worker config ожидает CDP port 9224, но прежняя browser audit связывала 9224 с primary profile и 9231 с тестовым. Текущий mapping port ↔ user-data-dir не подтверждён.
+6. Ранее были PostgreSQL pool/connectivity timeouts и HTTP 503; первопричина Aiven connectivity не установлена. Нельзя запускать Worker против неподтверждённой очереди.
+7. Второй staging Telegram bot создан, но текущая webhook/secret/DB wiring и полный E2E readiness не подтверждены.
+8. Полный staging E2E Avito/Cian/Youla → Telegram, catalog/draft/notification и restart recovery ещё требует контролируемого отдельного окна. CAPTCHA только вручную.
+
+### Что запрещено без отдельного явного разрешения
+
+Не merge-ить PR; не deploy/restart; не менять Render env/webhooks/infra; не применять миграции; не писать в реальные DB/queue; не запускать staging Worker на живой очереди; не отправлять реальные Telegram сообщения и не публиковать VK; не выполнять listing actions; не обходить CAPTCHA; не читать/раскрывать секреты. Не изменять локальные пользовательские worktrees, stash или защищённые Chrome profiles.
+
+### Как следующему чату продолжать
+
+1. Сначала прочитать этот блок в `docs/project-context/README.md`, затем [GIT_STATE.md](GIT_STATE.md), [RISKS_AND_TODO.md](RISKS_AND_TODO.md), [ARCHITECTURE.md](ARCHITECTURE.md), [CATALOG_VK_ROLLOUT_CHECKLIST.md](CATALOG_VK_ROLLOUT_CHECKLIST.md), [CHANGELOG.md](CHANGELOG.md), [TELEGRAM_DELIVERY_RELIABILITY.md](TELEGRAM_DELIVERY_RELIABILITY.md).
+2. Проверить GitHub PR #245: текущие head SHA, base/head, CI и changed files. Не считать SHA из handoff текущим без проверки.
+3. Продолжать в `fix/telegram-legacy-callback-idempotency` и обновлять PR #245; не создавать дублирующий integration PR и не начинать работу с `main`/устаревшей feature ветки.
+4. Выбрать следующий крупный незакрытый correctness/release blocker и продолжить без повторного аудита уже подтверждённых участков.
+5. Оставить PR Draft и не выполнять запрещённые live операции.
+
+---
+
+# Актуальная контрольная точка — 2026-12-10
+
+**Текущая рабочая ветка:** `feature/postgres-foundation`.  
+**Открытые Draft PR:** [#208](https://github.com/KiraFox777/vk-to-telegram/pull/208) → [#209](https://github.com/KiraFox777/vk-to-telegram/pull/209) → [#210](https://github.com/KiraFox777/vk-to-telegram/pull/210). Все три PR открыты, не слиты; #209 основан на #208, #210 — на #209. Не менять порядок интеграции без проверки актуальных base/head.
+
+## Проверенное состояние на 2026-12-10
+
+- PR #208 HEAD `83eb15f76dcae5dff874e252348b14ded9d35c35`: Python tests и Listing UI cache tests — success (runs [48401842105](https://github.com/KiraFox777/vk-to-telegram/actions/runs/48401842105), [48401841494](https://github.com/KiraFox777/vk-to-telegram/actions/runs/48401841494)).
+- PR #209 HEAD `c6ed900dc7560fac02a1d71a6e0c7881edb9294d`: Python tests — success ([run 48441095091](https://github.com/KiraFox777/vk-to-telegram/actions/runs/48441095091)).
+- PR #210 code HEAD `1a6198215e29ab86fc36909b2a6498649126973f`: Python tests and compile — success ([run 48444913284](https://github.com/KiraFox777/vk-to-telegram/actions/runs/48444913284)). Subsequent commits in that branch only refresh project documentation and do not change the tested code or tests.
+- Эти результаты относятся к указанным HEAD/CI runs; локальный полный набор тестов в этой проверке не запускался.
+- CIAN: удалён доказанно проблемный глобальный `Upgrade-Insecure-Requests`; добавлен захват настоящего main-document response после ручного refresh. Первоначальный ServicePipe challenge/blank page остаётся нерешённым; CAPTCHA только вручную.
+- Worker: heartbeat повторяет только временные network/timeout/5xx ошибки с ограниченным окном; постоянные ошибки и HTTP 409 fail-closed. Повторный claim тем же уникальным worker instance возвращает его активную задачу.
+- Render: часть HTTP 503 коррелировала с PostgreSQL pool timeout; Free idle spin-down — отдельный фактор. Первопричина Aiven connection failures не установлена.
+
+## Staging gate — не запускать Worker
+
+Последний предоставленный read-only preflight показал Aiven staging DB connected, 41 job в `done` и одну просроченную `processing` job. Её lease принадлежал `local-listing-worker-staging-42ce820cd4be`, но отсутствие живого владельца и итог Telegram-доставки не подтверждены. Очередь была помечена BLOCKED. Не сбрасывать эту job и не запускать staging Worker до подтверждения владельца/исхода доставки.
+
+Отдельно не доказано, что webhook-owner и Frankfurt Worker API используют один и тот же Aiven database identity. CDP 9224 не был доступен в последнем аудите; два локальных MAIN Worker процесса наблюдались ранее. Эти блокеры требуют read-only перепроверки перед контролируемым E2E.
+
+## Текущие правила безопасности
+
+- Никаких merge, deploy, restart, webhook changes, queue/DB writes или реальных Telegram/VK отправок без отдельного разрешения.
+- `POST /team-worker/claim` — мутация, не health check.
+- Истёкший `sending` нельзя автоматически повторять: результат внешней доставки может быть неизвестен.
+- CAPTCHA решается вручную в видимом Chrome; не автоматизировать обход защиты.
+- Сохранять локальные пользовательские изменения и открытые Chrome-профили.
+
+Подробности: [AVITO_CIAN.md](AVITO_CIAN.md), [QUEUE_WORKER.md](QUEUE_WORKER.md), [RISKS_AND_TODO.md](RISKS_AND_TODO.md), [Task 015](../agent-tasks/reports/015-cian-cdp-live-tests-and-cors-header-2026-12-10.md), [Task 016](../agent-tasks/reports/016-render-staging-runtime-audit-2026-12-10.md), [Task 017](../agent-tasks/reports/017-worker-lease-retry-and-cian-stability-2026-12-10.md).
+
+---
+
+# Историческая контрольная точка — 2026-12-07
+
+- [Task 016 — Render staging runtime audit](../agent-tasks/reports/016-render-staging-runtime-audit-2026-12-10.md) — current Render topology, staging logs, and E2E stop conditions.
+
+Для текущего состояния парсеров и браузеров читать [AVITO_CIAN.md](AVITO_CIAN.md), для открытых рисков и следующих шагов — [RISKS_AND_TODO.md](RISKS_AND_TODO.md). Ранее указанный файл `STAGING_RUNTIME_CHECKPOINT_2026-12-07.md` отсутствует в текущем дереве репозитория; его содержимое не реконструировалось и не используется как источник.
+
+---
+
+# Актуальная контрольная точка — 2026-12-04
+
+Репозиторий: [KiraFox777/vk-to-telegram](https://github.com/KiraFox777/vk-to-telegram).
+
+- Рабочая интеграционная база: `feature/postgres-foundation`.
+- Последний функциональный merge: PR #187, commit `4bc6fbd22884eb4ef5440df6bbec6eb9e99680e0` — извлечение Avito price meta больше не зависит от порядка HTML-атрибутов. PR #185 ранее исправил Unicode decoding JSON fallback; PR #184/#186 синхронизировали документацию.
+- Последние Avito этапы в базе: PR #177 — переносимая конфигурация Chrome; PR #180 — сохранение HTML/screenshot диагностики только по явному opt-in; PR #183 — две синтетические HTML fixtures и 11 регрессионных тестов.
+- PR #183 затронул только fixtures, tests и документацию; production `avito_parser.py` не менялся.
+- Три проверки CI на PR #183 завершились успешно до merge. Post-merge workflow на merge commit запускался отдельно и на момент этой записи ещё был в очереди; это не меняет успешный pre-merge gate.
+- PR #185 прошёл все 3 CI checks до merge; post-merge checks на merge commit выполняются отдельно. PR #183 и #184 также прошли pre-merge CI.
+- Runtime/E2E Avito/Cian после этих изменений не выполнялся. Chrome/Playwright, Worker, Render, БД и внешние API в рамках этих этапов не запускались.
+- Локальная Windows-копия и её stash не изменялись через GitHub. Не выполнять reset/clean/stash drop и не перезаписывать локальные файлы.
+- Реальные проверки Avito/Cian — только в отдельно согласованное окно, с включённым VPN; CAPTCHA/challenge решается вручную в видимом Chrome.
+
+Сначала читать [AVITO_CIAN.md](AVITO_CIAN.md) и [AVITO_DIAGNOSTICS_OPT_IN_2026-12-04.md](AVITO_DIAGNOSTICS_OPT_IN_2026-12-04.md). Для полного статуса интеграционной ветки и старых этапов см. [GIT_STATE.md](GIT_STATE.md), [CHANGELOG.md](CHANGELOG.md) и [RISKS_AND_TODO.md](RISKS_AND_TODO.md).
+
+---
+
+# Самая свежая контрольная точка — 2026-12-02
+
+Сначала читать [EDITOR_COMPLETION_AND_FRANKFURT_CHECKPOINT_2026-12-02.md](EDITOR_COMPLETION_AND_FRANKFURT_CHECKPOINT_2026-12-02.md): Telegram-редактор завершён и принят пользователем; Frankfurt staging deploy LIVE на `715f0bf...`; Auto Deploy OFF; Oregon cleanup только после проверки зависимостей. Следующий этап — staging acceptance единой кнопки «Добавить объект» (PostgreSQL catalog + VK «Домики 3.0»).
+
+Текущая разработка «Добавить объект»: PR #168 содержит быстрый catalog-save + PostgreSQL VK outbox, bounded photo-step worker и atomic delivery claim. PR ещё открыт; migration 007 не применялась, Render и production не менялись. Подробности: [ADD_OBJECT_STAGE_1_IMPLEMENTATION_2026-12-02.md](ADD_OBJECT_STAGE_1_IMPLEMENTATION_2026-12-02.md).
+
+Исторические контрольные точки ниже сохранены. При расхождении старых handoff с этой записью и текущим Render/GitHub состоянием приоритет у контрольной точки 2026-12-02 и фактического runtime.
 
 ---
 
@@ -115,8 +327,10 @@
 |---|---|
 | Общая архитектура и маршрут объявления | [ARCHITECTURE.md](ARCHITECTURE.md) |
 | Парсеры Avito/Cian, Chrome, Playwright, фото, CAPTCHA | [AVITO_CIAN.md](AVITO_CIAN.md) |
+| Opt-in HTML/screenshot диагностика Avito | [AVITO_DIAGNOSTICS_OPT_IN_2026-12-04.md](AVITO_DIAGNOSTICS_OPT_IN_2026-12-04.md) |
 | **План постоянного Chrome Cian через CDP (следующая задача)** | [CIAN_CDP_ARCHITECTURE.md](CIAN_CDP_ARCHITECTURE.md) |
 | **Свежая диагностика Cian / ServicePipe, 14–17 ноября** | [CIAN_SERVICEPIPE_DIAGNOSTICS_2026-11-17.md](CIAN_SERVICEPIPE_DIAGNOSTICS_2026-11-17.md) |
+| **Свежие live-тесты Cian CDP и подтверждённая CORS-ошибка заголовка, 10 декабря** | [015-cian-cdp-live-tests-and-cors-header-2026-12-10.md](../agent-tasks/reports/015-cian-cdp-live-tests-and-cors-header-2026-12-10.md) |
 | Как устроена интеграция shared worker | [LOCAL_WORKER_INTEGRATION.md](LOCAL_WORKER_INTEGRATION.md) |
 | Render API, очередь и статусы | [QUEUE_WORKER.md](QUEUE_WORKER.md) |
 | **Безопасная Telegram-доставка, fallback и статус unknown (Tasks 010–013, PR #80)** | [TELEGRAM_DELIVERY_RELIABILITY.md](TELEGRAM_DELIVERY_RELIABILITY.md) |
@@ -175,3 +389,8 @@
 ## Важное замечание о старых документах
 
 Handoff от 6, 7 и 11 ноября описывают промежуточные локальные этапы. В них встречается утверждение, что worker-код ещё не опубликован в GitHub main. Это было верно на момент тех записей, но устарело после merge PR #30 11 ноября. Текущая контрольная точка — [PROJECT_STATUS_2026-11-19.md](PROJECT_STATUS_2026-11-19.md); старые handoff и этот исторический раздел использовать только как историю.
+
+
+## Add Object — Stage 2 (2026-12-03)
+
+- [Stage 2: media storage audit and duplicate matching](ADD_OBJECT_STAGE_2_MEDIA_AND_DUPLICATES_2026-12-03.md) — canonical address matching, categorical room keys, and the explicit object-storage provider decision still required before permanent media ingestion.
