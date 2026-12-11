@@ -9,6 +9,7 @@ import secrets
 import threading
 import time
 from datetime import datetime, timezone
+from uuid import uuid4
 
 import requests
 from requests.adapters import HTTPAdapter
@@ -729,7 +730,9 @@ def _schedule_catalog_vk_delivery_if_queued(result: dict | None, actor: dict) ->
         return
     try:
         from team_worker_api import schedule_catalog_vk_delivery
-        schedule_catalog_vk_delivery(f"catalog-{actor['id']}")
+        # The actor ID is useful for diagnostics but is not a unique lease
+        # owner across multiple Render instances or concurrent callback runs.
+        schedule_catalog_vk_delivery(f"catalog-{actor['id']}-{uuid4().hex}")
     except Exception as exc:
         _logger.warning(
             "CATALOG_VK_OUTBOX_SCHEDULE_FAILED error_type=%s",
