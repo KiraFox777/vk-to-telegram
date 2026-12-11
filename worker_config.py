@@ -18,8 +18,8 @@ STAGING_RENDER_URL_BY_SERVICE_ID = {
     "srv-dc7loojm8hqs738499bg": STAGING_RENDER_URL,
     "srv-dcc5cr6q1p3s738efk3g": STAGING_ACCEPTANCE_RENDER_URL,
 }
+# The current PR's static second-bot webhook owner is acceptance-FRA only.
 FRANKFURT_STAGING_RENDER_URL_BY_SERVICE_ID = {
-    "srv-dc7loojm8hqs738499bg": STAGING_RENDER_URL,
     "srv-dcc5cr6q1p3s738efk3g": STAGING_ACCEPTANCE_RENDER_URL,
 }
 PRODUCTION_RENDER_SERVICE_ID = "srv-d90ja4btqb8s73ft58a0"
