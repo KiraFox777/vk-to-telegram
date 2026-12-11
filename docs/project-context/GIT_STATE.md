@@ -1,6 +1,6 @@
 # Git state — current source of truth
 
-Актуальная интеграционная карта, назначения веток/PR, текущий code-validation HEAD, CI, сделанное и правила продолжения собраны в [единый handoff](README.md#актуальная-контрольная-точка-kiraf--2026-12-11-единый-handoff-для-следующей-сессии). Последний подтверждённый code-validation HEAD: `29413f5c70205f6ce9eca0dacddf30322707e122`; CI: **757 passed, 10 skipped, 38 subtests passed; py_compile passed** (push [48788163477](https://github.com/KiraFox777/vk-to-telegram/actions/runs/48788163477), PR [48788172024](https://github.com/KiraFox777/vk-to-telegram/actions/runs/48788172024) и [48788169068](https://github.com/KiraFox777/vk-to-telegram/actions/runs/48788169068)). Текущий PR #245 может содержать дополнительные docs-only commits; всегда сверять live HEAD/CI в [PR #245](https://github.com/KiraFox777/vk-to-telegram). PR остаётся Draft/Open, base `main`, не слит.
+Актуальная интеграционная карта, назначения веток/PR, текущий code-validation HEAD, CI, сделанное и правила продолжения собраны в [единый handoff](README.md#актуальная-контрольная-точка-kiraf--2026-12-11-единый-handoff-для-следующей-сессии). Последний подтверждённый code-validation HEAD: `b984cc783b7eddf8fde9d0f698f45c81b23a9564`; CI: **760 passed, 10 skipped, 38 subtests passed; py_compile passed** (push [48789608548](https://github.com/KiraFox777/vk-to-telegram/actions/runs/48789608548), PR [48789619624](https://github.com/KiraFox777/vk-to-telegram/actions/runs/48789619624) и [48789616519](https://github.com/KiraFox777/vk-to-telegram/actions/runs/48789616519)). Текущий PR #245 может содержать дополнительные docs-only commits; всегда сверять live HEAD/CI в [PR #245](https://github.com/KiraFox777/vk-to-telegram). PR остаётся Draft/Open, base `main`, не слит.
 
 Последние изменения в интеграционной ветке:
 - Telegram redirects отключены во всех обнаруженных API POST call sites в app.py, vk_workflow.py, vk_database.py и Worker wrappers; 3xx в durable listing delivery — unknown, без небезопасного media-to-text fallback.
@@ -10,6 +10,7 @@
 - VK duplicate guards учитывают исторический vk_sent_at: retryable error после предыдущей успешной публикации не позволяет другой source URL того же property создать дубль.
 - PR #205 reconciled selectively; startup migration switch и configurable webhook target override из него намеренно не портированы. Миграции остаются manual-only, webhook setup сохраняет строгую staging guard.
 - VK outbox repeat enqueue использует append-only history; owner notification создаётся только после финального исхода.
+- Source relink теперь fenced по последнему outbox intent и историческому vk_sent_at; нельзя переместить уже опубликованный source или source с active/ambiguous VK delivery.
 
 Перед продолжением всегда сверять live PR #245 и не считать CI доказательством runtime/staging acceptance.
 
