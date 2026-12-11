@@ -1,6 +1,6 @@
 # Add Object — Stage 3: unified media ingestion and durable storage
 
-> **Update 2026-12-11:** this document is the original Stage 3 design baseline. The implementation is now selectively integrated into cumulative PR [#245](https://github.com/KiraFox777/vk-to-telegram/pull/245), still Draft/Open/unmerged. The media migration is numbered `011_media_ingestion.sql` because `009` and `010` are already used by the VK catalog/outbox schema. Runtime activation, migration application, Cloud.ru provisioning and Render worker creation remain unapproved and unperformed.
+> **Current-state correction 2026-12-11:** this is a historical design baseline, not a deployment runbook. The code is selectively integrated into PR #245 (Draft/Open/unmerged); migration is `011_media_ingestion.sql`. Frankfurt Render Web Services are the active staging infrastructure. The standalone `media_sync_executor.py` is not launched by those web services, and no authorized executor process is running. The local staging Worker is OFF. Do not create a Render Background Worker or start a local Worker. Cloud.ru provisioning, migration apply, secret changes, webhook changes and runtime activation remain unapproved.
 
 Date: 2026-12-03  
 Branch: `feature/add-object-stage3-media-ingestion-20261203`  
