@@ -1064,24 +1064,25 @@ def test_catalog_save_locks_existing_outbox_before_source_listing() -> None:
 
 
 @pytest.mark.parametrize(
-    ("vk_status", "vk_sent_at", "outbox_status"),
+    ("vk_status", "vk_sent_at", "outbox_status", "has_vk_message_ids"),
     [
-        ("error", None, "processing"),
-        ("error", "2026-12-10T12:30:00+00:00", "error"),
-        ("sent", None, None),
+        ("error", None, "processing", False),
+        ("error", "2026-12-10T12:30:00+00:00", "error", False),
+        ("sent", None, None, False),
+        ("error", None, "error", True),
     ],
 )
 def test_property_relink_is_blocked_by_active_or_historical_vk_delivery(
-    vk_status, vk_sent_at, outbox_status
+    vk_status, vk_sent_at, outbox_status, has_vk_message_ids
 ):
     property_id = UUID("11111111-1111-4111-8111-111111111111")
     target_property_id = UUID("99999999-9999-4999-8999-999999999999")
     listing_id = UUID("22222222-2222-4222-8222-222222222222")
     delivery_row = (UUID("44444444-4444-4444-8444-444444444444"), outbox_status) if outbox_status else None
     cursor = Cursor([
-        (listing_id, property_id, "ready", vk_status, vk_sent_at, bool(vk_sent_at)),
+        (listing_id, property_id, "ready", vk_status, vk_sent_at, has_vk_message_ids),
         delivery_row,
-        (listing_id, property_id, "ready", vk_status, vk_sent_at),
+        (listing_id, property_id, "ready", vk_status, vk_sent_at, has_vk_message_ids),
     ])
 
     with pytest.raises(property_catalog.PropertyCatalogError, match="Cannot relink"):
@@ -1117,7 +1118,7 @@ def test_catalog_save_without_vk_enqueue_keeps_source_row_lock_path() -> None:
 def test_catalog_save_survives_missing_outbox_schema_when_lock_preflight_fails() -> None:
     property_id = UUID("11111111-1111-4111-8111-111111111111")
     listing_id = UUID("22222222-2222-4222-8222-222222222222")
-    existing = (listing_id, property_id, "ready", "pending", None)
+    existing = (listing_id, property_id, "ready", "pending", None, False)
 
     class MissingOutboxCursor(Cursor):
         def execute(self, query, params=None):
