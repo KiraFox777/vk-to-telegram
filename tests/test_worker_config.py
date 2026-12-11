@@ -198,10 +198,10 @@ class WorkerConfigTests(unittest.TestCase):
     def staging_environment(self):
         return {
             "WORKER_ENVIRONMENT": "staging",
-            "RENDER_SERVICE_URL": STAGING_RENDER_URL,
+            "RENDER_SERVICE_URL": STAGING_ACCEPTANCE_RENDER_URL,
             "LOCAL_SERVER_SECRET": "staging-only-test-secret",
             "TEAM_BOT_QUEUE_ENABLED": "true",
-            "TEAM_BOT_WEBHOOK_OWNER_SERVICE_ID": "srv-dc7loojm8hqs738499bg",
+            "TEAM_BOT_WEBHOOK_OWNER_SERVICE_ID": "srv-dcc5cr6q1p3s738efk3g",
             "TEAM_BOT_WORKER_ID": "local-listing-worker-staging",
             "AVITO_CHROME_USER_DATA_DIR": STAGING_AVITO_PROFILE,
             "CIAN_CHROME_USER_DATA_DIR": STAGING_CIAN_PROFILE,
