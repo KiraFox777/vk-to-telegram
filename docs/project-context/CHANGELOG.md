@@ -1,3 +1,12 @@
+## 2026-12-11 — mandatory agent bootstrap and documentation governance
+
+- Added root `AGENTS.md` with mandatory first-read instructions, session bootstrap, live-HEAD/diff preflight, safety constraints and a required completion report.
+- Added `docs/DOCUMENTATION_RULES.md` defining canonical source ownership, evidence/status labels, anti-duplication rules, update workflow and documentation checklist.
+- Linked both documents from the root README, current handoff and project navigation. No application code or runtime configuration changed.
+- Documentation-only change; Python tests were not rerun and no new code-test claim is made. No Render, database, queue, migration, Cloud.ru, Telegram, VK or deployment action was performed.
+
+---
+
 ## 2026-12-11 — documentation navigation and current-state cleanup
 
 - Replaced the root README with a short project entry point and explicit reading order; removed stale embedded snapshots that contradicted the live PR state.

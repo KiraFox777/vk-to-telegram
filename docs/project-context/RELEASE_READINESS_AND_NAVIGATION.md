@@ -4,6 +4,8 @@
 
 ## Быстрый старт
 
+0. Coding agents: first read root [AGENTS.md](../../AGENTS.md) and [documentation rules](../DOCUMENTATION_RULES.md); complete its mandatory bootstrap before any task.
+
 1. Проверить [PR #245](https://github.com/KiraFox777/vk-to-telegram/pull/245): state, Draft, base/head SHA и checks.
 2. Прочитать [текущий handoff](README.md).
 3. Открыть [Git state](GIT_STATE.md) и [риски](RISKS_AND_TODO.md).
@@ -20,6 +22,8 @@
 | Блокеры и запреты | [RISKS_AND_TODO.md](RISKS_AND_TODO.md) |
 | Git workflow и branch rules | [GIT_STATE.md](GIT_STATE.md) |
 | История изменений | [CHANGELOG.md](CHANGELOG.md) |
+| Инструкции coding agents | [AGENTS.md](../../AGENTS.md) |
+| Правила ведения документации | [DOCUMENTATION_RULES.md](../DOCUMENTATION_RULES.md) |
 | Детальные результаты отдельных проверок | [docs/agent-tasks/reports](../agent-tasks/reports/) |
 
 Старые SHA, CI numbers, service snapshots и migration states в исторических документах не являются текущими фактами. Проверять их по live источнику перед действием.
