@@ -138,3 +138,18 @@ def test_grace_period_must_be_explicitly_positive():
             s3, bucket="private-media-bucket",
             connection=Database(Cursor()), grace_period=timedelta(0), now=NOW,
         )
+
+
+def test_s3_listbucket_access_denied_propagates():
+    class DeniedS3:
+        def list_objects_v2(self, **kwargs):
+            raise PermissionError("ListBucket access denied")
+
+    with pytest.raises(PermissionError, match="ListBucket access denied"):
+        plan(DeniedS3())
+
+
+def test_default_grace_period_is_thirty_days():
+    from media_orphan_planner import DEFAULT_ORPHAN_GRACE_PERIOD
+
+    assert DEFAULT_ORPHAN_GRACE_PERIOD == timedelta(days=30)
