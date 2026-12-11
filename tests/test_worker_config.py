@@ -201,6 +201,7 @@ class WorkerConfigTests(unittest.TestCase):
             "RENDER_SERVICE_URL": STAGING_RENDER_URL,
             "LOCAL_SERVER_SECRET": "staging-only-test-secret",
             "TEAM_BOT_QUEUE_ENABLED": "true",
+            "TEAM_BOT_WEBHOOK_OWNER_SERVICE_ID": "srv-dc7loojm8hqs738499bg",
             "TEAM_BOT_WORKER_ID": "local-listing-worker-staging",
             "AVITO_CHROME_USER_DATA_DIR": STAGING_AVITO_PROFILE,
             "CIAN_CHROME_USER_DATA_DIR": STAGING_CIAN_PROFILE,
@@ -232,12 +233,35 @@ class WorkerConfigTests(unittest.TestCase):
         env["LOCAL_MEDIA_SPOOL_DIR"] = r"D:\\KiraF-Staging\\MediaSpool"
         self.assertEqual(validate_worker_environment(env), "staging")
 
-    def test_staging_accepts_frankfurt_and_legacy_oregon_endpoints(self):
-        for endpoint in (STAGING_RENDER_URL, STAGING_OREGON_RENDER_URL):
+    def test_staging_local_worker_requires_matching_frankfurt_webhook_owner(self):
+        pairs = (
+            ("srv-dc7loojm8hqs738499bg", STAGING_RENDER_URL),
+            ("srv-dcc5cr6q1p3s738efk3g", STAGING_ACCEPTANCE_RENDER_URL),
+        )
+        for owner_service_id, endpoint in pairs:
             env = self.staging_environment()
+            env["TEAM_BOT_WEBHOOK_OWNER_SERVICE_ID"] = owner_service_id
             env["RENDER_SERVICE_URL"] = endpoint
-            with self.subTest(endpoint=endpoint):
+            with self.subTest(owner_service_id=owner_service_id):
                 self.assertEqual(validate_worker_environment(env), "staging")
+
+        env = self.staging_environment()
+        env["TEAM_BOT_WEBHOOK_OWNER_SERVICE_ID"] = "srv-dcc5cr6q1p3s738efk3g"
+        env["RENDER_SERVICE_URL"] = STAGING_RENDER_URL
+        with self.assertRaisesRegex(ValueError, "must match the configured Frankfurt Telegram webhook owner"):
+            validate_worker_environment(env)
+
+        env = self.staging_environment()
+        env["TEAM_BOT_WEBHOOK_OWNER_SERVICE_ID"] = "srv-dbv15mgm7kps739u5lh0"
+        env["RENDER_SERVICE_URL"] = STAGING_OREGON_RENDER_URL
+        with self.assertRaisesRegex(ValueError, "explicit Frankfurt TEAM_BOT_WEBHOOK_OWNER_SERVICE_ID"):
+            validate_worker_environment(env)
+
+    def test_local_staging_team_worker_requires_explicit_webhook_owner(self):
+        env = self.staging_environment()
+        env.pop("TEAM_BOT_WEBHOOK_OWNER_SERVICE_ID")
+        with self.assertRaisesRegex(ValueError, "explicit Frankfurt TEAM_BOT_WEBHOOK_OWNER_SERVICE_ID"):
+            validate_worker_environment(env)
 
     def test_staging_rejects_production_render_url(self):
         env = self.staging_environment()

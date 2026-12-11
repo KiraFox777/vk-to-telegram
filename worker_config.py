@@ -18,6 +18,10 @@ STAGING_RENDER_URL_BY_SERVICE_ID = {
     "srv-dc7loojm8hqs738499bg": STAGING_RENDER_URL,
     "srv-dcc5cr6q1p3s738efk3g": STAGING_ACCEPTANCE_RENDER_URL,
 }
+FRANKFURT_STAGING_RENDER_URL_BY_SERVICE_ID = {
+    "srv-dc7loojm8hqs738499bg": STAGING_RENDER_URL,
+    "srv-dcc5cr6q1p3s738efk3g": STAGING_ACCEPTANCE_RENDER_URL,
+}
 PRODUCTION_RENDER_SERVICE_ID = "srv-d90ja4btqb8s73ft58a0"
 STAGING_RENDER_SERVICE_IDS = {
     "srv-dbv15mgm7kps739u5lh0",
@@ -181,8 +185,20 @@ def resolve_render_url(environ=None) -> str:
                 raise ValueError(
                     "Staging worker may connect only to an approved staging Render service matching its exact service identity"
                 )
-        elif raw_url not in STAGING_RENDER_URLS:
-            raise ValueError("Staging worker may connect only to an approved staging Render service")
+        else:
+            if raw_url not in STAGING_RENDER_URLS:
+                raise ValueError("Staging worker may connect only to an approved staging Render service")
+            if _enabled(env, "TEAM_BOT_QUEUE_ENABLED") or _enabled(env, "TEAM_BOT_AUTH_ENABLED"):
+                owner_service_id = str(env.get("TEAM_BOT_WEBHOOK_OWNER_SERVICE_ID", "")).strip()
+                owner_url = FRANKFURT_STAGING_RENDER_URL_BY_SERVICE_ID.get(owner_service_id)
+                if owner_url is None:
+                    raise ValueError(
+                        "Local staging team worker requires an explicit Frankfurt TEAM_BOT_WEBHOOK_OWNER_SERVICE_ID"
+                    )
+                if raw_url != owner_url:
+                    raise ValueError(
+                        "RENDER_SERVICE_URL must match the configured Frankfurt Telegram webhook owner"
+                    )
         if allow_production:
             raise ValueError("ALLOW_PRODUCTION_WORKER must be disabled in staging")
     production_host = urlparse(PRODUCTION_RENDER_URL).hostname
