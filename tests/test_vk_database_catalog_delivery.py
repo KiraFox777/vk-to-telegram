@@ -371,6 +371,8 @@ def test_edit_vk_message_uses_exact_existing_message_id_and_attachments(monkeypa
     calls = {}
 
     class Response:
+        status_code = 200
+
         def raise_for_status(self):
             return None
 
