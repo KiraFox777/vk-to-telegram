@@ -1082,6 +1082,7 @@ def _process_catalog_vk_delivery_one_step(worker: str) -> bool:
         "status": "editing",
         "_catalog_vk_delivery_id": delivery_id,
         "_catalog_vk_worker_id": worker,
+        "_catalog_vk_outbox_managed": True,
     })
     heartbeat = _CatalogVKLeaseHeartbeat(delivery_id, worker)
     heartbeat.start()
