@@ -1027,34 +1027,18 @@ def _insert_catalog_vk_outbox(
             "attempts": inserted[2], "created": True,
         }
 
-    cursor.execute(
-        """
-        UPDATE catalog_vk_outbox
-        SET property_id = %s, user_id = %s, telegram_chat_id = %s,
-            draft_id = %s, payload = %s::jsonb, status = 'pending',
-            attempts = 0, lease_owner = NULL, lease_until = NULL,
-            result = %s::jsonb, error = NULL,
-            completed_at = NULL, updated_at = NOW()
-        WHERE source_listing_id = %s AND status = 'error'
-        RETURNING id, status, attempts
-        """,
-        (
-            property_id, request_data["user_id"], request_data["telegram_chat_id"],
-            request_data["draft_id"], request_data["encoded_payload"],
-            request_data["encoded_progress"], source_listing_id,
-        ),
-    )
-    retried = cursor.fetchone()
-    if retried is not None:
-        return {
-            "id": str(retried[0]), "status": retried[1],
-            "attempts": retried[2], "created": False,
-        }
-
+    # A previous error row is historical evidence, not a reusable queue slot.
+    # Migration 009 deliberately allows multiple terminal rows per source so each
+    # user-confirmed repeat gets a fresh UUID. The partial unique index guarantees
+    # at most one active row; return that row after an idempotency conflict.
     cursor.execute(
         """
         SELECT id, status, attempts
-        FROM catalog_vk_outbox WHERE source_listing_id = %s
+        FROM catalog_vk_outbox
+        WHERE source_listing_id = %s
+          AND status IN ('pending', 'processing', 'sending', 'unknown')
+        ORDER BY created_at DESC, id DESC
+        LIMIT 1
         """,
         (source_listing_id,),
     )
