@@ -1,6 +1,6 @@
 # Git state — current source of truth
 
-Текущий источник истины: [единый handoff](README.md) и live [PR #245](https://github.com/KiraFox777/vk-to-telegram/pull/245). `main` HEAD `520cefa6468d58c83ef8972c2b5b9bd1fdc32329`; latest code-tested integration SHA `2fb36aa0f1aae9e80dda62a2243963588aa11369`; current PR HEAD `917756e6964fc151da06fe6895025a3c651048bd` (docs-only after code-tested commit); 718 ahead / 0 behind / 142 files; GitHub mergeable=true, Draft/Open/unmerged. Python tests 960 passed / 11 skipped / 38 subtests; disposable PostgreSQL 16 migrations 001–011: 2 passed. Это code validation, не staging acceptance.
+Текущий источник истины: [единый handoff](README.md) и live [PR #245](https://github.com/KiraFox777/vk-to-telegram/pull/245). `main` HEAD `520cefa6468d58c83ef8972c2b5b9bd1fdc32329`; latest code-tested integration SHA `2fb36aa0f1aae9e80dda62a2243963588aa11369`; subsequent PR commits are docs-only; 0 behind / 142 files; GitHub mergeable=true, Draft/Open/unmerged. Re-read live PR for exact current HEAD and ahead count. Python tests 960 passed / 11 skipped / 38 subtests; disposable PostgreSQL 16 migrations 001–011: 2 passed. Это code validation, не staging acceptance.
 
 Последние изменения в интеграционной ветке:
 - Team Worker sending lease is 120 seconds; the local worker heartbeat is now clamped to 10–60 seconds so configured intervals cannot exceed the active sending lease. Regression test covers a 300-second environment setting.

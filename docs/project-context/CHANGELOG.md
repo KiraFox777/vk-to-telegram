@@ -4,7 +4,7 @@
 - Added a regression test selecting the largest rendition from a mixed-size response.
 - Latest code-tested SHA: `2fb36aa0f1aae9e80dda62a2243963588aa11369`; Python CI **960 passed, 11 skipped, 38 subtests**, py_compile passed (run 48814545204).
 - Disposable PostgreSQL 16 migration chain 001–011 and media repository integration: **2 passed** (run 48814545218).
-- Current PR HEAD is `917756e6964fc151da06fe6895025a3c651048bd`; its only changes after the code-tested SHA are documentation/handoff updates. PR #245 remains Draft/Open/unmerged.
+- Subsequent changes after the code-tested SHA are documentation/handoff-only. PR #245 remains Draft/Open/unmerged; consult live PR for the current documentation HEAD.
 
 ---
 
