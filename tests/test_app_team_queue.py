@@ -1367,3 +1367,82 @@ def test_vk_message_event_uncertain_delivery_is_quarantined(monkeypatch):
     })
     assert response.status_code == 200
     assert outcomes == ["unknown"]
+
+
+def test_legacy_telegram_vk_callback_replay_is_suppressed(monkeypatch):
+    monkeypatch.setattr(app_module, "TG_BOT_TOKEN", "token")
+    monkeypatch.setattr(app_module, "team_auth_enabled", lambda: False)
+    claims = []
+    outcomes = []
+    claim_results = iter([True, False])
+    monkeypatch.setattr(
+        app_module, "claim_incoming_event",
+        lambda *args: (claims.append(args), next(claim_results))[1],
+    )
+    monkeypatch.setattr(app_module, "ensure_incoming_event_claim", lambda *args: True)
+    monkeypatch.setattr(app_module, "begin_incoming_event_sending", lambda *args: True)
+    monkeypatch.setattr(
+        app_module, "finish_incoming_event",
+        lambda *args: outcomes.append(args) or True,
+    )
+    handled = []
+    monkeypatch.setattr(app_module, "is_vkdb_callback", lambda callback: True)
+    monkeypatch.setattr(app_module, "is_vk_callback", lambda callback: False)
+    monkeypatch.setattr(
+        app_module, "handle_vkdb_callback",
+        lambda *args: handled.append(args),
+    )
+    client = app_module.app.test_client()
+    update = {"update_id": 1001, "callback_query": {
+        "id": "callback-123", "from": {"id": 7654321},
+        "data": "vkdb|open|draft",
+    }}
+    assert client.post("/telegram", json=update).status_code == 200
+    assert client.post("/telegram", json=update).status_code == 200
+    assert claims == [("telegram", "callback:callback-123", 7654321)] * 2
+    assert len(handled) == 1
+    assert outcomes == [("telegram", "callback:callback-123", "done")]
+
+
+def test_legacy_telegram_vk_callback_missing_id_fails_closed(monkeypatch):
+    monkeypatch.setattr(app_module, "TG_BOT_TOKEN", "token")
+    monkeypatch.setattr(app_module, "team_auth_enabled", lambda: False)
+    monkeypatch.setattr(app_module, "is_vkdb_callback", lambda callback: True)
+    monkeypatch.setattr(app_module, "is_vk_callback", lambda callback: False)
+    monkeypatch.setattr(
+        app_module, "claim_incoming_event",
+        lambda *args: pytest.fail("must not claim callback with missing identity"),
+    )
+    response = app_module.app.test_client().post("/telegram", json={
+        "update_id": 1002, "callback_query": {
+            "from": {"id": 7654321}, "data": "vkdb|open|draft",
+        },
+    })
+    assert response.status_code == 503
+
+
+def test_legacy_telegram_vk_callback_uncertain_handler_is_quarantined(monkeypatch):
+    monkeypatch.setattr(app_module, "TG_BOT_TOKEN", "token")
+    monkeypatch.setattr(app_module, "team_auth_enabled", lambda: False)
+    monkeypatch.setattr(app_module, "is_vkdb_callback", lambda callback: False)
+    monkeypatch.setattr(app_module, "is_vk_callback", lambda callback: True)
+    monkeypatch.setattr(app_module, "claim_incoming_event", lambda *args: True)
+    monkeypatch.setattr(app_module, "ensure_incoming_event_claim", lambda *args: True)
+    monkeypatch.setattr(app_module, "begin_incoming_event_sending", lambda *args: True)
+    outcomes = []
+    monkeypatch.setattr(
+        app_module, "finish_incoming_event",
+        lambda platform, event_key, outcome: outcomes.append(outcome) or True,
+    )
+    monkeypatch.setattr(
+        app_module, "handle_vk_callback",
+        lambda *args: (_ for _ in ()).throw(TimeoutError("delivery response lost")),
+    )
+    response = app_module.app.test_client().post("/telegram", json={
+        "update_id": 1003, "callback_query": {
+            "id": "callback-uncertain", "from": {"id": 7654321},
+            "data": "vk|publish|draft|confirm",
+        },
+    })
+    assert response.status_code == 200
+    assert outcomes == ["unknown"]
