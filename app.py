@@ -893,8 +893,22 @@ def send_to_tg(post, claim_check=None):
         if not isinstance(attachment, dict) or attachment.get("type") != "photo":
             continue
         sizes = (attachment.get("photo") or {}).get("sizes") or []
-        if sizes and isinstance(sizes[-1], dict) and sizes[-1].get("url"):
-            photos.append(sizes[-1]["url"])
+        valid_sizes = [
+            size for size in sizes
+            if isinstance(size, dict)
+            and isinstance(size.get("url"), str)
+            and size["url"].strip()
+        ]
+        best = max(
+            valid_sizes,
+            key=lambda size: (
+                (size.get("width") if type(size.get("width")) is int else 0)
+                * (size.get("height") if type(size.get("height")) is int else 0)
+            ),
+            default=None,
+        )
+        if best is not None:
+            photos.append(best["url"].strip())
 
     print("VK PHOTOS:", len(photos))
 
