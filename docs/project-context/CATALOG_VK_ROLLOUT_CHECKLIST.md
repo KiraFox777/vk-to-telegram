@@ -1,11 +1,14 @@
 ## Актуальное состояние cumulative integration — 2026-12-11
 
-- Основная интеграционная ветка для review: `fix/telegram-legacy-callback-idempotency`, [PR #245](https://github.com/KiraFox777/vk-to-telegram/pull/245), Draft / Open / unmerged. Точный HEAD проверять в GitHub; последний code-validation SHA до docs-only синхронизации `0185001f5dd60c92271f94679488069bf54e8d19`; текущий HEAD всегда проверять в PR #245.
+- Основная интеграционная ветка для review: `fix/telegram-legacy-callback-idempotency`, [PR #245](https://github.com/KiraFox777/vk-to-telegram/pull/245), Draft / Open / unmerged. Точный live HEAD проверять в GitHub; последний code-validation SHA `29413f5c70205f6ce9eca0dacddf30322707e122`; PR может содержать дополнительные docs-only commits.
 - PR #245 содержит catalog/VK outbox reliability chain #215–#222, #225, #229–#236 и портированные критические части PR #205. PR #205 остаётся открытым отдельно и не был слит целиком.
 - В #245 подтверждены: lease fencing/heartbeat/recovery, atomic outbox + source-listing + draft finalization, durable Telegram owner notification outbox, safe edit/new publication policy, lock-order hardening и catalog drainer wake-up handling.
 - VK sender получает delivery ID/owner context от Worker и повторно использует текущий fenced claim; второй legacy source claim пропущен.
 - Неоднозначные внешние результаты не отправляются повторно автоматически; истёкший `sending` -> `unknown`.
-- CI на code-validation commit: 745 passed, 10 skipped, 38 subtests passed; py_compile success. PostgreSQL acceptance suite не запускалась против staging DB.
+- Cross-source duplicate checks also use `source_listings.vk_sent_at IS NOT NULL`; a later repeat failure cannot erase evidence of an earlier successful publication and permit another source URL for the same property.
+- Lease expiry/ownership checks in team_jobs/team_events use `clock_timestamp()` so lock waits cannot validate transaction-stale leases.
+- All discovered Telegram API POST senders disable redirects; Cian challenge recovery may reload the original listing after manual resolution in another tab of the same CDP context.
+- CI на code-validation commit: 757 passed, 10 skipped, 38 subtests passed; py_compile success (push 48788163477; PR 48788172024 и 48788169068). PostgreSQL acceptance suite не запускалась против staging DB.
 - Migration 010 ещё не применена; перед apply обязателен read-only preflight и отдельное разрешение. Этот checklist не разрешает migration, deploy, Worker start или live VK/Telegram delivery.
 
 ---
