@@ -1,6 +1,6 @@
 # Stage 3 — Technical implementation specification (2026-12-03)
 
-> **Update 2026-12-11:** this document is the original Stage 3 design baseline. The implementation is now selectively integrated into cumulative PR [#245](https://github.com/KiraFox777/vk-to-telegram/pull/245), still Draft/Open/unmerged. The media migration is numbered `011_media_ingestion.sql` because `009` and `010` are already used by the VK catalog/outbox schema. Runtime activation, migration application, Cloud.ru provisioning and Render worker creation remain unapproved and unperformed.
+> **Current-state correction 2026-12-11:** this specification is historical design, not an instruction to provision infrastructure. Code is integrated selectively in PR #245 (Draft/Open/unmerged), with migration `011_media_ingestion.sql`. The Frankfurt Web Services are the active staging topology; the standalone media executor is not wired into their web process, the local staging Worker is OFF, and a Render Background Worker must not be created. No Cloud.ru bucket, runtime activation, migration apply, secret or webhook change is authorized.
 
 Status: **design proposal for review; not implementation approval**.
 
