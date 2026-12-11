@@ -177,6 +177,36 @@ def test_download_telegram_photo_resolves_file_id_and_downloads_bytes():
     assert all(call[1]["allow_redirects"] is False for call in session.calls)
 
 
+@pytest.mark.parametrize(
+    "declared_size_delta",
+    [-1, 1],
+    ids=["content-length-smaller-than-body", "content-length-larger-than-body"],
+)
+def test_file_download_rejects_content_length_mismatch_and_closes_response(
+    declared_size_delta,
+):
+    class MismatchedLengthSession(FakeSession):
+        def __init__(self):
+            super().__init__()
+            self.download_response = None
+
+        def get(self, url, **kwargs):
+            self.calls.append((url, kwargs))
+            if url.endswith("/getFile"):
+                return FakeResponse({"ok": True, "result": {"file_path": "photos/photo_1.jpg"}})
+            self.download_response = FakeResponse(
+                data=self.data,
+                headers={"Content-Length": str(len(self.data) + declared_size_delta)},
+            )
+            return self.download_response
+
+    session = MismatchedLengthSession()
+    with pytest.raises(ValueError, match="does not match Content-Length"):
+        executor.download_telegram_photo("file-id", token="token", session=session)
+
+    assert session.download_response.closed is True
+
+
 def test_get_file_redirect_is_rejected_and_response_closed():
     class RedirectSession(FakeSession):
         def get(self, url, **kwargs):

@@ -105,14 +105,24 @@ def download_telegram_photo(
             raise requests.HTTPError("Telegram file download returned a redirect", response=download)
         download.raise_for_status()
         declared_size = download.headers.get("Content-Length")
-        if declared_size:
+        expected_size = None
+        if declared_size is not None:
             try:
-                if int(declared_size) > TELEGRAM_MAX_FILE_BYTES:
-                    raise ValueError("Telegram media exceeds the supported 20 MB limit")
-            except ValueError as exc:
-                if "exceeds" in str(exc):
-                    raise
-                raise ValueError("Telegram returned an invalid content length") from exc
+                parsed_size = int(str(declared_size).strip())
+            except (TypeError, ValueError):
+                raise ValueError("Telegram returned an invalid content length") from None
+            if parsed_size < 0:
+                raise ValueError("Telegram returned an invalid content length")
+            if parsed_size > TELEGRAM_MAX_FILE_BYTES:
+                raise ValueError("Telegram media exceeds the supported 20 MB limit")
+            # Content-Length describes the encoded representation. requests may
+            # transparently decompress Content-Encoding responses, so compare it
+            # with streamed bytes only for identity/no content encoding.
+            content_encoding = str(
+                getattr(download, "headers", {}).get("Content-Encoding", "")
+            ).strip().lower()
+            if content_encoding in {"", "identity"}:
+                expected_size = parsed_size
         for chunk in download.iter_content(chunk_size=64 * 1024):
             if not chunk:
                 continue
@@ -120,6 +130,8 @@ def download_telegram_photo(
             if total > TELEGRAM_MAX_FILE_BYTES:
                 raise ValueError("Telegram media exceeds the supported 20 MB limit")
             chunks.append(chunk)
+        if expected_size is not None and total != expected_size:
+            raise ValueError("Telegram media size does not match Content-Length")
     finally:
         close = getattr(download, "close", None)
         if callable(close):
