@@ -168,3 +168,47 @@ PR перенёс shared Avito/Cian worker в main, убрал прямой Cian
 - Render deploy не запускался; service settings/env, Aiven, Telegram token/webhook не менялись.
 - PR #98, #64, #63, #62, #60, #59 и #58, у которых feature/postgres-foundation является base, оставлены открытыми. Часть теперь mergeable=false; не закрывать/не сливать без сохранения и проверки уникального содержимого.
 - Следующий стоп-гейт: Render DATABASE_URL target и наличие/отсутствие production Telegram credentials на staging service не подтверждены. До проверки не запускать deploy, webhook mutation, migrations, Worker или реальные парсеры.
+
+
+## Контрольная точка — 11.12.2026: GitHub, staging-клоны и локальная разработка
+
+### GitHub refs
+
+- Последняя подтверждённая запись в этом документе: `main = c59103320f330ba09644adf0095a30b4a0d571b0` (30.11.2026); staging feature ref `feature/postgres-foundation = 2f83177f9328c0c35cf3aa9a585e15a11ce4f434`.
+- Это контрольные SHA из документации, а не утверждение о сегодняшнем remote HEAD. Перед следующей работой обязательно обновить remote refs и проверить актуальные SHA.
+- Не считать локальную ветку PR205 частью main или staging Render только по имени каталога/ветки.
+
+### Известные локальные каталоги
+
+- Staging clone: `D:\БОТ\GITgabClone\KiraF-Staging\vk-to-telegram-pr205`.
+- Дополнительный staging/sync clone: `D:\БОТ\GITgabClone\KiraF-Staging\vk-to-telegram-staging-sync`.
+- В сохранённых материалах встречаются оба пути; их взаимная синхронизация и текущее Git-состояние не подтверждены.
+- В одном из логов 08.12 Worker работал из каталога `vk-to-telegram-staging-sync`, а PowerShell prompt после анализа находился в `vk-to-telegram-pr205`. Не путать путь файла лога с фактическим каталогом запущенного процесса без проверки.
+
+### PR205 / catalog VK poller — локально подтверждённый фрагмент
+
+- В локальном `avito_worker.py` из материалов 08.12 есть `poll_catalog_vk_delivery()`.
+- Функция включается только при `TEAM_QUEUE_MODE`, вызывает `POST /catalog-vk/process-next` с timeout 210 секунд и перехватывает HTTP/transport ошибки, чтобы продолжить основной цикл Worker.
+- В основном цикле catalog VK poll выполняется до обычного `/team-worker/claim` (или legacy `/worker/claim`).
+- Это описание локальной версии из сохранённого фрагмента, а не подтверждение текущего GitHub PR205 head или main. Перед переносом/повторной реализацией найти точный commit и сравнить blob.
+
+### Дисциплина дальнейшей сверки
+
+Для каждого каталога отдельно выполнить только read-only:
+```powershell
+git status -sb
+git branch --show-current
+git log -1 --oneline
+git diff --stat
+git diff --name-only
+```
+
+Затем сравнить локальную ветку с соответствующим remote ref. Не выполнять pull/merge, не перезаписывать файлы, не удалять untracked/backups и не делать массовый staging до анализа diff. В отчёте фиксировать отдельно:
+- GitHub main SHA;
+- feature/staging branch SHA;
+- PR number/head SHA/base SHA;
+- локальный branch/HEAD и dirty state;
+- staging Render tracked branch и live deploy SHA;
+- production Render live deploy SHA.
+
+Сохранённые логи и сессии 10–11.12 не содержат полного diff/commit/test summary в доступном контексте. Не восстанавливать отсутствующие SHA или результаты по предположению.
