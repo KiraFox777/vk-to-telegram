@@ -3,7 +3,7 @@
 ## Текущий engineering handoff — 2026-12-11
 
 **Рабочая ветка:** `fix/telegram-legacy-callback-idempotency`.  
-**Главный интеграционный PR:** [#245](https://github.com/KiraFox777/vk-to-telegram/pull/245) → `main`, Draft, не слит. HEAD на момент handoff: `0185001f5dd60c92271f94679488069bf54e8d19`. PR содержит 500+ commits / 123 changed files; требуется полный review, это не production release. `main` остаётся на `271b4f3574d385ac5ca120f55f72794f7716cb3e`.
+**Главный интеграционный PR:** [#245](https://github.com/KiraFox777/vk-to-telegram/pull/245) → `main`, Draft, не слит. Последний code-validation SHA до документационной синхронизации: `0185001f5dd60c92271f94679488069bf54e8d19`; точный текущий HEAD всегда проверять непосредственно в PR #245. PR содержит 500+ commits / 123 changed files; требуется полный review, это не production release. `main` остаётся на `271b4f3574d385ac5ca120f55f72794f7716cb3e`.
 
 **Назначение веток и PR, выполненная работа, текущие задачи, CI и release blockers** сведены в [единый project-context handoff](docs/project-context/README.md). Это первая точка входа для следующего чата. Далее читать [GIT_STATE.md](docs/project-context/GIT_STATE.md), [RISKS_AND_TODO.md](docs/project-context/RISKS_AND_TODO.md), [ARCHITECTURE.md](docs/project-context/ARCHITECTURE.md) и [CATALOG_VK_ROLLOUT_CHECKLIST.md](docs/project-context/CATALOG_VK_ROLLOUT_CHECKLIST.md).
 
