@@ -547,7 +547,7 @@ def _telegram_send_succeeded(response):
 def _telegram_delivery_state(response):
     """Classify a Telegram API response as True, False, or None (uncertain)."""
     status_code = getattr(response, "status_code", None)
-    if isinstance(status_code, int) and not 200 <= status_code < 300:
+    if isinstance(status_code, int) and 300 <= status_code < 400:
         return None
     try:
         payload = response.json()
