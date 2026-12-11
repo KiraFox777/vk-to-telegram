@@ -141,7 +141,8 @@ Validated code-and-test snapshot 2026-12-11: PR #245 remains Draft/Open/unmerged
 
 ### P1 — PostgreSQL и staging identity (read-only)
 
-- [ ] Подтвердить, что Telegram webhook owner и Frankfurt Worker API смотрят в один и тот же staging Aiven DB identity.
+- [ ] Подтвердить, какой Frankfurt service является Telegram webhook owner и какой exact service URL должен использовать local staging Worker: test-FRA `srv-dc7loojm8hqs738499bg` или acceptance `srv-dcc5cr6q1p3s738efk3g`. Historical logs show acceptance `setWebhook`, while test-FRA `getWebhookInfo` pointed to acceptance host; do not mutate webhook/URL before owner confirmation.
+- [ ] Подтвердить, что выбранный Telegram webhook owner и соответствующий Frankfurt Worker API смотрят в один и тот же staging Aiven DB identity.
 - [ ] Не читать и не выводить DATABASE_URL/пароли/токены; использовать только безопасный fingerprint в read-only транзакции. Aiven staging не путать с отдельным Render Free PostgreSQL resource.
 - [ ] Запустить только разрешённые read-only preflight/schema checks после подтверждения target.
 - [ ] Последнее подтверждённое Aiven ledger 001–009 (2026-12-09); read-only проверить статус/checksums 010/011 после безопасной ротации staging credential.
