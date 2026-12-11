@@ -1,25 +1,44 @@
 # vk-to-telegram
 
-## Актуальная инженерная контрольная точка — 2026-12-10
+## Актуальная инженерная контрольная точка — 2026-12-11
 
-Основная ветка `main` и незавершённый стек PR сейчас описывают разные стадии проекта. Не считать изменения PR #208–#210 частью production/main до их отдельного review и merge. Все три PR открыты, Draft и не слиты:
-- [#208 — CIAN CDP navigation polling](https://github.com/KiraFox777/vk-to-telegram/pull/208), HEAD `83eb15f76dcae5dff874e252348b14ded9d35c35`;
-- [#209 — CIAN diagnostics and polling snapshots](https://github.com/KiraFox777/vk-to-telegram/pull/209), HEAD `c6ed900dc7560fac02a1d71a6e0c7881edb9294d`;
-- [#210 — Worker lease retry and CIAN stability](https://github.com/KiraFox777/vk-to-telegram/pull/210), HEAD `194563d5d92b78a222aea6893ba69a8fbecb043b`, base #209 branch.
+Проверено read-only по GitHub и Render. Это статус разработки, не разрешение на merge/deploy.
 
-На HEAD PR #210 подтверждён успешный тестовый workflow для последнего изменения кода (633 tests + 38 subtests, py_compile). Более поздний коммит добавил только документационное уточнение; его push CI на момент контрольной точки ещё выполнялся. Это результаты CI, а не live E2E.
+### GitHub / интеграция
 
-Оператор подтвердил: сейчас запущен один локальный Worker и он обслуживает только production; по наблюдению оператора, тестовое Telegram-сообщение для обсуждаемой staging-задачи не отправлялось. Production Worker не останавливать и не перенастраивать.
+- Текущий main: 271b4f3574d385ac5ca120f55f72794f7716cb3e.
+- feature/postgres-foundation: a78efa7649266bb49379d45913e8228837d14243; сравнение с main — 177 commits ahead / 0 behind, 108 changed files. Это значительный незавершённый интеграционный объём; нельзя считать весь feature-код частью main/production.
+- PostgreSQL foundation PR #35 был merged ранее на более старом feature HEAD. Последующие изменения feature branch требуют отдельного интеграционного review.
+- Текущий стек webhook/idempotency PR #237–#244 открыт, Draft, unmerged; PR #244 HEAD 33b46b0394c0181520bb4cd7639d9d634fc8d8bc, CI success: 727 passed, 38 subtests, py_compile passed. Все PR остаются stacked; не переводить отдельные PR в main без проверки их предков.
+- Более ранние незавершённые ветки включают Cian/Worker #208–#210 и catalog/VK outbox #215–#222, #225, #229–#236. Это отдельные незавершённые блоки; CI зелёный на PR не означает их интеграцию в main.
+- PR #211 — эта документационная ветка; она остаётся Draft и не слита.
 
-Staging queue ранее показывала одну задачу `processing` с истёкшим lease. Не сбрасывать её и не запускать staging Worker без актуальной read-only проверки записи, lease owner и результата доставки. Отсутствие замеченного сообщения снижает неопределённость, но не заменяет проверку состояния очереди.
+### Что подтверждено
 
-**Database topology не подтверждена:** staging validator в коде ориентирован на Aiven `defaultdb`; Render inventory отдельно содержит Free PostgreSQL resource `vk-to-telegram-staging-pg`. Значения `DATABASE_URL` не читались. Free plan не доказывает, что сервисы используют один и тот же физический экземпляр БД. Не менять DB target и не раскрывать credentials.
+- Кодовые проверки текущего cumulative PR #244 проходят.
+- PR #237–#244 охватывают legacy incoming-event quarantine, Telegram event-key scoping, NULL lease recovery, retryable webhook failures, durable VK wall/message-event idempotency и Telegram legacy callback idempotency.
+- В Render workspace обнаружены четыре web services; отдельного Render background worker и Render Workflow нет.
+- Staging webhook-owner и Frankfurt Worker API разделены на разные сервисы. Секретные значения не читались; общая физическая PostgreSQL identity через DATABASE_URL не доказана.
+- Второй Telegram staging bot @KiraF_StagingBot создан ранее; фактическая актуальная webhook/secret/DB wiring и E2E readiness не подтверждены.
+- Cian: удаление глобального Upgrade-Insecure-Requests устранило один подтверждённый CORS preflight дефект; первоначальное ServicePipe challenge/blank-page поведение окончательно не решено. CAPTCHA остаётся ручной.
+- Основной локальный Worker обслуживает production. Не использовать его для staging и не останавливать/перенастраивать.
 
-Render read-only аудит ранее зафиксировал PostgreSQL pool checkout timeouts у Frankfurt Worker API и Free-service idle spin-down. Это разные наблюдения; первопричина Aiven connectivity не установлена. Никаких deploy/restart/env/webhook/DB/queue mutations в рамках аудита не выполнялось.
+### Release blockers
 
-Следующий безопасный шаг: read-only сверка текущей staging job/lease и конфигурационной идентичности webhook-owner и Worker API; затем ревью стека PR в порядке #208 → #209 → #210. Staging E2E требует отдельного безопасного окна и не должен использовать production Worker.
+1. Разобрать интеграционную границу main ↔ feature/postgres-foundation и составить один проверяемый integration plan для 177 commits / 108 files; не сливать автоматически.
+2. Завершить review cumulative stacked PR chain #208–#244, включая catalog/outbox и webhook/idempotency изменения; проверить, какие предки должны войти в интеграционный PR.
+3. Read-only доказать, что staging webhook-owner и Worker API используют одну и ту же staging Aiven defaultdb; не читать и не раскрывать значения секретов.
+4. Проверить миграции и schema contract для всех используемых функций; PR #237–#244 требуют существующих incoming_events и claim_token (migrations 001/002).
+5. Устранить/объяснить staging runtime pool/connectivity и webhook/callback timeout симптомы; не запускать Worker на неизвестной очереди.
+6. Провести контролируемый staging E2E Avito/Cian/Youla → Telegram и отдельные VK workflows после прохождения DB/queue preflight. Для Avito/Cian VPN включён; CAPTCHA вручную; VK публикация только по отдельному подтверждению.
+7. Проверить полный пользовательский цикл второго бота, роли/доступы, listing catalog/drafts, повторные действия, уведомления и восстановление после рестарта.
+8. Синхронизировать документацию только после того, как соответствующий код действительно интегрирован.
 
-Полный журнал Worker/CI/Render и уточнений оператора: [отчёт PR #210](https://github.com/KiraFox777/vk-to-telegram/blob/fix/worker-lease-retry-cian-stability/docs/agent-tasks/reports/017-worker-lease-retry-and-cian-stability-2026-12-10.md).
+### Безопасность
+
+Никаких merge, deploy/restart, env/webhook mutation, migrations, DB/queue writes, Worker запусков, реальных Telegram/VK отправок или публикаций этим аудитом не выполнялось. Production runtime не трогать. Все секреты остаются вне Git и документации.
+
+Подробные технические отчёты Cian/Render/Worker и результаты PR/CI находятся в docs/agent-tasks/reports/ и связанных PR.
 
 ---
 
