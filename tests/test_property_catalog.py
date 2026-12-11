@@ -609,15 +609,31 @@ def test_claim_next_catalog_vk_delivery_blocks_existing_publication_for_same_pro
     assert any("INSERT INTO catalog_vk_notification_outbox" in query for query in cursor.queries)
 
 
-def test_mark_catalog_vk_delivery_sending_requires_live_owned_lease():
+def test_mark_catalog_vk_delivery_sending_updates_source_under_same_lease():
     delivery_id = UUID("44444444-4444-4444-8444-444444444444")
-    cursor = Cursor([(delivery_id,)])
+    listing_id = UUID("22222222-2222-4222-8222-222222222222")
+    cursor = Cursor([(listing_id,), (listing_id,)])
     changed = property_catalog.mark_catalog_vk_delivery_sending(
         str(delivery_id), worker_id="worker-test", connection=Database(cursor),
     )
     assert changed is True
     assert "status = 'processing'" in cursor.queries[0]
     assert "lease_owner = %s AND lease_until > clock_timestamp()" in cursor.queries[0]
+    assert "RETURNING source_listing_id" in cursor.queries[0]
+    assert "UPDATE source_listings" in cursor.queries[1]
+    assert "vk_status = 'sending'" in cursor.queries[1]
+    assert "vk_status IN ('pending', 'error', 'sent')" in cursor.queries[1]
+
+
+def test_mark_catalog_vk_delivery_sending_rejects_source_state_conflict():
+    delivery_id = UUID("44444444-4444-4444-8444-444444444444")
+    listing_id = UUID("22222222-2222-4222-8222-222222222222")
+    cursor = Cursor([(listing_id,), None])
+    changed = property_catalog.mark_catalog_vk_delivery_sending(
+        str(delivery_id), worker_id="worker-test", connection=Database(cursor),
+    )
+    assert changed is False
+    assert len(cursor.queries) == 2
 
 
 def test_renew_catalog_vk_delivery_lease_requires_live_sending_owner():
