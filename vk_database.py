@@ -560,7 +560,10 @@ def _upload_message_photo_once(token, photo, index):
             "v": VK_API_VERSION,
         },
         timeout=30,
+        allow_redirects=False,
     )
+    if 300 <= upload_response.status_code < 400:
+        raise ValueError("Перенаправления VK API при получении upload URL запрещены.")
     try:
         upload_response.raise_for_status()
     except requests.HTTPError as exc:
@@ -612,7 +615,10 @@ def _upload_message_photo_once(token, photo, index):
             )
         },
         timeout=60,
+        allow_redirects=False,
     )
+    if 300 <= file_response.status_code < 400:
+        raise ValueError("Перенаправления сервера загрузки VK запрещены.")
     if getattr(file_response, "history", None):
         print(
             f"VK DATABASE PHOTO {index}: upload redirect diagnostics: "
@@ -675,7 +681,10 @@ def _upload_message_photo_once(token, photo, index):
             "v": VK_API_VERSION,
         },
         timeout=30,
+        allow_redirects=False,
     )
+    if 300 <= save_response.status_code < 400:
+        raise ValueError("Перенаправления VK API при сохранении фотографии запрещены.")
     save_response.raise_for_status()
     save_payload = save_response.json()
 
@@ -743,7 +752,10 @@ def _edit_vk_message(token, message_id, text, attachments=None):
         "https://api.vk.com/method/messages.edit",
         data=payload,
         timeout=30,
+        allow_redirects=False,
     )
+    if 300 <= response.status_code < 400:
+        raise VKSendUnknown("VK returned a redirect while editing a message")
     response.raise_for_status()
     try:
         body = response.json()
@@ -778,7 +790,10 @@ def _send_vk_message(token, text, attachments=None):
         "https://api.vk.com/method/messages.send",
         data=payload,
         timeout=30,
+        allow_redirects=False,
     )
+    if 300 <= response.status_code < 400:
+        raise VKSendUnknown("VK returned a redirect while sending a message")
     response.raise_for_status()
 
     try:
