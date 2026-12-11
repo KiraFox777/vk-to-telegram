@@ -387,3 +387,26 @@ def test_edit_vk_message_uses_exact_existing_message_id_and_attachments(monkeypa
     assert calls["data"]["attachment"] == "photo1,photo2"
     assert calls["data"]["group_id"] == 123
     assert calls["timeout"] == 30
+
+
+
+def test_outbox_repeat_fails_closed_when_previous_publication_lookup_fails(monkeypatch):
+    draft = _prepare_outbox_repeat_send(monkeypatch, None)
+    monkeypatch.setattr(
+        vk_database, "get_source_listing_vk_status",
+        lambda *_: (_ for _ in ()).throw(RuntimeError("database unavailable")),
+    )
+    monkeypatch.setattr(
+        vk_database, "_send_vk_message",
+        lambda *a, **k: pytest.fail("new VK send must not start when previous publication cannot be checked"),
+    )
+    monkeypatch.setattr(
+        vk_database, "_edit_vk_message",
+        lambda *a, **k: pytest.fail("edit must not start without previous publication state"),
+    )
+
+    result = vk_database.send_catalog_listing_to_vk(draft)
+
+    assert result["status"] == "error"
+    assert result["publication_mode"] == "send"
+    assert "не удалось проверить предыдущую публикацию" in result["text"].lower()
