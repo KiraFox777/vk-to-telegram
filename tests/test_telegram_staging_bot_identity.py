@@ -291,13 +291,41 @@ def test_startup_probe_starts_media_executor_only_after_staging_identity_verifie
     app_module._start_staging_telegram_webhook_probe()
     assert starts == []
 
+    expected_owner_url = "https://kiraf-add-object-acceptance-fra.onrender.com/telegram"
     monkeypatch.setattr(
         app_module.requests, "get",
         lambda url, **kwargs: FakeResponse(
             _identity() if url.endswith("/getMe")
-            else {"ok": True, "result": {"url": ""}}
+            else {"ok": True, "result": {"url": expected_owner_url}}
         ),
     )
     app_module._start_staging_telegram_webhook_probe()
     assert starts == ["started"]
 
+
+
+def test_startup_probe_does_not_start_media_executor_for_foreign_webhook_target(monkeypatch):
+    monkeypatch.setenv("TEAM_BOT_QUEUE_ENABLED", "true")
+    monkeypatch.setenv("TEAM_BOT_AUTH_ENABLED", "true")
+    monkeypatch.setenv("RENDER_SERVICE_ID", "srv-dcc5cr6q1p3s738efk3g")
+    monkeypatch.delenv("STAGING_TELEGRAM_WEBHOOK_SET_ON_START", raising=False)
+    monkeypatch.setattr(app_module, "TG_BOT_TOKEN", "staging-token")
+    monkeypatch.setattr(app_module.threading, "Thread", ImmediateThread)
+    starts = []
+    monkeypatch.setattr(
+        app_module, "_start_staging_media_executor",
+        lambda: starts.append("started"),
+    )
+    monkeypatch.setattr(
+        app_module.requests, "get",
+        lambda url, **kwargs: FakeResponse(
+            _identity() if url.endswith("/getMe")
+            else {"ok": True, "result": {
+                "url": "https://vk-to-telegram-test-fra.onrender.com/telegram",
+            }}
+        ),
+    )
+
+    app_module._start_staging_telegram_webhook_probe()
+
+    assert starts == []

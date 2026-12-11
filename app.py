@@ -293,9 +293,11 @@ def _start_staging_telegram_webhook_probe():
 
     def probe():
         try:
+            service_id = os.getenv("RENDER_SERVICE_ID", "").strip()
+            staging_identity_verified = False
             # The Frankfurt service has a dedicated second bot. Never apply
             # that identity expectation to production or the legacy Oregon service.
-            if os.getenv("RENDER_SERVICE_ID", "").strip() in {
+            if service_id in {
                 "srv-dc7loojm8hqs738499bg",  # vk-to-telegram-test-fra
                 "srv-dcc5cr6q1p3s738efk3g",  # kiraf-add-object-acceptance-fra
             }:
@@ -320,9 +322,8 @@ def _start_staging_telegram_webhook_probe():
                         flush=True,
                     )
                     return
+                staging_identity_verified = True
                 print("STAGING_TELEGRAM_WEBHOOK_PROBE bot_identity=verified username=@KiraF_StagingBot", flush=True)
-                if os.getenv("RENDER_SERVICE_ID", "").strip() == "srv-dcc5cr6q1p3s738efk3g":
-                    _start_staging_media_executor()
             _configure_frankfurt_staging_telegram_webhook()
             response = requests.get(
                 f"https://api.telegram.org/bot{TG_BOT_TOKEN}/getWebhookInfo",
@@ -340,6 +341,12 @@ def _start_staging_telegram_webhook_probe():
                 )
                 return
             webhook_url = str(info.get("url") or "")
+            if staging_identity_verified and service_id == "srv-dcc5cr6q1p3s738efk3g":
+                expected_owner_url = "https://kiraf-add-object-acceptance-fra.onrender.com/telegram"
+                if webhook_url == expected_owner_url:
+                    _start_staging_media_executor()
+                else:
+                    print("MEDIA_SYNC_EXECUTOR skipped reason=webhook_owner_mismatch", flush=True)
             parsed = urlparse(webhook_url)
             safe_path = parsed.path if parsed.path == "/telegram" else ("[other-path]" if parsed.path else "")
             safe_last_error = _sanitize_telegram_webhook_error(
