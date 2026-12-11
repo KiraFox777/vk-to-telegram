@@ -1739,7 +1739,7 @@ def telegram_webhook():
                     "chat_id": chat_id,
                     "text": answer
                 },
-                timeout=60
+                timeout=60,
             allow_redirects=False,
             )
 
@@ -2056,7 +2056,7 @@ def telegram_webhook():
                                     "объявление Youla."
                                 )
                             },
-                            timeout=60
+                            timeout=60,
                         allow_redirects=False,
                         )
 
@@ -2122,7 +2122,7 @@ def telegram_webhook():
                             "chat_id": chat_id,
                             "text": "Объявление Циан принято в обработку."
                         },
-                        timeout=30
+                        timeout=30,
                     allow_redirects=False,
                     )
                     try:
@@ -2146,7 +2146,7 @@ def telegram_webhook():
                                 "chat_id": chat_id,
                                 "text": "Не удалось поставить объявление Циан в очередь."
                             },
-                            timeout=30
+                            timeout=30,
                         allow_redirects=False,
                         )
                     except Exception:
@@ -2253,7 +2253,7 @@ def telegram_webhook():
                             "chat_id": chat_id,
                             "text": "Не удалось поставить объявление Avito в очередь."
                         },
-                        timeout=30
+                        timeout=30,
                     allow_redirects=False,
                     )
 
@@ -2274,7 +2274,7 @@ def telegram_webhook():
                         "chat_id": chat_id,
                         "text": answer
                     },
-                    timeout=60
+                    timeout=60,
                 allow_redirects=False,
                 )
 
