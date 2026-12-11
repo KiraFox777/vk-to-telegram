@@ -1,0 +1,107 @@
+from types import SimpleNamespace
+
+import app as app_module
+
+
+class FakeResponse:
+    def __init__(self, body, status_code=200):
+        self._body = body
+        self.status_code = status_code
+        self.ok = 200 <= status_code < 400
+
+    def json(self):
+        return self._body
+
+
+class ImmediateThread:
+    def __init__(self, *, target, **kwargs):
+        self.target = target
+
+    def start(self):
+        self.target()
+
+
+def _identity(username="KiraF_StagingBot", is_bot=True):
+    return {"ok": True, "result": {"username": username, "is_bot": is_bot}}
+
+
+def test_startup_probe_checks_staging_bot_identity_without_changing_webhook(monkeypatch, capsys):
+    monkeypatch.setenv("TEAM_BOT_QUEUE_ENABLED", "true")
+    monkeypatch.setenv("TEAM_BOT_AUTH_ENABLED", "true")
+    monkeypatch.setenv("RENDER_SERVICE_ID", "srv-dc7loojm8hqs738499bg")
+    monkeypatch.delenv("STAGING_TELEGRAM_WEBHOOK_SET_ON_START", raising=False)
+    monkeypatch.setattr(app_module, "TG_BOT_TOKEN", "staging-token")
+    monkeypatch.setattr(app_module.threading, "Thread", ImmediateThread)
+
+    calls = []
+
+    def fake_get(url, **kwargs):
+        calls.append((url, kwargs))
+        if url.endswith("/getMe"):
+            return FakeResponse(_identity())
+        return FakeResponse({"ok": True, "result": {"url": "https://vk-to-telegram-test-fra.onrender.com/telegram"}})
+
+    monkeypatch.setattr(app_module.requests, "get", fake_get)
+    monkeypatch.setattr(
+        app_module.requests, "post",
+        lambda *args, **kwargs: (_ for _ in ()).throw(AssertionError("webhook must not be changed")),
+    )
+
+    app_module._start_staging_telegram_webhook_probe()
+
+    assert [url.rsplit("/", 1)[-1] for url, _ in calls] == ["getMe", "getWebhookInfo"]
+    assert all(kwargs["allow_redirects"] is False for _, kwargs in calls)
+    output = capsys.readouterr().out
+    assert "bot_identity=verified username=@KiraF_StagingBot" in output
+    assert "staging-token" not in output
+
+
+def test_startup_probe_stops_on_wrong_staging_bot_identity(monkeypatch, capsys):
+    monkeypatch.setenv("TEAM_BOT_QUEUE_ENABLED", "true")
+    monkeypatch.setenv("TEAM_BOT_AUTH_ENABLED", "true")
+    monkeypatch.setenv("RENDER_SERVICE_ID", "srv-dc7loojm8hqs738499bg")
+    monkeypatch.delenv("STAGING_TELEGRAM_WEBHOOK_SET_ON_START", raising=False)
+    monkeypatch.setattr(app_module, "TG_BOT_TOKEN", "wrong-token")
+    monkeypatch.setattr(app_module.threading, "Thread", ImmediateThread)
+
+    calls = []
+
+    def fake_get(url, **kwargs):
+        calls.append((url, kwargs))
+        return FakeResponse(_identity(username="ProductionBot"))
+
+    monkeypatch.setattr(app_module.requests, "get", fake_get)
+
+    app_module._start_staging_telegram_webhook_probe()
+
+    assert len(calls) == 1
+    assert calls[0][0].endswith("/getMe")
+    assert calls[0][1]["allow_redirects"] is False
+    output = capsys.readouterr().out
+    assert "bot_identity=mismatch" in output
+    assert "wrong-token" not in output
+
+
+def test_webhook_setup_rejects_redirect_or_non_staging_identity(monkeypatch):
+    monkeypatch.setenv("STAGING_TELEGRAM_WEBHOOK_SET_ON_START", "true")
+    monkeypatch.setenv("RENDER_SERVICE_ID", "srv-dc7loojm8hqs738499bg")
+    monkeypatch.setenv("TEAM_BOT_QUEUE_ENABLED", "true")
+    monkeypatch.setenv("TEAM_BOT_AUTH_ENABLED", "true")
+    monkeypatch.setenv("TELEGRAM_WEBHOOK_SECRET", "test-secret")
+    monkeypatch.setattr(app_module, "TG_BOT_TOKEN", "staging-token")
+
+    calls = []
+
+    def fake_get(url, **kwargs):
+        calls.append((url, kwargs))
+        return FakeResponse(_identity(), status_code=302)
+
+    monkeypatch.setattr(app_module.requests, "get", fake_get)
+    monkeypatch.setattr(
+        app_module.requests, "post",
+        lambda *args, **kwargs: (_ for _ in ()).throw(AssertionError("redirected getMe must not set webhook")),
+    )
+
+    assert app_module._configure_frankfurt_staging_telegram_webhook() is False
+    assert len(calls) == 1
+    assert calls[0][1]["allow_redirects"] is False
