@@ -8,6 +8,7 @@ import logging
 import os
 import time
 import threading
+from uuid import uuid4
 import requests
 from flask import Blueprint, jsonify, request
 
@@ -136,7 +137,12 @@ def _worker_identity() -> str:
         character.isalnum() or character in "-_." for character in supplied
     ):
         return supplied
-    return os.getenv("TEAM_BOT_WORKER_ID", "local-listing-worker").strip()
+    # A configured fallback is only a prefix, not a fencing identity.
+    # Multiple web instances share environment variables; a per-schedule UUID
+    # prevents a stale worker from matching a later lease owned by a peer.
+    configured = os.getenv("TEAM_BOT_WORKER_ID", "local-listing-worker").strip()
+    prefix = configured[:80] or "local-listing-worker"
+    return f"{prefix}-{uuid4().hex}"
 
 
 def _authorized() -> bool:
