@@ -9,6 +9,14 @@
 
 
 
+### VK private message retry safety (2026-12-11)
+
+- In the VK `message_new` team path, a temporary authorization/database outage now returns `retry`, HTTP 503; it no longer gets acknowledged as `ok` before durable enqueue.
+- Unhandled failures before queue commit (including URL-resolution failures) also request a VK retry. The event-key uniqueness constraint makes a retry after a successful enqueue idempotent and returns the same job.
+- Once synchronous VK Youla delivery has entered the irreversible `sending` phase, unexpected errors are quarantined as `unknown` and acknowledged; they are never retried automatically.
+- Regression tests cover authorization outage, URL-resolution outage, and the existing post-`sending` unknown-outcome behavior.
+- CI on `a6b5fce2a01b223e31d1b08a5ea54b34c7e26d0b`: **763 passed, 10 skipped, 38 subtests passed; py_compile passed** (push run [48791301433](https://github.com/KiraFox777/vk-to-telegram/actions/runs/48791301433); PR runs [48791311490](https://github.com/KiraFox777/vk-to-telegram/actions/runs/48791311490) and [48791310253](https://github.com/KiraFox777/vk-to-telegram/actions/runs/48791310253) success).
+
 ### Legacy VK publication evidence (2026-12-11)
 
 - Duplicate and relink guards now also inspect non-empty vk_message_ids. Migration 009 deliberately leaves legacy vk_sent_at timestamps NULL when no reliable timestamp exists; persisted VK message IDs remain durable evidence that the source was previously published, even if a later repeat failure changed vk_status to error. Same-source repeats remain allowed; a different source URL for the same property remains blocked.
