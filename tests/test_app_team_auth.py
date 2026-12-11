@@ -179,7 +179,7 @@ def test_frankfurt_staging_webhook_setup_sets_and_verifies_only_staging_bot(monk
     post_calls = []
 
     def fake_get(url, **kwargs):
-        get_calls.append(url)
+        get_calls.append((url, kwargs))
         if url.endswith("/getMe"):
             return SimpleNamespace(
                 ok=True,
@@ -203,10 +203,12 @@ def test_frankfurt_staging_webhook_setup_sets_and_verifies_only_staging_bot(monk
     monkeypatch.setattr(app_module.requests, "post", fake_post)
 
     assert app_module._configure_frankfurt_staging_telegram_webhook() is True
-    assert get_calls[0].endswith("/getMe")
-    assert get_calls[1].endswith("/getWebhookInfo")
+    assert get_calls[0][0].endswith("/getMe")
+    assert get_calls[1][0].endswith("/getWebhookInfo")
+    assert all(kwargs["allow_redirects"] is False for _, kwargs in get_calls)
     assert len(post_calls) == 1
     assert post_calls[0][0].endswith("/setWebhook")
+    assert post_calls[0][1]["allow_redirects"] is False
     assert post_calls[0][1]["data"] == {
         "url": "https://vk-to-telegram-test-fra.onrender.com/telegram",
         "secret_token": "staging_secret_123",
