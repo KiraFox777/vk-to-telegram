@@ -748,9 +748,9 @@ def test_update_catalog_vk_delivery_progress_releases_lease_for_next_photo():
 
 
 
-def test_enqueue_catalog_vk_delivery_retry_resets_photo_progress():
+def test_enqueue_catalog_vk_delivery_does_not_reset_existing_active_progress():
     delivery_id = UUID("44444444-4444-4444-8444-444444444444")
-    cursor = Cursor([None, (delivery_id, "pending", 0)])
+    cursor = Cursor([None, (delivery_id, "pending", 1)])
     result = property_catalog.enqueue_catalog_vk_delivery(
         source_listing_id="22222222-2222-4222-8222-222222222222",
         property_id="11111111-1111-4111-8111-111111111111",
@@ -760,13 +760,31 @@ def test_enqueue_catalog_vk_delivery_retry_resets_photo_progress():
         connection=Database(cursor),
     )
 
-    assert result["status"] == "pending"
-    assert result["created"] is False
-    assert "result = %s::jsonb" in cursor.queries[1]
-    reset_progress = json.loads(cursor.params[1][5])
-    assert reset_progress["photo_count"] == 2
-    assert reset_progress["next_photo_index"] == 0
-    assert reset_progress["vk_attachments"] == []
+    assert result == {
+        "id": str(delivery_id), "status": "pending", "attempts": 1, "created": False,
+    }
+    assert len(cursor.queries) == 2
+    assert "UPDATE catalog_vk_outbox" not in cursor.queries[1]
+    assert "result = %s::jsonb" not in cursor.queries[1]
+
+
+def test_enqueue_catalog_vk_delivery_creates_new_intent_after_terminal_error_history():
+    delivery_id = UUID("55555555-5555-4555-8555-555555555555")
+    cursor = Cursor([(delivery_id, "pending", 0)])
+    result = property_catalog.enqueue_catalog_vk_delivery(
+        source_listing_id="22222222-2222-4222-8222-222222222222",
+        property_id="11111111-1111-4111-8111-111111111111",
+        user_id=7, telegram_chat_id="123", draft_id="draft-2",
+        listing={"title": "Повторная публикация"},
+        connection=Database(cursor),
+    )
+
+    assert result == {
+        "id": str(delivery_id), "status": "pending", "attempts": 0, "created": True,
+    }
+    assert len(cursor.queries) == 1
+    assert "ON CONFLICT (source_listing_id)" in cursor.queries[0]
+    assert "DO NOTHING" in cursor.queries[0]
 
 
 
