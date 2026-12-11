@@ -1,3 +1,13 @@
+## 2026-12-11 — Telegram send wrappers do not follow redirects
+
+- app._telegram_post_state() and team_worker_api._telegram_post_state() now set allow_redirects=False by default. 3xx responses are classified as unknown, preventing automatic retry/fallback after an ambiguous redirect. Confirmed Bot API JSON rejections retain their existing rejection semantics.
+- vk_database._telegram_send() now disables redirects by default for VK-draft Telegram messages.
+- Regression tests cover HTTP 307 on webhook/Worker helpers and the VK draft helper default.
+- CI on 5627059ba645766ec87a1c10a7dd7d4bdc30a073: **752 passed, 10 skipped, 38 subtests passed; py_compile passed** (push 48783636891; PR runs 48783644789 and 48783643599 success).
+- Remaining scope gap: direct legacy Telegram POST call sites in app.py outside the centralized helpers have not yet all been audited/hardened.
+
+---
+
 ## 2026-12-11 — VK API redirects disabled for credential-bearing requests
 
 - Все VK API POST-вызовы в `vk_database.py` теперь передают `allow_redirects=False`: `photos.getMessagesUploadServer`, upload endpoint, `photos.saveMessagesPhoto`, `messages.edit`, `messages.send`.
