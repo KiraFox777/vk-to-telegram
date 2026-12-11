@@ -38,12 +38,11 @@
 
 ---
 
-## 2026-12-11 — Media capacity guard and catalog retry reconciliation validated
+## 2026-12-11 — Earlier media-capacity checkpoint (superseded by d9566f7)
 
-- Final integration code HEAD: `4b84a91502bc323cf6bf8aa061f6d67e86998709`.
-- Python CI: **959 passed, 11 skipped, 38 subtests**, py_compile passed (run 48814124177).
-- Disposable PostgreSQL 16: migrations 001–011 applied and media repository tests **2 passed** (run 48814126032).
-- PR #245 remains Draft/Open/unmerged, 715 commits ahead of main, 142 changed files. No Aiven migration, Render mutation, Cloud.ru operation, Worker start, Telegram/VK delivery or publication occurred.
+- Historical code-tested SHA: `4b84a91502bc323cf6bf8aa061f6d67e86998709` (superseded by the later 962-test security-hardening checkpoint at `d9566f70f6169282889a0a8a300a134eeee62da1`).
+- At this earlier checkpoint, Python CI reported **959 passed, 11 skipped, 38 subtests**, py_compile passed (run 48814124177); disposable PostgreSQL 16 migration chain 001–011 and media repository tests reported **2 passed** (run 48814126032).
+- PR #245 remains Draft/Open/unmerged. No Aiven migration, Render mutation, Cloud.ru operation, Worker start, Telegram/VK delivery or publication occurred.
 - Staging Aiven credential exposure disclosed in PR #205 remains a separate security blocker until rotation is confirmed. Local media flags remain disabled.
 
 ---

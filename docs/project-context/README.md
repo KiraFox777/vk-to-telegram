@@ -199,7 +199,7 @@
 
 ### Текущие release blockers / неизвестные факты
 
-1. PR #245: 142 changed files, 715 commits ahead. Ключевые functional PR #204/#205 changes selectively reconciled; remaining review is risk-focused (migrations, startup workflows, runtime paths), not a blind merge of diverged branches. PR #217's remaining assertion is superseded.
+1. PR #245: 142 changed files. Exact ahead count and live HEAD are read from GitHub; key functional PR #204/#205 changes are selectively reconciled. Remaining review is risk-focused (migrations, startup workflows, runtime paths), not a blind merge of diverged branches. PR #217's remaining assertion is superseded.
 2. Не доказано, что staging webhook-owner и Frankfurt Worker API используют одну и ту же staging Aiven database. Значения DATABASE_URL/секретов не читались. Render Free PostgreSQL resource не считать этой Aiven DB.
 3. Staging Aiven ledger 001–009 — последнее подтверждённое состояние (2026-12-09); migrations 010 и 011 не подтверждены как применённые и должны считаться pending до нового read-only preflight. Disposable PostgreSQL CI применил 001–011, но это не staging acceptance. Любое применение — только после отдельного разрешения.
 4. Единственный локальный Windows Worker production-only по подтверждённому оператором правилу: не использовать его для staging, не останавливать и не перенастраивать. Отдельный staging Worker/Render Background Worker не provisioned. Не запускать его до credential rotation, DB identity/queue preflight и проверки отдельного CDP profile.
