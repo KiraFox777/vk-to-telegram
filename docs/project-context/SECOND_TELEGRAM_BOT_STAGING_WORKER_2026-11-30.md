@@ -1,6 +1,6 @@
 # Второй Telegram-бот: подготовка staging Worker
 
-> **Актуализация 2026-12-11:** действующая staging-инфраструктура — существующие Frankfurt Render Web Services. Локальный staging Worker на ПК сейчас выключен и не должен запускаться до подтверждения DB/queue identity и изоляции Chrome/CDP. Отдельный Render Background Worker создавать не требуется. Исторические инструкции ниже описывают безопасную подготовку, но не разрешают запуск или изменение секретов/webhook.
+> **Актуализация 2026-12-11:** действующая staging-инфраструктура — существующие Frankfurt Render Web Services. Локальный staging Worker на ПК выключен; не запускать до подтверждения DB/queue identity и Chrome/CDP isolation. Render Background Worker создавать не требуется. Один процесс приложения использует ровно один `TG_BOT_TOKEN` и один `TELEGRAM_WEBHOOK_SECRET`; второй бот должен быть изолирован переменными отдельного Frankfurt staging Web Service, а не совместно маршрутизироваться с production-ботом. PR #245 добавляет read-only `getMe` identity probe для точного Frankfurt service ID (`srv-dc7loojm8hqs738499bg`) и ожидаемого `@KiraF_StagingBot`; проверка не применяется к production/Oregon. `STAGING_TELEGRAM_WEBHOOK_SET_ON_START` остаётся opt-in/default-off; webhook mutation не выполнялась и не разрешена. Исторические инструкции ниже не разрешают запуск или изменение секретов/webhook.
 
 Дата: 2026-11-30  
 Базовый main до PR: 729f5bde17b8d27520ee93a96ae25085d60df04d
