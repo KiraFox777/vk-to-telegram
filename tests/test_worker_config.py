@@ -1,4 +1,5 @@
 from pathlib import Path
+import traceback
 import unittest
 
 from worker_config import (
@@ -32,6 +33,11 @@ class WorkerConfigTests(unittest.TestCase):
         self.assertIn("Staging PostgreSQL connection failed (RuntimeError)", str(raised.exception))
         self.assertNotIn(STAGING_DATABASE_URL, str(raised.exception))
         self.assertNotIn("fake-password", str(raised.exception))
+        formatted = "".join(traceback.format_exception(raised.exception))
+        self.assertNotIn(STAGING_DATABASE_URL, formatted)
+        self.assertNotIn("fake-password", formatted)
+        self.assertIsNone(raised.exception.__cause__)
+        self.assertTrue(raised.exception.__suppress_context__)
 
     def test_confirmed_render_service_ids_resolve_environment(self):
         for service_id in (
