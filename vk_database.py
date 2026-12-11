@@ -1,4 +1,5 @@
 import base64
+import logging
 import ipaddress
 import os
 import re
@@ -18,6 +19,8 @@ from property_catalog import (
 from vk_action_policy import vk_actions_enabled
 from listing_format import extract_rooms, filter_characteristics, format_rooms
 
+
+logger = logging.getLogger(__name__)
 
 VK_DB_PEER_ID = int(os.getenv("VK_DB_PEER_ID", "2000000001"))
 VK_DB_GROUP_ID = os.getenv("VK_DB_GROUP_ID", "19729510").strip()
@@ -863,7 +866,7 @@ def _database_send_result(notify, tg_token, chat_id, draft, text, keyboard=None)
 
 def _send_database_draft(tg_token, chat_id, draft_id, draft, *, notify=True):
     def persist_status(*args, **kwargs):
-        return persist_status(*args, **kwargs)
+        return _persist_catalog_vk_status(*args, **kwargs)
 
     try:
         _refresh_catalog_from_database_draft(draft)
