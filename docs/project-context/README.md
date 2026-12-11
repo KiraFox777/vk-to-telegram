@@ -228,19 +228,19 @@
 
 ### Текущие release blockers / неизвестные факты
 
-1. PR #245: 142 changed files. Exact ahead count and live HEAD are read from GitHub; key functional PR #204/#205 changes are selectively reconciled. Remaining review is risk-focused (migrations, startup workflows, runtime paths), not a blind merge of diverged branches. PR #217's remaining assertion is superseded.
+1. PR #245: **144 changed files** at the latest live metadata snapshot; exact HEAD/commit count must be read from GitHub. Key functional PR #204/#205 changes are selectively reconciled. Remaining review is risk-focused (migrations, startup workflows, runtime paths), not a blind merge of diverged branches. PR #217's remaining assertion is superseded.
 2. Не доказано, что staging webhook-owner и Frankfurt Worker API используют одну и ту же staging Aiven database. Значения DATABASE_URL/секретов не читались. Render Free PostgreSQL resource не считать этой Aiven DB.
 3. Staging Aiven ledger 001–009 — последнее подтверждённое состояние (2026-12-09); migrations 010 и 011 не подтверждены как применённые и должны считаться pending до нового read-only preflight. Disposable PostgreSQL CI применил 001–011, но это не staging acceptance. Любое применение — только после отдельного разрешения.
-4. Единственный локальный Windows Worker production-only по подтверждённому оператором правилу: не использовать его для staging, не останавливать и не перенастраивать. Отдельный staging Worker/Render Background Worker не provisioned. Не запускать его до credential rotation, DB identity/queue preflight и проверки отдельного CDP profile.
+4. Dedicated local staging Worker на ПК сейчас OFF; не запускать его до credential rotation, подтверждения DB/queue identity и отдельной Chrome/CDP isolation. Production Worker и его профили остаются отдельными production-only ресурсами: не использовать их для staging и не перенастраивать. Frankfurt Render Web Services — действующая staging-инфраструктура; Render Background Worker создавать не требуется и запрещено.
 5. Cian Worker config ожидает CDP port 9224, но прежняя browser audit связывала 9224 с primary profile и 9231 с тестовым. Текущий mapping port ↔ user-data-dir не подтверждён.
 6. Ранее были PostgreSQL pool/connectivity timeouts и HTTP 503; первопричина Aiven connectivity не установлена. Нельзя запускать Worker против неподтверждённой очереди.
 7. Второй staging Telegram bot создан, но текущая webhook/secret/DB wiring и полный E2E readiness не подтверждены.
-8. Stage 3 media ingestion из source PRs #172/#173 селективно интегрирован в #245: media repository/executor, Cloud.ru adapter, Telegram ingest, локальный Worker spool/uploader и API. Migration `011_media_ingestion.sql` проверена в disposable PostgreSQL CI, но не применялась к Aiven. Cloud.ru bucket/credentials и Render Background Worker не provisioned; local flags остаются false. Graceful shutdown и spool capacity guard проверены CI; automatic cleanup запрещён до утверждения retention policy.
+8. Stage 3 media ingestion из source PRs #172/#173 селективно интегрирован в #245: media repository/executor, Cloud.ru adapter, Telegram ingest, локальный Worker spool/uploader и API. Migration `011_media_ingestion.sql` проверена в disposable PostgreSQL CI, но не применялась к Aiven. Cloud.ru bucket/credentials не provisioned. `media_sync_executor.py` — отдельный CLI, не запускаемый существующими Frankfurt Web Services; Telegram media queue пока не имеет подтверждённого consumer. Render Background Worker создавать запрещено; local staging Worker и media flags остаются OFF. Graceful shutdown и spool capacity guard проверены CI; automatic cleanup запрещён до утверждения retention policy.
 8. Полный staging E2E Avito/Cian/Youla → Telegram, catalog/draft/notification и restart recovery ещё требует контролируемого отдельного окна. CAPTCHA только вручную.
 
 ### Что запрещено без отдельного явного разрешения
 
-Не merge-ить PR; не deploy/restart; не менять Render env/webhooks/infra; не применять миграции; не писать в реальные DB/queue; не использовать единственный production-only local Worker для staging; не запускать staging Worker на живой очереди; не отправлять реальные Telegram сообщения и не публиковать VK; не выполнять listing actions; не обходить CAPTCHA; не читать/раскрывать секреты. Не изменять локальные пользовательские worktrees, stash или защищённые Chrome profiles.
+Не merge-ить PR; не deploy/restart; не менять Render env/webhooks/infra; не применять миграции; не писать в реальные DB/queue; не использовать production Worker/профили для staging; не запускать dedicated local staging Worker; не создавать Render Background Worker; не отправлять реальные Telegram сообщения и не публиковать VK; не выполнять listing actions; не обходить CAPTCHA; не читать/раскрывать секреты. Не изменять локальные пользовательские worktrees, stash или защищённые Chrome profiles.
 
 ### Как следующему чату продолжать
 
@@ -252,7 +252,7 @@
 
 ---
 
-# Актуальная контрольная точка — 2026-12-10
+# Исторический snapshot — 2026-12-10 (superseded by the 2026-12-11 current handoff above)
 
 **Текущая рабочая ветка:** `feature/postgres-foundation`.  
 **Открытые Draft PR:** [#208](https://github.com/KiraFox777/vk-to-telegram/pull/208) → [#209](https://github.com/KiraFox777/vk-to-telegram/pull/209) → [#210](https://github.com/KiraFox777/vk-to-telegram/pull/210). Все три PR открыты, не слиты; #209 основан на #208, #210 — на #209. Не менять порядок интеграции без проверки актуальных base/head.
@@ -269,7 +269,7 @@
 
 ## Staging gate — не запускать Worker
 
-Последний предоставленный read-only preflight показал Aiven staging DB connected, 41 job в `done` и одну просроченную `processing` job. Её lease принадлежал `local-listing-worker-staging-42ce820cd4be`, но отсутствие живого владельца и итог Telegram-доставки не подтверждены. Очередь была помечена BLOCKED. Не сбрасывать эту job и не запускать staging Worker до подтверждения владельца/исхода доставки.
+Historical read-only preflight snapshot (2026-12-10): Aiven staging DB connected, 41 job в `done` и одна просроченная `processing` job. Её lease принадлежал `local-listing-worker-staging-42ce820cd4be`; исход Telegram-доставки тогда не был подтверждён, очередь была помечена BLOCKED. Это не текущее runtime наблюдение: позже владелец подтвердил, что local staging Worker на ПК OFF. Не сбрасывать старую job и не запускать Worker без отдельной сверки.
 
 Отдельно не доказано, что webhook-owner и Frankfurt Worker API используют один и тот же Aiven database identity. CDP 9224 не был доступен в последнем аудите; два локальных MAIN Worker процесса наблюдались ранее. Эти блокеры требуют read-only перепроверки перед контролируемым E2E.
 
