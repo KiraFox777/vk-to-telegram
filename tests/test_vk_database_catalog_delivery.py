@@ -357,7 +357,9 @@ def test_outbox_repeat_quarantines_uncertain_edit_without_new_send(monkeypatch):
 
     result = vk_database.send_catalog_listing_to_vk(draft)
 
-    assert result["status"] == "unknown"
+    # The sender's UI-level ambiguous state is normalized to durable
+    # outbox status "unknown" by team_worker_api before finalization.
+    assert result["status"] == "send_unknown"
     assert result["publication_mode"] == "edit"
     assert result["vk_message_ids"] == ["987654"]
 
