@@ -1,3 +1,5 @@
+import atexit
+
 from flask import Flask, request, jsonify
 
 from avito_queue import enqueue, claim, complete, fail, get_job, begin_send, release_send
@@ -276,6 +278,40 @@ def _start_staging_media_executor():
             flush=True,
         )
         return None
+
+
+def _stop_staging_media_executor(timeout: float = 10.0) -> bool:
+    """Ask the optional embedded media consumer to stop before process exit."""
+    global _MEDIA_SYNC_EXECUTOR_HANDLE
+    with _MEDIA_SYNC_EXECUTOR_LOCK:
+        handle = _MEDIA_SYNC_EXECUTOR_HANDLE
+    if handle is None:
+        return True
+
+    try:
+        handle.stop()
+        stopped = handle.join(timeout=timeout)
+    except Exception as exc:
+        print(
+            f"MEDIA_SYNC_EXECUTOR shutdown_error={type(exc).__name__}",
+            flush=True,
+        )
+        return False
+
+    if stopped:
+        with _MEDIA_SYNC_EXECUTOR_LOCK:
+            if _MEDIA_SYNC_EXECUTOR_HANDLE is handle:
+                _MEDIA_SYNC_EXECUTOR_HANDLE = None
+        print("MEDIA_SYNC_EXECUTOR stopped", flush=True)
+        return True
+
+    print("MEDIA_SYNC_EXECUTOR shutdown_timeout", flush=True)
+    return False
+
+
+# Gunicorn worker shutdown normally exits the Python process; register a bounded
+# stop/join so the executor can release its lease heartbeat before process exit.
+atexit.register(_stop_staging_media_executor)
 
 
 def _start_staging_telegram_webhook_probe():
