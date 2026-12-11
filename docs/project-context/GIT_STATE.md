@@ -4,6 +4,8 @@
 
 ### Render runtime verification — 2026-12-11 (read-only)
 
+**Owner clarification (2026-12-11):** Frankfurt Render Web Services are the currently used staging application environment. The local Worker on the user's PC is currently switched off. The absence of a Render Background Worker is not a missing staging service and is not a reason to provision one; the intended local staging Worker is simply inactive. Do not start it until staging DB/queue identity and isolated Chrome/CDP profile ownership are verified.
+
 - Confirmed in the selected Render workspace: four Web Services, no Background Worker; all services have Auto Deploy off. The two Frankfurt staging Web Services run different historical branches, not PR #245: `feature/postgres-foundation` and `test/add-object-atomic-enqueue-recovery`.
 - Fresh acceptance startup logs on 2026-12-11 show PostgreSQL reachable, migration check up to date, expected staging Telegram bot identity, successful webhook setup and no pending webhook updates/last error at that observation. Test-FRA startup also shows DB checkout/probe success. This is not proof of the exact database identity; Render's separate Oregon Free PostgreSQL could not be queried because its external IP allowlist is empty, and no allowlist change was made.
 - Both Frankfurt services cleanly shut down via SIGTERM after roughly 15 minutes; likely Free-plan idle spin-down, not a continuously running Worker. Earlier Dec 9 DB-pool timeout and Add Object claim errors remain historical signals.
@@ -25,7 +27,7 @@
 - VK duplicate guards учитывают исторический vk_sent_at: retryable error после предыдущей успешной публикации не позволяет другой source URL того же property создать дубль.
 - PR #204: его единственный уникальный тестовый intent по attempt accounting адаптирован к текущему progress-aware SQL в #245; буквальный predicate из старого diff не соответствовал текущему SQL. PR остаётся открытым.
 - PR #205: key atomic outbox/source-listing, lease fencing, sender handoff, retry accounting и Cian recovery behavior присутствуют в #245. Startup migration switch и configurable webhook target override намеренно не портированы; не сливать diverged branch wholesale.
-- PR #211: docs-only; safety facts (production-only local Worker, unverified DB identity, Aiven vs Render Free PostgreSQL distinction) перенесены в актуальный handoff.
+- PR #211: docs-only; safety facts (Frankfurt Render Web Services as active staging, local PC Worker currently off, unverified DB identity, Aiven vs Render Free PostgreSQL distinction) перенесены в актуальный handoff.
 - VK outbox repeat enqueue использует append-only history; owner notification создаётся только после финального исхода.
 - Source relink теперь fenced по последнему outbox intent, vk_sent_at и непустому vk_message_ids; legacy publication evidence сохраняется даже если timestamp неизвестен.
 
