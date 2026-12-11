@@ -2,6 +2,8 @@ from __future__ import annotations
 
 import importlib.util
 import re
+
+import pytest
 from pathlib import Path
 
 
@@ -22,6 +24,43 @@ def test_compare_migration_ledger_reports_pending_unknown_and_checksum_drift() -
         ["003_new.sql"],
         ["002_data.sql"],
     )
+
+
+@pytest.mark.parametrize(
+    "version",
+    [None, 7, ["001_base.sql"]],
+    ids=["none", "integer", "list"],
+)
+def test_parse_migration_ledger_rejects_non_string_versions(version: object) -> None:
+    with pytest.raises(ValueError, match="Malformed migration ledger version"):
+        MODULE.parse_migration_ledger([(version, "a" * 64)])
+
+
+@pytest.mark.parametrize(
+    "version",
+    [" 001_base.sql", "001_base.sql "],
+    ids=["leading-space", "trailing-space"],
+)
+def test_parse_migration_ledger_rejects_versions_with_edge_whitespace(version: str) -> None:
+    with pytest.raises(ValueError, match="Malformed migration ledger version"):
+        MODULE.parse_migration_ledger([(version, "a" * 64)])
+
+
+@pytest.mark.parametrize(
+    "rows",
+    [None, {}, "not-a-ledger", 7],
+    ids=["none", "mapping", "string", "integer"],
+)
+def test_parse_migration_ledger_rejects_invalid_top_level_container(rows: object) -> None:
+    with pytest.raises(ValueError, match="Malformed migration ledger rows"):
+        MODULE.parse_migration_ledger(rows)
+
+
+def test_parse_migration_ledger_accepts_valid_lowercase_sha256() -> None:
+    checksum = "0123456789abcdef" * 4
+    assert MODULE.parse_migration_ledger([("001_base.sql", checksum)]) == {
+        "001_base.sql": checksum
+    }
 
 
 def test_parse_migration_ledger_rejects_duplicate_and_malformed_rows() -> None:
