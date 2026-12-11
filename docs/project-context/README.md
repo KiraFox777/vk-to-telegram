@@ -169,7 +169,7 @@
 
 ### Текущие release blockers / неизвестные факты
 
-1. Полный 123-file cumulative diff #245 требует line-level review и сверки ancestry, duplicate/superseded PR, main-only workflow/bootstrap и runtime paths.
+1. Полный 114-file cumulative diff #245 всё ещё требует line-level review и сверки duplicate/superseded PR, main-only workflow/bootstrap и runtime paths. Ancestry активного stack #208–#210, #215–#222, #225, #229–#244 сверена; PR #217 содержит только superseded assertion commit, PR #204 — устаревший test-only assertion. Это не заменяет line-level review.
 2. Не доказано, что staging webhook-owner и Frankfurt Worker API используют одну и ту же staging Aiven database. Значения DATABASE_URL/секретов не читались.
 3. Staging Aiven migrations 001–009 ранее подтверждены в ledger; migration 010 добавлена позднее в PR #245 и остаётся unapplied. Сначала read-only preflight, затем отдельное разрешение перед apply.
 4. В Render workspace не обнаружен отдельный background Worker/Workflow; parser Worker локальный из-за Chrome/CDP и ручной CAPTCHA. Нужен изолированный staging Worker, но не запускать его до проверки DB identity, очереди и CDP profile.
