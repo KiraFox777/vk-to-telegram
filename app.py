@@ -1326,7 +1326,9 @@ def vk_callback():
                         finish_incoming_event("vk", event_key, "unknown")
                     except Exception:
                         app.logger.exception("Could not persist unknown VK Youla outcome")
-                    raise
+                    # The durable event is already in the irreversible sending
+                    # phase. A retry could duplicate a partially accepted VK send.
+                    return "ok"
                 try:
                     record_successful_processing(resolved_url)
                 except Exception:
