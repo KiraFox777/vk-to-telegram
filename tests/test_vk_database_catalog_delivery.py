@@ -410,3 +410,31 @@ def test_outbox_repeat_fails_closed_when_previous_publication_lookup_fails(monke
     assert result["status"] == "error"
     assert result["publication_mode"] == "send"
     assert "не удалось проверить предыдущую публикацию" in result["text"].lower()
+
+
+
+def test_outbox_repeat_does_not_edit_recent_publication_with_partial_photo_restore(monkeypatch):
+    from datetime import datetime, timedelta, timezone
+
+    previous = {
+        "status": "sent", "message_ids": [987654],
+        "sent_at": (datetime.now(timezone.utc) - timedelta(hours=2)).isoformat(),
+    }
+    draft = _prepare_outbox_repeat_send(monkeypatch, previous)
+    draft["photos"] = ["telegram-file-id"]
+    draft["_vk_preuploaded_attachments"] = []
+    draft["_vk_photo_stats"] = {"expected": 1, "uploaded": 0, "failed": 1}
+    monkeypatch.setattr(
+        vk_database, "_edit_vk_message",
+        lambda *a, **k: pytest.fail("partial photo restore must not alter existing VK attachments"),
+    )
+    monkeypatch.setattr(
+        vk_database, "_send_vk_message",
+        lambda *a, **k: pytest.fail("partial photo restore must not create another VK post"),
+    )
+
+    result = vk_database.send_catalog_listing_to_vk(draft)
+
+    assert result["status"] == "blocked"
+    assert result["publication_mode"] == "edit"
+    assert result["vk_message_ids"] == ["987654"]
