@@ -2,12 +2,21 @@
 
 > **Этот блок — источник актуального состояния для новых чатов.** Исторические записи ниже сохранены намеренно, но даты/ветки/SHA из них не описывают текущее состояние, если расходятся с этим блоком и фактическим GitHub.
 
+
+### Последнее исправление — Telegram redirect safety (2026-12-11)
+
+- В app._telegram_post_state() и team_worker_api._telegram_post_state() по умолчанию отключено автоматическое следование HTTP redirects; ответы 3xx классифицируются как unknown, чтобы не допустить повторной отправки после неоднозначного результата.
+- В app._telegram_delivery_state() 3xx также fail-closed; подтверждённый Telegram JSON rejection при HTTP 4xx/5xx сохраняет прежнюю классификацию, не превращая известный отказ в unknown.
+- vk_database._telegram_send() теперь по умолчанию не следует redirects; явное значение параметра по-прежнему может переопределить поведение, но стандартный путь безопасен.
+- Regression tests покрывают 307 в webhook/Worker и default policy VK-draft sender. Это не означает, что все прямые requests.post в legacy app.py уже централизованы: оставшиеся legacy call sites требуют отдельного инвентарного аудита.
+- CI на 5627059ba645766ec87a1c10a7dd7d4bdc30a073: 752 passed, 10 skipped, 38 subtests passed; py_compile success. 10 skipped включают opt-in PostgreSQL acceptance tests.
+
 ### Где находится работа сейчас
 
 - Репозиторий: [KiraFox777/vk-to-telegram](https://github.com/KiraFox777/vk-to-telegram).
 - Авторитетная стабильная ветка: `main`, HEAD `271b4f3574d385ac5ca120f55f72794f7716cb3e`. Это текущий baseline, а не ветка, в которой сейчас ведётся интеграционная разработка.
 - Основная рабочая интеграционная ветка этой сессии: `fix/telegram-legacy-callback-idempotency`.
-- Её единственный cumulative integration PR: [#245](https://github.com/KiraFox777/vk-to-telegram/pull/245), base `main`, Draft, Open, **не слит**. Последний подтверждённый code-validation HEAD: `867642da7ef6d52a1143a27dec1aabf32c38598a` (точный текущий HEAD всегда сверять в PR #245). PR API на этой точке отражает 545 commits и 123 changed files. Compare ранее показывал 500+ commits ahead / 0 behind / 123 changed files. Это большой интеграционный diff, а не кандидат на слепой merge.
+- Её единственный cumulative integration PR: [#245](https://github.com/KiraFox777/vk-to-telegram/pull/245), base `main`, Draft, Open, **не слит**. Последний подтверждённый code-validation HEAD: `5627059ba645766ec87a1c10a7dd7d4bdc30a073` (752 passed, 10 skipped, 38 subtests; py_compile success; push run 48783636891, PR runs 48783644789 и 48783643599 success). Точный текущий HEAD всегда сверять в PR #245. Последняя проверка PR API: 556 commits и 123 changed files. Compare ранее показывал 500+ commits ahead / 0 behind / 123 changed files. Это большой интеграционный diff, а не кандидат на слепой merge.
 - PR #245 собирает PostgreSQL foundation и cumulative stack Cian/Worker, catalog/VK outbox и webhook idempotency. Он не означает, что код уже находится в `main`, развернут на Render или принят staging/production.
 - `feature/postgres-foundation` — более ранняя долгоживущая foundation/staging ветка, от которой развивалась значительная часть stack. Её нельзя путать с текущей интеграционной веткой PR #245 и с `main`.
 - [PR #211](https://github.com/KiraFox777/vk-to-telegram/pull/211), branch `docs/current-ops-checkpoint-2026-12-10`, — отдельный старый Draft docs-only PR в `main`; он не входит в PR #245. Его документы могут быть исторически полезны, но не являются текущей рабочей веткой и не должны перезаписывать более свежую handoff-информацию из PR #245.
