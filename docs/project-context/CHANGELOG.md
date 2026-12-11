@@ -1,3 +1,13 @@
+## 2026-12-11 — documentation navigation and current-state cleanup
+
+- Replaced the root README with a short project entry point and explicit reading order; removed stale embedded snapshots that contradicted the live PR state.
+- Reworked the project-context handoff into a concise current-state guide: code/CI evidence, subsystem status, active blockers, safety rules and next steps.
+- Rewrote Git state, risks and release-navigation pages to separate current decisions from historical evidence and avoid pinning volatile PR HEAD/count values as permanent facts.
+- Preserved the previous long README, handoff, Git state and risks documents under `docs/project-context/history/`, clearly marked as dated archives and not current sources of truth.
+- Documentation-only: no application code, tests, migrations, Render configuration, secrets, databases, queues, webhooks, Workers or external APIs were changed. Last code/test evidence remains tied to SHA `f60370ce166f69a2abe67b643a5c1d6d80fe72f4`; documentation commits do not inherit that test claim as new code validation.
+
+---
+
 ## 2026-12-11 — fail-closed local Worker webhook-owner routing
 
 - Added `TEAM_BOT_WEBHOOK_OWNER_SERVICE_ID` as an explicit local staging team-worker setting. In queue/auth mode, `worker_config.resolve_render_url()` accepts only the current PR's static acceptance owner service ID and exact matching acceptance URL; missing ID, test-FRA, Oregon and mismatched URL fail closed.
