@@ -158,6 +158,10 @@ def test_vk_message_event_reauthenticates_and_shows_profile(monkeypatch):
     actor = {"id": 12, "role": "moderator", "is_active": True}
     authorized = []
     monkeypatch.setattr(app_module, "authorize_vk_update", lambda update: authorized.append(update) or actor)
+    monkeypatch.setattr(app_module, "claim_incoming_event", lambda *args: True)
+    monkeypatch.setattr(app_module, "ensure_incoming_event_claim", lambda *args: True)
+    monkeypatch.setattr(app_module, "begin_incoming_event_sending", lambda *args: True)
+    monkeypatch.setattr(app_module, "finish_incoming_event", lambda *args: True)
     answered = []
     sent = []
     monkeypatch.setattr(
@@ -1274,3 +1278,92 @@ def test_telegram_youla_active_processing_duplicate_requests_retry(monkeypatch):
 
     assert response.status_code == 503
     assert response.json == {"ok": False, "error": "event_processing"}
+
+
+def test_vk_message_event_durable_duplicate_is_suppressed(monkeypatch):
+    monkeypatch.setattr(app_module, "VK_SECRET", "secret")
+    monkeypatch.setattr(app_module, "queue_enabled", lambda: True)
+    monkeypatch.setattr(app_module, "team_auth_enabled", lambda: True)
+    actor = {"id": 12, "role": "moderator", "is_active": True}
+    monkeypatch.setattr(app_module, "authorize_vk_update", lambda update: actor)
+    claims = []
+    outcomes = []
+    claim_results = iter([True, False])
+    monkeypatch.setattr(
+        app_module, "claim_incoming_event",
+        lambda *args: (claims.append(args), next(claim_results))[1],
+    )
+    monkeypatch.setattr(app_module, "ensure_incoming_event_claim", lambda *args: True)
+    monkeypatch.setattr(app_module, "begin_incoming_event_sending", lambda *args: True)
+    monkeypatch.setattr(
+        app_module, "finish_incoming_event",
+        lambda *args: outcomes.append(args) or True,
+    )
+    answered, sent = [], []
+    monkeypatch.setattr(
+        app_module, "answer_vk_message_event",
+        lambda *args: answered.append(args),
+    )
+    monkeypatch.setattr(
+        app_module, "send_vk_message",
+        lambda *args, **kwargs: sent.append((args, kwargs)),
+    )
+    client = app_module.app.test_client()
+    event = {
+        "type": "message_event", "secret": "secret",
+        "object": {"user_id": 7654321, "peer_id": 7654321,
+                   "event_id": "callback-duplicate", "payload": {"action": "profile"}},
+    }
+    assert client.post("/", json=event).status_code == 200
+    assert client.post("/", json=event).status_code == 200
+    assert claims == [("vk", "callback-duplicate", 7654321)] * 2
+    assert len(answered) == 1
+    assert len(sent) == 1
+    assert outcomes == [("vk", "callback-duplicate", "done")]
+
+
+def test_vk_message_event_requires_stable_event_id(monkeypatch):
+    monkeypatch.setattr(app_module, "VK_SECRET", "secret")
+    monkeypatch.setattr(app_module, "queue_enabled", lambda: True)
+    monkeypatch.setattr(app_module, "team_auth_enabled", lambda: True)
+    monkeypatch.setattr(app_module, "authorize_vk_update", lambda update: {"id": 12, "role": "user"})
+    monkeypatch.setattr(
+        app_module, "claim_incoming_event",
+        lambda *args: pytest.fail("callback without event ID must not claim or send"),
+    )
+    response = app_module.app.test_client().post("/", json={
+        "type": "message_event", "secret": "secret",
+        "object": {"user_id": 7654321, "peer_id": 7654321, "payload": {"action": "profile"}},
+    })
+    assert response.status_code == 503
+    assert response.get_data(as_text=True) == "retry"
+
+
+def test_vk_message_event_uncertain_delivery_is_quarantined(monkeypatch):
+    monkeypatch.setattr(app_module, "VK_SECRET", "secret")
+    monkeypatch.setattr(app_module, "queue_enabled", lambda: True)
+    monkeypatch.setattr(app_module, "team_auth_enabled", lambda: True)
+    monkeypatch.setattr(app_module, "authorize_vk_update", lambda update: {"id": 12, "role": "user"})
+    monkeypatch.setattr(app_module, "claim_incoming_event", lambda *args: True)
+    monkeypatch.setattr(app_module, "ensure_incoming_event_claim", lambda *args: True)
+    monkeypatch.setattr(app_module, "begin_incoming_event_sending", lambda *args: True)
+    outcomes = []
+    monkeypatch.setattr(
+        app_module, "finish_incoming_event",
+        lambda platform, event_key, outcome: outcomes.append(outcome) or True,
+    )
+    monkeypatch.setattr(
+        app_module, "answer_vk_message_event",
+        lambda *args: (_ for _ in ()).throw(TimeoutError("response lost")),
+    )
+    monkeypatch.setattr(
+        app_module, "send_vk_message",
+        lambda *args, **kwargs: pytest.fail("must not send after uncertain callback acknowledgement"),
+    )
+    response = app_module.app.test_client().post("/", json={
+        "type": "message_event", "secret": "secret",
+        "object": {"user_id": 7654321, "peer_id": 7654321,
+                   "event_id": "callback-uncertain", "payload": {"action": "profile"}},
+    })
+    assert response.status_code == 200
+    assert outcomes == ["unknown"]
