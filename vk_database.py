@@ -1280,6 +1280,7 @@ def handle_vkdb_callback(callback_query, tg_token):
                 f"https://api.telegram.org/bot{tg_token}/answerCallbackQuery",
                 json={"callback_query_id": callback_id},
                 timeout=15,
+                allow_redirects=False,
             )
         except requests.RequestException:
             pass
