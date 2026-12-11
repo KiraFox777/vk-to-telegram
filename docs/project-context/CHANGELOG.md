@@ -1,3 +1,13 @@
+## 2026-12-11 — VK photo rendition selection and final CI checkpoint
+
+- VK wall-post photo extraction now chooses the largest valid rendition by width × height rather than assuming the last sizes[] entry is largest. Invalid or empty URLs are ignored.
+- Added a regression test selecting the largest rendition from a mixed-size response.
+- Latest code-tested SHA: `2fb36aa0f1aae9e80dda62a2243963588aa11369`; Python CI **960 passed, 11 skipped, 38 subtests**, py_compile passed (run 48814545204).
+- Disposable PostgreSQL 16 migration chain 001–011 and media repository integration: **2 passed** (run 48814545218).
+- Current PR HEAD is `917756e6964fc151da06fe6895025a3c651048bd`; its only changes after the code-tested SHA are documentation/handoff updates. PR #245 remains Draft/Open/unmerged.
+
+---
+
 ## 2026-12-11 — Media capacity guard and catalog retry reconciliation validated
 
 - Final integration code HEAD: `4b84a91502bc323cf6bf8aa061f6d67e86998709`.

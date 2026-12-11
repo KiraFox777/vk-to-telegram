@@ -1,6 +1,6 @@
 # Git state — current source of truth
 
-Текущий источник истины: [единый handoff](README.md) и live [PR #245](https://github.com/KiraFox777/vk-to-telegram/pull/245). `main` HEAD `520cefa6468d58c83ef8972c2b5b9bd1fdc32329`; проверенный integration HEAD `4b84a91502bc323cf6bf8aa061f6d67e86998709`; 715 ahead / 0 behind / 142 files; GitHub mergeable=true, Draft/Open/unmerged. Python tests 959 passed / 11 skipped / 38 subtests; disposable PostgreSQL 16 migrations 001–011: 2 passed. Это code validation, не staging acceptance.
+Текущий источник истины: [единый handoff](README.md) и live [PR #245](https://github.com/KiraFox777/vk-to-telegram/pull/245). `main` HEAD `520cefa6468d58c83ef8972c2b5b9bd1fdc32329`; latest code-tested integration SHA `2fb36aa0f1aae9e80dda62a2243963588aa11369`; current PR HEAD `917756e6964fc151da06fe6895025a3c651048bd` (docs-only after code-tested commit); 718 ahead / 0 behind / 142 files; GitHub mergeable=true, Draft/Open/unmerged. Python tests 960 passed / 11 skipped / 38 subtests; disposable PostgreSQL 16 migrations 001–011: 2 passed. Это code validation, не staging acceptance.
 
 Последние изменения в интеграционной ветке:
 - Team Worker sending lease is 120 seconds; the local worker heartbeat is now clamped to 10–60 seconds so configured intervals cannot exceed the active sending lease. Regression test covers a 300-second environment setting.
@@ -9,6 +9,7 @@
 - VK `message_new`: authorization/database outages and unhandled pre-enqueue failures now return retryable 503 instead of acknowledging and losing the event; enqueue retries remain idempotent by event key. Once VK Youla has entered `sending`, uncertain outcomes remain quarantined as `unknown` and are acknowledged to prevent replay. Regression tests cover both boundaries.
 - Telegram redirects отключены во всех обнаруженных API POST call sites в app.py, vk_workflow.py, vk_database.py и Worker wrappers; 3xx в durable listing delivery — unknown, без небезопасного media-to-text fallback.
 - Cian loader поддерживает ручное прохождение challenge в другой вкладке того же CDP browser context и один reload исходной страницы; CAPTCHA не обходится.
+- VK wall photo extraction выбирает наибольший валидный rendition по width × height, не полагаясь на порядок sizes в API response.
 - Worker config проверяет точное соответствие acceptance Render service ID и URL. PostgreSQL drivers прогреваются при старте приложения без DB connection.
 - Lease ownership/renewal/expiry в team_jobs.py и team_events.py используют PostgreSQL clock_timestamp(), а не transaction-stable NOW().
 - VK duplicate guards учитывают исторический vk_sent_at: retryable error после предыдущей успешной публикации не позволяет другой source URL того же property создать дубль.

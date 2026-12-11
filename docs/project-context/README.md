@@ -91,12 +91,17 @@
 - Regression tests покрывают 307 в webhook/Worker и default policy VK-draft sender. Это не означает, что все прямые requests.post в legacy app.py уже централизованы: оставшиеся legacy call sites требуют отдельного инвентарного аудита.
 - CI на 5627059ba645766ec87a1c10a7dd7d4bdc30a073: 752 passed, 10 skipped, 38 subtests passed; py_compile success. 10 skipped включают opt-in PostgreSQL acceptance tests.
 
+### VK photo rendition selection (2026-12-11)
+
+- VK wall-post photo extraction now selects the largest valid rendition by width × height instead of trusting the last item in the API sizes array. Invalid/missing URLs are ignored; the selected URL is trimmed.
+- Added regression coverage with large/small renditions. CI on code-tested SHA `2fb36aa0f1aae9e80dda62a2243963588aa11369` passed (960 passed, 11 skipped, 38 subtests).
+
 ### Где находится работа сейчас
 
 - Репозиторий: [KiraFox777/vk-to-telegram](https://github.com/KiraFox777/vk-to-telegram).
 - Авторитетная стабильная ветка: `main`, HEAD `520cefa6468d58c83ef8972c2b5b9bd1fdc32329`. Это baseline; интеграционная разработка ведётся отдельно.
 - Основная рабочая интеграционная ветка: `fix/telegram-legacy-callback-idempotency`.
-- Её cumulative integration PR: [#245](https://github.com/KiraFox777/vk-to-telegram/pull/245), base `main`, Draft/Open, **не слит**, GitHub `mergeable=true`. Проверенный кодовый HEAD `4b84a91502bc323cf6bf8aa061f6d67e86998709`; на этой точке 715 commits ahead / 0 behind / 142 changed files. CI: **959 passed, 11 skipped, 38 subtests**, py_compile passed; disposable PostgreSQL 16 migration chain 001–011 + media repository: **2 passed** (runs 48814124177 / 48814126032). Stage 3 media ingestion из source PRs #172/#173 включён. Локальный Worker получил graceful shutdown и spool capacity guard (10 GiB high-water / 2 GiB free reserve по умолчанию); автоматическое удаление spool-файлов не реализовано. Это code validation, не staging acceptance.
+- Её cumulative integration PR: [#245](https://github.com/KiraFox777/vk-to-telegram/pull/245), base `main`, Draft/Open, **не слит**, GitHub `mergeable=true`. Последний code-tested SHA `2fb36aa0f1aae9e80dda62a2243963588aa11369`; текущий PR HEAD `917756e6964fc151da06fe6895025a3c651048bd` (последний коммит docs-only). PR: 718 commits ahead / 0 behind / 142 changed files. CI на code-tested SHA: **960 passed, 11 skipped, 38 subtests**, py_compile passed; disposable PostgreSQL 16 migration chain 001–011 + media repository: **2 passed** (runs 48814545204 / 48814545218). Stage 3 media ingestion из source PRs #172/#173 включён. Локальный Worker получил graceful shutdown и spool capacity guard (10 GiB high-water / 2 GiB free reserve по умолчанию); автоматическое удаление spool-файлов не реализовано. Это code validation, не staging acceptance.
 - PR #245 собирает PostgreSQL foundation и cumulative stack Cian/Worker, catalog/VK outbox и webhook idempotency. Он не означает, что код уже находится в `main`, развернут на Render или принят staging/production.
 - `feature/postgres-foundation` — более ранняя долгоживущая foundation/staging ветка, от которой развивалась значительная часть stack. Её нельзя путать с текущей интеграционной веткой PR #245 и с `main`.
 - [PR #211](https://github.com/KiraFox777/vk-to-telegram/pull/211), branch `docs/current-ops-checkpoint-2026-12-10`, — отдельный Draft docs-only PR в `main`, не входит в #245. Его полезные safety facts перенесены в актуальный handoff: единственный локальный Windows Worker production-only; staging DB identity не подтверждена; Aiven и Render Free PostgreSQL — разные ресурсы; в Render workspace не обнаружен отдельный background Worker. Сам PR остаётся открытым.
