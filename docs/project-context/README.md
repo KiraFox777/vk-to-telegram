@@ -7,7 +7,7 @@
 - Репозиторий: [KiraFox777/vk-to-telegram](https://github.com/KiraFox777/vk-to-telegram).
 - Авторитетная стабильная ветка: `main`, HEAD `271b4f3574d385ac5ca120f55f72794f7716cb3e`. Это текущий baseline, а не ветка, в которой сейчас ведётся интеграционная разработка.
 - Основная рабочая интеграционная ветка этой сессии: `fix/telegram-legacy-callback-idempotency`.
-- Её единственный cumulative integration PR: [#245](https://github.com/KiraFox777/vk-to-telegram/pull/245), base `main`, Draft, Open, **не слит**. Последний code-validation SHA до документационной синхронизации: `0185001f5dd60c92271f94679488069bf54e8d19`. После docs-only commits точный текущий HEAD всегда брать из PR #245, не из статического handoff. В PR API отражено 511 commits; compare ранее показывал 500+ commits ahead / 0 behind / 123 changed files. Это большой интеграционный diff, а не кандидат на слепой merge.
+- Её единственный cumulative integration PR: [#245](https://github.com/KiraFox777/vk-to-telegram/pull/245), base `main`, Draft, Open, **не слит**. Последний подтверждённый code-validation HEAD: `db7904f6b4af673053faf330b93ab603159927b8` (точный текущий HEAD всегда сверять в PR #245). PR API на этой точке отражает 529 commits и 123 changed files. В PR API отражено 511 commits; compare ранее показывал 500+ commits ahead / 0 behind / 123 changed files. Это большой интеграционный diff, а не кандидат на слепой merge.
 - PR #245 собирает PostgreSQL foundation и cumulative stack Cian/Worker, catalog/VK outbox и webhook idempotency. Он не означает, что код уже находится в `main`, развернут на Render или принят staging/production.
 - `feature/postgres-foundation` — более ранняя долгоживущая foundation/staging ветка, от которой развивалась значительная часть stack. Её нельзя путать с текущей интеграционной веткой PR #245 и с `main`.
 - [PR #211](https://github.com/KiraFox777/vk-to-telegram/pull/211), branch `docs/current-ops-checkpoint-2026-12-10`, — отдельный старый Draft docs-only PR в `main`; он не входит в PR #245. Его документы могут быть исторически полезны, но не являются текущей рабочей веткой и не должны перезаписывать более свежую handoff-информацию из PR #245.
@@ -66,6 +66,9 @@
 - Основные тесты и mock/unit coverage добавлены к каждому этапу. Это не доказывает runtime acceptance на реальной staging инфраструктуре.
 
 ### Последняя проверка CI
+
+- Актуальный code-validation HEAD `db7904f6b4af673053faf330b93ab603159927b8`: **746 passed, 10 skipped, 38 subtests passed; py_compile passed** (push run [48776108825](https://github.com/KiraFox777/vk-to-telegram/actions/runs/48776108825)); PR runs [48776117686](https://github.com/KiraFox777/vk-to-telegram/actions/runs/48776117686) и [48776119439](https://github.com/KiraFox777/vk-to-telegram/actions/runs/48776119439) также success.
+- VK outbox repeat enqueue теперь append-only для terminal history: новая попытка получает новый UUID, активный delivery возвращается без переписывания error history/photo progress.
 
 - На code-validation commit `3b77cd29cfdf1cb05a85ffef816a4c1a6b47ade7`: **745 passed, 10 skipped, 38 subtests passed; py_compile passed** (run [48773740855](https://github.com/KiraFox777/vk-to-telegram/actions/runs/48773740855)).
 - Текущий на тот момент HEAD `0185001f5dd60c92271f94679488069bf54e8d19` получил успешные push/PR workflow runs [48773957873](https://github.com/KiraFox777/vk-to-telegram/actions/runs/48773957873), [48773965665](https://github.com/KiraFox777/vk-to-telegram/actions/runs/48773965665), [48773969809](https://github.com/KiraFox777/vk-to-telegram/actions/runs/48773969809). Push run подтвердил 745 passed, 10 skipped, 38 subtests passed; py_compile step success.
