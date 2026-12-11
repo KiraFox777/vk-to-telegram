@@ -9,6 +9,13 @@
 
 
 
+### Worker sending-lease heartbeat bound (2026-12-11)
+
+- The team Worker API transitions jobs to `sending` with a 120-second lease. The local Worker previously allowed `AVITO_WORKER_LEASE_RENEW_SECONDS` up to 300 seconds, so a custom interval could exceed the sending lease and let an active delivery expire before its first heartbeat.
+- The effective heartbeat interval is now clamped to 10–60 seconds. Added a regression test with a configured 300-second value; the effective interval remains 60 seconds.
+- `docs/project-context/QUEUE_WORKER.md` records the relationship between the 60-second cap and the 120-second sending lease.
+- CI on `e9edd64a2a8fe8bd40222eadb17469481f0932f1`: **768 passed, 10 skipped, 38 subtests passed; py_compile passed** (push run [48793424386](https://github.com/KiraFox777/vk-to-telegram/actions/runs/48793424386); PR runs [48793432781](https://github.com/KiraFox777/vk-to-telegram/actions/runs/48793432781) and [48793434276](https://github.com/KiraFox777/vk-to-telegram/actions/runs/48793434276) success).
+
 ### Avito/Cian queue acknowledgement and error logging (2026-12-11)
 
 - Cian acceptance acknowledgements now use the shared Telegram delivery classifier; ambiguous/rejected acknowledgements are logged without claiming the already-enqueued job failed.
