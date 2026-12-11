@@ -19,15 +19,15 @@ KiraF обрабатывает объявления с Youla, Avito и Cian, д�
 | Главный интеграционный PR | [PR #245](https://github.com/KiraFox777/vk-to-telegram/pull/245) |
 | Базовая ветка PR | `main` |
 
-Live PR #245 перепроверен 2026-12-11: **Open, Draft, unmerged, mergeable**; base SHA `520cefa6468d58c83ef8972c2b5b9bd1fdc32329`, live HEAD `54c6bbbbef7ad165e5c45dcb7892f6aa184ad96d` (docs-only commit). Последний code/test checkpoint — `33e4d2177b92af8b6ddd179f605fda3e3a23b7f8`. Точная Git/CI-картина и привязка запусков к SHA ведётся в [GIT_STATE.md](GIT_STATE.md).
+Live PR #245 и GitHub branch ref перепроверены 2026-12-11: **Open, Draft, unmerged, mergeable**; base SHA `520cefa6468d58c83ef8972c2b5b9bd1fdc32329`, PR HEAD и branch HEAD совпадают: `9aef3ee97e800e49233d9225d42bf1fd1fd3e34a`. Последний commit — code/test-changing; его родитель — docs-only `b872e72df1d25c42610ad8e9616974d68b52bf2e`. Точная Git/CI-картина и привязка запусков к SHA ведётся в [GIT_STATE.md](GIT_STATE.md).
 
 ## 3. Что подтверждено кодом и CI
 
-Последний code/test checkpoint: `33e4d2177b92af8b6ddd179f605fda3e3a23b7f8`. На нём Python CI — **1027 passed, 11 skipped, 38 subtests passed**, `py_compile` для application, database и scripts modules успешен; disposable PostgreSQL integration CI завершился успешно (**2 passed**) на PostgreSQL 16. Отдельный focused запуск `tests/test_staging_migration_preflight.py` не выполнялся; файл входил в полный suite.
+Последний code/test checkpoint: `9aef3ee97e800e49233d9225d42bf1fd1fd3e34a`. На этом точном SHA push run [48876992651](https://github.com/KiraFox777/vk-to-telegram/actions/runs/48876992651) завершил `tests` успешно: **1029 passed, 11 skipped, 38 subtests passed**; `py_compile` для application/database/scripts modules — success. В push-run job `media-postgres` был **skipped**.
 
-На docs-only live HEAD `54c6bbbbef7ad165e5c45dcb7892f6aa184ad96d` повторный Python CI действительно запускался: push run [48874831852](https://github.com/KiraFox777/vk-to-telegram/actions/runs/48874831852) — **1027 passed, 11 skipped, 38 subtests passed**, `py_compile` успешен, job `media-postgres` в этом push run skipped. Отдельный PR run [48874842991](https://github.com/KiraFox777/vk-to-telegram/actions/runs/48874842991) на том же точном SHA успешно выполнил `tests` и `media-postgres`.
+Отдельный PR run [48877004767](https://github.com/KiraFox777/vk-to-telegram/actions/runs/48877004767) на том же SHA завершил `tests` и `media-postgres` успешно; Python suite дал те же результаты, disposable PostgreSQL 16 integration — **2 passed**. Это CI validation на disposable environment, а не staging acceptance.
 
-Это **code/CI validation**, а не staging acceptance. Live HEAD и code/test checkpoint — разные контрольные точки; подробная история Git/CI с точными SHA, run IDs и средами находится в [GIT_STATE.md](GIT_STATE.md).
+Это **code/CI validation**, а не staging acceptance. Более ранние контрольные точки `54c6bbbbef7ad1654a5ca13cb459115bde2a5262` и `b872e72df1d25c42610ad8e9616974d68b52bf2e` являются предками текущего HEAD; полная Git/CI-история с run IDs находится в [GIT_STATE.md](GIT_STATE.md).
 
 ## 4. Состояние основных подсистем
 

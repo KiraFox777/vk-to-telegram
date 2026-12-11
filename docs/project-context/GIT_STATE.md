@@ -4,29 +4,33 @@
 
 ## Текущая интеграционная работа
 
-Снимок live GitHub на **2026-12-11**, непосредственно перед этой документационной фиксацией:
+Снимок live GitHub на **2026-12-11**, после коммита `9aef3ee97e800e49233d9225d42bf1fd1fd3e34a`:
 
 - Репозиторий: [KiraFox777/vk-to-telegram](https://github.com/KiraFox777/vk-to-telegram).
 - Интеграционная ветка: `fix/telegram-legacy-callback-idempotency`.
 - Главный PR: [#245](https://github.com/KiraFox777/vk-to-telegram/pull/245), base `main`.
 - Live PR state: **Open / Draft / not merged / mergeable=true**; base SHA `520cefa6468d58c83ef8972c2b5b9bd1fdc32329`.
-- Live PR HEAD: `54c6bbbbef7ad1654a5ca13cb459115bde2a5262`. Последний commit — **docs-only**; его родитель и последний code/test-changing SHA — `33e4d2177b92af8b6ddd179f605fda3e3a23b7f8`.
-- Не смешивать эти контрольные точки: code/test SHA фиксирует последний commit с изменениями кода/тестов; live PR HEAD может продвигаться документационными коммитами. CI evidence всегда относится только к SHA, который checkout'ил соответствующий workflow.
+- Live PR HEAD: `9aef3ee97e800e49233d9225d42bf1fd1fd3e34a`; GitHub Refs API для ветки указывает на тот же SHA. PR head ref — `fix/telegram-legacy-callback-idempotency`; base SHA — `520cefa6468d58c83ef8972c2b5b9bd1fdc32329`.
+- PR #245: **Open / Draft / not merged / mergeable=true**. Текущий HEAD — code/test-changing commit `9aef3ee97e800e49233d9225d42bf1fd1fd3e34a`, его непосредственный parent — docs-only `b872e72df1d25c42610ad8e9616974d68b52bf2e`.
+- Ancestry подтверждена GitHub compare и commit parents: `54c6bbbbef7ad1654a5ca13cb459115bde2a5262` → `b872e72df1d25c42610ad8e9616974d68b52bf2e` → `9aef3ee97e800e49233d9225d42bf1fd1fd3e34a`. Все три SHA существуют; `9aef3ee…` — потомок `b872e72…` на один commit.
+- Расхождение старых записей: root README и прежний GIT_STATE указывали на `54c6…`; PR description — на `b872…`; оба значения были промежуточными предками, а не текущим HEAD. Handoff содержал опечатанный SHA `54c6bbbbef7ad165e5c45dcb7892f6aa184ad96d`, которого GitHub не находит. Текущая контрольная точка теперь едина: `9aef3ee…`.
+- PR diff содержит **154 файла**. Последний commit `9aef3ee…` изменяет ровно `media_sync_executor.py` и `tests/test_media_sync_executor.py` (19 additions/7 deletions и 30 additions соответственно). CI evidence всегда относится только к SHA, который checkout'ил соответствующий workflow.
 
-### CI evidence по точным SHA
+### CI evidence по точному текущему SHA
 
-**Live docs-only HEAD `54c6bbbbef7ad1654a5ca13cb459115bde2a5262`:**
+**Текущий code/test HEAD `9aef3ee97e800e49233d9225d42bf1fd1fd3e34a`:**
 
-- Push run [48874831852](https://github.com/KiraFox777/vk-to-telegram/actions/runs/48874831852): job `tests` — success; **1027 passed, 11 skipped, 38 subtests passed**. Команда `py_compile` успешно проверила application, database и scripts modules (не тестовые файлы). В этом push-triggered run job `media-postgres` был **skipped**.
-- PR run [48874842991](https://github.com/KiraFox777/vk-to-telegram/actions/runs/48874842991) на том же точном HEAD: jobs `tests` и `media-postgres` — success; Python suite и `py_compile` дали те же результаты. Таким образом, PostgreSQL job был skipped именно в push run, но на этом же SHA отдельно успешно выполнился в PR-triggered workflow.
+- Push run [48876992651](https://github.com/KiraFox777/vk-to-telegram/actions/runs/48876992651): job `tests` — success (**1029 passed, 11 skipped, 38 subtests passed**); `py_compile` для application, database и scripts modules — success. Job `media-postgres` — **skipped** в push-triggered run.
+- PR run [48877004767](https://github.com/KiraFox777/vk-to-telegram/actions/runs/48877004767) на том же SHA: jobs `tests` и `media-postgres` — success; Python suite — **1029 passed, 11 skipped, 38 subtests passed**; disposable PostgreSQL 16 integration — **2 passed**. Это отдельный PR-triggered run, не результат push-run.
+- Focused тесты не запускались отдельно; регрессионные тесты из коммита входят в полный Python suite. PostgreSQL использовался только в disposable CI container, не в staging/production.
 
-**Последний code/test checkpoint `33e4d2177b92af8b6ddd179f605fda3e3a23b7f8`:**
+**Предыдущие checkpoints (исторические, не текущий HEAD):**
 
-- PR run [48869799423](https://github.com/KiraFox777/vk-to-telegram/actions/runs/48869799423): jobs `tests` и `media-postgres` — success; Python suite — **1027 passed, 11 skipped, 38 subtests passed**; `py_compile` для application, database и scripts modules — success.
-- `media-postgres` применил миграции 001–011 и выполнил **2 integration tests** на disposable PostgreSQL 16. Это изолированная CI-база, не staging и не production.
-- Отдельный focused запуск `tests/test_staging_migration_preflight.py` не выполнялся; этот файл входил в полный Python suite.
+- `b872e72df1d25c42610ad8e9616974d68b52bf2e` — docs-only parent текущего code commit; его push run [48875457978](https://github.com/KiraFox777/vk-to-telegram/actions/runs/48875457978) имел `tests` success и `media-postgres` skipped; PR run [48875467301](https://github.com/KiraFox777/vk-to-telegram/actions/runs/48875467301) на том же SHA завершил оба job успешно.
+- `54c6bbbbef7ad1654a5ca13cb459115bde2a5262` — более ранний docs-only ancestor; CI evidence для него сохранена в истории этого документа и не относится к текущему SHA.
+- Code/test checkpoint `33e4d2177b92af8b6ddd179f605fda3e3a23b7f8` и его PR run [48869799423](https://github.com/KiraFox777/vk-to-telegram/actions/runs/48869799423) — более ранняя validation history; не использовать как подтверждение текущего HEAD.
 
-Эти CI runs подтверждают только указанные commit/workflow/environment. Они не доказывают staging acceptance или production readiness. Документационные commits не меняют code/test checkpoint, пока не затрагивают код или тесты.
+Все CI results относятся только к SHA, указанным выше, и не доказывают staging acceptance или production readiness.
 
 ## Источник истины
 
