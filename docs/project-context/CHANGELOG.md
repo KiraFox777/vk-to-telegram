@@ -1,3 +1,11 @@
+## 2026-12-11 — VK duplicate guard honors historical publication timestamp
+
+- Cross-source property duplicate checks now include vk_sent_at IS NOT NULL. A later repeat attempt that fails and changes vk_status to error no longer erases evidence of an earlier successful publication, so another source URL for the same property remains blocked.
+- Applied to direct publication lookup, legacy atomic claim, and durable catalog outbox claim. Same-source repeat intent remains supported.
+- CI on 3a044903eddb7778994ee4b7181499a3e532d311: **757 passed, 10 skipped, 38 subtests passed; py_compile passed** (push 48787775862; PR runs 48787788956 and 48787785518 success).
+
+---
+
 ## 2026-12-11 — lease fences use PostgreSQL wall-clock time
 
 - Replaced transaction-stable NOW() with clock_timestamp() in team_jobs lease ownership, renewal and expiry checks, and in team_events claim, heartbeat, sending and finish lease checks. This prevents a transaction delayed on a lock from using an old transaction-start timestamp to validate a lease.
