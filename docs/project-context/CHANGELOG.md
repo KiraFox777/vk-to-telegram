@@ -1,3 +1,13 @@
+## 2026-12-11 — Render staging runtime verification (read-only)
+
+- Confirmed four Render Web Services and no Background Worker; the two Frankfurt staging services are on historical branches, not the current PR #245 integration branch. Auto Deploy is off for all four services.
+- Fresh acceptance startup logs showed PostgreSQL probe success, migration check up to date, expected staging Telegram bot identity, successful webhook setup, and no pending webhook updates or last webhook error at that observation. Test-FRA also showed successful DB pool checkout/probe. Exact DB identity remains unproven.
+- Both Frankfurt services later shut down cleanly via SIGTERM after roughly 15 minutes, consistent with Free Web Service idle spin-down. This does not constitute a persistent Worker runtime.
+- The separate Render Free PostgreSQL resource is available in Oregon, but read-only SQL inspection was blocked by its empty external IP allowlist. The allowlist was not changed. Historical Dec 9 pool timeout / Add Object claim errors remain noted.
+- No secret values were read; no service, deploy, env var, webhook, database, migration, Worker or external delivery was changed.
+
+---
+
 ## 2026-12-11 — report Add Object VK retry state accurately
 
 - Reconciled the remaining PR #205 Add Object callback behavior against the cumulative #245 implementation.

@@ -2,6 +2,13 @@
 
 Текущий источник истины: [единый handoff](README.md) и live [PR #245](https://github.com/KiraFox777/vk-to-telegram/pull/245). `main` HEAD `520cefa6468d58c83ef8972c2b5b9bd1fdc32329`; latest validated HEAD `14bbd4f6f3a8611e867645fabefc77773e19a655` (functional fix commit `36c3c7b67dd29af29242fee5c8e00c3767411510`; test-only commits `81c90a71b337fe90a5a53d5e6077a9115f388d74` and `14bbd4f6f3a8611e867645fabefc77773e19a655`); 0 behind / 143 changed files (commit count is read live from PR metadata); GitHub mergeable=true, Draft/Open/unmerged. Python CI: 967 passed, 11 skipped, 38 subtests, py_compile passed (run 48826811337); disposable PostgreSQL 16 migrations 001–011 + media integration: 2 passed on functional commit 36c3c7b (run 48825875218). The latest code fix closes Cloud.ru PUT responses on both success and failure; regression asserts closure. Это code validation, не staging acceptance.
 
+### Render runtime verification — 2026-12-11 (read-only)
+
+- Confirmed in the selected Render workspace: four Web Services, no Background Worker; all services have Auto Deploy off. The two Frankfurt staging Web Services run different historical branches, not PR #245: `feature/postgres-foundation` and `test/add-object-atomic-enqueue-recovery`.
+- Fresh acceptance startup logs on 2026-12-11 show PostgreSQL reachable, migration check up to date, expected staging Telegram bot identity, successful webhook setup and no pending webhook updates/last error at that observation. Test-FRA startup also shows DB checkout/probe success. This is not proof of the exact database identity; Render's separate Oregon Free PostgreSQL could not be queried because its external IP allowlist is empty, and no allowlist change was made.
+- Both Frankfurt services cleanly shut down via SIGTERM after roughly 15 minutes; likely Free-plan idle spin-down, not a continuously running Worker. Earlier Dec 9 DB-pool timeout and Add Object claim errors remain historical signals.
+- No secret values were read; no Render mutations, deploys, restarts, migrations, webhook changes, Worker starts or external deliveries were performed. Full evidence is in the canonical handoff and RISKS_AND_TODO.md.
+
 Последние изменения в интеграционной ветке:
 - Team Worker sending lease is 120 seconds; the local worker heartbeat is now clamped to 10–60 seconds so configured intervals cannot exceed the active sending lease. Regression test covers a 300-second environment setting.
 - Cian and Avito Telegram acceptance acknowledgements use the shared result classifier; unknown ack no longer generates a false enqueue-failure message. Unhandled pre-enqueue failures request provider retry, and affected exception logs now expose only exception types, not token-bearing URLs.

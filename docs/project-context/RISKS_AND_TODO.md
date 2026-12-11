@@ -9,15 +9,17 @@
 - Aiven ledger 001–009 was last confirmed on 2026-12-09. Migrations 010/011 are not confirmed applied; treat as pending until a new read-only preflight. No staging migration, Render mutation, live Telegram/VK send, or Worker start occurred in this work.
 
 
-### Render topology — live read-only snapshot 2026-12-11
+### Render topology and runtime verification — live read-only snapshot 2026-12-11
 
-- Render workspace contains four web services and no `background_worker` service. All four services are `autoDeploy=no`; no deployment/configuration was changed.
-- Production `vk-to-telegram-1` (`srv-d90ja4btqb8s73ft58a0`) is a Free web service in Oregon, branch `production-hotfix-base-20261205`; latest live deploy is `414f530b3d2a5925b7c7fab67efeebf0562d9d5e` (2026-12-09).
-- Frankfurt `vk-to-telegram-test-fra` (`srv-dc7loojm8hqs738499bg`) is a Free web service on `feature/postgres-foundation`; latest live deploy `0cb88aaae0e19ebd0974a5ab4914cac2f8cfe65d` (2026-12-07).
-- Frankfurt `kiraf-add-object-acceptance-fra` (`srv-dcc5cr6q1p3s738efk3g`) is a Free web service on `test/add-object-atomic-enqueue-recovery`; latest live deploy `b4d2f5c5aadee5f848afcc584c5b94575b6b26aa` (2026-12-09).
-- Render also has a separate Free PostgreSQL resource `vk-to-telegram-staging-pg` in Oregon, status available, expiration 2026-12-19. It is not the Aiven staging database; no application DB wiring was inspected or assumed.
-- Read-only Render error-log review: the newest returned errors are from 2026-12-09. `vk-to-telegram-test-fra` recorded PostgreSQL pool connection timeouts / `STAGING_DB_POOL_CHECKOUT outcome=error`; `kiraf-add-object-acceptance-fra` recorded `/telegram` handler errors, Gunicorn worker SIGKILL with an OOM warning, and `LISTING_CALLBACK_DB_CLAIM_FAILED action=add_db`. These are unresolved historical runtime signals, not proof of the current cause; no secrets or connection strings were read.
-- This snapshot confirms that the Frankfurt services are not running the current cumulative PR #245 code and that no dedicated Render background Worker is listed. It does not prove which DB the Telegram webhook owner uses. Do not start a Worker or run migrations until the compromised Aiven credential is rotated and DB identity/CDP profile ownership are verified.
+- Render workspace: four Web Services, no `background_worker`; all four services have `autoDeploy=no`. No service, deploy, configuration, secret, webhook or database setting was changed.
+- Production `vk-to-telegram-1` (`srv-d90ja4btqb8s73ft58a0`) is Free/Oregon on `production-hotfix-base-20261205`; latest live deploy `414f530b3d2a5925b7c7fab67efeebf0562d9d5e` (2026-12-09).
+- Frankfurt `vk-to-telegram-test-fra` (`srv-dc7loojm8hqs738499bg`) is Free on `feature/postgres-foundation`; latest live deploy `0cb88aaae0e19ebd0974a5ab4914cac2f8cfe65d` (2026-12-07).
+- Frankfurt `kiraf-add-object-acceptance-fra` (`srv-dcc5cr6q1p3s738efk3g`) is Free on `test/add-object-atomic-enqueue-recovery`; latest live deploy `b4d2f5c5aadee5f848afcc584c5b94575b6b26aa` (2026-12-09). Neither Frankfurt service runs the current PR #245 branch.
+- Runtime logs explicitly queried for 2026-12-10 through 2026-12-11 16:45 UTC. On 2026-12-11, acceptance startup reported PostgreSQL probe `ok`, migrations `up_to_date=true`, Telegram bot identity matching the expected staging bot, successful `setWebhook`, and webhook info `configured=true`, `pending=0`, `last_error_message=[none]`. The test-FRA service separately reported DB pool checkout `ok` and PostgreSQL probe `ok`; its webhook-info log also pointed to the acceptance service host. These logs show the services could reach their configured DB at startup, but do not identify that DB as the intended Aiven instance or the Render Free PostgreSQL resource.
+- Both Frankfurt instances later emitted clean Gunicorn `SIGTERM` shutdowns: test-FRA at 15:37 UTC and acceptance at 15:41 UTC, roughly 15 minutes after their respective starts. This is consistent with idle spin-down of Free Web Services; it is not evidence of a current application crash, but neither service is a continuously running Worker.
+- Historical 2026-12-09 errors remain relevant: test-FRA had repeated pool connection timeouts; acceptance had `LISTING_CALLBACK_DB_CLAIM_FAILED action=add_db`, `/telegram` handler errors and one Gunicorn worker SIGKILL/OOM warning. The later successful startup probes do not erase those historical signals.
+- Separate Render Free PostgreSQL `vk-to-telegram-staging-pg` (`dpg-dbvhmcou01pc73ds7000-a`) is in Oregon, status `available`, expiration 2026-12-19. Direct read-only MCP SQL inspection was blocked because its external IP allowlist is empty. The allowlist was not changed; therefore its schema/migration ledger and relationship to either Frankfurt app remain unverified.
+- No secrets or environment-variable values were read. The exact DB identity used by the Telegram webhook owner remains unproven. Do not start a Worker or run migrations until the exposed Aiven credential is rotated and DB identity/CDP profile ownership are verified.
 
 
 ### Live residual PR comparison — 2026-12-11
