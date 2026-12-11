@@ -50,6 +50,7 @@ class FakeSession:
         self.posts = []
         self.gets = []
         self.puts = []
+        self.put_response = None
 
     def post(self, url, **kwargs):
         self.posts.append((url, kwargs))
@@ -61,7 +62,8 @@ class FakeSession:
 
     def put(self, url, **kwargs):
         self.puts.append((url, kwargs))
-        return Response(self.put_status)
+        self.put_response = Response(self.put_status)
+        return self.put_response
 
 
 def _spool(tmp_path, job_id="upload-job"):
@@ -118,6 +120,8 @@ def test_sync_spool_upload_registers_puts_and_commits_ready(tmp_path):
     assert photo["checksum_sha256"] == hashlib.sha256(raw).hexdigest()
     assert session.posts[0][1]["json"]["draft_id"] == "draft-123"
     assert len(session.puts) == 1
+    assert session.put_response is not None
+    assert session.put_response.closed is True
     put_kwargs = session.puts[0][1]
     assert put_kwargs["allow_redirects"] is False
     assert "X-Local-Secret" not in put_kwargs["headers"]
