@@ -131,13 +131,19 @@ def _configure_frankfurt_staging_telegram_webhook():
     api_base = f"https://api.telegram.org/bot{TG_BOT_TOKEN}"
 
     try:
-        identity_response = requests.get(f"{api_base}/getMe", timeout=(5, 10))
-        identity_body = identity_response.json() if identity_response.ok else {}
+        identity_response = requests.get(
+            f"{api_base}/getMe", timeout=(5, 10), allow_redirects=False,
+        )
+        identity_body = (
+            identity_response.json()
+            if 200 <= identity_response.status_code < 300 else {}
+        )
         identity = identity_body.get("result") if isinstance(identity_body, dict) else None
         if not (
             isinstance(identity_body, dict)
             and identity_body.get("ok") is True
             and isinstance(identity, dict)
+            and identity.get("is_bot") is True
             and identity.get("username") == "KiraF_StagingBot"
         ):
             print("STAGING_TELEGRAM_WEBHOOK_SETUP skipped reason=bot_identity_mismatch", flush=True)
@@ -153,7 +159,10 @@ def _configure_frankfurt_staging_telegram_webhook():
             timeout=(5, 10),
         allow_redirects=False,
         )
-        set_body = set_response.json() if set_response.ok else {}
+        set_body = (
+            set_response.json()
+            if 200 <= set_response.status_code < 300 else {}
+        )
         if not (isinstance(set_body, dict) and set_body.get("ok") is True):
             print(
                 f"STAGING_TELEGRAM_WEBHOOK_SETUP failed stage=set_webhook http_status={set_response.status_code}",
@@ -161,8 +170,13 @@ def _configure_frankfurt_staging_telegram_webhook():
             )
             return False
 
-        verify_response = requests.get(f"{api_base}/getWebhookInfo", timeout=(5, 10))
-        verify_body = verify_response.json() if verify_response.ok else {}
+        verify_response = requests.get(
+            f"{api_base}/getWebhookInfo", timeout=(5, 10), allow_redirects=False,
+        )
+        verify_body = (
+            verify_response.json()
+            if 200 <= verify_response.status_code < 300 else {}
+        )
         info = verify_body.get("result") if isinstance(verify_body, dict) else None
         if not (
             isinstance(verify_body, dict)
@@ -214,12 +228,39 @@ def _start_staging_telegram_webhook_probe():
 
     def probe():
         try:
+            # Verify that this service's single configured token belongs to the
+            # dedicated staging bot even when webhook setup is intentionally off.
+            identity_response = requests.get(
+                f"https://api.telegram.org/bot{TG_BOT_TOKEN}/getMe",
+                timeout=(5, 10), allow_redirects=False,
+            )
+            identity_body = (
+                identity_response.json()
+                if 200 <= identity_response.status_code < 300 else {}
+            )
+            identity = identity_body.get("result") if isinstance(identity_body, dict) else None
+            if not (
+                isinstance(identity_body, dict)
+                and identity_body.get("ok") is True
+                and isinstance(identity, dict)
+                and identity.get("is_bot") is True
+                and identity.get("username") == "KiraF_StagingBot"
+            ):
+                print(
+                    "STAGING_TELEGRAM_WEBHOOK_PROBE bot_identity=mismatch expected=@KiraF_StagingBot",
+                    flush=True,
+                )
+                return
+            print("STAGING_TELEGRAM_WEBHOOK_PROBE bot_identity=verified username=@KiraF_StagingBot", flush=True)
             _configure_frankfurt_staging_telegram_webhook()
             response = requests.get(
                 f"https://api.telegram.org/bot{TG_BOT_TOKEN}/getWebhookInfo",
-                timeout=(5, 10),
+                timeout=(5, 10), allow_redirects=False,
             )
-            body = response.json() if response.ok else {}
+            body = (
+                response.json()
+                if 200 <= response.status_code < 300 else {}
+            )
             info = body.get("result") if isinstance(body, dict) else None
             if not isinstance(info, dict):
                 print(
