@@ -1,3 +1,12 @@
+## 2026-12-11 — serialize source relinking against VK outbox
+
+- create_or_update_property_from_draft() now locks the latest catalog_vk_outbox row before locking an existing source row when a target property link is requested, even when the callback does not request a new VK send. The outbox lock selects the latest intent deterministically.
+- Relinking is rejected when an active/ambiguous outbox state exists (pending/processing/sending/unknown), when source vk_status is sent/partial/sending/unknown, or when vk_sent_at proves a historical publication. This avoids stale outbox.property_id and prevents moving a source listing after a confirmed VK post.
+- Relinking remains allowed for unpublished terminal error/blocked records; same-property saves and same-source repeat publication remain available.
+- Regression tests cover active outbox, historical timestamp and legacy sent status. CI HEAD b984cc783b7eddf8fde9d0f698f45c81b23a9564: 760 passed, 10 skipped, 38 subtests; py_compile passed (push 48789608548; PR 48789619624 and 48789616519 success).
+
+---
+
 ## 2026-12-11 — Telegram webhook authorization timing diagnostics
 
 - The auth gate now logs TELEGRAM_AUTH_START and TELEGRAM_AUTH_DONE duration_ms on success, and logs only exception type for authorization-unavailable errors. No token, user ID, or update payload is emitted.
