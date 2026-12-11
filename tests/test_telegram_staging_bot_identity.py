@@ -153,3 +153,21 @@ def test_test_fra_service_cannot_mutate_acceptance_webhook(monkeypatch):
     monkeypatch.setattr(app_module.requests, "post", unexpected_request)
 
     assert app_module._configure_frankfurt_staging_telegram_webhook() is False
+
+
+def test_webhook_setup_respects_diagnostics_only_mode(monkeypatch):
+    monkeypatch.setenv("STAGING_TELEGRAM_WEBHOOK_SET_ON_START", "true")
+    monkeypatch.setenv("STAGING_TELEGRAM_WEBHOOK_DIAGNOSTICS_ONLY", "true")
+    monkeypatch.setenv("RENDER_SERVICE_ID", "srv-dcc5cr6q1p3s738efk3g")
+    monkeypatch.setenv("TEAM_BOT_QUEUE_ENABLED", "true")
+    monkeypatch.setenv("TEAM_BOT_AUTH_ENABLED", "true")
+    monkeypatch.setenv("TELEGRAM_WEBHOOK_SECRET", "test-secret")
+    monkeypatch.setattr(app_module, "TG_BOT_TOKEN", "staging-token")
+
+    def unexpected_request(*args, **kwargs):
+        raise AssertionError("diagnostics-only mode must not call Telegram mutation APIs")
+
+    monkeypatch.setattr(app_module.requests, "get", unexpected_request)
+    monkeypatch.setattr(app_module.requests, "post", unexpected_request)
+
+    assert app_module._configure_frankfurt_staging_telegram_webhook() is False
