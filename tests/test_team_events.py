@@ -26,10 +26,10 @@ class FakeCursor:
         self.queries.append((query, params))
         if "SET outcome = 'unknown'" in query:
             self.rowcount = 1 if self.expired_row or self.expired_token is not None else 0
-        elif "received_at <= NOW()" in query:
+        elif "received_at <= clock_timestamp()" in query:
             self.rowcount = 0
         elif (
-            "SET received_at = NOW()" in query
+            "SET received_at = clock_timestamp()" in query
             or "SET outcome = 'sending'" in query
             or "SET processed_at = NOW(), outcome = %s" in query
         ):
