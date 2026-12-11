@@ -1,6 +1,6 @@
 # Add Object Stage 3 — local Worker lifecycle and capacity audit (2026-12-03)
 
-Status: historical review checkpoint for Draft PR #173. Update 2026-12-11: the reviewed media code has been selectively integrated into cumulative PR #245 (still Draft/Open/unmerged), with flags default-off. This remains a code/design audit only. No local Windows Worker was started, no local files were read or changed, no Cloud.ru calls were made, no migration/deployment/configuration was changed, and no PR was merged.
+Status: historical review checkpoint for Draft PR #173. Update 2026-12-11: the reviewed media code has been selectively integrated into cumulative PR #245 (still Draft/Open/unmerged), with flags default-off. This remains a code/design audit only. Current owner-confirmed state (2026-12-11): the dedicated local staging Worker on the PC is OFF; existing Frankfurt Render Web Services are the staging infrastructure; no Render Background Worker is required or to be created. No local Windows Worker was started, no local files were read or changed, no Cloud.ru calls were made, no migration/deployment/configuration was changed, and no PR was merged.
 
 ## Reviewed paths
 
@@ -82,10 +82,10 @@ Static review did not identify a new queue correctness defect in the reviewed pa
 
 ## Next safe actions
 
-1. Keep the local media flags disabled until the staging Aiven credential exposure recorded in PR #205 is safely rotated and the webhook-owner / Frankfurt Worker API database identity is proven read-only.
+1. Keep the local staging Worker and local media flags OFF until the staging Aiven credential exposure recorded in PR #205 is safely rotated and the exact database/queue identity used by the Frankfurt webhook-owner and Worker API is proven read-only.
 2. Define an operator-reviewed spool retention policy. The capacity guard is implemented, but no automatic deletion is allowed; do not remove READY originals until remote verification, grace period and recovery rules are agreed.
-3. Recheck staging Aiven migration ledger 001–011 read-only after credential rotation. Last confirmed ledger was 001–009 on 2026-12-09; disposable PostgreSQL CI does not prove staging migration state.
-4. Provision/configure a separate staging media worker and private Cloud.ru bucket only after the DB/queue gates and explicit infrastructure approval. The sole local Windows Worker is production-only and must not be used for staging.
+3. Recheck the intended staging database migration ledger read-only after credential rotation. Disposable PostgreSQL CI does not prove the live staging migration state.
+4. **Do not provision a Render Background Worker.** The current staging topology is the existing Frankfurt Render Web Services plus the dedicated local staging Worker on the user's PC (currently OFF). After the DB/queue and Chrome/CDP isolation gates are satisfied and separately approved, use only the staging launcher and dedicated staging profiles; never reuse production Chrome profiles or production Worker configuration.
 5. After those gates, schedule separately approved Windows/VPN/CDP/Cloud.ru acceptance. CAPTCHA remains manual. No production or staging mutations are authorized by this code work.
 
 ## Guardrails unchanged

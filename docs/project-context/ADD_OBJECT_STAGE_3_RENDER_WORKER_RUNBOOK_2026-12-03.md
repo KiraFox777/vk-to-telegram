@@ -1,10 +1,14 @@
 # Add Object Stage 3 — Frankfurt media sync worker runbook (2026-12-03)
 
+> **Актуализация 2026-12-11 — прежняя Render Background Worker схема superseded.** Этот runbook описывал отдельный optional Render Background Worker для очереди `media_sync_jobs`; это исторический проектный вариант, а не текущая staging-инструкция. Текущий staging-контур использует существующие Frankfurt Render Web Services. Отдельный локальный staging Worker на ПК сейчас выключен. **Не создавай Render Background Worker, не добавляй service ID в allowlist, не настраивай под этот runbook секреты и не запускай его.** Отсутствие Render Background Worker не является блокером текущей архитектуры. Возобновление локального Worker возможно только после подтверждения БД/queue identity, credential rotation и Chrome/CDP isolation. Текущая контрольная точка — [project-context README](README.md) и [RISKS_AND_TODO.md](RISKS_AND_TODO.md).
+
+---
+
 Status: **code integrated / Render resource still design-only**. Media executor code is selectively integrated into cumulative PR #245 (Draft/Open/unmerged). No Render resource has been created or changed. This runbook is a guarded handoff for the first real staging deployment after the prerequisites below are explicitly approved.
 
-## 1. Target topology
+## 1. Historical target topology (not current deployment guidance)
 
-Use one dedicated **Render Background Worker** in Frankfurt, not a Cron Job and not another web process:
+The following describes the superseded optional Render Background Worker design retained for engineering history only. It must not be provisioned under the current staging architecture:
 
 - It only polls the PostgreSQL `media_sync_jobs` queue; it exposes no inbound HTTP endpoint.
 - PostgreSQL remains the queue/source of truth. Do not add Redis/Key Value for this pipeline.
@@ -40,7 +44,7 @@ If any prerequisite is missing, keep the worker stopped.
 
 The current staging allowlist contains the existing Frankfurt web service and the Oregon staging service; it does **not** contain the future media worker ID. Therefore, after creating the new worker resource but **before its first start**, add its exact Render service ID to `STAGING_RENDER_SERVICE_IDS` in a separate reviewed code commit. Do not weaken the guard with a broad environment override or permit unknown Render service IDs. Then rebuild/deploy manually with Auto Deploy still OFF.
 
-This is a deliberate dependency on resource creation: the worker ID does not exist yet and must not be guessed.
+This was a deliberate dependency in the historical design. It is not authorization to create a Render service; current staging must not add a Background Worker.
 
 ## 4. Environment configuration
 
@@ -105,11 +109,11 @@ Do not use a production Telegram chat, publish to VK, or use real customer listi
 Current status is tracked in [ADD_OBJECT_STAGE_3_PHASE_0_CONTRACTS_2026-12-03.md](ADD_OBJECT_STAGE_3_PHASE_0_CONTRACTS_2026-12-03.md), [PR #245](https://github.com/KiraFox777/vk-to-telegram/pull/245), and the source-history [PR #173](https://github.com/KiraFox777/vk-to-telegram/pull/173).
 
 
-## 8. Existing web API and local Worker uploader (separate from this background worker)
+## 8. Current web API and local Worker uploader (the applicable staging direction)
 
-Cumulative PR #245 now contains the integrated implementation (originally developed in Draft PR #173) of the guarded local Avito/Cian path. It is separate from the Frankfurt Render Background Worker described above:
-- the Frankfurt Background Worker processes Telegram-originated `ingest_source` jobs;
-- the Windows Worker stores Avito/Cian originals locally and, when explicitly enabled, uploads them in its own bounded background thread directly to Cloud.ru;
+Cumulative PR #245 now contains the integrated implementation (originally developed in Draft PR #173) of the guarded local Avito/Cian path. The current staging topology is:
+- existing Frankfurt Render Web Services own the staging Telegram/webhook/API paths;
+- a dedicated local Windows staging Worker (currently OFF) handles Avito/Cian jobs after its DB/queue identity and Chrome/CDP isolation are verified; when explicitly enabled, its uploader stores originals locally and uploads them in its own bounded thread directly to Cloud.ru;
 - Youla/Telegram ingestion remains server-side and must not depend on the Windows machine.
 
 Implemented in code, not deployed or runtime-tested:
@@ -134,4 +138,4 @@ Still required before activation:
 - T1/T2 benchmarks: local spool write overhead, Worker→Cloud.ru transfer p50/p95, and end-to-end READY latency;
 - acceptance that the initial uploader is sequential (one in-flight photo); concurrency 2/3 is considered only after measurement.
 
-This local uploader does not require a second Render Background Worker. It is not a replacement for the separate Frankfurt Telegram-originated executor. See [pre-local audit](ADD_OBJECT_STAGE_3_PRE_LOCAL_AUDIT_2026-12-03.md) for the detailed contract, security boundaries and recovery semantics.
+This local uploader does not require a Render Background Worker. The earlier separate Frankfurt Telegram-originated executor is a historical design option and is not part of the current staging topology. See [pre-local audit](ADD_OBJECT_STAGE_3_PRE_LOCAL_AUDIT_2026-12-03.md) for the detailed contract, security boundaries and recovery semantics.

@@ -1,3 +1,12 @@
+## 2026-12-11 — clarify active staging Worker topology in legacy Stage 3 docs
+
+- Marked the 2026-12-03 Render Background Worker runbook as a superseded optional design, not an instruction to create a Render service. Current staging remains on existing Frankfurt Render Web Services; no Render Background Worker is required.
+- Updated the local Worker lifecycle audit: the dedicated local staging Worker on the PC is currently OFF, and may only be started after DB/queue identity, Aiven credential rotation, and Chrome/CDP isolation are confirmed.
+- Marked the 2026-12-07 staging runtime checkpoint as historical; its old “Worker remains running” observation is superseded by the owner's 2026-12-11 clarification.
+- Updated the second-bot staging handoff with the same current topology and stop gates. No local files, Worker process, Render resource, database, secret, webhook, migration, Cloud.ru resource or external integration was touched.
+
+---
+
 ## 2026-12-11 — PR #205 residual behavior reconciled against #245
 
 - Rechecked focused PR #205 diffs for Cian challenge handling, acceptance service identity, Telegram Avito queue idempotency, Add Object repeat intent, worker finish-state behavior, and auth instrumentation.
