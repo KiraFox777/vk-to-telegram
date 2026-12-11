@@ -220,6 +220,64 @@ def _sanitize_telegram_webhook_error(value) -> str:
     return re.sub(r"[\r\n\t]+", " ", safe).strip()[:240] or "[none]"
 
 
+_MEDIA_SYNC_EXECUTOR_HANDLE = None
+_MEDIA_SYNC_EXECUTOR_LOCK = threading.Lock()
+
+
+def _start_staging_media_executor():
+    """Start an opt-in Telegram media consumer inside the existing acceptance Web Service."""
+    global _MEDIA_SYNC_EXECUTOR_HANDLE
+    if os.getenv("MEDIA_SYNC_EXECUTOR_ENABLED", "").strip().lower() not in {
+        "1", "true", "yes", "on",
+    }:
+        return None
+
+    # The observed second-bot webhook owner is the only permitted embedded
+    # consumer. This does not create a Render service or start the local Worker.
+    if os.getenv("RENDER_SERVICE_ID", "").strip() != "srv-dcc5cr6q1p3s738efk3g":
+        print("MEDIA_SYNC_EXECUTOR skipped reason=wrong_render_service", flush=True)
+        return None
+    if not (
+        queue_enabled()
+        and team_auth_enabled()
+        and telegram_webhook_secret_configured()
+        and TG_BOT_TOKEN
+    ):
+        print("MEDIA_SYNC_EXECUTOR skipped reason=configuration_incomplete", flush=True)
+        return None
+
+    try:
+        from worker_config import resolve_database_environment, validate_staging_database_url
+        if resolve_database_environment() != "staging":
+            raise ValueError("service is not staging")
+        validate_staging_database_url(os.getenv("DATABASE_URL"))
+
+        # Validate Cloud.ru settings locally without making a network request.
+        from media_storage import create_cloudru_s3_client, cloudru_bucket_name
+        create_cloudru_s3_client()
+        cloudru_bucket_name()
+
+        from media_sync_executor import start_background_thread
+        with _MEDIA_SYNC_EXECUTOR_LOCK:
+            if _MEDIA_SYNC_EXECUTOR_HANDLE is not None and _MEDIA_SYNC_EXECUTOR_HANDLE.is_alive():
+                print("MEDIA_SYNC_EXECUTOR already_running", flush=True)
+                return _MEDIA_SYNC_EXECUTOR_HANDLE
+            _MEDIA_SYNC_EXECUTOR_HANDLE = start_background_thread(
+                worker_id_prefix="frankfurt-media-sync",
+                limit=10,
+                poll_interval=2.0,
+            )
+        print("MEDIA_SYNC_EXECUTOR started service=acceptance-fra", flush=True)
+        return _MEDIA_SYNC_EXECUTOR_HANDLE
+    except Exception as exc:
+        # Configuration errors must never expose DSNs, credentials or signed URLs.
+        print(
+            f"MEDIA_SYNC_EXECUTOR skipped error_type={type(exc).__name__}",
+            flush=True,
+        )
+        return None
+
+
 def _start_staging_telegram_webhook_probe():
     # One-shot, read-only diagnostic. Never log the Bot API URL/token or webhook secret.
     queue_flag = os.getenv("TEAM_BOT_QUEUE_ENABLED", "").strip().lower() in {"1", "true", "yes", "on"}
@@ -263,6 +321,8 @@ def _start_staging_telegram_webhook_probe():
                     )
                     return
                 print("STAGING_TELEGRAM_WEBHOOK_PROBE bot_identity=verified username=@KiraF_StagingBot", flush=True)
+                if os.getenv("RENDER_SERVICE_ID", "").strip() == "srv-dcc5cr6q1p3s738efk3g":
+                    _start_staging_media_executor()
             _configure_frankfurt_staging_telegram_webhook()
             response = requests.get(
                 f"https://api.telegram.org/bot{TG_BOT_TOKEN}/getWebhookInfo",

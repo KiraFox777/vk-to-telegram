@@ -210,3 +210,94 @@ def test_webhook_setup_ignores_legacy_target_and_service_overrides(monkeypatch):
     assert set_webhook[2]["data"]["url"] == expected_target
     assert set_webhook[2]["data"]["secret_token"] == "test-secret"
     assert set_webhook[2]["allow_redirects"] is False
+
+def test_embedded_media_executor_is_opt_in_and_acceptance_only(monkeypatch):
+    import media_sync_executor
+
+    starts = []
+    monkeypatch.setattr(
+        media_sync_executor, "start_background_thread",
+        lambda **kwargs: starts.append(kwargs) or SimpleNamespace(is_alive=lambda: True),
+    )
+    monkeypatch.setattr(app_module, "_MEDIA_SYNC_EXECUTOR_HANDLE", None)
+    monkeypatch.setenv("MEDIA_SYNC_EXECUTOR_ENABLED", "true")
+    monkeypatch.setenv("RENDER_SERVICE_ID", "srv-dc7loojm8hqs738499bg")
+    monkeypatch.setenv("TEAM_BOT_QUEUE_ENABLED", "true")
+    monkeypatch.setenv("TEAM_BOT_AUTH_ENABLED", "true")
+    monkeypatch.setenv("TELEGRAM_WEBHOOK_SECRET", "test-secret")
+    monkeypatch.setattr(app_module, "TG_BOT_TOKEN", "staging-token")
+
+    assert app_module._start_staging_media_executor() is None
+    assert starts == []
+
+    monkeypatch.setenv("RENDER_SERVICE_ID", "srv-dcc5cr6q1p3s738efk3g")
+    assert app_module._start_staging_media_executor() is None
+    assert starts == []
+
+
+def test_embedded_media_executor_requires_database_and_cloudru_preflight(monkeypatch):
+    import media_sync_executor
+    import media_storage
+    import worker_config
+
+    starts = []
+    monkeypatch.setattr(
+        media_sync_executor, "start_background_thread",
+        lambda **kwargs: starts.append(kwargs) or SimpleNamespace(is_alive=lambda: True),
+    )
+    monkeypatch.setattr(worker_config, "resolve_database_environment", lambda: "staging")
+    monkeypatch.setattr(worker_config, "validate_staging_database_url", lambda value: None)
+    monkeypatch.setattr(media_storage, "create_cloudru_s3_client", lambda: object())
+    monkeypatch.setattr(media_storage, "cloudru_bucket_name", lambda: "private-bucket")
+    monkeypatch.setattr(app_module, "_MEDIA_SYNC_EXECUTOR_HANDLE", None)
+    monkeypatch.setenv("MEDIA_SYNC_EXECUTOR_ENABLED", "true")
+    monkeypatch.setenv("RENDER_SERVICE_ID", "srv-dcc5cr6q1p3s738efk3g")
+    monkeypatch.setenv("TEAM_BOT_QUEUE_ENABLED", "true")
+    monkeypatch.setenv("TEAM_BOT_AUTH_ENABLED", "true")
+    monkeypatch.setenv("TELEGRAM_WEBHOOK_SECRET", "test-secret")
+    monkeypatch.setenv("DATABASE_URL", "postgresql://staging.example/defaultdb")
+    monkeypatch.setattr(app_module, "TG_BOT_TOKEN", "staging-token")
+
+    handle = app_module._start_staging_media_executor()
+
+    assert handle is not None
+    assert starts == [{
+        "worker_id_prefix": "frankfurt-media-sync",
+        "limit": 10,
+        "poll_interval": 2.0,
+    }]
+
+
+def test_startup_probe_starts_media_executor_only_after_staging_identity_verifies(monkeypatch):
+    monkeypatch.setenv("TEAM_BOT_QUEUE_ENABLED", "true")
+    monkeypatch.setenv("TEAM_BOT_AUTH_ENABLED", "true")
+    monkeypatch.setenv("RENDER_SERVICE_ID", "srv-dcc5cr6q1p3s738efk3g")
+    monkeypatch.delenv("STAGING_TELEGRAM_WEBHOOK_SET_ON_START", raising=False)
+    monkeypatch.setattr(app_module, "TG_BOT_TOKEN", "staging-token")
+    monkeypatch.setattr(app_module.threading, "Thread", ImmediateThread)
+    starts = []
+    monkeypatch.setattr(
+        app_module, "_start_staging_media_executor",
+        lambda: starts.append("started"),
+    )
+    monkeypatch.setattr(
+        app_module.requests, "get",
+        lambda url, **kwargs: FakeResponse(
+            _identity(username="WrongBot") if url.endswith("/getMe")
+            else {"ok": True, "result": {"url": ""}}
+        ),
+    )
+
+    app_module._start_staging_telegram_webhook_probe()
+    assert starts == []
+
+    monkeypatch.setattr(
+        app_module.requests, "get",
+        lambda url, **kwargs: FakeResponse(
+            _identity() if url.endswith("/getMe")
+            else {"ok": True, "result": {"url": ""}}
+        ),
+    )
+    app_module._start_staging_telegram_webhook_probe()
+    assert starts == ["started"]
+

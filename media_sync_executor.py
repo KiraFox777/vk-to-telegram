@@ -401,6 +401,49 @@ def _worker_instance_id(prefix: str, suffix: str | None = None) -> str:
     return f"{normalized}-{instance}"
 
 
+
+
+class MediaSyncExecutorHandle:
+    """Controls the optional executor thread embedded in an existing Web Service."""
+
+    def __init__(self, thread: threading.Thread, stop_event: threading.Event):
+        self._thread = thread
+        self._stop_event = stop_event
+
+    def stop(self) -> None:
+        self._stop_event.set()
+
+    def join(self, timeout: float | None = None) -> bool:
+        self._thread.join(timeout=timeout)
+        return not self._thread.is_alive()
+
+    def is_alive(self) -> bool:
+        return self._thread.is_alive()
+
+
+def start_background_thread(
+    *,
+    worker_id_prefix: str = "render-media-sync",
+    limit: int = 10,
+    poll_interval: float = 2.0,
+) -> MediaSyncExecutorHandle:
+    """Start a daemon poller with a unique per-process lease owner ID."""
+    process_worker_id = _worker_instance_id(worker_id_prefix)
+    stop_event = threading.Event()
+    thread = threading.Thread(
+        target=run_forever,
+        kwargs={
+            "worker_id": process_worker_id,
+            "limit": limit,
+            "poll_interval": poll_interval,
+            "stop_event": stop_event,
+        },
+        name="telegram-media-sync-executor",
+        daemon=True,
+    )
+    thread.start()
+    return MediaSyncExecutorHandle(thread, stop_event)
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Process Telegram media sync jobs")
     parser.add_argument("--worker-id", default=os.getenv("MEDIA_SYNC_WORKER_ID", "render-media-sync"))

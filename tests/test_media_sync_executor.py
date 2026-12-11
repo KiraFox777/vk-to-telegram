@@ -413,3 +413,43 @@ def test_missing_telegram_configuration_does_not_consume_a_queue_attempt(monkeyp
         executor.process_one_telegram_media_job(
             worker_id="server-1", s3_client=object(), bucket="private-bucket",
         )
+
+def test_start_background_thread_uses_unique_owner_and_can_stop(monkeypatch):
+    started = []
+
+    class FakeThread:
+        def __init__(self, *, target, kwargs, name, daemon):
+            self.target = target
+            self.kwargs = kwargs
+            self.name = name
+            self.daemon = daemon
+            self.alive = False
+
+        def start(self):
+            self.alive = True
+            started.append(self)
+
+        def join(self, timeout=None):
+            self.alive = False
+
+        def is_alive(self):
+            return self.alive
+
+    monkeypatch.setattr(executor.threading, "Thread", FakeThread)
+    handle = executor.start_background_thread(
+        worker_id_prefix="frankfurt-media-sync",
+        limit=10,
+        poll_interval=2.0,
+    )
+
+    assert len(started) == 1
+    thread = started[0]
+    assert thread.name == "telegram-media-sync-executor"
+    assert thread.daemon is True
+    assert thread.kwargs["worker_id"].startswith("frankfurt-media-sync-")
+    assert thread.kwargs["limit"] == 10
+    assert thread.kwargs["poll_interval"] == 2.0
+    handle.stop()
+    assert thread.kwargs["stop_event"].is_set()
+    assert handle.join(timeout=1) is True
+
