@@ -79,6 +79,18 @@ Rollback policy: roll back application code if necessary, but retain the additiv
 8. Test VK publication only after a separate approval, with the dedicated staging VK target and duplicate-prevention checks.
 9. Observe logs and read-only queue/schema snapshots through at least one restart/recovery cycle. Do not call `/team-worker/claim` as a health check; it mutates queue state.
 
+## VK repeat-publication policy (migration 009)
+
+- The sender reads source_listings.vk_sent_at and vk_message_ids under the current outbox lease.
+- If the previous publication is less than 24 hours old, the sender edits the existing VK message IDs in place. It requires the same number of text chunks; otherwise it blocks for manual reconciliation rather than leaving stale chunks or creating a duplicate.
+- A recent edit is blocked if photo restoration is partial, so the existing attachment set is not accidentally replaced with an incomplete set.
+- An edit failure/timeout is unknown; never fall back to messages.send automatically.
+- If the previous publication is older than 24 hours, a new VK publication is created. The new message IDs and vk_sent_at become the current source-listing publication metadata.
+- If the previous publication state cannot be read, no external VK action is started.
+- vk_sent_at is preserved by edits and only advanced by a confirmed new send with at least one message ID.
+
+Opt-in PostgreSQL acceptance coverage is in tests/test_catalog_vk_postgres_acceptance.py. It creates an isolated schema and must only be run against a separately authorized test database; it is not part of ordinary CI and was not run against the live staging DB in this session.
+
 ## Known correctness boundaries
 
 - Exactly-once external VK publication or Telegram notification cannot be guaranteed across a remote accept / database acknowledgement loss.
