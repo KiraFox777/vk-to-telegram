@@ -894,13 +894,10 @@ def fetch_cian_page(url, timeout_seconds=300):
                 ready, markers, last_debug = _cian_page_ready(
                     page, html, final_title, final_url
                 )
-                if ready:
-                    break
-
                 # A manual challenge may be solved in another Cian tab within
                 # this same browser context. Reload the original listing once
                 # after that tab becomes ready so it can reuse the new session.
-                if not reloaded_after_other_tab_challenge:
+                if not ready and not reloaded_after_other_tab_challenge:
                     try:
                         other_pages = tuple(context.pages)
                     except Exception:
