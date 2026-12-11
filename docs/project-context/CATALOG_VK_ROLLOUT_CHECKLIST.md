@@ -1,6 +1,6 @@
 ## Актуальное состояние cumulative integration — 2026-12-11
 
-- Основная интеграционная ветка для review: `fix/telegram-legacy-callback-idempotency`, [PR #245](https://github.com/KiraFox777/vk-to-telegram/pull/245), Draft / Open / unmerged. Точный HEAD проверять в GitHub; на момент handoff `0185001f5dd60c92271f94679488069bf54e8d19`.
+- Основная интеграционная ветка для review: `fix/telegram-legacy-callback-idempotency`, [PR #245](https://github.com/KiraFox777/vk-to-telegram/pull/245), Draft / Open / unmerged. Точный HEAD проверять в GitHub; последний code-validation SHA до docs-only синхронизации `0185001f5dd60c92271f94679488069bf54e8d19`; текущий HEAD всегда проверять в PR #245.
 - PR #245 содержит catalog/VK outbox reliability chain #215–#222, #225, #229–#236 и портированные критические части PR #205. PR #205 остаётся открытым отдельно и не был слит целиком.
 - В #245 подтверждены: lease fencing/heartbeat/recovery, atomic outbox + source-listing + draft finalization, durable Telegram owner notification outbox, safe edit/new publication policy, lock-order hardening и catalog drainer wake-up handling.
 - VK sender получает delivery ID/owner context от Worker и повторно использует текущий fenced claim; второй legacy source claim пропущен.
