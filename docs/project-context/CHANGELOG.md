@@ -1,3 +1,13 @@
+## 2026-12-11 — PR #205 residual behavior reconciled against #245
+
+- Rechecked focused PR #205 diffs for Cian challenge handling, acceptance service identity, Telegram Avito queue idempotency, Add Object repeat intent, worker finish-state behavior, and auth instrumentation.
+- Cian cross-tab challenge recovery and acceptance Render service ID/URL pairing are present in #245 with regression tests. Telegram event handling in #245 supersedes the narrower Avito duplicate guard with stable chat-scoped keys, durable claims and pre-enqueue retry semantics.
+- Saved-draft repeat-add is covered; the misleading retry status was fixed in #245. The post-save Add keyboard remains visible intentionally to preserve explicit repeat intent. Generic TEAM_AUTH_LOOKUP timing remains optional observability.
+- Startup migration-on-start and configurable webhook target overrides remain excluded for safety. The stale PR #205 status checkpoint remains historical only.
+- Current HEAD CI: Python 967 passed, 11 skipped, 38 subtests + py_compile; disposable PostgreSQL 16 media integration 2 passed (runs 48829651228 / 48829651408). No staging runtime or external integration was changed.
+
+---
+
 ## 2026-12-11 — Render staging runtime verification (read-only)
 
 - Confirmed four Render Web Services and no Background Worker; the two Frankfurt staging services are on historical branches, not the current PR #245 integration branch. Auto Deploy is off for all four services.
