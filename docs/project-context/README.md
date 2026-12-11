@@ -16,7 +16,7 @@
 - The authenticated local media API helper in `local_media_uploader.py` forces `allow_redirects=False` and closes each response. A 3xx is a retryable API failure, not a redirect; `X-Local-Secret` is never forwarded to another host. Regression covers HTTP 302, response closure and retry-wait.
 - Local spool capacity guard is read-only and fail-open for optional copies: 10 GiB high-water / 2 GiB free reserve by default, metrics include total/pending bytes, valid manifests, oldest pending age and free disk. No automatic deletion.
 - VK `send_to_tg` selects the largest valid photo rendition by width × height rather than assuming the last `sizes[]` entry is largest.
-- Latest code-tested SHA `2fb36aa0f1aae9e80dda62a2243963588aa11369`: **960 passed, 11 skipped, 38 subtests; py_compile passed**; disposable PostgreSQL 16 migrations 001–011 + media repository **2 passed**. See run links in `CHANGELOG.md` and `RELEASE_READINESS_AND_NAVIGATION.md`.
+- Latest code-tested SHA `d9566f70f6169282889a0a8a300a134eeee62da1`: **962 passed, 11 skipped, 38 subtests; py_compile passed**; disposable PostgreSQL 16 migrations 001–011 + media repository **2 passed**. See run links in `CHANGELOG.md` and `RELEASE_READINESS_AND_NAVIGATION.md`.
 - **Security blocker:** PR #205 records a staging Aiven `DATABASE_URL` credential exposed in pytest output. Treat the affected credential as compromised until rotation and dependent secret-store updates are confirmed. No rotation is recorded; do not use it for staging work. No secret is reproduced here.
 
 ### Staging PostgreSQL secret redaction and local media redirect hardening (2026-12-11)
@@ -34,7 +34,7 @@
 - The team Worker API transitions jobs to `sending` with a 120-second lease. The local Worker previously allowed `AVITO_WORKER_LEASE_RENEW_SECONDS` up to 300 seconds, so a custom interval could exceed the sending lease and let an active delivery expire before its first heartbeat.
 - The effective heartbeat interval is now clamped to 10–60 seconds. Added a regression test with a configured 300-second value; the effective interval remains 60 seconds.
 - `docs/project-context/QUEUE_WORKER.md` records the relationship between the 60-second cap and the 120-second sending lease.
-- Latest code-tested SHA `2fb36aa0f1aae9e80dda62a2243963588aa11369`: **960 passed, 11 skipped, 38 subtests; py_compile passed** (Python run [48814545204](https://github.com/KiraFox777/vk-to-telegram/actions/runs/48814545204)); full migrations 001–011 + media repository on disposable PostgreSQL 16: **2 passed** (run [48814545218](https://github.com/KiraFox777/vk-to-telegram/actions/runs/48814545218)). This is not staging acceptance.
+- Latest code-tested SHA `d9566f70f6169282889a0a8a300a134eeee62da1`: **962 passed, 11 skipped, 38 subtests; py_compile passed** (Python run [48816470043](https://github.com/KiraFox777/vk-to-telegram/actions/runs/48816470043)); full migrations 001–011 + media repository on disposable PostgreSQL 16: **2 passed** (run [48816470043](https://github.com/KiraFox777/vk-to-telegram/actions/runs/48816470043)). This is not staging acceptance.
 
 ### Avito/Cian queue acknowledgement and error logging (2026-12-11)
 
@@ -112,14 +112,14 @@
 ### VK photo rendition selection (2026-12-11)
 
 - VK wall-post photo extraction now selects the largest valid rendition by width × height instead of trusting the last item in the API sizes array. Invalid/missing URLs are ignored; the selected URL is trimmed.
-- Added regression coverage with large/small renditions. CI on code-tested SHA `2fb36aa0f1aae9e80dda62a2243963588aa11369` passed (960 passed, 11 skipped, 38 subtests).
+- Added regression coverage with large/small renditions. CI on code-tested SHA `d9566f70f6169282889a0a8a300a134eeee62da1` passed (962 passed, 11 skipped, 38 subtests).
 
 ### Где находится работа сейчас
 
 - Репозиторий: [KiraFox777/vk-to-telegram](https://github.com/KiraFox777/vk-to-telegram).
 - Авторитетная стабильная ветка: `main`, HEAD `520cefa6468d58c83ef8972c2b5b9bd1fdc32329`. Это baseline; интеграционная разработка ведётся отдельно.
 - Основная рабочая интеграционная ветка: `fix/telegram-legacy-callback-idempotency`.
-- Её cumulative integration PR: [#245](https://github.com/KiraFox777/vk-to-telegram/pull/245), base `main`, Draft/Open, **не слит**, GitHub `mergeable=true`. Последний code-tested SHA `2fb36aa0f1aae9e80dda62a2243963588aa11369`; после него добавлены только docs-only handoff commits. PR #245 остаётся 142 changed files / 0 behind main; точный live HEAD и commit count всегда сверять в GitHub. CI на code-tested SHA: **960 passed, 11 skipped, 38 subtests**, py_compile passed; disposable PostgreSQL 16 migration chain 001–011 + media repository: **2 passed** (runs 48814545204 / 48814545218). Stage 3 media ingestion из source PRs #172/#173 включён. Локальный Worker получил graceful shutdown и spool capacity guard (10 GiB high-water / 2 GiB free reserve по умолчанию); автоматическое удаление spool-файлов не реализовано. Это code validation, не staging acceptance.
+- Её cumulative integration PR: [#245](https://github.com/KiraFox777/vk-to-telegram/pull/245), base `main`, Draft/Open, **не слит**, GitHub `mergeable=true`. Последний code-tested SHA `d9566f70f6169282889a0a8a300a134eeee62da1`; после него добавлены только docs-only handoff commits. PR #245 остаётся 142 changed files / 0 behind main; точный live HEAD и commit count всегда сверять в GitHub. CI на code-tested SHA: **962 passed, 11 skipped, 38 subtests**, py_compile passed; disposable PostgreSQL 16 migration chain 001–011 + media repository: **2 passed** (runs 48816470043 / 48816470043). Stage 3 media ingestion из source PRs #172/#173 включён. Локальный Worker получил graceful shutdown и spool capacity guard (10 GiB high-water / 2 GiB free reserve по умолчанию); автоматическое удаление spool-файлов не реализовано. Это code validation, не staging acceptance.
 - PR #245 собирает PostgreSQL foundation и cumulative stack Cian/Worker, catalog/VK outbox и webhook idempotency. Он не означает, что код уже находится в `main`, развернут на Render или принят staging/production.
 - `feature/postgres-foundation` — более ранняя долгоживущая foundation/staging ветка, от которой развивалась значительная часть stack. Её нельзя путать с текущей интеграционной веткой PR #245 и с `main`.
 - [PR #211](https://github.com/KiraFox777/vk-to-telegram/pull/211), branch `docs/current-ops-checkpoint-2026-12-10`, — отдельный Draft docs-only PR в `main`, не входит в #245. Его полезные safety facts перенесены в актуальный handoff: единственный локальный Windows Worker production-only; staging DB identity не подтверждена; Aiven и Render Free PostgreSQL — разные ресурсы; в Render workspace не обнаружен отдельный background Worker. Сам PR остаётся открытым.

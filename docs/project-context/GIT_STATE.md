@@ -236,7 +236,7 @@ PR перенёс shared Avito/Cian worker в main, убрал прямой Cian
 - Сравнение main → feature: ahead 1 / behind 0, changed files 0; дерево исходников совпадает. Дополнительный commit в feature — merge commit для сохранения истории.
 - Render vk-to-telegram-test отслеживает feature/postgres-foundation, Auto Deploy OFF; live deploy всё ещё d06ef5e822c1b8a4b915c64fde4c42b93812cd17 от 19.11.2026.
 - Единственный локальный Worker production-only; не использовать для staging и не останавливать/перенастраивать.
-- PR #205 сообщает о раскрытии staging Aiven DATABASE_URL credential в pytest output; ротация не подтверждена, до неё credential считать скомпрометированным.
+- PR #205 сообщает о раскрытии staging Aiven DATABASE_URL credential в pytest output; ротация не подтверждена, до неё credential считать скомпрометированным. Acceptance fixture и pool logging теперь подавляют DSN-bearing exception text, но credential rotation всё равно обязательна.
 - Render deploy не запускался; service settings/env, Aiven, Telegram token/webhook не менялись.
 - PR #98, #64, #63, #62, #60, #59 и #58, у которых feature/postgres-foundation является base, оставлены открытыми. Часть теперь mergeable=false; не закрывать/не сливать без сохранения и проверки уникального содержимого.
 - Следующий стоп-гейт: Render DATABASE_URL target и наличие/отсутствие production Telegram credentials на staging service не подтверждены. До проверки не запускать deploy, webhook mutation, migrations, Worker или реальные парсеры.

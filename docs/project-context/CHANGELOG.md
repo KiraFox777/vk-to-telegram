@@ -1,3 +1,13 @@
+## 2026-12-11 — staging credential log hardening validated
+
+- Code-tested SHA: `d9566f70f6169282889a0a8a300a134eeee62da1`.
+- Python CI: **962 passed, 11 skipped, 38 subtests**, py_compile passed (run [48816470043](https://github.com/KiraFox777/vk-to-telegram/actions/runs/48816470043)).
+- Disposable PostgreSQL 16 migrations 001–011 + media repository integration: **2 passed** (same run [48816470043](https://github.com/KiraFox777/vk-to-telegram/actions/runs/48816470043)).
+- Staging acceptance connector and pool failure logging now suppress DSN-bearing driver exception text.
+- The previously exposed staging Aiven credential remains compromised until rotation is independently confirmed; code redaction does not revoke it.
+
+---
+
 ## 2026-12-11 — Redact staging PostgreSQL failures and local media credentials
 
 - Staging acceptance connections now use `connect_staging_database()`: validate the approved target and suppress raw driver exceptions. The test verifies both exception text and formatted traceback exclude the DSN/password.
@@ -22,8 +32,8 @@
 - VK wall-post photo extraction now chooses the largest valid rendition by width × height rather than assuming the last sizes[] entry is largest. Invalid or empty URLs are ignored.
 - The authenticated local media API helper forces `allow_redirects=False` and closes responses; HTTP 3xx cannot forward `X-Local-Secret` to a redirect target. Regression covers HTTP 302 and retry-wait.
 - Added a regression test selecting the largest rendition from a mixed-size response.
-- Latest code-tested SHA: `2fb36aa0f1aae9e80dda62a2243963588aa11369`; Python CI **960 passed, 11 skipped, 38 subtests**, py_compile passed (run 48814545204).
-- Disposable PostgreSQL 16 migration chain 001–011 and media repository integration: **2 passed** (run 48814545218).
+- Latest code-tested SHA: `d9566f70f6169282889a0a8a300a134eeee62da1`; Python CI **962 passed, 11 skipped, 38 subtests**, py_compile passed (run 48816470043).
+- Disposable PostgreSQL 16 migration chain 001–011 and media repository integration: **2 passed** (run 48816470043).
 - Subsequent changes after the code-tested SHA are documentation/handoff-only. PR #245 remains Draft/Open/unmerged; consult live PR for the current documentation HEAD.
 
 ---
