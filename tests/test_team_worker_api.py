@@ -1235,3 +1235,19 @@ def test_catalog_vk_worker_attempts_notice_created_by_property_duplicate_block(c
     assert response.status_code == 200
     assert response.get_json()["scheduled"] is True
     assert len(notification_steps) == 2
+
+
+
+def test_catalog_vk_drainer_continues_past_one_twelve_step_batch(monkeypatch):
+    calls = []
+    monkeypatch.setattr(api, "_catalog_vk_pending", False)
+    monkeypatch.setattr(
+        api, "_process_catalog_vk_delivery_one_step",
+        lambda worker: calls.append(worker) or len(calls) <= 13,
+    )
+    assert api._catalog_vk_executor_lock.acquire(blocking=False)
+
+    api._run_catalog_vk_delivery_worker("worker-drain")
+
+    assert len(calls) == 14
+    assert api._catalog_vk_executor_lock.locked() is False
