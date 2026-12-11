@@ -153,3 +153,66 @@ def test_default_grace_period_is_thirty_days():
     from media_orphan_planner import DEFAULT_ORPHAN_GRACE_PERIOD
 
     assert DEFAULT_ORPHAN_GRACE_PERIOD == timedelta(days=30)
+
+
+@pytest.mark.parametrize(
+    "page",
+    [
+        {"Contents": []},
+        {"Contents": [], "IsTruncated": "false"},
+        {"Contents": [], "IsTruncated": 0},
+        {"Contents": None, "IsTruncated": False},
+        {"Contents": [None], "IsTruncated": False},
+    ],
+)
+def test_malformed_s3_page_structure_fails_closed(page):
+    with pytest.raises(RuntimeError):
+        plan(S3([page]))
+
+
+@pytest.mark.parametrize("size", [None, "123", -1, True])
+def test_missing_or_invalid_s3_object_size_fails_closed(size):
+    item = {"Key": "media/g/object.jpg", "LastModified": OLD}
+    if size is not None:
+        item["Size"] = size
+    with pytest.raises(RuntimeError, match="object size"):
+        plan(S3([{"Contents": [item], "IsTruncated": False}]))
+
+
+def test_repeated_continuation_token_fails_closed():
+    s3 = S3([
+        {
+            "Contents": [],
+            "IsTruncated": True,
+            "NextContinuationToken": "token-a",
+        },
+        {
+            "Contents": [],
+            "IsTruncated": True,
+            "NextContinuationToken": "token-a",
+        },
+    ])
+    with pytest.raises(RuntimeError, match="repeated continuation token"):
+        plan(s3)
+
+
+def test_multi_token_pagination_cycle_fails_closed():
+    s3 = S3([
+        {
+            "Contents": [],
+            "IsTruncated": True,
+            "NextContinuationToken": "token-a",
+        },
+        {
+            "Contents": [],
+            "IsTruncated": True,
+            "NextContinuationToken": "token-b",
+        },
+        {
+            "Contents": [],
+            "IsTruncated": True,
+            "NextContinuationToken": "token-a",
+        },
+    ])
+    with pytest.raises(RuntimeError, match="repeated continuation token"):
+        plan(s3)
