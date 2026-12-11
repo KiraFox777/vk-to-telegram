@@ -497,6 +497,8 @@ def test_deliver_uses_listing_text_itself_as_control_card_when_no_photos(monkeyp
         "draft_id": "12345678-1234-5678-1234-567812345678",
         "media_message_ids": [],
         "control_message_id": 201,
+        "local_media_registered": False,
+        "local_media_assets": [],
     }
 
 
@@ -1049,6 +1051,375 @@ def test_catalog_vk_scheduler_is_single_flight_and_does_not_run_inline(monkeypat
     assert api._catalog_vk_pending is False
     assert api._catalog_vk_executor_lock.locked() is False
 
+
+
+def test_telegram_draft_media_is_queued_only_after_references_are_available(monkeypatch):
+    calls = []
+    monkeypatch.setattr(
+        api, "enqueue_media_assets",
+        lambda assets, **kwargs: calls.append((assets, kwargs)) or [
+            {"asset_id": "asset-1", "queued": True},
+        ],
+    )
+    api._enqueue_telegram_draft_media("draft-1", ["file-a", "file-b"])
+    assert calls == [(
+        [
+            {"file_id": "file-a", "sort_order": 0},
+            {"file_id": "file-b", "sort_order": 1},
+        ],
+        {"draft_id": "draft-1"},
+    )]
+
+
+def test_telegram_media_enqueue_failure_does_not_break_visible_delivery(monkeypatch):
+    warnings = []
+    monkeypatch.setattr(
+        api, "enqueue_media_assets",
+        lambda *args, **kwargs: (_ for _ in ()).throw(RuntimeError("database unavailable")),
+    )
+    monkeypatch.setattr(api.logger, "warning", lambda *args, **kwargs: warnings.append((args, kwargs)))
+    api._enqueue_telegram_draft_media("draft-1", ["file-a"])
+    assert warnings
+    assert "MEDIA_SYNC_ENQUEUE_FAILED" in warnings[0][0][0]
+
+
+
+def _enable_local_media_api(monkeypatch):
+    monkeypatch.setattr(api, "media_local_upload_enabled", lambda: True)
+
+
+def _local_media_payload(**overrides):
+    payload = {
+        "source_platform": "avito",
+        "worker_job_id": "job-opaque-123",
+        "photo_index": 0,
+        "media_version": 1,
+        "mime_type": "image/jpeg",
+        "size_bytes": 1234,
+        "checksum_sha256": "a" * 64,
+        "sort_order": 0,
+    }
+    payload.update(overrides)
+    return payload
+
+
+
+def test_local_media_job_status_recovers_registered_asset_metadata(client, monkeypatch):
+    _enable_local_media_api(monkeypatch)
+    monkeypatch.setattr(api, "get_job", lambda job_id: {"id": job_id, "status": "done"})
+    monkeypatch.setattr(api, "get_local_media_assets_for_worker_job", lambda job_id: [{
+        "id": "11111111-1111-4111-8111-111111111111",
+        "source_platform": "avito",
+        "photo_index": 0,
+        "draft_id": "draft-123",
+        "media_version": 1,
+        "mime_type": "image/png",
+        "size_bytes": 1234,
+        "checksum_sha256": "a" * 64,
+        "sort_order": 0,
+        "status": "upload_pending",
+    }])
+    response = client.get("/team-worker/media/job/worker-job-1")
+    assert response.status_code == 200
+    body = response.get_json()
+    assert body["draft_id"] == "draft-123"
+    assert body["photos"][0]["asset_id"] == "11111111-1111-4111-8111-111111111111"
+    assert body["photos"][0]["asset_status"] == "upload_pending"
+    assert "storage_key" not in body["photos"][0]
+
+
+def test_local_media_job_status_hides_assets_until_delivery_is_done(client, monkeypatch):
+    _enable_local_media_api(monkeypatch)
+    monkeypatch.setattr(api, "get_job", lambda job_id: {"id": job_id, "status": "sending"})
+    monkeypatch.setattr(
+        api, "get_local_media_assets_for_worker_job",
+        lambda job_id: (_ for _ in ()).throw(AssertionError("assets must not be exposed early")),
+    )
+    response = client.get("/team-worker/media/job/worker-job-2")
+    assert response.status_code == 200
+    assert response.get_json() == {
+        "status": "ok",
+        "delivery_status": "sending",
+        "draft_id": None,
+        "photos": [],
+    }
+
+
+
+def test_telegram_delivery_registers_local_media_before_album_send(monkeypatch):
+    import base64
+
+    events = []
+    monkeypatch.setenv("TG_BOT_TOKEN", "test-token")
+    monkeypatch.setattr(api, "media_local_upload_enabled", lambda: True)
+    monkeypatch.setattr(
+        api, "create_or_update_listing_draft",
+        lambda **kwargs: events.append("draft") or "draft-local-1",
+    )
+    monkeypatch.setattr(
+        api, "enqueue_local_media_assets",
+        lambda **kwargs: events.append(("register", kwargs)) or [
+            {"asset_id": "11111111-1111-4111-8111-111111111111",
+             "status": "upload_pending", "queued": True},
+        ],
+    )
+    monkeypatch.setattr(api, "set_listing_draft_media_metadata", lambda *a, **k: True)
+    monkeypatch.setattr(api, "set_listing_draft_control_message", lambda *a, **k: True)
+    monkeypatch.setattr(api, "_warm_telegram_listing_ui_session", lambda *a, **k: None)
+
+    class TelegramResponse:
+        def __init__(self, body):
+            self._body = body
+        def json(self):
+            return self._body
+
+    album = TelegramResponse({"ok": True, "result": [{
+        "message_id": 100,
+        "photo": [{"file_id": "telegram-file-1"}],
+    }]})
+    control = TelegramResponse({"ok": True, "result": {"message_id": 101}})
+
+    def telegram_post(url, **kwargs):
+        events.append("send_album" if "sendMediaGroup" in url or "sendPhoto" in url else "send_control")
+        return True, album if "sendMediaGroup" in url or "sendPhoto" in url else control
+
+    monkeypatch.setattr(api, "_telegram_post_state", telegram_post)
+    monkeypatch.setattr(api, "_log_telegram_delivery_stage", lambda *a, **k: None)
+
+    result = {
+        "source": "avito",
+        "title": "Original listing",
+        "photos": [base64.b64encode(b"photo-bytes").decode("ascii")],
+        "_local_media_manifest": {
+            "worker_job_id": "worker-job-1",
+            "source_platform": "avito",
+            "media_version": 1,
+            "photos": [{
+                "photo_index": 0,
+                "sort_order": 0,
+                "mime_type": "image/jpeg",
+                "size_bytes": 1234,
+                "checksum_sha256": "a" * 64,
+            }],
+        },
+    }
+    job = {
+        "id": "worker-job-1",
+        "user_id": 7,
+        "destination_platform": "telegram",
+        "destination_peer_id": "123",
+        "source_url": "https://www.avito.ru/item/1",
+    }
+
+    delivered = api._deliver(job, result)
+
+    assert events[0] == "draft"
+    assert events[1][0] == "register"
+    assert events[2] == "send_album"
+    assert delivered["draft_id"] == "draft-local-1"
+    assert delivered["local_media_registered"] is True
+
+def test_local_media_register_is_disabled_by_default(client, monkeypatch):
+    monkeypatch.setattr(api, "media_local_upload_enabled", lambda: False)
+    response = client.post("/team-worker/media/register", json=_local_media_payload())
+    assert response.status_code == 404
+
+
+def test_local_media_register_uses_authenticated_idempotent_repository(client, monkeypatch):
+    _enable_local_media_api(monkeypatch)
+    calls = []
+    monkeypatch.setattr(
+        api, "enqueue_media_asset",
+        lambda **kwargs: calls.append(kwargs) or {
+            "asset_id": "11111111-1111-4111-8111-111111111111",
+            "status": "upload_pending", "queued": True,
+        },
+    )
+    response = client.post("/team-worker/media/register", json=_local_media_payload())
+    assert response.status_code == 200
+    assert response.get_json()["asset_id"] == "11111111-1111-4111-8111-111111111111"
+    assert calls[0]["operation"] == "upload_object"
+    assert calls[0]["source_platform"] == "avito"
+    import hashlib
+    expected_key = hashlib.sha256(
+        b"kira-local-media-v1\\0avito\\0job-opaque-123\\00\\01"
+    ).hexdigest()
+    assert calls[0]["source_ref_key"] == expected_key
+    assert calls[0]["source_reference"] == {
+        "kind": "local_worker_upload",
+        "worker_job_id": "job-opaque-123",
+        "photo_index": 0,
+    }
+
+
+def test_local_media_register_rejects_unsupported_mime_and_invalid_hash(client, monkeypatch):
+    _enable_local_media_api(monkeypatch)
+    response = client.post(
+        "/team-worker/media/register",
+        json=_local_media_payload(mime_type="application/octet-stream"),
+    )
+    assert response.status_code == 400
+    response = client.post(
+        "/team-worker/media/register",
+        json=_local_media_payload(checksum_sha256="not-a-hash"),
+    )
+    assert response.status_code == 400
+
+
+def test_local_media_presign_returns_only_server_scoped_signed_put(client, monkeypatch):
+    _enable_local_media_api(monkeypatch)
+    asset_id = "11111111-1111-4111-8111-111111111111"
+    asset = {
+        "id": asset_id, "source_platform": "avito", "media_version": 2,
+        "mime_type": "image/jpeg", "size_bytes": 1234,
+        "checksum_sha256": "a" * 64, "status": "upload_pending",
+    }
+    monkeypatch.setattr(api, "get_media_asset", lambda value: asset)
+    monkeypatch.setattr(api, "_media_storage_config", lambda: (object(), "private-test-bucket"))
+    import media_storage
+    signed = []
+    monkeypatch.setattr(
+        media_storage, "presign_put",
+        lambda client, **kwargs: signed.append(kwargs) or "https://s3.cloud.ru/private-signed-url",
+    )
+    response = client.post(f"/team-worker/media/{asset_id}/presign")
+    assert response.status_code == 200
+    body = response.get_json()
+    assert body["put_url"].startswith("https://s3.cloud.ru/")
+    assert body["expires_in"] == 300
+    assert body["required_headers"]["Content-Type"] == "image/jpeg"
+    assert body["required_headers"]["x-amz-meta-sha256"] == "a" * 64
+    assert signed[0]["key"] == f"media/{asset_id}/v2/original.jpg"
+    assert signed[0]["expires_in"] == 300
+
+
+def test_local_media_complete_requires_head_verification_before_database_commit(client, monkeypatch):
+    _enable_local_media_api(monkeypatch)
+    asset_id = "11111111-1111-4111-8111-111111111111"
+    asset = {
+        "id": asset_id, "source_platform": "cian", "media_version": 1,
+        "mime_type": "image/png", "size_bytes": 1234,
+        "checksum_sha256": "b" * 64, "status": "uploading",
+    }
+    monkeypatch.setattr(api, "get_media_asset", lambda value: asset)
+    monkeypatch.setattr(api, "_media_storage_config", lambda: (object(), "private-test-bucket"))
+    import media_storage
+    checks = []
+    monkeypatch.setattr(
+        media_storage, "verify_head_object",
+        lambda client, **kwargs: checks.append(kwargs) or True,
+    )
+    commits = []
+    monkeypatch.setattr(
+        api, "complete_direct_media_upload",
+        lambda *args, **kwargs: commits.append((args, kwargs)) or True,
+    )
+    response = client.post(f"/team-worker/media/{asset_id}/complete")
+    assert response.status_code == 200
+    assert checks[0]["key"] == f"media/{asset_id}/v1/original.png"
+    assert commits[0][0] == (asset_id,)
+    assert commits[0][1]["storage_provider"] == "cloudru"
+
+
+def test_local_media_presign_reuses_matching_object_on_retry(client, monkeypatch):
+    _enable_local_media_api(monkeypatch)
+    import media_storage
+    monkeypatch.setattr(api, "get_media_asset", lambda asset_id: {
+        "id": asset_id,
+        "source_platform": "avito",
+        "media_version": 1,
+        "mime_type": "image/png",
+        "size_bytes": 1234,
+        "checksum_sha256": "a" * 64,
+        "status": "uploading",
+    })
+    monkeypatch.setattr(api, "_media_storage_config", lambda: (object(), "private-test-bucket"))
+    monkeypatch.setattr(media_storage, "head_object_matches_or_missing", lambda *a, **k: True)
+    monkeypatch.setattr(api, "complete_direct_media_upload", lambda *a, **k: True)
+    monkeypatch.setattr(
+        media_storage, "presign_put",
+        lambda *a, **k: (_ for _ in ()).throw(AssertionError("PUT URL must not be issued")),
+    )
+    response = client.post(
+        "/team-worker/media/11111111-1111-4111-8111-111111111111/presign",
+        json={"reuse_existing": True},
+    )
+    assert response.status_code == 200
+    assert response.get_json()["already_uploaded"] is True
+    assert response.get_json()["asset_status"] == "ready"
+
+
+
+def test_local_media_fail_marks_registered_asset_permanent(client, monkeypatch):
+    _enable_local_media_api(monkeypatch)
+    calls = []
+    monkeypatch.setattr(
+        api, "fail_direct_media_upload",
+        lambda asset_id, **kwargs: calls.append((asset_id, kwargs)) or True,
+    )
+    response = client.post(
+        "/team-worker/media/11111111-1111-4111-8111-111111111111/fail",
+        json={"error_category": "put_http_400"},
+    )
+    assert response.status_code == 200
+    assert response.get_json()["asset_status"] == "failed_permanent"
+    assert calls == [(
+        "11111111-1111-4111-8111-111111111111",
+        {"error_category": "put_http_400"},
+    )]
+
+
+def test_local_media_fail_rejects_unsanitized_error_category(client, monkeypatch):
+    _enable_local_media_api(monkeypatch)
+    response = client.post(
+        "/team-worker/media/11111111-1111-4111-8111-111111111111/fail",
+        json={"error_category": "secret token and url"},
+    )
+    assert response.status_code == 400
+
+
+
+def test_local_media_status_does_not_expose_storage_key_or_source_reference(client, monkeypatch):
+    _enable_local_media_api(monkeypatch)
+    asset_id = "11111111-1111-4111-8111-111111111111"
+    monkeypatch.setattr(api, "get_media_asset", lambda value: {
+        "id": asset_id, "source_platform": "avito", "media_version": 1,
+        "mime_type": "image/jpeg", "size_bytes": 1234,
+        "checksum_sha256": "a" * 64, "sort_order": 3,
+        "status": "ready", "created_at": None, "updated_at": None,
+        "ready_at": None, "storage_key": "private/key",
+        "source_reference": {"secret": "not-returned"},
+    })
+    response = client.get(f"/team-worker/media/{asset_id}")
+    assert response.status_code == 200
+    payload = response.get_json()["asset"]
+    assert payload["sort_order"] == 3
+    assert "storage_key" not in payload
+    assert "source_reference" not in payload
+
+
+def test_local_media_restore_url_requires_ready_asset_and_verifies_head(client, monkeypatch):
+    _enable_local_media_api(monkeypatch)
+    asset_id = "11111111-1111-4111-8111-111111111111"
+    asset = {
+        "id": asset_id, "source_platform": "avito", "media_version": 1,
+        "mime_type": "image/webp", "size_bytes": 1234,
+        "checksum_sha256": "c" * 64, "status": "ready",
+        "storage_provider": "cloudru",
+        "storage_key": f"media/{asset_id}/v1/original.webp",
+    }
+    monkeypatch.setattr(api, "get_media_asset", lambda value: asset)
+    monkeypatch.setattr(api, "_media_storage_config", lambda: (object(), "private-test-bucket"))
+    import media_storage
+    monkeypatch.setattr(media_storage, "verify_head_object", lambda *args, **kwargs: True)
+    monkeypatch.setattr(
+        media_storage, "presign_get",
+        lambda *args, **kwargs: "https://s3.cloud.ru/private-get-url",
+    )
+    response = client.post(f"/team-worker/media/{asset_id}/restore-url")
+    assert response.status_code == 200
+    assert response.get_json()["get_url"].startswith("https://s3.cloud.ru/")
+    assert response.get_json()["expires_in"] == 300
 
 
 
