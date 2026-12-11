@@ -398,7 +398,7 @@ def test_get_property_vk_publications_excludes_current_source_listing():
     current_listing = UUID("22222222-2222-4222-8222-222222222222")
     previous_listing = UUID("33333333-3333-4333-8333-333333333333")
     cursor = Cursor([(
-        previous_listing, "avito", "sent", ["123"], "https://www.avito.ru/item/1",
+        previous_listing, "avito", "error", ["123"], "https://www.avito.ru/item/1",
     )])
     result = property_catalog.get_property_vk_publications(
         str(property_id), exclude_source_listing_id=str(current_listing),
@@ -595,7 +595,7 @@ def test_claim_next_catalog_vk_delivery_blocks_existing_publication_for_same_pro
             {"listing": {"title": "Дубликат"}, "telegram_photo_file_ids": []},
             1, {"photo_count": 0, "next_photo_index": 0},
         ),
-        (existing_listing_id, "sent", "sent"),
+        (existing_listing_id, "error", "error"),
     ])
 
     result = property_catalog.claim_next_catalog_vk_delivery(
