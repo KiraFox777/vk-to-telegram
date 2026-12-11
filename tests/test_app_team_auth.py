@@ -184,7 +184,7 @@ def test_frankfurt_staging_webhook_setup_sets_and_verifies_only_staging_bot(monk
             return SimpleNamespace(
                 ok=True,
                 status_code=200,
-                json=lambda: {"ok": True, "result": {"username": "KiraF_StagingBot"}},
+                json=lambda: {"ok": True, "result": {"username": "KiraF_StagingBot", "is_bot": True}},
             )
         return SimpleNamespace(
             ok=True,
