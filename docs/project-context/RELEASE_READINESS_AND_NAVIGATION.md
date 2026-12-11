@@ -53,7 +53,7 @@
 | [PR #175](https://github.com/KiraFox777/vk-to-telegram/pull/175) | Public-repository synchronization and handoff docs only; separate from private product RC. | PR #175 |
 | [PR #198](https://github.com/KiraFox777/vk-to-telegram/pull/198) | Cian blank-page staging diagnostics are historical docs; current `AVITO_CIAN.md` and task reports retain operational findings. No separate code patch to port. | PR #198 |
 
-Validated code snapshot 2026-12-11: PR #245 Draft/Open/unmerged, `mergeable=true`, 142 changed files / 0 behind; latest code-tested SHA `2fb36aa0f1aae9e80dda62a2243963588aa11369`, base `main` HEAD `520cefa6468d58c83ef8972c2b5b9bd1fdc32329`. Python tests: 960 passed, 11 skipped, 38 subtests; py_compile passed. Disposable PostgreSQL 16 applied migrations 001–011 and exercised media repository: 2 passed. Runs [48814545204](https://github.com/KiraFox777/vk-to-telegram/actions/runs/48814545204) and [48814545218](https://github.com/KiraFox777/vk-to-telegram/actions/runs/48814545218). No staging/runtime acceptance.
+Validated code snapshot 2026-12-11: PR #245 remains Draft/Open/unmerged, `mergeable=true`, 142 changed files / 0 behind; latest code-tested SHA `d9566f70f6169282889a0a8a300a134eeee62da1`, base `main` HEAD `520cefa6468d58c83ef8972c2b5b9bd1fdc32329`. Python CI: **962 passed, 11 skipped, 38 subtests**, py_compile passed (PR run [48816470043](https://github.com/KiraFox777/vk-to-telegram/actions/runs/48816470043)); disposable PostgreSQL 16 migrations 001–011 + media repository: **2 passed** (PR run [48816469942](https://github.com/KiraFox777/vk-to-telegram/actions/runs/48816469942)). This is code/schema validation, not staging/runtime acceptance.
 
 ## 3. Навигация: какой документ открыть под какую задачу
 

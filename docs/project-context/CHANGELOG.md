@@ -1,3 +1,13 @@
+## 2026-12-11 — Redact staging PostgreSQL failures and local media credentials
+
+- Staging acceptance connections now use `connect_staging_database()`: validate the approved target and suppress raw driver exceptions. The test verifies both exception text and formatted traceback exclude the DSN/password.
+- Staging pool checkout and shutdown logs now emit exception types only; driver/pool tracebacks are not logged. Tests inject fake DSNs into failing pool operations and verify logs remain clean.
+- Local media authenticated API calls disable redirects and close responses, preventing `X-Local-Secret` forwarding to redirect targets; regression covers HTTP 302.
+- Latest validated code SHA `d9566f70f6169282889a0a8a300a134eeee62da1`: **962 passed, 11 skipped, 38 subtests**, py_compile passed (PR run [48816470043](https://github.com/KiraFox777/vk-to-telegram/actions/runs/48816470043)); disposable PostgreSQL 16 migrations 001–011 and media repository tests **2 passed** (PR run [48816469942](https://github.com/KiraFox777/vk-to-telegram/actions/runs/48816469942)).
+- The previously exposed staging Aiven credential remains compromised until separately rotated; these code changes prevent future error/log disclosure but do not revoke the existing credential.
+
+---
+
 ## 2026-12-11 — redact staging PostgreSQL pool failures
 
 - Staging pool checkout and shutdown logs no longer emit exception tracebacks; they record only the exception type.
