@@ -6,7 +6,9 @@
 
 - Репозиторий: `KiraFox777/vk-to-telegram`.
 - Основная ветка: `main`.
-- Последняя подтверждённая в существующей документации контрольная точка main: `c59103320f330ba09644adf0095a30b4a0d571b0` (после PR #118, 30.11.2026).
+- Последняя подтверждённая **кодовая** контрольная точка main до этого документального обновления: `c59103320f330ba09644adf0095a30b4a0d571b0` (после PR #118, 30.11.2026).
+- 11.12.2026 в `main` последовательно внесены только документационные обновления: README/handoff, CHANGELOG, GIT_STATE, RISKS_AND_TODO, QUEUE_WORKER и пометка исторического статуса `PROJECT_CONTEXT_V1.md`. Эти commits не меняли исходный код приложения, тесты, workflow или Render-конфигурацию.
+- Последний подтверждённый кодовый baseline остаётся `c591033...`; текущий Git HEAD после документационных commits отличается и не должен трактоваться как новый кодовый релиз.
 - Staging branch: `feature/postgres-foundation`, известный HEAD `2f83177f9328c0c35cf3aa9a585e15a11ce4f434`; на контрольной точке 30.11 она была ahead 1 / behind 0 относительно main, с тем же деревом исходников.
 - Staging Render service `vk-to-telegram-test`: отслеживает `feature/postgres-foundation`, Auto Deploy OFF. Последний документально подтверждённый live deploy — `d06ef5e822c1b8a4b915c64fde4c42b93812cd17` от 19.11.2026. Не считать staging-код развёрнутым после последующих GitHub/local изменений.
 - Production `vk-to-telegram-1` не менять в рамках staging-проверок.
