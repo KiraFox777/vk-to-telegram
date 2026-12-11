@@ -42,6 +42,32 @@ def test_telegram_notice_requires_confirmed_bot_api_success(response, accepted):
     assert api._telegram_notice_accepted(response) is accepted
 
 
+def test_telegram_post_state_disables_redirects_and_treats_redirect_as_unknown(monkeypatch):
+    calls = []
+
+    class RedirectResponse:
+        status_code = 302
+        ok = True
+
+        def json(self):
+            return {"ok": True}
+
+    def fake_post(endpoint, **kwargs):
+        calls.append((endpoint, kwargs))
+        return RedirectResponse()
+
+    monkeypatch.setattr(api.requests, "post", fake_post)
+    state, response = api._telegram_post_state(
+        "https://api.telegram.org/botTEST/sendMessage",
+        json={"chat_id": 1, "text": "test"},
+        timeout=10,
+    )
+
+    assert state is None
+    assert response.status_code == 302
+    assert calls[0][1]["allow_redirects"] is False
+
+
 def test_claim_returns_job_in_worker_compatible_shape(client, monkeypatch):
     expected = {
         "id": "job-1",
