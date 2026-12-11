@@ -260,7 +260,8 @@ def test_frankfurt_staging_webhook_setup_refuses_wrong_bot_identity(monkeypatch)
 def test_staging_webhook_error_sanitizer_redacts_urls_tokens_and_control_chars():
     raw = (
         "Webhook failed https://api.telegram.org/bot123456:ABC_secret/sendMessage "
-        "bot987654:XYZ_secret\\r\\nsecond line\\twith tab"
+        "bot987654:XYZ_secret"
+        + chr(13) + chr(10) + "second line" + chr(9) + "with tab"
     )
 
     safe = app_module._sanitize_telegram_webhook_error(raw)
@@ -270,9 +271,9 @@ def test_staging_webhook_error_sanitizer_redacts_urls_tokens_and_control_chars()
     assert "987654:XYZ_secret" not in safe
     assert "[url]" in safe
     assert "[bot-token]" in safe
-    assert "\\r" not in safe
-    assert "\\n" not in safe
-    assert "\\t" not in safe
+    assert chr(13) not in safe
+    assert chr(10) not in safe
+    assert chr(9) not in safe
     assert "second line with tab" in safe
 
 
