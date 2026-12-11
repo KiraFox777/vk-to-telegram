@@ -5,7 +5,8 @@ import re
 from pathlib import Path
 
 
-SCRIPT = Path(__file__).resolve().parents[1] / "scripts" / "preflight_staging_migrations_readonly.py"
+ROOT = Path(__file__).resolve().parents[1]
+SCRIPT = ROOT / "scripts" / "preflight_staging_migrations_readonly.py"
 SPEC = importlib.util.spec_from_file_location("staging_migration_preflight", SCRIPT)
 assert SPEC is not None and SPEC.loader is not None
 MODULE = importlib.util.module_from_spec(SPEC)
@@ -34,7 +35,7 @@ def test_preflight_has_no_migration_runner_call_or_write_statement() -> None:
     assert re.search(r"(?im)^\s*(insert\s+into|update\s+\w|delete\s+from)\b", source) is None
     assert "set transaction read only" in source
 
- 
+
 def test_migration_009_conflict_query_excludes_null_source_ids() -> None:
     source = SCRIPT.read_text(encoding="utf-8")
     query_start = source.index("SELECT count(*) FROM (")
@@ -43,7 +44,6 @@ def test_migration_009_conflict_query_excludes_null_source_ids() -> None:
     assert "source_listing_id IS NOT NULL" in query
     assert "status IN ('pending', 'processing', 'sending', 'unknown')" in query
 
- 
 
 def test_missing_required_columns_are_reported_by_table() -> None:
     available = {("properties", "address"), ("properties", "status")}
@@ -71,7 +71,6 @@ def test_preflight_checks_information_schema_before_impact_queries() -> None:
     assert 'columns_ready.get("008_property_duplicate_matching.sql", False)' in source
     assert 'columns_ready.get("009_catalog_vk_repeat_publications.sql", False)' in source
 
- 
 
 def test_migration_010_requires_single_column_unique_fk_target() -> None:
     source = SCRIPT.read_text(encoding="utf-8")
@@ -95,3 +94,17 @@ def test_migration_010_fk_preflight_rejects_composite_unique_keys() -> None:
     assert "HAVING count(*) = 1" in query
     assert "bool_or(kcu.column_name = 'id')" in query
     assert "AND kcu.column_name = 'id'" not in query
+
+
+def test_migration_cli_never_prints_exception_details() -> None:
+    source = (ROOT / "scripts" / "apply_staging_migrations.py").read_text(encoding="utf-8")
+    assert "str(exc)" not in source
+    assert "STAGING_MIGRATION_FAILED: {type(exc).__name__}" in source
+
+
+def test_migration_workflow_requires_manual_confirmation() -> None:
+    source = (ROOT / ".github" / "workflows" / "staging-postgres-migrate.yml").read_text(encoding="utf-8")
+    assert "workflow_dispatch:" in source
+    assert "inputs.confirmation == 'APPLY_STAGING_MIGRATION'" in source
+    assert "\n  push:" not in source
+    assert "staging-migration-authorization-20261207" not in source
