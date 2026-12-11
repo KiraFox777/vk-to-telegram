@@ -1017,7 +1017,10 @@ def test_catalog_vk_scheduler_is_single_flight_and_does_not_run_inline(monkeypat
 
     created[0].target(*created[0].args)
 
-    assert calls == ["worker-test"]
+    # The second schedule request arrived while busy; the active drainer
+    # consumes that pending wake-up before releasing its single-flight lock.
+    assert calls == ["worker-test", "worker-test"]
+    assert api._catalog_vk_pending is False
     assert api._catalog_vk_executor_lock.locked() is False
 
 
