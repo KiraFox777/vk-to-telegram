@@ -1,10 +1,10 @@
 # Add Object Stage 3 — Frankfurt media sync worker runbook (2026-12-03)
 
-> **Актуализация 2026-12-11 — прежняя Render Background Worker схема superseded.** Этот runbook описывал отдельный optional Render Background Worker для очереди `media_sync_jobs`; это исторический проектный вариант, а не текущая staging-инструкция. Текущий staging-контур использует существующие Frankfurt Render Web Services. Отдельный локальный staging Worker на ПК сейчас выключен. **Не создавай Render Background Worker, не добавляй service ID в allowlist, не настраивай под этот runbook секреты и не запускай его.** Отсутствие Render Background Worker не является блокером текущей архитектуры. Возобновление локального Worker возможно только после подтверждения БД/queue identity, credential rotation и Chrome/CDP isolation. Текущая контрольная точка — [project-context README](README.md) и [RISKS_AND_TODO.md](RISKS_AND_TODO.md).
+> **Актуализация 2026-12-11 — прежняя Render Background Worker схема superseded.** Этот runbook описывал отдельный optional Render Background Worker; он не является текущей staging-инструкцией и создавать такой сервис запрещено. Текущий staging-контур использует существующие Frankfurt Render Web Services; локальный staging Worker на ПК выключен. Важное уточнение: `media_sync_executor.py` остаётся отдельным CLI-процессом и не запускается/не планируется существующими Frankfurt Web Services. Поэтому Telegram `media_sync_jobs` могут оставаться в очереди без consumer; Stage 3 runtime для Telegram media sync не завершён. Не создавай Background Worker, не добавляй service ID в allowlist и не запускай локальный Worker. Нужен отдельный согласованный владельцем execution mechanism, совместимый с существующей топологией. Текущая контрольная точка — [project-context README](README.md) и [RISKS_AND_TODO.md](RISKS_AND_TODO.md).
 
 ---
 
-Status: **code integrated / Render resource still design-only**. Media executor code is selectively integrated into cumulative PR #245 (Draft/Open/unmerged). No Render resource has been created or changed. This runbook is a guarded handoff for the first real staging deployment after the prerequisites below are explicitly approved.
+Status: **code integrated / runtime incomplete**. Media executor code is selectively integrated into cumulative PR #245 (Draft/Open/unmerged), but no approved process currently drains its queue. No Render resource has been created or changed. The historical Render service instructions below must not be executed.
 
 ## 1. Historical target topology (not current deployment guidance)
 
