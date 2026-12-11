@@ -111,6 +111,7 @@ def test_migration_versions_are_unique_and_catalog_migrations_are_ordered():
         "008_property_duplicate_matching.sql",
         "009_catalog_vk_repeat_publications.sql",
         "010_catalog_vk_notification_outbox.sql",
+        "011_media_ingestion.sql",
     ]
 
 
@@ -150,6 +151,7 @@ def test_readonly_staging_audit_covers_property_catalog_and_new_indexes():
     )
     assert "district_learning_rules" in constants["EXPECTED_COLUMNS"]
     assert "catalog_vk_outbox" in constants["EXPECTED_COLUMNS"]
+    assert {"media_assets", "media_sync_jobs"} <= set(constants["EXPECTED_COLUMNS"])
     assert "catalog_vk_notification_outbox" in constants["EXPECTED_COLUMNS"]
     assert {
         "uq_listing_drafts_job",
@@ -164,6 +166,9 @@ def test_readonly_staging_audit_covers_property_catalog_and_new_indexes():
         "idx_district_learning_rules_district",
         "idx_catalog_vk_outbox_claim", "idx_catalog_vk_outbox_retry",
         "idx_catalog_vk_outbox_expired_lease",
+        "idx_media_assets_property", "idx_media_assets_source_draft", "idx_media_assets_listing",
+        "idx_media_assets_status", "idx_media_sync_jobs_claim",
+        "idx_media_sync_jobs_expired_lease", "idx_media_sync_jobs_asset",
         "idx_catalog_vk_outbox_source_created",
         "uq_catalog_vk_outbox_source_active",
         "idx_catalog_vk_notification_claim", "idx_catalog_vk_notification_expired",
@@ -223,6 +228,39 @@ def test_catalog_vk_outbox_migration_has_durable_lease_and_recovery_states():
     assert "idx_catalog_vk_outbox_claim" in migration
     assert "idx_catalog_vk_outbox_retry" in migration
     assert "idx_catalog_vk_outbox_expired_lease" in migration
+
+
+
+def test_media_ingestion_schema_has_durable_assets_jobs_and_no_binary_columns():
+    migration = (
+        ROOT / "migrations" / "011_media_ingestion.sql"
+    ).read_text(encoding="utf-8").lower()
+    for table in ("media_assets", "media_sync_jobs"):
+        assert f"create table if not exists {table}" in migration
+    for fragment in (
+        "source_ref_key text not null",
+        "source_reference jsonb not null",
+        "local_spool_ref text",
+        "sort_order integer not null",
+        "checksum_sha256 text",
+        "storage_provider text",
+        "storage_key text",
+        "lease_owner text",
+        "lease_until timestamptz",
+    ):
+        assert fragment in migration
+    for state in (
+        "source_pending", "upload_pending", "uploading", "verify_pending",
+        "ready", "retry_wait", "failed_permanent", "source_unavailable",
+        "pending", "leased", "succeeded", "dead_letter",
+    ):
+        assert f"'{state}'" in migration
+    assert "bytea" not in migration
+    assert "large object" not in migration
+    assert "idx_media_sync_jobs_claim" in migration
+    assert "idx_media_sync_jobs_expired_lease" in migration
+    assert "idx_media_assets_source_draft" in migration
+
 
 
 def test_catalog_vk_notification_outbox_schema_is_durable_and_lease_fenced():
