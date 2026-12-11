@@ -1,4 +1,4 @@
-> **Исторический файл.** Для актуального состояния проекта на 11.12.2026 начинать с [docs/project-context/README.md](docs/project-context/README.md). Этот документ содержит исторические сведения и не заменяет свежие Git refs, тематические документы и CHANGELOG.
+> **Исторический файл.** Для новых инженерных сессий сначала открывать [карту проекта и план релиза](docs/project-context/RELEASE_READINESS_AND_NAVIGATION.md), затем актуальный [handoff](docs/project-context/README.md). Этот документ содержит исторические сведения и не заменяет свежие Git refs, тематические документы и CHANGELOG. Этот документ содержит исторические сведения и не заменяет свежие Git refs, тематические документы и CHANGELOG.
 
 # Юла → Telegram → VK → API → Telegram
 
