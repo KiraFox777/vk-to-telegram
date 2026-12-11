@@ -138,4 +138,4 @@ Still required before activation:
 - T1/T2 benchmarks: local spool write overhead, Worker→Cloud.ru transfer p50/p95, and end-to-end READY latency;
 - acceptance that the initial uploader is sequential (one in-flight photo); concurrency 2/3 is considered only after measurement.
 
-This local uploader does not require a Render Background Worker. The earlier separate Frankfurt Telegram-originated executor is a historical design option and is not part of the current staging topology. See [pre-local audit](ADD_OBJECT_STAGE_3_PRE_LOCAL_AUDIT_2026-12-03.md) for the detailed contract, security boundaries and recovery semantics.
+This local Avito/Cian uploader does not require a Render Background Worker. Separately, the Telegram-originated `media_sync_executor.py` is present as a standalone CLI but is not invoked by the existing Frankfurt Web Services; no approved consumer is currently running, so Telegram media-sync jobs can remain queued. This is a known runtime blocker, not a reason to create a Background Worker. See [pre-local audit](ADD_OBJECT_STAGE_3_PRE_LOCAL_AUDIT_2026-12-03.md) for the detailed contract, security boundaries and recovery semantics.
