@@ -53,7 +53,7 @@
 | [PR #175](https://github.com/KiraFox777/vk-to-telegram/pull/175) | Public-repository synchronization and handoff docs only; separate from private product RC. | PR #175 |
 | [PR #198](https://github.com/KiraFox777/vk-to-telegram/pull/198) | Cian blank-page staging diagnostics are historical docs; current `AVITO_CIAN.md` and task reports retain operational findings. No separate code patch to port. | PR #198 |
 
-Validated code snapshot 2026-12-11: PR #245 remains Draft/Open/unmerged, `mergeable=true`, 142 changed files / 0 behind; latest code-tested SHA `51e645c4d5e6cf84ea826b1a40a8f457eed45cf7`, base `main` HEAD `520cefa6468d58c83ef8972c2b5b9bd1fdc32329`. Python CI: **962 passed, 11 skipped, 38 subtests**, py_compile passed (PR run [48817449045](https://github.com/KiraFox777/vk-to-telegram/actions/runs/48817449045)); disposable PostgreSQL 16 migrations 001–011 + media repository: **2 passed** (PR run [48817448949](https://github.com/KiraFox777/vk-to-telegram/actions/runs/48817448949)). The integration branch also suppresses driver DSNs in the manual read-only staging-admin workflow; the workflow was not dispatched. `main` still has the older workflow until an approved merge/backport, so do not dispatch it from `main`. This is code/schema validation, not staging/runtime acceptance.
+Validated code snapshot 2026-12-11: PR #245 remains Draft/Open/unmerged; the latest live PR metadata is authoritative for current HEAD and changed-file count (144 at the last snapshot). Latest code-tested SHA `065bba7a0eb4fe576425a25580d10645e68e8c99`, base `main` HEAD `520cefa6468d58c83ef8972c2b5b9bd1fdc32329`. Python CI: **973 passed, 11 skipped, 38 subtests**, py_compile passed (run [48835983965](https://github.com/KiraFox777/vk-to-telegram/actions/runs/48835983965)); disposable PostgreSQL 16 migrations 001–011 + media integration: **2 passed** (run [48835983937](https://github.com/KiraFox777/vk-to-telegram/actions/runs/48835983937)). This is code/schema validation, not staging/runtime acceptance.
 
 ## 3. Навигация: какой документ открыть под какую задачу
 
@@ -130,7 +130,7 @@ Validated code snapshot 2026-12-11: PR #245 remains Draft/Open/unmerged, `mergea
 ### P0 — подтвердить baseline и интеграционную целостность
 
 - [x] Снять live snapshot main и PR #245: HEAD, base, checks, changed files, commits; синхронизировать main history в integration branch.
-- [ ] Сверить все 142 изменённых файла и выполнить line-level review cumulative diff.
+- [ ] Сверить все 144 изменённых файла и выполнить line-level review cumulative diff.
 - [x] Проверить ancestry активного stack #208–#210, #215–#222, #225, #229–#232, #234–#244: текущие heads являются ancestors integration head, кроме одного superseded test-only commit PR #217. тестовый intent PR #204 адаптирован под progress-aware SQL в #245; PR #205 остаётся предметом selective residual-diff reconciliation.
 - [x] Селективно интегрировать Stage 3 media code/docs из PR #172/#173, перенумеровать media migration в 011, объединить schema contracts и включить disposable PostgreSQL 16 validation в PR CI. Остались live staging prerequisites: подтверждение Aiven migrations 010/011, private Cloud.ru bucket/credentials, approved execution mechanism for standalone Telegram `media_sync_executor.py` (existing Frankfurt Web Services do not invoke it; no Render Background Worker is to be created), second-bot live wiring, Windows/VPN acceptance.
 - [ ] Выявить файлы, добавленные только в PR, и main-only workflows/bootstrap/runtime differences.
