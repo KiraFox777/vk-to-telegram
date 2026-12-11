@@ -669,7 +669,7 @@ def test_renew_catalog_vk_delivery_lease_rejects_invalid_worker():
 @pytest.mark.parametrize("status", ["sent", "partial", "error", "unknown", "blocked"])
 def test_finish_catalog_vk_delivery_persists_terminal_or_retryable_state(status):
     delivery_id = UUID("44444444-4444-4444-8444-444444444444")
-    cursor = Cursor([(delivery_id, "draft-1", 7)])
+    cursor = Cursor([(delivery_id, "draft-1", 7, status != "error")])
     changed = property_catalog.finish_catalog_vk_delivery(
         str(delivery_id), worker_id="worker-test", status=status,
         result={"photos_uploaded": 2, "vk_message_ids": ["vk-message-1"]},
@@ -696,10 +696,29 @@ def test_finish_catalog_vk_delivery_persists_terminal_or_retryable_state(status)
     assert cursor.params[1][5] == json.dumps({"photos_uploaded": 2, "vk_message_ids": ["vk-message-1"]})
     assert "UPDATE listing_drafts" in cursor.queries[2]
     assert cursor.params[2] == (status, "draft-1", 7)
+    if status == "error":
+        # Retryable errors must not consume the one durable owner-notice slot.
+        assert len(cursor.queries) == 3
+        assert "INSERT INTO catalog_vk_notification_outbox" not in "\\n".join(cursor.queries)
+    else:
+        assert "INSERT INTO catalog_vk_notification_outbox" in cursor.queries[3]
+        assert "ON CONFLICT (delivery_id) DO NOTHING" in cursor.queries[3]
+        assert cursor.params[3][1] == property_catalog._catalog_vk_notification_text(status)
+        assert cursor.params[3][2] == str(delivery_id)
+
+
+def test_finish_catalog_vk_delivery_notifies_after_error_retry_budget_is_exhausted():
+    delivery_id = UUID("44444444-4444-4444-8444-444444444444")
+    cursor = Cursor([(delivery_id, "draft-1", 7, True)])
+    changed = property_catalog.finish_catalog_vk_delivery(
+        str(delivery_id), worker_id="worker-test", status="error",
+        error="retry budget exhausted", connection=Database(cursor),
+    )
+
+    assert changed is True
+    assert "completed_at IS NOT NULL" in cursor.queries[0]
     assert "INSERT INTO catalog_vk_notification_outbox" in cursor.queries[3]
-    assert "ON CONFLICT (delivery_id) DO NOTHING" in cursor.queries[3]
-    assert cursor.params[3][1] == property_catalog._catalog_vk_notification_text(status)
-    assert cursor.params[3][2] == str(delivery_id)
+    assert cursor.params[3][1] == property_catalog._catalog_vk_notification_text("error")
 
 
 def test_finish_catalog_vk_delivery_does_not_touch_source_after_lease_conflict():
