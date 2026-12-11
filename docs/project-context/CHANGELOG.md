@@ -1,3 +1,11 @@
+## 2026-12-11 — Worker heartbeat cannot outlive sending lease
+
+- The team Worker API's sending lease is 120 seconds; the local heartbeat interval is now capped at 60 seconds (minimum 10), even if `AVITO_WORKER_LEASE_RENEW_SECONDS` is configured higher.
+- Added a regression test proving a configured 300-second interval is clamped to 60 seconds; documented the lease relationship in QUEUE_WORKER.md.
+- CI on `e9edd64a2a8fe8bd40222eadb17469481f0932f1`: **768 passed, 10 skipped, 38 subtests passed; py_compile passed** (push 48793424386; PR 48793432781 and 48793434276 success).
+
+---
+
 ## 2026-12-11 — Avito/Cian queue acknowledgement reliability
 
 - Cian acceptance ack now uses the shared Telegram delivery classifier; ambiguous acknowledgements no longer trigger a false queue-failure message after enqueue.
