@@ -302,6 +302,12 @@ class _ImmediateRetryWait:
         return False
 
 
+def test_lease_heartbeat_interval_cannot_exceed_sending_lease(monkeypatch):
+    monkeypatch.setenv("AVITO_WORKER_LEASE_RENEW_SECONDS", "300")
+    heartbeat = worker._LeaseHeartbeat("lease-interval-cap")
+    assert heartbeat.interval == 60
+
+
 def test_lease_heartbeat_recovers_after_transient_render_503(monkeypatch):
     response = requests.Response()
     response.status_code = 503
