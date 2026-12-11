@@ -24,5 +24,5 @@ venv/
 avito_page.html
 avito_page.png
 
-# Staging-only local secrets (example file is tracked)
+# Local staging secrets; the example template is safe to track
 .env.staging
