@@ -11,6 +11,7 @@
 - PostgreSQL foundation PR #35 был merged ранее на более старом feature HEAD. Последующие изменения feature branch требуют отдельного интеграционного review.
 - Текущий стек webhook/idempotency PR #237–#244 открыт, Draft, unmerged; PR #244 HEAD 33b46b0394c0181520bb4cd7639d9d634fc8d8bc, CI success: 727 passed, 38 subtests, py_compile passed. Все PR остаются stacked; не переводить отдельные PR в main без проверки их предков.
 - Более ранние незавершённые ветки включают Cian/Worker #208–#210 и catalog/VK outbox #215–#222, #225, #229–#236. Это отдельные незавершённые блоки; CI зелёный на PR не означает их интеграцию в main.
+- [PR #245](https://github.com/KiraFox777/vk-to-telegram/pull/245) — единый cumulative integration candidate из стека #208–#244 в main, 450 commits / 122 files, Draft, mergeable=true; CI run 48687820654 успешен (727 tests + 38 subtests, py_compile). PR #245 создан для полного review, не для немедленного merge.
 - PR #211 — эта документационная ветка; она остаётся Draft и не слита.
 
 ### Что подтверждено
