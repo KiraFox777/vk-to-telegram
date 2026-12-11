@@ -255,9 +255,16 @@ def _upload_photo(
             )
     except requests.RequestException as exc:
         raise LocalMediaUploadError(f"put_network_{type(exc).__name__.lower()}") from None
-    put_status = int(getattr(response, "status_code", 0) or 0)
-    if put_status not in {200, 201, 204}:
-        raise LocalMediaUploadError(f"put_http_{put_status}")
+    try:
+        put_status = int(getattr(response, "status_code", 0) or 0)
+        if put_status not in {200, 201, 204}:
+            raise LocalMediaUploadError(f"put_http_{put_status}")
+    finally:
+        # Release the streamed HTTP response on success and failure. A long-
+        # running spool uploader must not retain one connection per PUT.
+        close = getattr(response, "close", None)
+        if callable(close):
+            close()
 
     update_photo_upload_state(
         manifest["worker_job_id"], index, "uploaded", root=root,
