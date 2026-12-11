@@ -11,6 +11,22 @@
 
 
 
+### Cloud.ru Stage 3 — current engineering checkpoint (2026-12-11)
+
+- The integrated code path is split: Telegram editor media references are durably enqueued in PostgreSQL; `media_sync_executor.py` is a standalone CLI that claims only Telegram-originated `ingest_source` jobs and uploads verified bytes to private Cloud.ru; Avito/Cian use the independent local spool and uploader path.
+- **Execution gap confirmed from the call graph:** `app.py` and the existing Frankfurt Web Service startup do not import, schedule, or invoke `media_sync_executor.run_forever()`. The executor runs only when explicitly started as a process. The local staging Worker on the PC is OFF, and the owner has ruled out creating a Render Background Worker. Therefore a Telegram media job may be queued durably but no currently approved process is demonstrated to drain it. Do not mark Stage 3 operationally complete and do not invent a new Render service. An approved execution mechanism using existing infrastructure remains an owner-level architecture/runtime decision.
+- Cloud.ru S3 adapter validates the endpoint, bucket/key, content type and SHA-256; uploads are verified with HEAD metadata and deterministic object keys. Unit/PG tests do not prove a real private bucket, credentials, permissions, throughput or Cloud.ru reachability.
+- Fixed a credential-forwarding edge in Telegram media download: both token-bearing `getFile` and file-download GETs now disable redirects and reject 3xx before consuming a response. Regression tests assert redirect suppression and response closure.
+- Current code SHA at this checkpoint: `065bba7a0eb4fe576425a25580d10645e68e8c99`. Python and disposable PostgreSQL workflows are running for this SHA; do not attribute earlier green runs to this newer head. The immediately preceding SHA `9cb5db09b3ef25df2951f9d02ffc8b9328c4ab9f` passed Python CI (**969 passed, 11 skipped, 38 subtests**, run [48835347255](https://github.com/KiraFox777/vk-to-telegram/actions/runs/48835347255)) and disposable PostgreSQL 16 media integration (run [48835358894](https://github.com/KiraFox777/vk-to-telegram/actions/runs/48835358894), **2 passed**).
+
+### Second Telegram bot — routing and identity checkpoint (2026-12-11)
+
+- The application process is intentionally single-bot: `app.py` reads one `TG_BOT_TOKEN` and one `TELEGRAM_WEBHOOK_SECRET` from its own service environment. The second bot is isolated by assigning its token/secret to the dedicated Frankfurt staging Web Service; this is not a multi-bot router and two bot identities must not share a process configuration.
+- The webhook endpoint is `POST /telegram`; when queue/auth mode is enabled, a valid Telegram secret header is mandatory, and user authorization is then resolved against the PostgreSQL team access table. The local parser Worker talks to the configured Frankfurt API using its own `LOCAL_SERVER_SECRET`; it does not need the Telegram bot token. The server-side media executor does need the staging bot token to resolve persisted Telegram file IDs.
+- The Frankfurt service has exact identity `srv-dc7loojm8hqs738499bg`. The current code now performs a read-only `getMe` check for `@KiraF_StagingBot` on that service even when webhook setup is disabled; it does not impose that username on production or the legacy Oregon service. `STAGING_TELEGRAM_WEBHOOK_SET_ON_START` remains opt-in/default-off; only its explicit enablement can call `setWebhook`, and the setup path checks the exact service ID and bot identity before the write.
+- This is code in the PR branch, not deployed runtime evidence. Historical Frankfurt Render logs from the earlier read-only inspection reported the expected bot identity and webhook configured, but they do not prove that the current PR code is deployed or that current service secrets/DB target are correct. Do not read secret values or change webhook configuration.
+- Remaining external gates: Aiven credential rotation is unconfirmed; exact DB/queue identity is unproven; migrations 010/011 have not been applied to live staging; Cloud.ru private bucket/credentials are not provisioned; and no authorized media executor process is running. Local staging Worker remains OFF.
+
 ### Current integration hardening (2026-12-11)
 
 - Staging acceptance connections use `connect_staging_database()`: validate the approved target and suppress raw PostgreSQL driver exceptions; regression checks both exception text and formatted traceback for DSN/password leakage.
