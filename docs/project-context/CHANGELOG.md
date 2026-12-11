@@ -5,7 +5,8 @@
 - If the outbox insert/confirmation failed and no durable delivery row exists, the Telegram callback now explicitly says that no automatic retry exists and manual review is required. The draft's `vk_status=error` is persisted in that no-row case without re-writing a delivery status that a Worker may already have finalized.
 - Added regression tests for retryable attempt 2, exhausted attempt 3, and outbox enqueue failure. Ported the saved-listing repeat-add callback regression from PR #205.
 - Functional commit: `36c3c7b67dd29af29242fee5c8e00c3767411510` — Python CI **965 passed, 11 skipped, 38 subtests**, `py_compile` passed (run [48825875265](https://github.com/KiraFox777/vk-to-telegram/actions/runs/48825875265)); disposable PostgreSQL 16 migrations 001–011 + media integration **2 passed** (run [48825875218](https://github.com/KiraFox777/vk-to-telegram/actions/runs/48825875218)).
-- Test-only follow-up: `81c90a71b337fe90a5a53d5e6077a9115f388d74` — **966 passed, 11 skipped, 38 subtests**, `py_compile` passed (run [48826182882](https://github.com/KiraFox777/vk-to-telegram/actions/runs/48826182882)).
+- Test-only follow-up `81c90a71b337fe90a5a53d5e6077a9115f388d74` — **966 passed, 11 skipped, 38 subtests**, `py_compile` passed (run [48826182882](https://github.com/KiraFox777/vk-to-telegram/actions/runs/48826182882)); added saved-listing repeat-add coverage.
+- Test-only follow-up `14bbd4f6f3a8611e867645fabefc77773e19a655` — **967 passed, 11 skipped, 38 subtests**, `py_compile` passed (run [48826811337](https://github.com/KiraFox777/vk-to-telegram/actions/runs/48826811337)); added outbox-managed sender no-stale-status-reread coverage.
 - No staging/production database, Render service, Cloud.ru bucket, webhook, Worker or external Telegram/VK delivery was touched.
 
 ---
