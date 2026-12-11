@@ -14,6 +14,53 @@ def _trust_telegram_webhook_in_queue_route_tests(monkeypatch):
 
 
 
+
+@pytest.mark.parametrize(
+    ("source", "url", "is_cian", "is_avito"),
+    [
+        ("cian", "https://www.cian.ru/rent/flat/123/", True, False),
+        ("avito", "https://www.avito.ru/item/123", False, True),
+    ],
+)
+def test_listing_queue_ack_unknown_does_not_claim_enqueue_failed(
+    monkeypatch, source, url, is_cian, is_avito,
+):
+    monkeypatch.setattr(app_module, "queue_enabled", lambda: True)
+    monkeypatch.setattr(app_module, "team_auth_enabled", lambda: True)
+    user = {"id": 8, "role": "user", "is_active": True}
+    monkeypatch.setattr(app_module, "authorize_telegram_update", lambda update: user)
+    monkeypatch.setattr(app_module, "handle_vkdb_message", lambda *args: None)
+    monkeypatch.setattr(app_module, "handle_vk_message", lambda *args: None)
+    monkeypatch.setattr(app_module, "resolve_url", lambda value: url)
+    monkeypatch.setattr(app_module, "_is_cian_host", lambda value: is_cian)
+    monkeypatch.setattr(app_module, "_is_avito_host", lambda value: is_avito)
+    monkeypatch.setattr(app_module, "get_previous_success", lambda value: None)
+    monkeypatch.setattr(app_module, "format_previous_notice", lambda value: "")
+    queued = []
+    monkeypatch.setattr(
+        app_module, "enqueue_for_user",
+        lambda **kwargs: queued.append(kwargs) or f"job-{source}-123",
+    )
+    monkeypatch.setattr(app_module, "_telegram_post_state", lambda *a, **k: (None, None))
+    monkeypatch.setattr(
+        app_module.requests, "post",
+        lambda *a, **k: pytest.fail("unknown acknowledgement must not send a false enqueue-failure message"),
+    )
+
+    response = app_module.app.test_client().post("/telegram", json={
+        "update_id": 7001 if source == "cian" else 7002,
+        "message": {
+            "message_id": 88,
+            "from": {"id": 123456},
+            "chat": {"id": 123456, "type": "private"},
+            "text": url,
+        },
+    })
+
+    assert response.status_code == 200
+    assert len(queued) == 1
+    assert queued[0]["source_url"] == url
+
 def test_vk_private_message_is_authorized_and_queued(monkeypatch):
     monkeypatch.setattr(app_module, "VK_SECRET", "secret")
     monkeypatch.setattr(app_module, "queue_enabled", lambda: True)
