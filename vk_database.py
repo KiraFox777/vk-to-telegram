@@ -725,6 +725,40 @@ def _upload_message_photo(token, photo, index):
 
 
 
+def _edit_vk_message(token, message_id, text, attachments=None):
+    """Edit one existing VK wall message; never fall back to creating a new post."""
+    payload = {
+        "peer_id": VK_DB_PEER_ID,
+        "message_id": int(message_id),
+        "message": text,
+        "access_token": token,
+        "v": VK_API_VERSION,
+        "group_id": int(VK_DB_GROUP_ID),
+        "attachment": ",".join(attachments or []),
+    }
+    response = requests.post(
+        "https://api.vk.com/method/messages.edit",
+        data=payload,
+        timeout=30,
+    )
+    response.raise_for_status()
+    try:
+        body = response.json()
+    except ValueError as exc:
+        raise VKSendUnknown("VK returned invalid JSON while editing a message") from exc
+    if not isinstance(body, dict):
+        raise VKSendUnknown("VK returned an invalid edit response")
+    if "error" in body:
+        error = body["error"]
+        raise VKAPIError(
+            f"VK API ({error.get('error_code', 'unknown')}): "
+            f"{error.get('error_msg', 'messages.edit failed')}"
+        )
+    if body.get("response") != 1:
+        raise VKSendUnknown("VK did not confirm the message edit")
+    return True
+
+
 def _send_vk_message(token, text, attachments=None):
     payload = {
         "peer_id": VK_DB_PEER_ID,
@@ -763,6 +797,7 @@ def _send_vk_message(token, text, attachments=None):
 
 def _persist_catalog_vk_status(
     draft, status, *, error=None, message_ids=None, expected_statuses=None,
+    publication_mode=None,
 ):
     source_listing_id = draft.get("property_source_listing_id")
     if not source_listing_id:
@@ -775,11 +810,13 @@ def _persist_catalog_vk_status(
                 delivery_id, worker_id, source_listing_id,
                 status=status, error=error, message_ids=message_ids or [],
                 expected_outbox_statuses=["sending"],
+                publication_mode=publication_mode or draft.get("_vk_publication_mode") or "send",
             )
         return set_source_listing_vk_status(
             source_listing_id, status=status, error=error,
             message_ids=message_ids or [],
             expected_statuses=expected_statuses,
+            publication_mode=publication_mode or draft.get("_vk_publication_mode") or "send",
         )
     except Exception:
         print("PROPERTY CATALOG VK STATUS UPDATE FAILED:", status)
@@ -816,15 +853,23 @@ def _refresh_catalog_from_database_draft(draft):
 def _database_send_result(notify, tg_token, chat_id, draft, text, keyboard=None):
     if notify:
         return _telegram_send(tg_token, chat_id, text, keyboard)
-    return {"status": draft.get("status") or "unknown", "text": text}
+    return {
+        "status": draft.get("status") or "unknown",
+        "text": text,
+        "vk_message_ids": list(draft.get("_vk_message_ids") or []),
+        "publication_mode": draft.get("_vk_publication_mode") or "send",
+    }
 
 
 def _send_database_draft(tg_token, chat_id, draft_id, draft, *, notify=True):
+    def persist_status(*args, **kwargs):
+        return persist_status(*args, **kwargs)
+
     try:
         _refresh_catalog_from_database_draft(draft)
     except Exception:
         draft["status"] = "editing"
-        _persist_catalog_vk_status(
+        persist_status(
             draft, "error", error="PostgreSQL catalog update failed before VK send",
         )
         return _database_send_result(
@@ -848,7 +893,7 @@ def _send_database_draft(tg_token, chat_id, draft_id, draft, *, notify=True):
             )
         if previous_publications:
             draft["status"] = "blocked"
-            _persist_catalog_vk_status(
+            persist_status(
                 draft, "blocked",
                 error="Existing VK publication for this property; update workflow required",
             )
@@ -860,7 +905,7 @@ def _send_database_draft(tg_token, chat_id, draft_id, draft, *, notify=True):
 
     if not vk_actions_enabled():
         draft["status"] = "blocked"
-        _persist_catalog_vk_status(
+        persist_status(
             draft, "blocked", error="VK writes are disabled by runtime policy",
         )
         return _database_send_result(notify, tg_token, chat_id, draft, "Сохранение в PostgreSQL выполнено, но отправка в VK сейчас отключена "
@@ -870,13 +915,13 @@ def _send_database_draft(tg_token, chat_id, draft_id, draft, *, notify=True):
     token = _token()
     if not token:
         draft["status"] = "editing"
-        _persist_catalog_vk_status(draft, "error", error="VK token is not configured")
+        persist_status(draft, "error", error="VK token is not configured")
         return _database_send_result(notify, tg_token, chat_id, draft, "Не задан VK_TOKEN или VK_ACCESS_TOKEN. Объявление пока не отправлено.",
         )
 
     if not VK_DB_GROUP_ID.isdigit() or int(VK_DB_GROUP_ID) <= 0:
         draft["status"] = "editing"
-        _persist_catalog_vk_status(draft, "error", error="VK_DB_GROUP_ID is invalid")
+        persist_status(draft, "error", error="VK_DB_GROUP_ID is invalid")
         return _database_send_result(notify, tg_token, chat_id, draft, "Некорректный VK_DB_GROUP_ID. Объявление пока не отправлено.",
         )
 
@@ -951,6 +996,87 @@ def _send_database_draft(tg_token, chat_id, draft_id, draft, *, notify=True):
     chunks = _split_text(_render_database_listing(draft))
     sent_count = 0
     message_ids = []
+    publication_mode = "send"
+
+    # A recent publication can be edited in place. VK's edit endpoint is used
+    # only when every existing text part maps one-to-one to the new text parts;
+    # otherwise the operation is blocked rather than leaving stale fragments or
+    # creating a duplicate publication.
+    if draft.get("_catalog_vk_outbox_managed"):
+        previous_vk = None
+        try:
+            previous_vk = get_source_listing_vk_status(source_listing_id)
+        except Exception as exc:
+            logger.warning(
+                "VK_PREVIOUS_PUBLICATION_LOOKUP_FAILED error_type=%s",
+                type(exc).__name__,
+            )
+        sent_at_value = previous_vk.get("sent_at") if isinstance(previous_vk, dict) else None
+        old_ids = [
+            str(value) for value in (previous_vk.get("message_ids") or [])
+        ] if isinstance(previous_vk, dict) else []
+        if sent_at_value and old_ids:
+            try:
+                from datetime import datetime, timezone
+
+                sent_at = datetime.fromisoformat(str(sent_at_value).replace("Z", "+00:00"))
+                if sent_at.tzinfo is None:
+                    sent_at = sent_at.replace(tzinfo=timezone.utc)
+                age_seconds = (datetime.now(timezone.utc) - sent_at).total_seconds()
+                can_edit_recent = 0 <= age_seconds < 24 * 60 * 60
+            except (TypeError, ValueError, OverflowError):
+                can_edit_recent = False
+            if can_edit_recent:
+                if len(old_ids) != len(chunks):
+                    draft["status"] = "blocked"
+                    draft["_vk_message_ids"] = old_ids
+                    draft["_vk_publication_mode"] = "edit"
+                    persist_status(
+                        draft, "blocked",
+                        error="Recent VK publication has a different number of text parts; manual reconciliation required",
+                        message_ids=old_ids, publication_mode="edit",
+                    )
+                    return _database_send_result(
+                        notify, tg_token, chat_id, draft,
+                        "После изменения объявления поменялось количество текстовых частей. "
+                        "Чтобы не оставить старые фрагменты и не создать дубль, "
+                        "автоматическую правку остановил. Нужна ручная проверка публикации VK.",
+                    )
+                publication_mode = "edit"
+                try:
+                    for index, chunk in enumerate(chunks):
+                        _edit_vk_message(
+                            token, old_ids[index], chunk,
+                            attachments if index == 0 else [],
+                        )
+                        message_ids.append(old_ids[index])
+                        sent_count += 1
+                except Exception as exc:
+                    draft["status"] = "send_unknown"
+                    draft["_vk_message_ids"] = old_ids
+                    draft["_vk_publication_mode"] = "edit"
+                    persist_status(
+                        draft, "unknown",
+                        error=f"VK edit outcome unknown ({type(exc).__name__})",
+                        message_ids=old_ids, publication_mode="edit",
+                    )
+                    return _database_send_result(
+                        notify, tg_token, chat_id, draft,
+                        "Не удалось подтвердить редактирование публикации VK. "
+                        "Новая публикация не создавалась во избежание дубля. "
+                        "Проверь чат «Домики 3.0» вручную.",
+                    )
+                draft["_vk_message_ids"] = list(old_ids)
+                draft["_vk_publication_mode"] = "edit"
+                draft["status"] = "sent"
+                persist_status(
+                    draft, "sent", message_ids=old_ids,
+                    expected_statuses=["sending"], publication_mode="edit",
+                )
+                return _database_send_result(
+                    notify, tg_token, chat_id, draft,
+                    "Объявление обновлено в существующей публикации VK.",
+                )
 
     for index, chunk in enumerate(chunks):
         try:
@@ -962,7 +1088,7 @@ def _send_database_draft(tg_token, chat_id, draft_id, draft, *, notify=True):
             sent_count += 1
             # Checkpoint each accepted VK message immediately. If a later chunk
             # or the process fails, recovery can retain IDs for manual review.
-            if not _persist_catalog_vk_status(
+            if not persist_status(
                 draft, "sending", message_ids=message_ids,
                 expected_statuses=["sending"],
             ):
@@ -975,7 +1101,7 @@ def _send_database_draft(tg_token, chat_id, draft_id, draft, *, notify=True):
         except VKAPIError as exc:
             if sent_count:
                 draft["status"] = "send_unknown"
-                _persist_catalog_vk_status(
+                persist_status(
                     draft, "unknown", error=str(exc), message_ids=message_ids,
                     expected_statuses=["sending"],
                 )
@@ -986,7 +1112,7 @@ def _send_database_draft(tg_token, chat_id, draft_id, draft, *, notify=True):
                     f"Ошибка: {str(exc)[:300]}",
                 )
             draft["status"] = "editing"
-            _persist_catalog_vk_status(
+            persist_status(
                 draft, "error", error=str(exc), expected_statuses=["sending"],
             )
             return _database_send_result(notify, tg_token, chat_id, draft, f"VK явно отклонил отправку: {str(exc)[:400]}\n"
@@ -995,7 +1121,7 @@ def _send_database_draft(tg_token, chat_id, draft_id, draft, *, notify=True):
             )
         except Exception as exc:
             draft["status"] = "send_unknown"
-            _persist_catalog_vk_status(
+            persist_status(
                 draft, "unknown", error=f"{type(exc).__name__}: {str(exc)[:250]}",
                 message_ids=message_ids, expected_statuses=["sending"],
             )
@@ -1005,8 +1131,9 @@ def _send_database_draft(tg_token, chat_id, draft_id, draft, *, notify=True):
                 f"Ошибка: {type(exc).__name__}: {str(exc)[:250]}",
             )
 
-    if not _persist_catalog_vk_status(
+    if not persist_status(
         draft, "sent", message_ids=message_ids, expected_statuses=["sending"],
+        publication_mode=publication_mode,
     ):
         draft["status"] = "send_unknown"
         return _database_send_result(notify, tg_token, chat_id, draft, "VK принял объявление, но не удалось записать итоговый статус в PostgreSQL. "
