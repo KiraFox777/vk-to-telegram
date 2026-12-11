@@ -874,7 +874,7 @@ def get_property_vk_publications(
                 FROM source_listings
                 WHERE property_id = %s
                   AND (%s::uuid IS NULL OR id <> %s::uuid)
-                  AND vk_status IN ('sent', 'sending', 'unknown')
+                  AND (vk_status IN ('sent', 'sending', 'unknown') OR vk_sent_at IS NOT NULL)
                 ORDER BY updated_at DESC
                 """,
                 (normalized_property_id, excluded_listing_id, excluded_listing_id),
@@ -939,7 +939,7 @@ def claim_source_listing_vk_delivery(source_listing_id: str, *, connection=None)
                     SELECT id, vk_status
                     FROM source_listings
                     WHERE property_id = %s AND id <> %s
-                      AND vk_status IN ('sent', 'sending', 'unknown')
+                      AND (vk_status IN ('sent', 'sending', 'unknown') OR vk_sent_at IS NOT NULL)
                     ORDER BY updated_at DESC
                     LIMIT 1
                     """,
@@ -1306,6 +1306,7 @@ def claim_next_catalog_vk_delivery(
                       AND source.id <> %s
                       AND (
                           source.vk_status IN ('sent', 'sending', 'unknown')
+                          OR source.vk_sent_at IS NOT NULL
                           OR delivery.status IN ('processing', 'sending', 'sent', 'partial', 'unknown')
                       )
                     ORDER BY source.updated_at DESC
