@@ -2,6 +2,7 @@
 
 - Refreshed the current handoff against live GitHub: `main` `520cefa…`, cumulative PR #245 head `a062be4…`, governance PR #246 head `53dc530…`, and stale docs PR #211 base/head.
 - Recorded the user-reported Windows Cian-preservation worktree and its modified/untracked paths as protected local state; no local Git or filesystem operation was performed.
+- Rechecked the previously reported local `main` SHA against live GitHub: current `main` is 436 commits ahead / 0 behind; the earlier 10-commit lag referred to an older remote snapshot.
 - Replaced stale current-state claims at the top of GIT_STATE and RISKS_AND_TODO while retaining dated historical evidence below.
 - Added PR #246 and the stacked documentation follow-up to project navigation.
 - Documentation-only change. No application code, local tests, staging/production, Render, database, queue, Worker, Chrome, Telegram or VK operation was performed.

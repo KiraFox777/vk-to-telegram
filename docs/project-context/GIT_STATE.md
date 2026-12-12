@@ -22,7 +22,7 @@ Path: `D:\БОТ\GITgabClone\vk-to-telegram-main`.
 - Untracked: `cian_parser.py.backup_before_access_validation`, `start_cian_chrome.bat`, `start_cian_chrome_pr99_test.bat`.
 - `git diff --stat`: 47 insertions / 5 deletions across the two modified tracked files; staged diff empty.
 - This is user-provided terminal output, not a live filesystem inspection. Preserve all five paths. No reset, clean, stash, checkout, branch switch, pull, or file replacement is authorized by this snapshot.
-- Earlier local branch listing showed local `main` at `57dbc60`, 10 commits behind `origin/main`; refresh the local status before any future local operation.
+- Earlier local branch listing showed local `main` at `57dbc6065f526b91a5cc0d97257be49e88ad0801`. A live GitHub compare against current `main` now reports 436 commits ahead / 0 behind; the earlier `behind 10` report referred to an older remote snapshot and is no longer current. Refresh local fetch/status before any future local operation.
 
 ## Safe Git handling
 

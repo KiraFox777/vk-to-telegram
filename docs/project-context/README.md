@@ -94,7 +94,7 @@
 - [PR #211](https://github.com/KiraFox777/vk-to-telegram/pull/211) — старый docs-only Draft PR, Open / unmerged, head `7948d88cf708a96cdc332b58929163e64b76a588`, base SHA `271b4f3574d385ac5ca120f55f72794f7716cb3e`, mergeable=false. Он меняет README и RISKS_AND_TODO; не переносить его содержимое и не сливать отдельно без rebase и line-level reconciliation.
 - `feature/postgres-foundation` — более ранняя foundation/staging ветка; не путать с `main` и cumulative branch #245.
 - Локальная Windows-папка: пользователь сообщил снимок `D:\БОТ\GITgabClone\vk-to-telegram-main` на ветке `safety/cian-local-preservation`, HEAD `118a0f0783b0303c9b16ab6eb65300532bbb78b8`. Незакоммиченные файлы: `M cian_parser.py`, `M tests/test_cian_parser.py`; untracked: `cian_parser.py.backup_before_access_validation`, `start_cian_chrome.bat`, `start_cian_chrome_pr99_test.bat`. Это пользовательский snapshot, не live inspection из текущей среды. Не переключать ветки, не stash/clean/reset и не изменять эти файлы.
-- Локальная ветка `main` ранее была `57dbc60` и отставала от `origin/main` на 10 commits; локальное состояние перед дальнейшими действиями нужно запросить заново, не синхронизировать автоматически.
+- Локальная ветка `main` ранее сообщалась на SHA `57dbc6065f526b91a5cc0d97257be49e88ad0801`. Live compare текущего GitHub `main` с этим SHA показывает `main` ahead by 436 / behind by 0; прежнее сообщение `behind 10` было сделано на более раннем remote snapshot и больше не является актуальным. Перед любыми локальными действиями запросить свежие `git fetch`/status отдельно, не синхронизировать автоматически.
 
 ### Карта активных веток и PR — назначение
 
