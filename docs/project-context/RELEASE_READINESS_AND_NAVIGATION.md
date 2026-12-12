@@ -2,9 +2,11 @@
 
 > Назначение: единая навигационная карта для следующих инженерных сессий. Документ помогает быстро найти первоисточник, восстановить состояние проекта и продолжить работу без повторного полного аудита. Это индекс и план исполнения, а не замена тематическим документам.
 >
-> Последняя сверка содержимого GitHub: **2026-12-11**. Перед любым действием сверять live GitHub: ветки, PR HEAD, CI, Render и фактическую схему БД могут измениться.
+> Последняя редакционная сверка: **2026-12-12**. Все изменчивые сведения о ветках, PR, CI и runtime необходимо перепроверять по live-источникам перед действием.
 
 ## 1. Быстрый старт для следующего чата
+
+Перед любой инженерной работой сначала выполнить bootstrap из [AGENTS.md](../../AGENTS.md): прочитать корневой README, текущий handoff, [DOCUMENTATION_RULES.md](../DOCUMENTATION_RULES.md), проверить live GitHub и рабочее дерево, затем открыть документацию нужной подсистемы.
 
 Прочитать в указанном порядке:
 
@@ -32,15 +34,17 @@
 
 | Объект | Подтверждённое назначение / состояние | Где проверять |
 |---|---|---|
-| `main` | Стабильная базовая ветка. На контрольной точке README указывал HEAD `271b4f3574d385ac5ca120f55f72794f7716cb3e`; всегда перепроверять live. | [GitHub main](https://github.com/KiraFox777/vk-to-telegram/tree/main), [GIT_STATE](GIT_STATE.md) |
+| Инструкции coding agents | Обязательный bootstrap, preflight, безопасность и формат отчёта. | [AGENTS.md](../../AGENTS.md) |
+| Правила документации | Владельцы источников истины, evidence/status labels и checklist. | [DOCUMENTATION_RULES.md](../DOCUMENTATION_RULES.md) |
+| `main` | Стабильная базовая ветка. На 2026-12-12 live HEAD: `520cefa6468d58c83ef8972c2b5b9bd1fdc32329`; перед действием всегда перепроверять live. | [GitHub main](https://github.com/KiraFox777/vk-to-telegram/tree/main), [GIT_STATE](GIT_STATE.md) |
 | `fix/telegram-legacy-callback-idempotency` | Текущая cumulative integration branch. | [Branch](https://github.com/KiraFox777/vk-to-telegram/tree/fix/telegram-legacy-callback-idempotency) |
 | [PR #245](https://github.com/KiraFox777/vk-to-telegram/pull/245) | Draft / Open / не слит на последней сверке; base `main`; содержит PostgreSQL foundation и cumulative stack Worker, Cian, Catalog/VK Outbox, webhook/callback idempotency. | Сам PR — актуальный источник HEAD, diff и CI. |
 | `feature/postgres-foundation` | Более ранняя foundation/staging ветка; не путать с main и текущей integration branch. | [GIT_STATE](GIT_STATE.md) |
 | [PR #204](https://github.com/KiraFox777/vk-to-telegram/pull/204) | Отдельная ветка retry limit/attempt accounting; проверить уникальный diff, не считать автоматически включённой. | PR #204 + compare с #245 |
 | [PR #205](https://github.com/KiraFox777/vk-to-telegram/pull/205) | Add Object atomic enqueue/recovery; критические части портированы, но ветка не влита целиком. Сверить остаточный diff отдельно. | PR #205 + compare с #245 |
-| [PR #211](https://github.com/KiraFox777/vk-to-telegram/pull/211) | Отдельный docs-only Draft PR; не часть cumulative #245. Не использовать как источник более свежего runtime-контекста без сравнения дат. | PR #211 |
+| [PR #211](https://github.com/KiraFox777/vk-to-telegram/pull/211) | Отдельный docs-only Draft PR, основанный на более старом `main` (`271b4f3…`); его README/RISKS diff требует отдельной сверки и не считается актуальным источником состояния. | PR #211 |
 
-На момент последней live-проверки PR #245: Draft/Open/unmerged, 675 commits, 123 changed files; последний наблюдавшийся PR HEAD — `a3f52b1031b6573bec627388cc52d34785b1b371`. Это snapshot 2026-12-11, а не вечная константа. Документация фиксировала code-validation SHA `e9edd64a2a8fe8bd40222eadb17469481f0932f1` с 768 passed, 10 skipped, 38 subtests и py_compile success. Перед утверждением о текущем CI открыть Checks и удостовериться, что проверенный code SHA соответствует актуальному коду PR. Docs-only commits не заменяют code validation нового кода.
+Live snapshot 2026-12-12: PR #245 — Open / Draft / unmerged, base `main` (`520cefa6468d58c83ef8972c2b5b9bd1fdc32329`), head `fix/telegram-legacy-callback-idempotency` (`a062be4cf7db1d91e30d1b64a0fe33a82d720291`), 904 commits и 154 changed files. Snapshot не заменяет live PR metadata; точные checks и последний code-tested SHA проверять на вкладке Checks. Документационные commits не являются новой code validation.
 
 ## 3. Навигация: какой документ открыть под какую задачу
 
