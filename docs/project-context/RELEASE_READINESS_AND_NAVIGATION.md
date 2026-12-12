@@ -36,7 +36,6 @@
 |---|---|---|
 | Инструкции coding agents | Обязательный bootstrap, preflight, безопасность и формат отчёта. | [AGENTS.md](../../AGENTS.md) |
 | Правила документации | Владельцы источников истины, evidence/status labels и checklist. | [DOCUMENTATION_RULES.md](../DOCUMENTATION_RULES.md) |
-|---|---|---|
 | `main` | Стабильная базовая ветка. На 2026-12-12 live HEAD: `520cefa6468d58c83ef8972c2b5b9bd1fdc32329`; перед действием всегда перепроверять live. | [GitHub main](https://github.com/KiraFox777/vk-to-telegram/tree/main), [GIT_STATE](GIT_STATE.md) |
 | `fix/telegram-legacy-callback-idempotency` | Текущая cumulative integration branch. | [Branch](https://github.com/KiraFox777/vk-to-telegram/tree/fix/telegram-legacy-callback-idempotency) |
 | [PR #245](https://github.com/KiraFox777/vk-to-telegram/pull/245) | Draft / Open / не слит на последней сверке; base `main`; содержит PostgreSQL foundation и cumulative stack Worker, Cian, Catalog/VK Outbox, webhook/callback idempotency. | Сам PR — актуальный источник HEAD, diff и CI. |
