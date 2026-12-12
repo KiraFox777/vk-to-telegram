@@ -4,6 +4,43 @@ import requests
 import telegram_listing_callbacks as callbacks
 
 
+def test_telegram_post_never_follows_redirects(monkeypatch):
+    calls = {}
+
+    class Session:
+        def post(self, url, *args, **kwargs):
+            calls.update({"url": url, "args": args, "kwargs": kwargs})
+            return "response"
+
+    monkeypatch.setattr(callbacks, "_telegram_session", lambda: Session())
+    result = callbacks._telegram_post(
+        "https://api.telegram.org/bot123:token/sendMessage",
+        json={"chat_id": 123, "text": "test"},
+        timeout=10,
+    )
+
+    assert result == "response"
+    assert calls["kwargs"]["allow_redirects"] is False
+
+
+def test_telegram_post_rejects_redirect_response(monkeypatch):
+    calls = []
+
+    class Response:
+        status_code = 307
+
+    class Session:
+        def post(self, url, *args, **kwargs):
+            calls.append(kwargs)
+            return Response()
+
+    monkeypatch.setattr(callbacks, "_telegram_session", lambda: Session())
+    with pytest.raises(requests.RequestException, match="redirect response was not followed"):
+        callbacks._telegram_post("https://api.telegram.org/bot123:token/sendMessage")
+
+    assert calls == [{"allow_redirects": False}]
+
+
 def _callback(action="publish", chat_id=123, message_id=456):
     return {
         "id": "callback-1",
@@ -143,7 +180,39 @@ def test_listing_add_callback_routes_to_database_confirmation_workflow(monkeypat
     assert catalog_calls[0]["vk_delivery"]["telegram_chat_id"] == "123"
     assert catalog_calls[0]["vk_delivery"]["draft_id"] == "12345678-1234-5678-1234-567812345678"
     assert catalog_calls[0]["vk_delivery"]["listing"]["title"] == "Дом"
-    assert scheduled == ["catalog-7"]
+    assert len(scheduled) == 1
+    assert scheduled[0].startswith("catalog-7-")
+    assert len(scheduled[0]) <= 128
+
+
+
+def test_saved_listing_add_runs_upsert_and_new_publication_intent(monkeypatch):
+    payload = {
+        "title": "Дом",
+        "property_id": "property-1",
+        "catalog_status": "saved",
+        "telegram_control": {"chat_id": "123", "message_id": "456"},
+    }
+    calls = []
+    prepared = {"vk_delivery": {"id": "delivery-repeat", "status": "pending"}}
+    monkeypatch.setattr(callbacks, "claim_listing_callback_for_telegram", lambda *a, **k: {
+        "duplicate": False, "payload": payload, "status": "draft",
+        "actor": {"id": 7, "role": "member", "display_name": "Test", "is_active": True},
+    })
+    monkeypatch.setattr(callbacks, "_answer_callback", lambda *a, **k: None)
+    monkeypatch.setattr(callbacks, "find_duplicate_candidates", lambda **kwargs: [])
+    monkeypatch.setattr(
+        callbacks, "_prepare_property_catalog_add",
+        lambda **kwargs: calls.append(kwargs) or prepared,
+    )
+    monkeypatch.setattr(callbacks, "_schedule_catalog_vk_delivery_if_queued", lambda *a: None)
+
+    assert callbacks.handle_listing_callback(
+        _callback(action="add"), {"id": 7, "telegram_user_id": 123}, "bot-token"
+    ) == prepared
+    assert len(calls) == 1
+    assert calls[0]["payload"]["catalog_status"] == "saved"
+    assert calls[0]["send_to_vk"] is True
 
 
 def test_listing_callback_duplicate_does_not_repeat_external_action(monkeypatch):
@@ -1463,3 +1532,97 @@ def test_catalog_add_does_not_overwrite_atomic_vk_delivery_status(monkeypatch):
     # can finish before this callback returns, so a second stale write is unsafe.
     assert draft_updates == []
 
+
+@pytest.mark.parametrize(("attempts", "retryable"), [(2, True), (3, False)])
+def test_catalog_add_reports_vk_retry_budget_accurately(monkeypatch, attempts, retryable):
+    edits = []
+    monkeypatch.setattr(callbacks, "_catalog_vk_outbox_enabled", lambda: True)
+    monkeypatch.setattr(callbacks, "invalidate_listing_ui_session", lambda *a, **k: None)
+    monkeypatch.setattr(callbacks, "link_draft_media_to_property", lambda *a, **k: None)
+    monkeypatch.setattr(
+        callbacks, "create_or_update_property_from_draft",
+        lambda **kwargs: {
+            "property_id": "11111111-1111-4111-8111-111111111111",
+            "source_listing_id": "22222222-2222-4222-8222-222222222222",
+            "vk_delivery": {
+                "id": "44444444-4444-4444-8444-444444444444",
+                "status": "error",
+                "attempts": attempts,
+            },
+        },
+    )
+    monkeypatch.setattr(callbacks, "update_listing_draft", lambda *a, **k: True)
+    monkeypatch.setattr(
+        callbacks, "_edit_control_message",
+        lambda *a, **k: edits.append((a, k)),
+    )
+
+    result = callbacks._prepare_property_catalog_add(
+        token="test-token", chat_id="123", draft_id="33333333-3333-4333-8333-333333333333",
+        actor={"id": 7}, payload={}, result={"title": "Дом"}, send_to_vk=True,
+    )
+
+    assert result["retryable"] is retryable
+    if retryable:
+        assert "автоматически после паузы" in result["text"]
+        assert "ожидает автоматического повтора" in edits[0][0][2]
+    else:
+        assert "автоматический повтор не выполняется" in result["text"]
+        assert "требуется ручная проверка" in edits[0][0][2]
+
+
+def test_catalog_add_enqueue_failure_reports_no_automatic_retry(monkeypatch):
+    edits = []
+    draft_updates = []
+    monkeypatch.setattr(callbacks, "_catalog_vk_outbox_enabled", lambda: True)
+    monkeypatch.setattr(callbacks, "invalidate_listing_ui_session", lambda *a, **k: None)
+    monkeypatch.setattr(callbacks, "link_draft_media_to_property", lambda *a, **k: None)
+    monkeypatch.setattr(
+        callbacks, "create_or_update_property_from_draft",
+        lambda **kwargs: {
+            "property_id": "11111111-1111-4111-8111-111111111111",
+            "source_listing_id": "22222222-2222-4222-8222-222222222222",
+            "vk_delivery_error": "simulated outbox insert failure",
+        },
+    )
+    monkeypatch.setattr(
+        callbacks, "update_listing_draft",
+        lambda *a, **k: draft_updates.append((a, k)) or True,
+    )
+    monkeypatch.setattr(
+        callbacks, "_edit_control_message",
+        lambda *a, **k: edits.append((a, k)),
+    )
+
+    result = callbacks._prepare_property_catalog_add(
+        token="test-token", chat_id="123", draft_id="33333333-3333-4333-8333-333333333333",
+        actor={"id": 7}, payload={}, result={"title": "Дом"}, send_to_vk=True,
+    )
+
+    assert result["status"] == "error"
+    assert "Автоматического повтора нет" in result["text"]
+    assert "ручная проверка причины" in result["text"]
+    assert "задача не создана" in edits[0][0][2]
+    assert draft_updates[0][1]["changes"]["vk_status"] == "error"
+
+
+
+
+def test_catalog_vk_schedule_uses_unique_lease_owner_for_same_actor(monkeypatch):
+    from team_worker_api import schedule_catalog_vk_delivery
+
+    scheduled = []
+    monkeypatch.setattr(
+        "team_worker_api.schedule_catalog_vk_delivery",
+        lambda worker: scheduled.append(worker) or True,
+    )
+    result = {"status": "pending", "delivery_id": "delivery-1"}
+    actor = {"id": 7}
+
+    callbacks._schedule_catalog_vk_delivery_if_queued(result, actor)
+    callbacks._schedule_catalog_vk_delivery_if_queued(result, actor)
+
+    assert len(scheduled) == 2
+    assert scheduled[0].startswith("catalog-7-")
+    assert scheduled[1].startswith("catalog-7-")
+    assert scheduled[0] != scheduled[1]

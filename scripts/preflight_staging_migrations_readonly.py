@@ -57,6 +57,29 @@ def compare_migration_ledger(expected: dict[str, str], recorded: dict[str, str])
     mismatched = sorted(name for name in set(recorded) & set(expected) if recorded[name] != expected[name])
     return unknown, pending, mismatched
 
+def parse_migration_ledger(rows: list[tuple[object, object]]) -> dict[str, str]:
+    """Validate raw ledger rows before mapping versions to checksums."""
+    if not isinstance(rows, (list, tuple)):
+        raise ValueError("Malformed migration ledger rows")
+
+    recorded: dict[str, str] = {}
+    for row in rows:
+        if not isinstance(row, (list, tuple)) or len(row) != 2:
+            raise ValueError("Malformed migration ledger row")
+        version, checksum = row
+        if not isinstance(version, str) or not version or version != version.strip():
+            raise ValueError("Malformed migration ledger version")
+        if version in recorded:
+            raise ValueError("Duplicate migration ledger version")
+        if (
+            not isinstance(checksum, str)
+            or len(checksum) != 64
+            or any(char not in "0123456789abcdef" for char in checksum)
+        ):
+            raise ValueError("Malformed migration ledger checksum")
+        recorded[version] = checksum
+    return recorded
+
 REQUIRED_COLUMNS_BY_MIGRATION = {
     "008_property_duplicate_matching.sql": {
         "properties": {"address", "normalized_address", "status", "updated_at"},
@@ -131,7 +154,7 @@ def main() -> int:
                 cursor.execute(
                     "SELECT version, checksum FROM public.schema_migrations ORDER BY version"
                 )
-                recorded = dict(cursor.fetchall())
+                recorded = parse_migration_ledger(cursor.fetchall())
 
                 unknown, pending, mismatched = compare_migration_ledger(expected, recorded)
                 print(f"LEDGER recorded={len(recorded)} pending={len(pending)} "

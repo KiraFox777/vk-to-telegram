@@ -168,7 +168,7 @@ def test_claim_returns_existing_active_job_after_lost_claim_response():
 
     assert cursor.statements[0][0].startswith("SELECT pg_advisory_xact_lock")
     assert "status = 'processing'" in cursor.statements[1][0]
-    assert "lease_until > NOW()" in cursor.statements[1][0]
+    assert "lease_until > clock_timestamp()" in cursor.statements[1][0]
     assert cursor.statements[1][1] == ("worker-retry",)
     assert len(cursor.statements) == 2
     assert job["id"] == str(expected)
@@ -191,7 +191,7 @@ def test_claim_retries_an_expired_processing_lease_below_attempt_limit():
     )
 
     claim_query, params = cursor.statements[4]
-    assert "status = 'processing' AND (lease_until IS NULL OR lease_until <= NOW())" in claim_query
+    assert "status = 'processing' AND (lease_until IS NULL OR lease_until <= clock_timestamp())" in claim_query
     assert "attempts < %s" in claim_query
     assert "attempts = job.attempts + 1" in claim_query
     assert "FOR UPDATE SKIP LOCKED" in claim_query
@@ -207,8 +207,8 @@ def test_claim_treats_null_processing_lease_as_recoverable():
 
     terminal_query = cursor.statements[3][0]
     claim_query = cursor.statements[4][0]
-    assert "status = 'processing' AND (lease_until IS NULL OR lease_until <= NOW())" in terminal_query
-    assert "status = 'processing' AND (lease_until IS NULL OR lease_until <= NOW())" in claim_query
+    assert "status = 'processing' AND (lease_until IS NULL OR lease_until <= clock_timestamp())" in terminal_query
+    assert "status = 'processing' AND (lease_until IS NULL OR lease_until <= clock_timestamp())" in claim_query
 
 
 def test_claim_quarantines_sending_rows_with_null_lease_as_unknown():
@@ -218,7 +218,7 @@ def test_claim_quarantines_sending_rows_with_null_lease_as_unknown():
         connection=FakeDatabase(cursor),
     )
     recovery_query = cursor.statements[2][0]
-    assert "status = 'sending' AND (lease_until IS NULL OR lease_until <= NOW())" in recovery_query
+    assert "status = 'sending' AND (lease_until IS NULL OR lease_until <= clock_timestamp())" in recovery_query
 
 
 def test_claim_moves_exhausted_jobs_to_terminal_error_before_selection():
@@ -237,7 +237,7 @@ def test_claim_moves_exhausted_jobs_to_terminal_error_before_selection():
     assert "lease_owner = NULL" in terminal_query
     assert terminal_params == (2, 2)
     assert "attempts < %s" in claim_query
-    assert "status = 'processing' AND (lease_until IS NULL OR lease_until <= NOW())" in claim_query
+    assert "status = 'processing' AND (lease_until IS NULL OR lease_until <= clock_timestamp())" in claim_query
     assert "FOR UPDATE SKIP LOCKED" in claim_query
     assert claim_params == (2, 180, "worker-c")
 
@@ -253,7 +253,7 @@ def test_sending_transition_requires_current_unexpired_lease():
         "job-1", {"title": "Квартира"}, worker_id="worker-a",
         connection=FakeDatabase(cursor),
     )
-    assert "lease_owner = %s AND lease_until > NOW()" in cursor.query
+    assert "lease_owner = %s AND lease_until > clock_timestamp()" in cursor.query
     assert cursor.params[0] == '{"title": "Квартира"}'
     assert cursor.params[-1] == "worker-a"
 
@@ -264,7 +264,7 @@ def test_completion_is_owned_by_the_worker_and_clears_lease():
         "job-1", worker_id="worker-a", connection=FakeDatabase(cursor)
     )
     assert "status = 'sending' AND lease_owner = %s" in cursor.query
-    assert "lease_until > NOW()" in cursor.query
+    assert "lease_until > clock_timestamp()" in cursor.query
     assert "lease_owner = NULL" in cursor.query
 
 
@@ -297,7 +297,7 @@ def test_fail_sending_requires_confirmed_delivery_rejection():
         delivery_rejected=True, connection=FakeDatabase(cursor),
     )
     assert "status IN ('processing', 'sending')" in cursor.query
-    assert "lease_until > NOW()" in cursor.query
+    assert "lease_until > clock_timestamp()" in cursor.query
 
     team_jobs.fail_job(
         "job-2", "parser failed", worker_id="worker-a",
@@ -320,7 +320,7 @@ def test_claim_marks_expired_sending_jobs_unknown_before_claiming():
         connection=FakeDatabase(cursor),
     )
     assert "status = 'unknown'" in cursor.statements[2][0]
-    assert "status = 'sending' AND (lease_until IS NULL OR lease_until <= NOW())" in cursor.statements[2][0]
+    assert "status = 'sending' AND (lease_until IS NULL OR lease_until <= clock_timestamp())" in cursor.statements[2][0]
     assert "FOR UPDATE SKIP LOCKED" in cursor.statements[4][0]
 
 
@@ -359,7 +359,7 @@ def test_expired_sending_cleanup_marks_unknown_without_retry():
     )
     assert changed == 2
     assert "status = 'unknown'" in cursor.statements[0][0]
-    assert "status = 'sending' AND (lease_until IS NULL OR lease_until <= NOW())" in cursor.query
+    assert "status = 'sending' AND (lease_until IS NULL OR lease_until <= clock_timestamp())" in cursor.query
     assert "completed_at = NOW()" in cursor.query
 
 
@@ -369,7 +369,7 @@ def test_lease_renewal_is_restricted_to_owning_worker():
         "job-1", worker_id="worker-a", connection=FakeDatabase(cursor)
     )
     assert "status IN ('processing', 'sending') AND lease_owner = %s" in cursor.query
-    assert "lease_until > NOW()" in cursor.query
+    assert "lease_until > clock_timestamp()" in cursor.query
     assert cursor.params[-1] == "worker-a"
 
 
@@ -428,7 +428,7 @@ def test_expired_processing_lease_cannot_be_retried_or_failed_by_old_worker():
         connection=FakeDatabase(retry_cursor),
     )
     assert status is None
-    assert "lease_until > NOW()" in retry_cursor.query
+    assert "lease_until > clock_timestamp()" in retry_cursor.query
 
     fail_cursor = FakeCursor(row=None)
     failed = team_jobs.fail_job(
@@ -436,7 +436,7 @@ def test_expired_processing_lease_cannot_be_retried_or_failed_by_old_worker():
         connection=FakeDatabase(fail_cursor),
     )
     assert failed is False
-    assert "lease_until > NOW()" in fail_cursor.query
+    assert "lease_until > clock_timestamp()" in fail_cursor.query
 
 
 def test_list_unknown_jobs_returns_only_unknown_rows_with_limit():

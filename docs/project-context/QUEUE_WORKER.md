@@ -181,7 +181,7 @@ Team Worker получает lease на 900 секунд. Ранее heartbeat �
 - после исчерпания окна восстановления помечает lease потерянным; `ensure_owned()` по-прежнему запрещает отправку результата.
 
 Параметры локального Worker:
-- `AVITO_WORKER_LEASE_RENEW_SECONDS` — интервал обычного heartbeat, default 60;
+- `AVITO_WORKER_LEASE_RENEW_SECONDS` — интервал heartbeat, default 60, clamp 10–60 seconds; hard cap 60 seconds keeps renewal safely ahead of the API's 120-second `sending` lease;
 - `AVITO_WORKER_LEASE_RETRY_WINDOW_SECONDS` — максимальное окно восстановления, default 180, clamp 30–300;
 - `AVITO_WORKER_LEASE_RETRY_DELAY_SECONDS` — начальная задержка повторов, default 5, clamp 1–30.
 

@@ -332,6 +332,33 @@ def test_vk_wall_post_claim_database_failure_requests_retry(monkeypatch):
     assert response.get_data(as_text=True) == "retry"
 
 
+def test_vk_photo_download_uses_largest_available_rendition():
+    photo_response = Mock(content=b"largest-image", headers={"Content-Type": "image/jpeg"})
+    photo_response.raise_for_status.return_value = None
+    post = {
+        "text": "Объявление",
+        "attachments": [{
+            "type": "photo",
+            "photo": {
+                "sizes": [
+                    {"url": "https://cdn.example/large.jpg", "width": 1600, "height": 1200},
+                    {"url": "https://cdn.example/small.jpg", "width": 320, "height": 240},
+                ]
+            },
+        }],
+    }
+
+    with (
+        patch.object(server.requests, "get", return_value=photo_response) as download,
+        patch.object(server.requests, "post", return_value=_telegram_response()) as send,
+    ):
+        delivered = server.send_to_tg(post)
+
+    assert delivered is True
+    assert download.call_args.args[0] == "https://cdn.example/large.jpg"
+    send.assert_called_once()
+
+
 def test_vk_photo_json_rejection_falls_back_to_text_delivery():
     photo_response = Mock(content=b"image-bytes", headers={"Content-Type": "image/jpeg"})
     photo_response.raise_for_status.return_value = None
@@ -689,6 +716,29 @@ def test_vk_wall_post_does_not_retry_after_confirmed_send_when_done_ack_is_lost(
         ("vk", "wall_post_new:77:997", "done"),
     ]
     send.assert_called_once()
+
+
+def test_vk_send_to_tg_quarantines_redirect_without_text_fallback():
+    photo_response = Mock(content=b"image-bytes", headers={"Content-Type": "image/jpeg"})
+    photo_response.raise_for_status.return_value = None
+    redirect = Mock(ok=True, status_code=307)
+    redirect.json.return_value = {"ok": True}
+    post = {
+        "text": "Объявление",
+        "attachments": [
+            {"type": "photo", "photo": {"sizes": [{"url": "https://cdn.example/photo.jpg"}]}}
+        ],
+    }
+
+    with (
+        patch.object(server.requests, "get", return_value=photo_response),
+        patch.object(server.requests, "post", return_value=redirect) as send,
+    ):
+        delivered = server.send_to_tg(post)
+
+    assert delivered is None
+    assert send.call_count == 1
+    assert send.call_args.kwargs["allow_redirects"] is False
 
 
 def test_vk_send_to_tg_checks_claim_before_media_and_text_fallback():

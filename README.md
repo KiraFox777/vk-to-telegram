@@ -1,32 +1,35 @@
-# vk-to-telegram
+# KiraF — автоматизация объявлений и рабочих процессов
 
-## Актуальная контрольная точка — 2026-12-10
+> **Для coding agents:** перед любой работой сначала прочитайте [AGENTS.md](AGENTS.md). Это обязательная точка входа; затем следуйте bootstrap-порядку из него.
 
-Текущая разработка парсера/Worker ведётся в трёх открытых Draft PR: [#208](https://github.com/KiraFox777/vk-to-telegram/pull/208) → [#209](https://github.com/KiraFox777/vk-to-telegram/pull/209) → [#210](https://github.com/KiraFox777/vk-to-telegram/pull/210). Все последние проверенные CI runs зелёные; PR не слиты и runtime не обновлялся. CIAN initial ServicePipe challenge и staging E2E gate остаются открытыми задачами. Подробный актуальный handoff и ограничения: [docs/project-context/README.md](docs/project-context/README.md).
+KiraF объединяет обработку объявлений с Youla, Avito и Cian, доставку в Telegram, публикацию в VK и внутренние инструменты команды.
 
-Автоматизация обработки объявлений недвижимости с Youla, Avito и Cian, Telegram и VK.
+## С чего начать
 
-## Актуальная контрольная точка — main интегрирован
+0. [Инструкции агентам](AGENTS.md) и [правила документации](docs/DOCUMENTATION_RULES.md) — обязательное чтение перед инженерной работой.
 
-На 20.11.2026 PR [#108](https://github.com/KiraFox777/vk-to-telegram/pull/108) успешно слит в `main` методом Merge commit. Текущий HEAD: `76cb4974aa35070a35b24db27152ec717fadcdc2`; сохранены оба родителя (прежний main и интеграционная ветка), а также main-only staging bootstrap workflow. CI #999 и #1000 прошли на PR HEAD до merge. Live staging/DB/API проверки и deploy не выполнялись; queue/auth flags выключены. Полный отчёт: [docs/project-context/POST_MERGE_MAIN_2026-11-20.md](docs/project-context/POST_MERGE_MAIN_2026-11-20.md).
+1. [Карта проекта и готовности](docs/project-context/RELEASE_READINESS_AND_NAVIGATION.md) — маршрут по системе и документации.
+2. [Текущий handoff](docs/project-context/README.md) — что реализовано, проверено, заблокировано и как продолжать.
+3. [Архитектура](docs/project-context/ARCHITECTURE.md) — компоненты, очереди и потоки данных.
+4. [Риски и следующие задачи](docs/project-context/RISKS_AND_TODO.md) — открытые блокеры и порядок их закрытия.
+5. [Git state](docs/project-context/GIT_STATE.md) — ветки, PR и правила работы с GitHub.
 
-## Актуальная контрольная точка — редактор завершён, 2026-12-02
+Тематические runbooks находятся в [docs/project-context](docs/project-context/), история изменений — в [CHANGELOG](docs/project-context/CHANGELOG.md), подробные проверки — в [agent-tasks/reports](docs/agent-tasks/reports/).
 
-Telegram-редактор завершён и визуально принят пользователем. Активный тестовый endpoint — [Frankfurt staging](https://vk-to-telegram-test-fra.onrender.com), deploy LIVE на commit `715f0bf8357a3bff0c3633c1a0560cd047a25d6f`; Auto Deploy OFF. Итоговый UX, расположение кнопок, логика полей, решение задержек, Render inventory и безопасный план очистки: [EDITOR_COMPLETION_AND_FRANKFURT_CHECKPOINT_2026-12-02.md](docs/project-context/EDITOR_COMPLETION_AND_FRANKFURT_CHECKPOINT_2026-12-02.md).
+## Текущее состояние разработки
 
-Следующий этап — staging acceptance единого действия `➕ Добавить объект`: сохранение/обновление PostgreSQL property catalog и передача в VK `Домики 3.0` с идемпотентностью и обработкой частичного/неизвестного результата. Это не production rollout. Oregon Render ресурсы пока не удалять: их зависимости ещё нужно проверить.
+- Интеграционная работа ведётся в [PR #245](https://github.com/KiraFox777/vk-to-telegram/pull/245), ветка `fix/telegram-legacy-callback-idempotency`, base `main`.
+- PR намеренно остаётся **Draft / Open / unmerged**. Это не разрешение на merge или deployment.
+- Live PR HEAD и HEAD ветки: docs-only commit(ы), добавленные после code/test checkpoint `9aef3ee97e800e49233d9225d42bf1fd1fd3e34a`; точный текущий HEAD всегда сверять в live PR #245 и GitHub Refs API. Последний code/test commit изменяет `media_sync_executor.py` и `tests/test_media_sync_executor.py`.
+- На этом точном SHA push run [48876992651](https://github.com/KiraFox777/vk-to-telegram/actions/runs/48876992651): `tests` — success (**1029 passed, 11 skipped, 38 subtests passed**), `py_compile` — success; `media-postgres` — skipped.
+- На том же SHA PR run [48877004767](https://github.com/KiraFox777/vk-to-telegram/actions/runs/48877004767): `tests` и `media-postgres` — success; Python suite дал те же результаты, PostgreSQL 16 disposable integration — **2 passed**. Подробная привязка CI к SHA и ограничениям — в [GIT_STATE.md](docs/project-context/GIT_STATE.md).
 
-## Актуальная контрольная точка — staging E2E 2026-12-01
+## Важные ограничения
 
-Успешно проверен реальный поток второго Telegram-бота: Avito → PostgreSQL team queue → отдельный локальный staging Worker → Telegram (два задания, два результата с фотографиями). Подробности, локальные пути, структура проекта, Copilot/PR context и следующий этап: [STAGING_E2E_AND_HANDOFF_2026-12-01.md](docs/project-context/STAGING_E2E_AND_HANDOFF_2026-12-01.md).
+- Не выполнять merge, deploy/restart, миграции, изменение secrets/webhooks, DB/queue writes, запуск Worker или реальные Telegram/VK отправки без отдельного явного разрешения.
+- Frankfurt Render Web Services — используемая staging-инфраструктура. Не создавать Render Background Worker.
+- Локальный staging Worker на ПК выключен. Не запускать его до подтверждения staging DB/queue identity и изоляции Chrome/CDP.
+- Ранее раскрытый staging Aiven credential считать скомпрометированным до подтверждённой ротации.
+- Cloud.ru Stage 3 и полный сценарий второго Telegram bot остаются runtime-incomplete.
 
-Следующий этап — одна кнопка «Добавить объект», которая сохраняет объект одновременно в общей PostgreSQL базе недвижимости и в VK «Домики 3.0». Двойное действие должно быть идемпотентным и устойчивым к частичному сбою. Редакторская клавиатура, callback flows и сохранение полей реализованы в PR #150–#163 и приняты пользователем 2026-12-02.
-
-## Важные правила
-
-- Новые изменения — только в отдельных feature branches и PR.
-- Не сливать PR, не применять миграции, не включать live flags и не делать deploy без отдельного разрешения.
-- Production Render и production database не трогать без отдельного явного согласования.
-- Не публиковать VK посты и не выполнять реальные внешние отправки в рамках тестов без отдельного разрешения.
-- Секреты, токены и DATABASE_URL не помещать в Git или документацию.
-
+**Источник текущего состояния:** live GitHub PR #245 и актуальный handoff. Число коммитов, текущий HEAD, количество файлов и CI проверяйте непосредственно в GitHub, а не по историческим снимкам.

@@ -14,6 +14,53 @@ def _trust_telegram_webhook_in_queue_route_tests(monkeypatch):
 
 
 
+
+@pytest.mark.parametrize(
+    ("source", "url", "is_cian", "is_avito"),
+    [
+        ("cian", "https://www.cian.ru/rent/flat/123/", True, False),
+        ("avito", "https://www.avito.ru/item/123", False, True),
+    ],
+)
+def test_listing_queue_ack_unknown_does_not_claim_enqueue_failed(
+    monkeypatch, source, url, is_cian, is_avito,
+):
+    monkeypatch.setattr(app_module, "queue_enabled", lambda: True)
+    monkeypatch.setattr(app_module, "team_auth_enabled", lambda: True)
+    user = {"id": 8, "role": "user", "is_active": True}
+    monkeypatch.setattr(app_module, "authorize_telegram_update", lambda update: user)
+    monkeypatch.setattr(app_module, "handle_vkdb_message", lambda *args: None)
+    monkeypatch.setattr(app_module, "handle_vk_message", lambda *args: None)
+    monkeypatch.setattr(app_module, "resolve_url", lambda value: url)
+    monkeypatch.setattr(app_module, "_is_cian_host", lambda value: is_cian)
+    monkeypatch.setattr(app_module, "_is_avito_host", lambda value: is_avito)
+    monkeypatch.setattr(app_module, "get_previous_success", lambda value: None)
+    monkeypatch.setattr(app_module, "format_previous_notice", lambda value: "")
+    queued = []
+    monkeypatch.setattr(
+        app_module, "enqueue_for_user",
+        lambda **kwargs: queued.append(kwargs) or f"job-{source}-123",
+    )
+    monkeypatch.setattr(app_module, "_telegram_post_state", lambda *a, **k: (None, None))
+    monkeypatch.setattr(
+        app_module.requests, "post",
+        lambda *a, **k: pytest.fail("unknown acknowledgement must not send a false enqueue-failure message"),
+    )
+
+    response = app_module.app.test_client().post("/telegram", json={
+        "update_id": 7001 if source == "cian" else 7002,
+        "message": {
+            "message_id": 88,
+            "from": {"id": 123456},
+            "chat": {"id": 123456, "type": "private"},
+            "text": url,
+        },
+    })
+
+    assert response.status_code == 200
+    assert len(queued) == 1
+    assert queued[0]["source_url"] == url
+
 def test_vk_private_message_is_authorized_and_queued(monkeypatch):
     monkeypatch.setattr(app_module, "VK_SECRET", "secret")
     monkeypatch.setattr(app_module, "queue_enabled", lambda: True)
@@ -72,6 +119,64 @@ def test_vk_private_message_is_not_queued_without_authorization(monkeypatch):
     })
     assert response.status_code == 200
     assert response.get_data(as_text=True) == "ok"
+
+
+def test_vk_private_message_retries_when_authorization_is_unavailable(monkeypatch):
+    monkeypatch.setattr(app_module, "VK_SECRET", "secret")
+    monkeypatch.setattr(app_module, "queue_enabled", lambda: True)
+    monkeypatch.setattr(app_module, "team_auth_enabled", lambda: True)
+
+    def unavailable(_update):
+        raise RuntimeError("database temporarily unavailable")
+
+    monkeypatch.setattr(app_module, "authorize_vk_update", unavailable)
+    monkeypatch.setattr(
+        app_module, "enqueue_for_user",
+        lambda **kwargs: pytest.fail("must not enqueue before authorization succeeds"),
+    )
+    response = app_module.app.test_client().post("/", json={
+        "type": "message_new",
+        "secret": "secret",
+        "event_id": "vk-auth-retry-1",
+        "object": {"message": {
+            "from_id": 7654321, "peer_id": 7654321,
+            "text": "https://www.avito.ru/item/42",
+        }},
+    })
+
+    assert response.status_code == 503
+    assert response.get_data(as_text=True) == "retry"
+
+
+def test_vk_private_message_retries_when_url_resolution_fails(monkeypatch):
+    monkeypatch.setattr(app_module, "VK_SECRET", "secret")
+    monkeypatch.setattr(app_module, "queue_enabled", lambda: True)
+    monkeypatch.setattr(app_module, "team_auth_enabled", lambda: True)
+    monkeypatch.setattr(
+        app_module, "authorize_vk_update",
+        lambda update: {"id": 4, "role": "user", "is_active": True},
+    )
+
+    def fail_resolution(_url):
+        raise RuntimeError("temporary resolver outage")
+
+    monkeypatch.setattr(app_module, "resolve_url", fail_resolution)
+    monkeypatch.setattr(
+        app_module, "enqueue_for_user",
+        lambda **kwargs: pytest.fail("must not enqueue an unresolved URL"),
+    )
+    response = app_module.app.test_client().post("/", json={
+        "type": "message_new",
+        "secret": "secret",
+        "event_id": "vk-resolve-retry-1",
+        "object": {"message": {
+            "from_id": 7654321, "peer_id": 7654321,
+            "text": "https://www.avito.ru/item/42",
+        }},
+    })
+
+    assert response.status_code == 503
+    assert response.get_data(as_text=True) == "retry"
 
 
 def test_telegram_listing_uses_persistent_queue_when_enabled(monkeypatch):
@@ -1364,6 +1469,85 @@ def test_vk_message_event_uncertain_delivery_is_quarantined(monkeypatch):
         "type": "message_event", "secret": "secret",
         "object": {"user_id": 7654321, "peer_id": 7654321,
                    "event_id": "callback-uncertain", "payload": {"action": "profile"}},
+    })
+    assert response.status_code == 200
+    assert outcomes == ["unknown"]
+
+
+def test_legacy_telegram_vk_callback_replay_is_suppressed(monkeypatch):
+    monkeypatch.setattr(app_module, "TG_BOT_TOKEN", "token")
+    monkeypatch.setattr(app_module, "team_auth_enabled", lambda: False)
+    claims = []
+    outcomes = []
+    claim_results = iter([True, False])
+    monkeypatch.setattr(
+        app_module, "claim_incoming_event",
+        lambda *args: (claims.append(args), next(claim_results))[1],
+    )
+    monkeypatch.setattr(app_module, "ensure_incoming_event_claim", lambda *args: True)
+    monkeypatch.setattr(app_module, "begin_incoming_event_sending", lambda *args: True)
+    monkeypatch.setattr(
+        app_module, "finish_incoming_event",
+        lambda *args: outcomes.append(args) or True,
+    )
+    handled = []
+    monkeypatch.setattr(app_module, "is_vkdb_callback", lambda callback: True)
+    monkeypatch.setattr(app_module, "is_vk_callback", lambda callback: False)
+    monkeypatch.setattr(
+        app_module, "handle_vkdb_callback",
+        lambda *args: handled.append(args),
+    )
+    client = app_module.app.test_client()
+    update = {"update_id": 1001, "callback_query": {
+        "id": "callback-123", "from": {"id": 7654321},
+        "data": "vkdb|open|draft",
+    }}
+    assert client.post("/telegram", json=update).status_code == 200
+    assert client.post("/telegram", json=update).status_code == 200
+    assert claims == [("telegram", "callback:callback-123", 7654321)] * 2
+    assert len(handled) == 1
+    assert outcomes == [("telegram", "callback:callback-123", "done")]
+
+
+def test_legacy_telegram_vk_callback_missing_id_fails_closed(monkeypatch):
+    monkeypatch.setattr(app_module, "TG_BOT_TOKEN", "token")
+    monkeypatch.setattr(app_module, "team_auth_enabled", lambda: False)
+    monkeypatch.setattr(app_module, "is_vkdb_callback", lambda callback: True)
+    monkeypatch.setattr(app_module, "is_vk_callback", lambda callback: False)
+    monkeypatch.setattr(
+        app_module, "claim_incoming_event",
+        lambda *args: pytest.fail("must not claim callback with missing identity"),
+    )
+    response = app_module.app.test_client().post("/telegram", json={
+        "update_id": 1002, "callback_query": {
+            "from": {"id": 7654321}, "data": "vkdb|open|draft",
+        },
+    })
+    assert response.status_code == 503
+
+
+def test_legacy_telegram_vk_callback_uncertain_handler_is_quarantined(monkeypatch):
+    monkeypatch.setattr(app_module, "TG_BOT_TOKEN", "token")
+    monkeypatch.setattr(app_module, "team_auth_enabled", lambda: False)
+    monkeypatch.setattr(app_module, "is_vkdb_callback", lambda callback: False)
+    monkeypatch.setattr(app_module, "is_vk_callback", lambda callback: True)
+    monkeypatch.setattr(app_module, "claim_incoming_event", lambda *args: True)
+    monkeypatch.setattr(app_module, "ensure_incoming_event_claim", lambda *args: True)
+    monkeypatch.setattr(app_module, "begin_incoming_event_sending", lambda *args: True)
+    outcomes = []
+    monkeypatch.setattr(
+        app_module, "finish_incoming_event",
+        lambda platform, event_key, outcome: outcomes.append(outcome) or True,
+    )
+    monkeypatch.setattr(
+        app_module, "handle_vk_callback",
+        lambda *args: (_ for _ in ()).throw(TimeoutError("delivery response lost")),
+    )
+    response = app_module.app.test_client().post("/telegram", json={
+        "update_id": 1003, "callback_query": {
+            "id": "callback-uncertain", "from": {"id": 7654321},
+            "data": "vk|publish|draft|confirm",
+        },
     })
     assert response.status_code == 200
     assert outcomes == ["unknown"]

@@ -1,3 +1,36 @@
+# Архитектура KiraF — актуальная модель на 2026-12-11
+
+> Раздел ниже дополняет исходное описание архитектуры от 2026-11-12. Старые описания in-memory queue и ранних staging путей — исторические; различать legacy и PostgreSQL team queue.
+
+## Runtime paths
+
+| Путь | Назначение | Runtime / границы |
+|---|---|---|
+| Legacy `/worker/*` | Старый Avito/Cian processing path | In-memory `avito_queue.py`; локальный parser Worker; не смешивать с PostgreSQL team queue |
+| PostgreSQL `/team-worker/*` | Durable team queue и jobs для отдельного staging/second-bot контура | PostgreSQL leases, claim/heartbeat/complete/fail; локальный Worker выполняет browser parsing |
+| Catalog VK `/catalog-vk/process-next` | Durable VK publication outbox processing | Worker выполняет fenced outbox шаги; lease owner и delivery ID передаются sender |
+| Telegram/VK webhooks | Приём входящих событий | Durable `incoming_events` claims; retryable до необратимой отправки, ambiguous outcome -> `unknown` |
+| Youla | Отдельный server-side путь | Синхронный parser/delivery path; pre-delivery failures должны оставаться retryable |
+
+## Слои надёжности
+
+1. **Ingress/idempotency:** уникальный event key, stable provider identity, claim token и статусы `processing/sending/done/error/unknown`. Active processing duplicate может вернуть retryable response; terminal/sending/unknown duplicate не инициирует повторную внешнюю отправку.
+2. **Durable queue:** enqueue idempotent; потерянный ответ после commit не должен создавать вторую задачу; claim/lease fenced по worker identity и сроку действия. Lease expiry/renewal/ownership checks в team_jobs.py и team_events.py используют PostgreSQL clock_timestamp(), а не transaction-stable NOW(), чтобы ожидание row/advisory locks не продлевало истёкший lease.
+3. **Worker execution:** heartbeat может ограниченно восстанавливаться после transient network/timeout/5xx; постоянная ошибка или потеря lease запрещает отправку результата. Parser Worker локальный, так как использует управляемые Chrome/CDP профили и ручное прохождение CAPTCHA. Cian loader может один раз перезагрузить исходный URL после того, как вручную пройденный challenge был обнаружен в другой вкладке того же CDP context; CAPTCHA не обходится автоматически.
+4. **External delivery:** подтверждённый success, явный rejection и ambiguous result различаются. При неоднозначном результате не выполняется blind retry; фиксируется `unknown` и требуется reconciliation. Все обнаруженные Telegram Bot API POST call sites отключают redirects; 3xx в классифицируемых delivery paths остаётся unknown и не запускает fallback.
+5. **Catalog/VK outbox:** outbox и source listing/draft меняют состояния транзакционно; финализация fenced по живому lease; повторная публикация соблюдает edit/new policy и не должна порождать дубликаты. Cross-source duplicate guard учитывает не только текущий vk_status/outbox status, но и исторический source_listings.vk_sent_at; ошибка поздней repeat-попытки не стирает факт прежней успешной публикации.
+6. **Migration safety:** read-only preflight отделён от apply; migration workflow manual-only, typed confirmation, exact staging DB validation.
+
+## Важная граница гарантий
+
+Проект не обещает exactly-once для внешних Telegram/VK API: удалённая система может принять запрос, а подтверждение/запись результата потеряться. Правильное безопасное поведение — остановиться в `unknown`, не делать автоматический повтор, обеспечить durable evidence и ручную сверку.
+
+## Текущая готовность
+
+Кодовая реализация этих слоёв собрана в Draft PR #245, а не в main/production. Unit/mock/CI coverage успешна на указанном HEAD; staging runtime wiring, миграция 010, изолированный staging Worker, CDP mapping и полный E2E ещё не подтверждены. Не трактовать эту архитектурную документацию как разрешение на запуск.
+
+---
+
 # Архитектура проекта
 
 Дата актуализации: **2026-11-12**. Описание относится к GitHub main после merge PR #30 (commit 59df5d5).
@@ -106,3 +139,15 @@ The staging/integration code must preserve this delivery policy:
 - only after confirmed Telegram delivery may downstream VK controls be sent.
 
 Regression coverage lives in `tests/test_listing_pipeline.py`, including the concrete `WEBPAGE_CURL_FAILED: failed to send message #2` response. This is mock-only coverage, not live API verification. See [YOULA_TELEGRAM_PHOTO_DELIVERY_2026-12-05.md](YOULA_TELEGRAM_PHOTO_DELIVERY_2026-12-05.md). Production was deliberately left unchanged after a single incident; do not infer that this staging-branch behavior is deployed.
+
+
+## Cloud.ru Telegram media sync execution — 2026-12-11
+
+Telegram editor media references are durably queued in PostgreSQL. `media_sync_executor.py` processes only Telegram-originated `ingest_source` jobs, downloads verified media using the staging bot token, uploads to the private Cloud.ru bucket and commits READY state after HEAD/checksum verification. The local Avito/Cian parser Worker and its spool/uploader remain a separate path.
+
+The executor remains usable as a standalone CLI, and #245 now adds an **opt-in daemon-thread entry inside the existing acceptance Frankfurt Web Service**. `app.py` considers startup only after the read-only bot identity probe verifies `@KiraF_StagingBot`; it then requires read-only `getWebhookInfo` to confirm the exact acceptance webhook URL, exact acceptance service ID, and `MEDIA_SYNC_EXECUTOR_ENABLED=true`, queue/auth/webhook-secret configuration, staging DB environment and URL validation, and Cloud.ru client/bucket preflight. The worker owner ID is unique per process; the thread is daemonized and stoppable. The flag defaults OFF; this code was not deployed or started.
+
+This does not create a Render Background Worker and does not start the local staging Worker. The existing Frankfurt service is Free and may sleep, so an embedded thread is opportunistic rather than continuously available. Runtime acceptance remains blocked on Aiven credential rotation, proof that webhook owner and Worker API share the intended staging DB/queue, live migration ledger 010/011, private Cloud.ru bucket/credentials, and explicit owner approval to enable/deploy. Do not enable the flag or perform live acceptance as part of code-only work.
+
+
+The local parser Worker has a separate fail-closed routing guard: when team queue/auth mode is enabled, `TEAM_BOT_WEBHOOK_OWNER_SERVICE_ID` must identify the current acceptance-only webhook owner and `RENDER_SERVICE_URL` must match that exact URL. Test-FRA, Oregon, missing owner ID and mismatched URL are rejected. The repository `.env.staging.example` contains an explicit placeholder; no user-local file was changed. This does not start the Worker, and owner confirmation is still required before the placeholder is replaced.

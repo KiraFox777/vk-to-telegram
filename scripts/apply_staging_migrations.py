@@ -36,12 +36,9 @@ def main() -> int:
 
         applied = database.apply_migrations()
     except Exception as exc:
-        # Deliberately suppress exception details that could contain connection data.
-        message = str(exc)
-        if "DATABASE_URL" in message or "database" in message.lower() or "postgres" in message.lower():
-            print(f"STAGING_MIGRATION_FAILED: {message}")
-        else:
-            print(f"STAGING_MIGRATION_FAILED: {type(exc).__name__}")
+        # Exception messages from database drivers may embed connection strings.
+        # Log only the exception class; never print exception details.
+        print(f"STAGING_MIGRATION_FAILED: {type(exc).__name__}")
         return 1
 
     if applied:

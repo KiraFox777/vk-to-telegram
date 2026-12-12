@@ -1,5 +1,7 @@
 # Staging runtime checkpoint — 2026-12-07
 
+> **Current-state correction (2026-12-11):** this document records a historical 2026-12-07 runtime window only. Its statement that the local staging Worker remained running is no longer current. The owner has confirmed that the local staging Worker on the PC is now OFF. Existing Frankfurt Render Web Services remain the staging infrastructure; do not create a Render Background Worker. Do not treat the old process observations below as present runtime state.
+
 Repository: [KiraFox777/vk-to-telegram](https://github.com/KiraFox777/vk-to-telegram)  
 Base: `feature/postgres-foundation` at `345812fbff376564bf64a4e7e228ef891a1be01f`.
 
@@ -13,7 +15,7 @@ The local staging checkout contains an uncommitted extension to `avito_parser_pl
 
 - The staging Worker was configured to use Frankfurt Render service `https://vk-to-telegram-test-fra.onrender.com`.
 - The local staging launcher reported PostgreSQL team queue mode and a 3-second polling interval.
-- The staging Worker was restarted by the user and a new process was observed. It remains running; do not stop or restart it without explicit approval.
+- Historical observation on 2026-12-07: the staging Worker was restarted by the user and a new process was observed. This historical state was superseded on 2026-12-11 when the owner confirmed the local staging Worker is OFF.
 - The user confirmed that an Avito listing was processed successfully after the Frankfurt Worker restart.
 - Render read-only inspection found the Frankfurt service active, latest deploy live, Telegram webhook configured, queue/auth enabled, PostgreSQL healthy, and no recent Render error-level logs in the inspected window.
 - These checks establish that the Frankfurt service was responsive at inspection time; they do not prove every catalog/VK delivery path is healthy.

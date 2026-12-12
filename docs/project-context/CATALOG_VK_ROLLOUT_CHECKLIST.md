@@ -1,3 +1,19 @@
+## Актуальное состояние cumulative integration — 2026-12-11
+
+- Основная интеграционная ветка для review: `fix/telegram-legacy-callback-idempotency`, [PR #245](https://github.com/KiraFox777/vk-to-telegram/pull/245), Draft / Open / unmerged. Точный live HEAD проверять в GitHub; последний code-validation SHA `30fef771685f8cd3ef9911a0855595b0df578c10`; PR может содержать дополнительные docs-only commits.
+- PR #245 содержит catalog/VK outbox reliability chain #215–#222, #225, #229–#236 и портированные критические части PR #205. PR #205 остаётся открытым отдельно и не был слит целиком.
+- В #245 подтверждены: lease fencing/heartbeat/recovery, atomic outbox + source-listing + draft finalization, durable Telegram owner notification outbox, safe edit/new publication policy, lock-order hardening и catalog drainer wake-up handling.
+- VK sender получает delivery ID/owner context от Worker и повторно использует текущий fenced claim; второй legacy source claim пропущен.
+- Неоднозначные внешние результаты не отправляются повторно автоматически; истёкший `sending` -> `unknown`.
+- Cross-source duplicate checks also use `source_listings.vk_sent_at IS NOT NULL` and non-empty `vk_message_ids`; this preserves legacy publication evidence when migration 009 leaves an unknown historical timestamp NULL.
+- Explicit source relink locks the latest outbox intent first and is blocked for active/ambiguous or historically published sources, preventing stale outbox.property_id after relinking.
+- Lease expiry/ownership checks in team_jobs/team_events use `clock_timestamp()` so lock waits cannot validate transaction-stale leases.
+- All discovered Telegram API POST senders disable redirects; Cian challenge recovery may reload the original listing after manual resolution in another tab of the same CDP context.
+- CI на code-validation commit: 761 passed, 10 skipped, 38 subtests passed; py_compile success (push 48790309858). PostgreSQL acceptance suite не запускалась против staging DB.
+- Migration 010 ещё не применена; перед apply обязателен read-only preflight и отдельное разрешение. Этот checklist не разрешает migration, deploy, Worker start или live VK/Telegram delivery.
+
+---
+
 # Catalog VK outbox rollout checklist
 
 Status: preparation only. This document does not authorize merge, migration, deployment, Worker start, webhook changes, or live delivery.
@@ -78,6 +94,18 @@ Rollback policy: roll back application code if necessary, but retain the additiv
 7. Test notification delivery only with the staging bot and an explicitly approved test chat. Confirm Bot API `ok=true` is required for `sent`; confirm ambiguous outcomes become `unknown` and are never automatically resent.
 8. Test VK publication only after a separate approval, with the dedicated staging VK target and duplicate-prevention checks.
 9. Observe logs and read-only queue/schema snapshots through at least one restart/recovery cycle. Do not call `/team-worker/claim` as a health check; it mutates queue state.
+
+## VK repeat-publication policy (migration 009)
+
+- The sender reads source_listings.vk_sent_at and vk_message_ids under the current outbox lease.
+- If the previous publication is less than 24 hours old, the sender edits the existing VK message IDs in place. It requires the same number of text chunks; otherwise it blocks for manual reconciliation rather than leaving stale chunks or creating a duplicate.
+- A recent edit is blocked if photo restoration is partial, so the existing attachment set is not accidentally replaced with an incomplete set.
+- An edit failure/timeout is unknown; never fall back to messages.send automatically.
+- If the previous publication is older than 24 hours, a new VK publication is created. The new message IDs and vk_sent_at become the current source-listing publication metadata.
+- If the previous publication state cannot be read, no external VK action is started.
+- vk_sent_at is preserved by edits and only advanced by a confirmed new send with at least one message ID.
+
+Opt-in PostgreSQL acceptance coverage is in tests/test_catalog_vk_postgres_acceptance.py. It creates an isolated schema and must only be run against a separately authorized test database; it is not part of ordinary CI and was not run against the live staging DB in this session.
 
 ## Known correctness boundaries
 

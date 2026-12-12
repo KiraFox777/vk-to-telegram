@@ -169,29 +169,33 @@ def test_frankfurt_staging_webhook_setup_sets_and_verifies_only_staging_bot(monk
     from types import SimpleNamespace
 
     monkeypatch.setenv("STAGING_TELEGRAM_WEBHOOK_SET_ON_START", "true")
-    monkeypatch.setenv("RENDER_SERVICE_ID", "srv-dc7loojm8hqs738499bg")
+    monkeypatch.setenv("RENDER_SERVICE_ID", "srv-dcc5cr6q1p3s738efk3g")
     monkeypatch.setenv("TEAM_BOT_QUEUE_ENABLED", "true")
     monkeypatch.setenv("TEAM_BOT_AUTH_ENABLED", "true")
     monkeypatch.setenv("TELEGRAM_WEBHOOK_SECRET", "staging_secret_123")
+    monkeypatch.setenv("STAGING_TELEGRAM_WEBHOOK_DIAGNOSTICS_ONLY", "false")
+    monkeypatch.setenv("STAGING_TELEGRAM_WEBHOOK_SERVICE_ID", "srv-dc7loojm8hqs738499bg")
+    monkeypatch.setenv("STAGING_TELEGRAM_WEBHOOK_URL", "https://wrong.example/telegram")
+    monkeypatch.setenv("STAGING_TELEGRAM_WEBHOOK_BOT_USERNAME", "WrongBot")
     monkeypatch.setattr(app_module, "TG_BOT_TOKEN", "staging-bot-token")
 
     get_calls = []
     post_calls = []
 
     def fake_get(url, **kwargs):
-        get_calls.append(url)
+        get_calls.append((url, kwargs))
         if url.endswith("/getMe"):
             return SimpleNamespace(
                 ok=True,
                 status_code=200,
-                json=lambda: {"ok": True, "result": {"username": "KiraF_StagingBot"}},
+                json=lambda: {"ok": True, "result": {"username": "KiraF_StagingBot", "is_bot": True}},
             )
         return SimpleNamespace(
             ok=True,
             status_code=200,
             json=lambda: {
                 "ok": True,
-                "result": {"url": "https://vk-to-telegram-test-fra.onrender.com/telegram"},
+                "result": {"url": "https://kiraf-add-object-acceptance-fra.onrender.com/telegram"},
             },
         )
 
@@ -203,12 +207,14 @@ def test_frankfurt_staging_webhook_setup_sets_and_verifies_only_staging_bot(monk
     monkeypatch.setattr(app_module.requests, "post", fake_post)
 
     assert app_module._configure_frankfurt_staging_telegram_webhook() is True
-    assert get_calls[0].endswith("/getMe")
-    assert get_calls[1].endswith("/getWebhookInfo")
+    assert get_calls[0][0].endswith("/getMe")
+    assert get_calls[1][0].endswith("/getWebhookInfo")
+    assert all(kwargs["allow_redirects"] is False for _, kwargs in get_calls)
     assert len(post_calls) == 1
     assert post_calls[0][0].endswith("/setWebhook")
+    assert post_calls[0][1]["allow_redirects"] is False
     assert post_calls[0][1]["data"] == {
-        "url": "https://vk-to-telegram-test-fra.onrender.com/telegram",
+        "url": "https://kiraf-add-object-acceptance-fra.onrender.com/telegram",
         "secret_token": "staging_secret_123",
         "drop_pending_updates": "false",
     }
@@ -255,6 +261,26 @@ def test_frankfurt_staging_webhook_setup_refuses_wrong_bot_identity(monkeypatch)
     )
 
     assert app_module._configure_frankfurt_staging_telegram_webhook() is False
+
+
+def test_staging_webhook_error_sanitizer_redacts_urls_tokens_and_control_chars():
+    raw = (
+        "Webhook failed https://api.telegram.org/bot123456:ABC_secret/sendMessage "
+        "bot987654:XYZ_secret"
+        + chr(13) + chr(10) + "second line" + chr(9) + "with tab"
+    )
+
+    safe = app_module._sanitize_telegram_webhook_error(raw)
+
+    assert "https://api.telegram.org" not in safe
+    assert "123456:ABC_secret" not in safe
+    assert "987654:XYZ_secret" not in safe
+    assert "[url]" in safe
+    assert "[bot-token]" in safe
+    assert chr(13) not in safe
+    assert chr(10) not in safe
+    assert chr(9) not in safe
+    assert "second line with tab" in safe
 
 
 def test_telegram_update_type_classifies_callback_and_unknown_payloads():

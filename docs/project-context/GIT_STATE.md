@@ -1,209 +1,72 @@
-# Текущее состояние GitHub — 2026-12-04 (после PR #187)
+# Git state — текущие правила и контрольная точка
 
-- Интеграционная ветка: `feature/postgres-foundation`.
-- Последний функциональный merge: PR [#187](https://github.com/KiraFox777/vk-to-telegram/pull/187), commit `4bc6fbd22884eb4ef5440df6bbec6eb9e99680e0`.
-- PR #187 исправляет извлечение Avito meta price независимо от порядка HTML-атрибутов; все 3 pre-merge CI checks прошли.
-- PR #185 исправляет Unicode decoding JSON fallback; все 3 pre-merge CI checks прошли.
-- PR #183, #180 и #177 — предыдущие Avito этапы; PR #184 и #186 — документационные синхронизации.
-- Post-merge CI PR #187 выполняется отдельно; runtime/E2E не запускался.
-- PR #124 остаётся отдельным promotion PR в `main`; этот документ не означает согласие на его merge.
-- Локальная Windows-копия, stash, backups, Render, DB, Worker, production и внешние интеграции не менялись.
+> Текущие HEAD, число коммитов и changed files всегда проверяйте в live GitHub PR; не обновляйте их по памяти или старым отчётам.
 
----
+## Текущая интеграционная работа
 
-# Текущее состояние GitHub — 2026-12-04 (дополнение после PR #185)
-
-- Интеграционная ветка: `feature/postgres-foundation`.
-- Последний функциональный merge: PR [#185](https://github.com/KiraFox777/vk-to-telegram/pull/185), commit `460c1cbed373d39b01441cb536b789ebcff4ab12`.
-- PR #185 исправляет Unicode decoding в Avito JSON fallbacks; pre-merge CI: 3 checks success. Post-merge checks выполняются отдельно.
-- PR #184 (документационная синхронизация) также merged, commit `e4897660fd7a983d97852e7b7894ff64a850f2a7`.
-- Предыдущие Avito этапы: PR #177, #180 и #183 merged; детали в `AVITO_CIAN.md` и `CHANGELOG.md`.
-- PR #124 — отдельный promotion PR в `main`; этот документ не означает согласие на его merge.
-- Локальная Windows-копия, stash, backups, Render, DB, Worker, production и внешние интеграции не менялись.
-
----
-
-# Текущее состояние GitHub — 2026-12-04
+Проверка GitHub на **2026-12-11** перед документационной синхронизацией:
 
 - Репозиторий: [KiraFox777/vk-to-telegram](https://github.com/KiraFox777/vk-to-telegram).
-- Интеграционная ветка: `feature/postgres-foundation`.
-- HEAD после merge PR #183: `7da81cf4da57128a9abb2b94d2ebffe6b6e95d4e`.
-- PR #177, #180 и #183 объединены в интеграционную ветку; последний merge — Avito synthetic HTML fixtures.
-- PR #124 по-прежнему открыт как отдельный кандидат интеграции `feature/postgres-foundation` в `main`. Его нельзя автоматически считать одобренным к merge: это отдельное продвижение staging foundation в main.
-- PR #172/#173 относятся к Add Object Stage 3 и остаются отдельной последовательностью работ; не менять их базу/порядок без отдельной проверки.
-- GitHub-изменения не обновляют автоматически локальную Windows-копию. Перед локальным переключением проверить `git status --short --branch`, сделать fetch и сохранить все пользовательские изменения/stash.
-- Никаких локальных веток, stash, backups или файлов пользователя в рамках этих GitHub операций не удалялось и не изменялось.
-- Render deploy, env, DB, Telegram/VK integrations, Worker и production не изменялись.
+- Интеграционная ветка: `fix/telegram-legacy-callback-idempotency`.
+- Главный PR: [#245](https://github.com/KiraFox777/vk-to-telegram/pull/245), base `main`.
+- Live PR state: **Open / Draft / not merged / mergeable=true**; base SHA `520cefa6468d58c83ef8972c2b5b9bd1fdc32329`.
+- На момент независимой проверки PR #245 и GitHub Refs API совпадали на `9aef3ee97e800e49233d9225d42bf1fd1fd3e34a`; PR head ref — `fix/telegram-legacy-callback-idempotency`, base SHA — `520cefa6468d58c83ef8972c2b5b9bd1fdc32329`.
+- PR #245 тогда был **Open / Draft / not merged / mergeable=true**. Code/test HEAD `9aef3ee…` имел непосредственный parent — docs-only `b872e72df1d25c42610ad8e9616974d68b52bf2e`.
+- Эта документационная синхронизация добавляет docs-only descendant(s) поверх code/test checkpoint `9aef3ee…`; точный текущий PR/branch HEAD следует читать из live GitHub, а не угадывать по self-referential snapshot в этом файле.
+- Ancestry подтверждена GitHub compare и commit parents: `54c6bbbbef7ad1654a5ca13cb459115bde2a5262` → `b872e72df1d25c42610ad8e9616974d68b52bf2e` → `9aef3ee97e800e49233d9225d42bf1fd1fd3e34a`. Все три SHA существуют; `9aef3ee…` — потомок `b872e72…` на один commit.
+- Расхождение старых записей: root README и прежний GIT_STATE указывали на `54c6…`; PR description — на `b872…`; оба значения были промежуточными предками, а не текущим HEAD. Handoff содержал опечатанный SHA `54c6bbbbef7ad165e5c45dcb7892f6aa184ad96d`, которого GitHub не находит. Текущая контрольная точка теперь едина: `9aef3ee…`.
+- PR diff содержит **154 файла**. Последний commit `9aef3ee…` изменяет ровно `media_sync_executor.py` и `tests/test_media_sync_executor.py` (19 additions/7 deletions и 30 additions соответственно). CI evidence всегда относится только к SHA, который checkout'ил соответствующий workflow.
 
----
+### CI evidence по точному текущему SHA
 
-# Git: главная ветка, локальная папка и порядок изменений
+**Текущий code/test HEAD `9aef3ee97e800e49233d9225d42bf1fd1fd3e34a`:**
 
-Дата актуализации: **2026-11-12**.
+- Push run [48876992651](https://github.com/KiraFox777/vk-to-telegram/actions/runs/48876992651): job `tests` — success (**1029 passed, 11 skipped, 38 subtests passed**); `py_compile` для application, database и scripts modules — success. Job `media-postgres` — **skipped** в push-triggered run.
+- PR run [48877004767](https://github.com/KiraFox777/vk-to-telegram/actions/runs/48877004767) на том же SHA: jobs `tests` и `media-postgres` — success; Python suite — **1029 passed, 11 skipped, 38 subtests passed**; disposable PostgreSQL 16 integration — **2 passed**. Это отдельный PR-triggered run, не результат push-run.
+- Focused тесты не запускались отдельно; регрессионные тесты из коммита входят в полный Python suite. PostgreSQL использовался только в disposable CI container, не в staging/production.
 
-## Репозиторий и источник истины
+**Предыдущие checkpoints (исторические, не текущий HEAD):**
 
-- GitHub: [KiraFox777/vk-to-telegram](https://github.com/KiraFox777/vk-to-telegram).
-- Главная ветка: **main**.
-- PR #31 завершился merge commit `7d41641`; затем в main добавлены desktop/local-server изменения. Текущий HEAD main: `7482585ecebcf901d05e243ee283d887b2756bcd`.
-- Последние значимые PR: [#30 — Integrate shared Avito and Cian local worker](https://github.com/KiraFox777/vk-to-telegram/pull/30) и [#31 — Fix Cian studio room detection](https://github.com/KiraFox777/vk-to-telegram/pull/31); оба merged.
-- Интеграционный commit: [59df5d5](https://github.com/KiraFox777/vk-to-telegram/commit/59df5d564c122fd878674dd1c1fbad315cc9bc07). Последний фикс студии: [7d41641](https://github.com/KiraFox777/vk-to-telegram/commit/7d41641b0d2ee5be3395bf6fe08b6271dbb386f6).
-- Render был вручную развёрнут на более раннем commit `59df5d5` (LIVE по последней подтверждённой записи). После commit `7482585` новый deploy не выполнялся.
+- `b872e72df1d25c42610ad8e9616974d68b52bf2e` — docs-only parent текущего code commit; его push run [48875457978](https://github.com/KiraFox777/vk-to-telegram/actions/runs/48875457978) имел `tests` success и `media-postgres` skipped; PR run [48875467301](https://github.com/KiraFox777/vk-to-telegram/actions/runs/48875467301) на том же SHA завершил оба job успешно.
+- `54c6bbbbef7ad1654a5ca13cb459115bde2a5262` — более ранний docs-only ancestor; CI evidence для него сохранена в истории этого документа и не относится к текущему SHA.
+- Code/test checkpoint `33e4d2177b92af8b6ddd179f605fda3e3a23b7f8` и его PR run [48869799423](https://github.com/KiraFox777/vk-to-telegram/actions/runs/48869799423) — более ранняя validation history; не использовать как подтверждение текущего HEAD.
 
-**Правило:** код, который должен стать новой рабочей версией проекта, в конечном счёте должен попасть в GitHub main. Не считать старую локальную ветку источником истины, если она расходится с origin/main.
+Все CI results относятся только к SHA, указанным выше, и не доказывают staging acceptance или production readiness.
 
-## Актуальное состояние после переноса desktop-инфраструктуры (2026-11-12)
+## Источник истины
 
-- После завершения локальной миграции GitHub `main` и локальный `main` были синхронизированы на кодовом commit `7482585ecebcf901d05e243ee283d887b2756bcd`.
-- Затем эта документация была обновлена напрямую через GitHub отдельными commits. Локальный clone пользователя ещё не получил эти документационные commits и перед следующей разработкой должен быть fast-forward обновлён.
-- Локальная папка: `D:\БОТ\GITgabClone\vk-to-telegram-main`.
-- Последняя проверка пользователя: `git status -sb` → `## main...origin/main` (чисто, без ahead/behind).
-- Два коммита, отправленные в рамках переноса:
-  - `cd01c39` — `Add desktop panel and local worker server`;
-  - следующий коммит — `Add local server start and stop scripts`.
-- Push сначала получил HTTP 408, но повторный `git push origin main` завершился успешно и обновил remote с `9d28e44` до `7482585`.
-- Старый каталог `D:\БОТ\GITgabClone\vk-to-telegram` — резервная копия; новые изменения в нём не делать. Не удалять и не синхронизировать его автоматически.
-- Перед каждой новой задачей всё равно выполнять `git status -sb` и проверять, что рабочая папка — именно новая.
+1. Live PR #245 — head/base refs, state, Draft, mergeability, commits, changed files, diff и checks.
+2. Live GitHub branch/ref — фактический commit.
+3. CI run — результат только для SHA, который он проверял.
+4. Этот документ и handoff — навигация и зафиксированные решения, но не замена live GitHub.
 
-## Основной локальный каталог
+## Безопасный Git workflow
 
-Подтверждённый актуальный Windows-путь:
+- Перед каждой задачей проверить актуальный PR HEAD. Если он изменился с ожидаемой контрольной точки, остановиться и перечитать новые коммиты/diff.
+- Не делать force push, rebase или reset общей ветки.
+- Не перезаписывать файлы с чужими изменениями; перед коммитом проверить полный diff.
+- Один законченный инженерный блок на один цикл; узкий scope и регрессионные тесты.
+- Коммиты создавать только после проверки изменённых файлов и отсутствия случайных изменений.
+- После push сверить новый HEAD и CI runs с GitHub API.
+- Не объявлять тесты пройденными, если они не запускались на указанном SHA.
 
-D:\БОТ\GITgabClone\vk-to-telegram-main
+## Ветки и PR
 
-Это основная локальная clone/workspace, ветка `main`. На момент последней локальной проверки (до прямого обновления документации в GitHub) она была синхронизирована на `7482585` и имела чистое рабочее дерево. Перед следующей работой синхронизировать с текущим `origin/main`.
+| Объект | Правило |
+|---|---|
+| `main` | Базовая ветка PR #245; не менять напрямую в рамках этой работы |
+| `fix/telegram-legacy-callback-idempotency` | Текущая cumulative integration branch |
+| PR #245 | Остаётся Draft; не merge и не mark-ready без отдельного разрешения |
+| PR #204/#205/#211 | Отдельные исторические/остаточные ветки; не переносить wholesale без сравнения с текущим кодом |
 
-Прежняя папка:
+Текущая архитектура веток и остаточные расхождения описаны в PR #245. Перед cherry-pick/merge отдельно проверять ancestry и актуальный diff.
 
-D:\БОТ\GITgabClone\vk-to-telegram
+## Runtime и credentials — Git не является разрешением
 
-Оставлена резервной копией. Не использовать её для новых изменений, не удалять и не перезаписывать без отдельной инвентаризации и согласия.
+- Frankfurt Render Web Services — текущая staging application environment; workspace «Алексей's workspace» read-only.
+- Не создавать Render Background Worker.
+- Локальный staging Worker выключен; не запускать до доказательства DB/queue identity и Chrome/CDP isolation.
+- Aiven staging credential, ранее раскрытый в pytest output, считать скомпрометированным до подтверждённой ротации.
+- Не читать/публиковать secrets; не менять env, webhooks, deploys, migrations, DB/queue state или внешние API без отдельного разрешения.
 
-Перед работой в PowerShell:
-
-```powershell
-Set-Location "D:\БОТ\GITgabClone\vk-to-telegram-main"
-git status -sb
-git branch --show-current
-git fetch origin
-git status -sb
-git log -1 --oneline
-```
-
-Для новой задачи создавать отдельную feature-ветку от актуального `origin/main`. Не делать разработку прямо в `main`. Сначала проверить чистоту рабочей копии. Не делать reset/clean и не терять локальные правки ради синхронизации.
-
-## Куда вносить следующие изменения
-
-**Правильная схема разработки:**
-
-1. Начать с актуального origin/main.
-2. Убедиться, что локальные изменения сохранены и рабочая копия не содержит чужих незакоммиченных файлов.
-3. Создать отдельную feature-ветку от актуального origin/main, например feature/cian-room-type-fix.
-4. Изменять нужные файлы в локальной папке D:\БОТ\GITgabClone\vk-to-telegram.
-5. Запустить узкие тесты, затем дополнительные тесты по затронутым компонентам.
-6. Просмотреть git diff и git diff --check; добавить только конкретные файлы, не делать git add . автоматически.
-7. Commit и push feature-ветки.
-8. Открыть PR из feature-ветки в main.
-9. После CI и review влить PR в main.
-10. Отдельно выполнить/проверить Render deploy из актуального main.
-
-Не вести новые рабочие изменения непосредственно в main и не продолжать вслепую в старой avito-worker-main. Если эта ветка содержит полезные локальные правки, их нужно сначала сравнить с main и переносить выборочно, а не сливать всю ветку без анализа.
-
-## Приоритетный и удобный метод точечных исправлений: GitHub → локальная папка
-
-Этот порядок подтверждён на исправлении Cian studio detection (PR #31) и является предпочтительным для похожих багфиксов, особенно когда локальная ветка содержит независимые пользовательские изменения.
-
-### Этап A. Исправление через GitHub
-
-1. Уточнить симптом и получить воспроизводимый пример (URL/входные данные/фактический и ожидаемый результат).
-2. Проверить актуальный GitHub `main` и создать отдельную feature-ветку **от свежего main**, не от старой локальной ветки.
-3. Найти минимальное место ошибки; внести узкий исправляющий diff. Не переписывать файл целиком без необходимости.
-4. Добавить regression test, который воспроизводит исходную ошибку и проверяет ожидаемое поведение. По возможности учесть соседний сценарий, чтобы не сломать существующую логику.
-5. Запустить относящиеся тесты и CI; просмотреть diff. Не считать фикс готовым только потому, что код выглядит правильно.
-6. Открыть PR в `main`. Проверить changed files, diff, CI и mergeability.
-7. После явного согласования влить PR в `main`. Зафиксировать merge commit/SHA. **Сам merge не означает, что локальная папка или Render обновились.**
-
-### Этап B. Выборочный перенос из GitHub main в локальную рабочую папку
-
-1. До любых действий в локальной папке проверить `git status -sb` и текущую ветку. Не предполагать, что это `main`; в нашем рабочем каталоге использовалась `avito-worker-main`.
-2. Если есть незакоммиченные изменения или untracked-файлы, не делать `pull`, merge веток или массовую синхронизацию. Сначала определить, какие файлы принадлежат текущей работе.
-3. Выполнить `git fetch origin main`. Это обновляет remote-tracking ref, но не переключает ветку и не перезаписывает рабочие файлы.
-4. Проверить, изменён ли целевой локальный файл по `git status --short -- <file>`. Если он чистый, сравнить его с `origin/main:<file>`; если изменён — сначала изучить и сохранить пользовательскую версию, не перезаписывать её автоматически.
-5. Получить точную версию нужного файла из `origin/main` во временный файл. Для Windows PowerShell и кириллицы использовать прямой вывод Git через CMD, чтобы избежать перекодировки:
-   ```powershell
-   cmd /c "git show origin/main:<path> > %TEMP%\\<filename>"
-   ```
-6. Сравнить локальный файл с временной копией через `git diff --no-index`. Убедиться, что diff содержит ожидаемый фикс, а не посторонние изменения/повреждение кодировки.
-7. Перед заменой сделать резервную копию целевого локального файла. Затем скопировать только этот проверенный файл. Не переносить весь `main` поверх рабочей папки.
-8. Запустить локальные regression tests и относящиеся тесты. Затем выполнить реальный E2E тест только если он отдельно разрешён и безопасен.
-9. Проверить итоговый `git status` и diff. Не коммитить и не отправлять локальную ветку автоматически: GitHub main уже содержит фикс, а локальная папка может иметь другую историю и независимые изменения.
-
-### Этап C. Render — отдельно
-
-Render deploy не является частью переноса локального файла. Сначала определить, менялся ли код, который действительно исполняется на Render. Для локального-only парсера Cian deploy не нужен. Если изменён Render-side код, отдельно проверить настройки auto-deploy и получить явное разрешение перед deploy.
-
-### Подтверждённый пример: исправление студии в Cian
-
-- PR [#31](https://github.com/KiraFox777/vk-to-telegram/pull/31) создан от свежего `main`, изменил `cian_parser.py` и `tests/test_cian_parser.py`.
-- Логика: заголовок конкретного объявления (`og:title`, `twitter:title`, затем `<title>`) имеет приоритет для распознавания студии; `ё` нормализуется в `е`; при обнаружении студии устанавливается `rooms = "Студия"`; старый поиск числового количества комнат остаётся fallback.
-- Regression test проверяет, что в заголовке объявления указана студия, а посторонний текст страницы содержит «1-комнатная квартира» — посторонний текст не должен переопределить тип объявления.
-- PR CI: workflow `Python tests` — success; `Run tests` и `Compile worker modules` — success.
-- PR #31 влит в main; merge commit: `7d41641b0d2ee5be3395bf6fe08b6271dbb386f6`.
-- Локальная ветка пользователя оставалась `avito-worker-main` с множеством независимых изменённых и untracked-файлов. Вместо pull/merge выполнен fetch, проверено состояние только `cian_parser.py`, сделана резервная копия `cian_parser.py.bak-before-studio-fix`, затем перенесён только этот файл.
-- Локальный тест: `python -m pytest tests\\test_cian_parser.py -q` — **4 passed**; одно предупреждение AnyIO/pytest о deprecated `CallSpec2` не является ошибкой.
-- Реальная повторная обработка объявления [336109256](https://penza.cian.ru/rent/flat/336109256/) в Telegram подтвердила правильный заголовок и поле `🏠 Студия`; цена 14 000 ₽, площадь 28 м², этаж 1/16 и остальные показанные поля присутствовали. Бот сообщил, что объявление уже находится в VK database и повторный черновик не создан.
-- Render не менялся и для этого локального парсерного фикса не требовался.
-
-## Render
-
-- Render service: vk-to-telegram-1.
-- URL: https://vk-to-telegram-1.onrender.com.
-- Dashboard: https://dashboard.render.com/web/srv-d90ja4btqb8s73ft58a0.
-- Service ID: srv-d90ja4btqb8s73ft58a0.
-- Deploy после PR #30: commit 59df5d5, статус LIVE.
-- На момент последнего deploy auto-deploy был выключен; deploy инициировался вручную. Перед будущим релизом проверить актуальную настройку.
-
-## Что изменил PR #30
-
-Состав файлов PR: .github/workflows/tests.yml, .gitignore, app.py, avito_parser.py, avito_parser_playwright.py, avito_queue.py, avito_worker.py, cian_parser.py, start_worker.bat, stop_worker.bat, тесты worker/queue/Cian/VK и worker_config.py.
-
-PR перенёс shared Avito/Cian worker в main, убрал прямой Cian parsing из Render webhook и подключил Cian к общей очереди. Также добавлены защищённые переходы очереди, поля объявления для VK workflows и CI.
-
-## Не смешивать
-
-- GitHub main — целевая и авторитетная ветка.
-- Локальный clone — рабочая копия, которая может отставать или содержать незакоммиченные правки.
-- Feature branch — место для новой задачи до PR.
-- Render — развёрнутая версия; после merge она не обязательно меняется автоматически.
-- Старые handoff и backup-каталоги — история, не источник актуального кода.
-
-## Защитные правила
-
-Не выполнять без отдельного разрешения:
-- git reset --hard, git clean, force push;
-- удаление веток/worktrees/backups/untracked-файлов;
-- массовый git add . / git add -A;
-- commit, push, PR, merge и deploy (это отдельные действия).
-
-Перед каждым изменением получать свежий status и изучать конкретный diff. Секреты из .env не выводить и не включать в документацию.
-
-
-## Контрольная точка 2026-11-30 — подготовка второго Telegram-бота
-
-- GitHub main: 729f5bde17b8d27520ee93a96ae25085d60df04d (merge PR #116).
-- Render production vk-to-telegram-1: branch main, Auto Deploy OFF; не менять.
-- Render staging vk-to-telegram-test: branch feature/postgres-foundation, Auto Deploy OFF; live deploy d06ef5e822c1b8a4b915c64fde4c42b93812cd17 от 2026-11-19.
-- feature/postgres-foundation сравнение с main: 0 ahead / 162 behind. Уникальных коммитов в feature относительно main нет, однако branch используется открытым PR #98 как base; не перемещать ref до отдельной проверки PR diff и согласования способа сохранить его уникальный Cian runtime report.
-- PR #79 направлен в отдельную ветку test/staging-main-integration-20261119, не в Render target branch; не считать его обновлением текущего staging service.
-- Секреты и значения env не читались. Render DATABASE_URL target и текущий TG_BOT_TOKEN test service не подтверждены.
-
-
-## Контрольная точка 2026-11-30 — staging branch synced
-
-- main HEAD: c59103320f330ba09644adf0095a30b4a0d571b0 (после PR #118).
-- feature/postgres-foundation HEAD: 2f83177f9328c0c35cf3aa9a585e15a11ce4f434 (merge PR #119).
-- Сравнение main → feature: ahead 1 / behind 0, changed files 0; дерево исходников совпадает. Дополнительный commit в feature — merge commit для сохранения истории.
-- Render vk-to-telegram-test отслеживает feature/postgres-foundation, Auto Deploy OFF; live deploy всё ещё d06ef5e822c1b8a4b915c64fde4c42b93812cd17 от 19.11.2026.
-- Render deploy не запускался; service settings/env, Aiven, Telegram token/webhook не менялись.
-- PR #98, #64, #63, #62, #60, #59 и #58, у которых feature/postgres-foundation является base, оставлены открытыми. Часть теперь mergeable=false; не закрывать/не сливать без сохранения и проверки уникального содержимого.
-- Следующий стоп-гейт: Render DATABASE_URL target и наличие/отсутствие production Telegram credentials на staging service не подтверждены. До проверки не запускать deploy, webhook mutation, migrations, Worker или реальные парсеры.
+Подробные технические blockers: [RISKS_AND_TODO.md](RISKS_AND_TODO.md). Общая последовательность: [RELEASE_READINESS_AND_NAVIGATION.md](RELEASE_READINESS_AND_NAVIGATION.md).

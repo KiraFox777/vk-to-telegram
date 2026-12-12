@@ -5,6 +5,24 @@ import pytest
 import vk_workflow
 
 
+def test_workflow_telegram_sender_disables_redirects_by_default(monkeypatch):
+    calls = []
+
+    class Response:
+        status_code = 200
+        ok = True
+
+    def fake_post(url, **kwargs):
+        calls.append((url, kwargs))
+        return Response()
+
+    monkeypatch.setattr(vk_workflow.requests, "post", fake_post)
+    vk_workflow._send_message("test-token", 123, "test")
+
+    assert len(calls) == 1
+    assert calls[0][1]["allow_redirects"] is False
+
+
 class TelegramResponse:
     ok = True
 

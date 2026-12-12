@@ -9,9 +9,25 @@ from urllib.parse import parse_qsl, urlparse
 PRODUCTION_RENDER_URL = "https://vk-to-telegram-1.onrender.com"
 STAGING_RENDER_URL = "https://vk-to-telegram-test-fra.onrender.com"
 STAGING_OREGON_RENDER_URL = "https://vk-to-telegram-test.onrender.com"
-STAGING_RENDER_URLS = frozenset({STAGING_RENDER_URL, STAGING_OREGON_RENDER_URL})
+STAGING_ACCEPTANCE_RENDER_URL = "https://kiraf-add-object-acceptance-fra.onrender.com"
+STAGING_RENDER_URLS = frozenset({
+    STAGING_RENDER_URL, STAGING_OREGON_RENDER_URL, STAGING_ACCEPTANCE_RENDER_URL,
+})
+STAGING_RENDER_URL_BY_SERVICE_ID = {
+    "srv-dbv15mgm7kps739u5lh0": STAGING_OREGON_RENDER_URL,
+    "srv-dc7loojm8hqs738499bg": STAGING_RENDER_URL,
+    "srv-dcc5cr6q1p3s738efk3g": STAGING_ACCEPTANCE_RENDER_URL,
+}
+# The current PR's static second-bot webhook owner is acceptance-FRA only.
+FRANKFURT_STAGING_RENDER_URL_BY_SERVICE_ID = {
+    "srv-dcc5cr6q1p3s738efk3g": STAGING_ACCEPTANCE_RENDER_URL,
+}
 PRODUCTION_RENDER_SERVICE_ID = "srv-d90ja4btqb8s73ft58a0"
-STAGING_RENDER_SERVICE_IDS = {"srv-dbv15mgm7kps739u5lh0", "srv-dc7loojm8hqs738499bg"}
+STAGING_RENDER_SERVICE_IDS = {
+    "srv-dbv15mgm7kps739u5lh0",
+    "srv-dc7loojm8hqs738499bg",
+    "srv-dcc5cr6q1p3s738efk3g",
+}
 PRODUCTION_AVITO_PROFILE = r"D:\БОТ\AvitoParserProfile"
 PRODUCTION_CIAN_PROFILE = r"D:\БОТ\CianParserProfile"
 STAGING_AVITO_PROFILE = r"D:\KiraF-Staging\AvitoChromeProfile"
@@ -56,6 +72,26 @@ def validate_staging_database_url(database_url: str | None) -> None:
         raise ValueError(
             "DATABASE_URL does not match the approved staging PostgreSQL target"
         )
+
+
+def connect_staging_database(database_url, *, autocommit=False, connect_fn=None):
+    """Connect only to the approved staging target and redact driver errors.
+
+    connect_fn is injectable for tests. The original driver exception is
+    intentionally suppressed because PostgreSQL drivers may include DSN
+    details in their exception text.
+    """
+    validate_staging_database_url(database_url)
+    if connect_fn is None:
+        import psycopg
+        connect_fn = psycopg.connect
+    try:
+        return connect_fn(str(database_url), autocommit=autocommit)
+    except Exception as exc:
+        error_type = type(exc).__name__
+        raise RuntimeError(
+            f"Staging PostgreSQL connection failed ({error_type})"
+        ) from None
 
 
 def resolve_database_environment(environ=None) -> str:
@@ -140,8 +176,29 @@ def resolve_render_url(environ=None) -> str:
     environment = resolve_database_environment(env)
     allow_production = _enabled(env, "ALLOW_PRODUCTION_WORKER")
     if environment == "staging":
-        if raw_url not in STAGING_RENDER_URLS:
-            raise ValueError("Staging worker may connect only to an approved staging Render service")
+        is_render = "RENDER" in env or "RENDER_SERVICE_ID" in env
+        if is_render:
+            approved_url = STAGING_RENDER_URL_BY_SERVICE_ID.get(
+                str(env.get("RENDER_SERVICE_ID", "")).strip()
+            )
+            if approved_url is None or raw_url != approved_url:
+                raise ValueError(
+                    "Staging worker may connect only to an approved staging Render service matching its exact service identity"
+                )
+        else:
+            if raw_url not in STAGING_RENDER_URLS:
+                raise ValueError("Staging worker may connect only to an approved staging Render service")
+            if _enabled(env, "TEAM_BOT_QUEUE_ENABLED") or _enabled(env, "TEAM_BOT_AUTH_ENABLED"):
+                owner_service_id = str(env.get("TEAM_BOT_WEBHOOK_OWNER_SERVICE_ID", "")).strip()
+                owner_url = FRANKFURT_STAGING_RENDER_URL_BY_SERVICE_ID.get(owner_service_id)
+                if owner_url is None:
+                    raise ValueError(
+                        "Local staging team worker requires an explicit Frankfurt TEAM_BOT_WEBHOOK_OWNER_SERVICE_ID"
+                    )
+                if raw_url != owner_url:
+                    raise ValueError(
+                        "RENDER_SERVICE_URL must match the configured Frankfurt Telegram webhook owner"
+                    )
         if allow_production:
             raise ValueError("ALLOW_PRODUCTION_WORKER must be disabled in staging")
     production_host = urlparse(PRODUCTION_RENDER_URL).hostname
@@ -182,6 +239,15 @@ def validate_worker_environment(environ=None) -> str:
     if environment not in {"production", "staging"}:
         raise ValueError("WORKER_ENVIRONMENT must be production or staging")
     resolve_render_url(env)
+    spool_enabled = _enabled(env, "LOCAL_MEDIA_SPOOL_ENABLED")
+    upload_enabled = _enabled(env, "LOCAL_MEDIA_UPLOAD_ENABLED")
+    if upload_enabled and not spool_enabled:
+        raise ValueError("LOCAL_MEDIA_UPLOAD_ENABLED requires LOCAL_MEDIA_SPOOL_ENABLED=true")
+    if upload_enabled and not _enabled(env, "TEAM_BOT_QUEUE_ENABLED"):
+        raise ValueError("Local media uploader requires TEAM_BOT_QUEUE_ENABLED=true")
+    spool_dir = str(env.get("LOCAL_MEDIA_SPOOL_DIR", "")).strip()
+    if spool_dir and not (Path(spool_dir).expanduser().is_absolute() or ntpath.isabs(spool_dir)):
+        raise ValueError("LOCAL_MEDIA_SPOOL_DIR must be an absolute path")
     if environment != "staging":
         return environment
     validate_staging_database_url(env.get("DATABASE_URL"))

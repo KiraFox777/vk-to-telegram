@@ -2,12 +2,15 @@
 from __future__ import annotations
 
 import base64
+import hashlib
 import hmac
 import json
 import logging
 import os
+import re
 import time
 import threading
+from uuid import uuid4
 import requests
 from flask import Blueprint, jsonify, request
 
@@ -34,10 +37,17 @@ from listing_drafts import (
 from listing_ui_state import warm_listing_ui_session
 from worker_config import resolve_database_environment
 from vk_action_policy import vk_actions_enabled
+from media_repository import (
+    enqueue_media_assets, enqueue_media_asset, get_media_asset,
+    enqueue_local_media_assets, get_local_media_assets_for_worker_job,
+    complete_direct_media_upload, fail_direct_media_upload, MediaRepositoryError,
+)
 
 team_worker_api = Blueprint("team_worker_api", __name__)
 logger = logging.getLogger(__name__)
 _catalog_vk_executor_lock = threading.Lock()
+_catalog_vk_pending_lock = threading.Lock()
+_catalog_vk_pending = False
 
 
 class _CatalogVKLeaseHeartbeat:
@@ -136,7 +146,12 @@ def _worker_identity() -> str:
         character.isalnum() or character in "-_." for character in supplied
     ):
         return supplied
-    return os.getenv("TEAM_BOT_WORKER_ID", "local-listing-worker").strip()
+    # A configured fallback is only a prefix, not a fencing identity.
+    # Multiple web instances share environment variables; a per-schedule UUID
+    # prevents a stale worker from matching a later lease owned by a peer.
+    configured = os.getenv("TEAM_BOT_WORKER_ID", "local-listing-worker").strip()
+    prefix = configured[:80] or "local-listing-worker"
+    return f"{prefix}-{uuid4().hex}"
 
 
 def _authorized() -> bool:
@@ -223,6 +238,7 @@ def _require_production_vk_delivery() -> None:
 
 
 def _telegram_post_state(endpoint: str, **kwargs):
+    kwargs.setdefault("allow_redirects", False)
     try:
         response = requests.post(endpoint, **kwargs)
     except requests.exceptions.ConnectTimeout:
@@ -230,6 +246,9 @@ def _telegram_post_state(endpoint: str, **kwargs):
     except Exception:
         return None, None
 
+    status_code = getattr(response, "status_code", None)
+    if isinstance(status_code, int) and 300 <= status_code < 400:
+        return None, response
     try:
         body = response.json()
     except (ValueError, AttributeError):
@@ -243,6 +262,28 @@ def _telegram_post_state(endpoint: str, **kwargs):
     return None, response
 
 
+def _enqueue_telegram_draft_media(draft_id: str, file_ids: list[str]) -> None:
+    """Queue durable server-side copies after the Telegram album/control card is visible."""
+    if not file_ids:
+        return
+    try:
+        queued = enqueue_media_assets(
+            [{"file_id": file_id, "sort_order": index} for index, file_id in enumerate(file_ids[:10])],
+            draft_id=draft_id,
+        )
+        logger.info(
+            "MEDIA_SYNC_ENQUEUED source=telegram count=%s queued=%s",
+            len(queued), sum(1 for item in queued if item.get("queued")),
+        )
+    except Exception as exc:
+        # Telegram file IDs are already persisted in listing_drafts. Do not
+        # turn a successful user-visible delivery into an ambiguous delivery.
+        logger.warning(
+            "MEDIA_SYNC_ENQUEUE_FAILED draft_id=%s error_type=%s",
+            str(draft_id)[:64], type(exc).__name__,
+        )
+
+
 def send_listing_control_card(job: dict, result: dict, delivery_response):
     """Attach the persistent unified control panel after a source-specific delivery."""
     token = os.getenv("TG_BOT_TOKEN", "").strip()
@@ -254,7 +295,10 @@ def send_listing_control_card(job: dict, result: dict, delivery_response):
     photos_count = min(len(result.get("photos") or []), 10)
     draft_payload = {
         key: value for key, value in result.items()
-        if key not in {"photos", "photo_bytes", "photos_base64", "media_bytes"}
+        if key not in {
+            "photos", "photo_bytes", "photos_base64", "media_bytes",
+            "_local_media_manifest",
+        }
     }
     draft_payload["photos_count"] = photos_count
     draft_payload.setdefault("source_url", job.get("source_url"))
@@ -391,6 +435,9 @@ def send_listing_control_card(job: dict, result: dict, delivery_response):
             "Listing and control message were sent but control reference was not persisted"
         ) from exc
 
+    if photos_count and len(photo_file_ids) == photos_count:
+        _enqueue_telegram_draft_media(draft_id, photo_file_ids)
+
     return {
         "draft_id": draft_id,
         "media_message_ids": message_ids if photos_count and len(photo_file_ids) == photos_count else [],
@@ -423,7 +470,10 @@ def _deliver(job: dict, result: dict):
             raise _DeliveryRejected("Telegram listing job has no authorized owner")
         draft_payload = {
             key: value for key, value in result.items()
-            if key not in {"photos", "photo_bytes", "photos_base64", "media_bytes"}
+            if key not in {
+                "photos", "photo_bytes", "photos_base64", "media_bytes",
+                "_local_media_manifest",
+            }
         }
         draft_payload["photos_count"] = len(photos)
         draft_payload.setdefault("source_url", job.get("source_url"))
@@ -440,6 +490,60 @@ def _deliver(job: dict, result: dict):
                 "Could not persist Telegram listing draft before delivery"
             ) from exc
         _log_telegram_delivery_stage("draft_create", draft_started)
+
+        # Register local originals transactionally before the Telegram album is
+        # visible. The later editor callback can then avoid queuing duplicate
+        # Telegram-file ingestion for these same photo slots.
+        local_media_registered = False
+        local_media_assets = []
+        local_manifest = result.get("_local_media_manifest")
+        if media_local_upload_enabled() and isinstance(local_manifest, dict):
+            try:
+                if (
+                    local_manifest.get("worker_job_id") == str(job.get("id") or "")
+                    and local_manifest.get("source_platform") == result.get("source")
+                    and isinstance(local_manifest.get("photos"), list)
+                    and len(local_manifest["photos"]) == len(photos)
+                ):
+                    local_assets = enqueue_local_media_assets(
+                        worker_job_id=str(job["id"]),
+                        source_platform=str(result.get("source") or ""),
+                        media_version=local_manifest.get("media_version", 1),
+                        draft_id=draft_id,
+                        photos=local_manifest["photos"],
+                    )
+                    local_media_registered = (
+                        len(local_assets) == len(local_manifest["photos"])
+                        and all(item.get("queued") or item.get("status") == "ready" for item in local_assets)
+                    )
+                    if local_media_registered:
+                        local_media_assets = [
+                            {
+                                "photo_index": index,
+                                "asset_id": item["asset_id"],
+                                "asset_status": item["status"],
+                            }
+                            for index, item in enumerate(local_assets)
+                        ]
+            except Exception as exc:
+                if isinstance(exc, MediaRepositoryError):
+                    # An immutable idempotency collision means this worker job
+                    # reference was reused for different photo bytes. Retire
+                    # stale local intents so Telegram file IDs remain eligible.
+                    try:
+                        for stale_asset in get_local_media_assets_for_worker_job(str(job.get("id") or "")):
+                            fail_direct_media_upload(
+                                stale_asset["id"], error_category="local_metadata_conflict",
+                            )
+                    except Exception as fallback_exc:
+                        logger.warning(
+                            "LOCAL_MEDIA_CONFLICT_FALLBACK_FAILED job=%s error_type=%s",
+                            str(job.get("id") or "")[:64], type(fallback_exc).__name__,
+                        )
+                logger.warning(
+                    "LOCAL_MEDIA_INTENT_REGISTER_FAILED job=%s error_type=%s",
+                    str(job.get("id") or "")[:64], type(exc).__name__,
+                )
 
         keyboard = {
             "inline_keyboard": [
@@ -577,6 +681,8 @@ def _deliver(job: dict, result: dict):
                 "draft_id": draft_id,
                 "media_message_ids": [],
                 "control_message_id": control_message_id,
+                "local_media_registered": local_media_registered,
+                "local_media_assets": local_media_assets,
             }
 
         control_send_started = time.perf_counter()
@@ -622,8 +728,13 @@ def _deliver(job: dict, result: dict):
             draft_id, user_id=job["user_id"], chat_id=peer_id,
             control_message_id=control_message_id, payload=draft_payload,
         )
-        return {"draft_id": draft_id, "media_message_ids": media_ids if media_sent else [],
-                "control_message_id": control_message_id}
+        return {
+            "draft_id": draft_id,
+            "media_message_ids": media_ids if media_sent else [],
+            "control_message_id": control_message_id,
+            "local_media_registered": local_media_registered,
+            "local_media_assets": local_media_assets,
+        }
 
     if destination == "vk":
         _require_production_vk_delivery()
@@ -631,6 +742,403 @@ def _deliver(job: dict, result: dict):
         send_vk_message(peer_id, text, attachments=attachments)
         return
     raise ValueError("Unsupported destination platform")
+
+
+def media_local_upload_enabled() -> bool:
+    return os.getenv("MEDIA_LOCAL_UPLOAD_API_ENABLED", "false").strip().lower() in {
+        "1", "true", "yes", "on",
+    }
+
+
+_LOCAL_MEDIA_TYPES = {
+    "image/jpeg": "jpg",
+    "image/png": "png",
+    "image/webp": "webp",
+}
+_LOCAL_MEDIA_MAX_BYTES = 20 * 1024 * 1024
+_LOCAL_MEDIA_KEY_RE = re.compile(r"^[A-Za-z0-9_.:-]{1,200}$")
+
+
+def _media_api_enabled_and_authorized():
+    if not queue_enabled() or not media_local_upload_enabled():
+        return False, (jsonify({"status": "error", "message": "Media upload API is disabled"}), 404)
+    if not _authorized():
+        return False, (jsonify({"status": "error", "message": "Unauthorized"}), 401)
+    return True, None
+
+
+def _media_json_payload():
+    if request.content_length is not None and request.content_length > 16_384:
+        return None
+    payload = request.get_json(silent=True)
+    return payload if isinstance(payload, dict) else None
+
+
+def _media_object_key(asset: dict) -> str | None:
+    extension = _LOCAL_MEDIA_TYPES.get(asset.get("mime_type"))
+    asset_id = str(asset.get("id") or "")
+    version = asset.get("media_version")
+    if not extension or not re.fullmatch(
+        r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
+        asset_id,
+    ) or type(version) is not int or version < 1:
+        return None
+    return f"media/{asset_id}/v{version}/original.{extension}"
+
+
+def _media_storage_config():
+    from media_storage import create_cloudru_s3_client, cloudru_bucket_name
+    return create_cloudru_s3_client(), cloudru_bucket_name()
+
+
+@team_worker_api.post("/team-worker/media/register")
+def team_worker_media_register():
+    enabled, error = _media_api_enabled_and_authorized()
+    if not enabled:
+        return error
+    payload = _media_json_payload()
+    if payload is None:
+        return jsonify({"status": "error", "message": "Invalid JSON payload"}), 400
+
+    source = payload.get("source_platform")
+    worker_job_id = payload.get("worker_job_id")
+    photo_index = payload.get("photo_index")
+    media_version = payload.get("media_version", 1)
+    mime_type = payload.get("mime_type")
+    size_bytes = payload.get("size_bytes")
+    checksum = payload.get("checksum_sha256")
+    sort_order = payload.get("sort_order", photo_index)
+    draft_id = payload.get("draft_id")
+
+    if source not in {"avito", "cian"}:
+        return jsonify({"status": "error", "message": "Unsupported media source"}), 400
+    if not isinstance(worker_job_id, str) or not _LOCAL_MEDIA_KEY_RE.fullmatch(worker_job_id):
+        return jsonify({"status": "error", "message": "Invalid worker job reference"}), 400
+    if type(photo_index) is not int or not 0 <= photo_index <= 9:
+        return jsonify({"status": "error", "message": "Invalid photo index"}), 400
+    if type(media_version) is not int or not 1 <= media_version <= 1_000_000:
+        return jsonify({"status": "error", "message": "Invalid media version"}), 400
+    if mime_type not in _LOCAL_MEDIA_TYPES:
+        return jsonify({"status": "error", "message": "Unsupported image type"}), 400
+    if type(size_bytes) is not int or not 1 <= size_bytes <= _LOCAL_MEDIA_MAX_BYTES:
+        return jsonify({"status": "error", "message": "Invalid image size"}), 400
+    if not isinstance(checksum, str) or not re.fullmatch(r"[0-9a-f]{64}", checksum):
+        return jsonify({"status": "error", "message": "Invalid image checksum"}), 400
+    if type(sort_order) is not int or sort_order != photo_index:
+        return jsonify({"status": "error", "message": "Invalid photo order"}), 400
+    if draft_id is not None and (
+        not isinstance(draft_id, str) or not _LOCAL_MEDIA_KEY_RE.fullmatch(draft_id)
+    ):
+        return jsonify({"status": "error", "message": "Invalid draft reference"}), 400
+
+    source_ref_key = hashlib.sha256(
+        f"kira-local-media-v1\\0{source}\\0{worker_job_id}\\0{photo_index}\\0{media_version}".encode("utf-8")
+    ).hexdigest()
+    try:
+        registered = enqueue_media_asset(
+            source_platform=source,
+            source_ref_key=source_ref_key,
+            source_reference={
+                "kind": "local_worker_upload",
+                "worker_job_id": worker_job_id,
+                "photo_index": photo_index,
+            },
+            operation="upload_object",
+            draft_id=draft_id,
+            media_version=media_version,
+            mime_type=mime_type,
+            size_bytes=size_bytes,
+            checksum_sha256=checksum,
+            sort_order=sort_order,
+        )
+    except MediaRepositoryError:
+        return jsonify({"status": "error", "message": "Media intent conflicts with an existing asset"}), 409
+    except (ValueError, TypeError):
+        return jsonify({"status": "error", "message": "Invalid media intent"}), 400
+    except Exception as exc:
+        logger.warning("MEDIA_WORKER_API stage=register error_type=%s", type(exc).__name__)
+        return jsonify({"status": "error", "message": "Media registry unavailable"}), 503
+
+    return jsonify({
+        "status": "ok",
+        "asset_id": registered["asset_id"],
+        "asset_status": registered["status"],
+        "queued": registered["queued"],
+    })
+
+
+@team_worker_api.get("/team-worker/media/job/<worker_job_id>")
+def team_worker_media_job_status(worker_job_id):
+    enabled, error = _media_api_enabled_and_authorized()
+    if not enabled:
+        return error
+    if not isinstance(worker_job_id, str) or not _LOCAL_MEDIA_KEY_RE.fullmatch(worker_job_id):
+        return jsonify({"status": "error", "message": "Invalid worker job reference"}), 400
+    try:
+        job = get_job(worker_job_id)
+        if not job:
+            return jsonify({"status": "error", "message": "Worker job not found"}), 404
+        # Do not let the background uploader compete with Telegram delivery.
+        # Assets are recoverable only after the user-visible send has committed.
+        if job.get("status") != "done":
+            return jsonify({
+                "status": "ok",
+                "delivery_status": job.get("status"),
+                "draft_id": None,
+                "photos": [],
+            })
+        assets = get_local_media_assets_for_worker_job(worker_job_id)
+    except Exception as exc:
+        logger.warning("MEDIA_WORKER_API stage=job_status error_type=%s", type(exc).__name__)
+        return jsonify({"status": "error", "message": "Media registry unavailable"}), 503
+    drafts = {str(item["draft_id"]) for item in assets if item.get("draft_id")}
+    if len(drafts) > 1:
+        return jsonify({"status": "error", "message": "Worker job is linked to conflicting drafts"}), 409
+    return jsonify({
+        "status": "ok",
+        "delivery_status": "done",
+        "draft_id": next(iter(drafts), None),
+        "photos": [
+            {
+                "asset_id": item["id"],
+                "photo_index": item["photo_index"],
+                "media_version": item["media_version"],
+                "mime_type": item["mime_type"],
+                "size_bytes": item["size_bytes"],
+                "checksum_sha256": item["checksum_sha256"],
+                "sort_order": item["sort_order"],
+                "asset_status": item["status"],
+            }
+            for item in assets
+        ],
+    })
+
+
+@team_worker_api.post("/team-worker/media/<asset_id>/presign")
+def team_worker_media_presign(asset_id):
+    enabled, error = _media_api_enabled_and_authorized()
+    if not enabled:
+        return error
+    payload = _media_json_payload()
+    reuse_existing = payload.get("reuse_existing", False) if payload else False
+    if type(reuse_existing) is not bool:
+        return jsonify({"status": "error", "message": "Invalid reuse-existing flag"}), 400
+    try:
+        asset = get_media_asset(asset_id)
+    except ValueError:
+        return jsonify({"status": "error", "message": "Invalid asset ID"}), 400
+    except Exception as exc:
+        logger.warning("MEDIA_WORKER_API stage=presign_lookup error_type=%s", type(exc).__name__)
+        return jsonify({"status": "error", "message": "Media registry unavailable"}), 503
+    if not asset:
+        return jsonify({"status": "error", "message": "Media asset not found"}), 404
+    if asset.get("source_platform") not in {"avito", "cian"}:
+        return jsonify({"status": "error", "message": "Media asset is not eligible for local upload"}), 403
+    if asset.get("status") == "ready":
+        return jsonify({"status": "error", "message": "Media asset is already ready"}), 409
+    key = _media_object_key(asset)
+    if (
+        not key or asset.get("status") not in {"upload_pending", "uploading", "retry_wait"}
+        or type(asset.get("size_bytes")) is not int
+        or not isinstance(asset.get("checksum_sha256"), str)
+    ):
+        return jsonify({"status": "error", "message": "Media asset is not ready for upload"}), 409
+    try:
+        from media_storage import head_object_matches_or_missing, presign_put
+        client, bucket = _media_storage_config()
+        if reuse_existing and head_object_matches_or_missing(
+            client, bucket=bucket, key=key,
+            expected_size=asset["size_bytes"],
+            expected_sha256=asset["checksum_sha256"],
+        ):
+            completed = complete_direct_media_upload(
+                asset_id,
+                storage_provider="cloudru",
+                storage_key=key,
+                size_bytes=asset["size_bytes"],
+                checksum_sha256=asset["checksum_sha256"],
+                mime_type=asset["mime_type"],
+            )
+            if not completed:
+                return jsonify({"status": "error", "message": "Existing object could not be committed"}), 409
+            return jsonify({
+                "status": "ok",
+                "asset_id": asset_id,
+                "asset_status": "ready",
+                "already_uploaded": True,
+            })
+        url = presign_put(
+            client, bucket=bucket, key=key,
+            content_type=asset["mime_type"],
+            sha256=asset["checksum_sha256"],
+            expires_in=300,
+        )
+        checksum_header = base64.b64encode(
+            bytes.fromhex(asset["checksum_sha256"])
+        ).decode("ascii")
+    except Exception as exc:
+        logger.warning("MEDIA_WORKER_API stage=presign_sign error_type=%s", type(exc).__name__)
+        return jsonify({"status": "error", "message": "Object storage is unavailable"}), 503
+    return jsonify({
+        "status": "ok",
+        "put_url": url,
+        "required_headers": {
+            "Content-Type": asset["mime_type"],
+            "x-amz-checksum-sha256": checksum_header,
+            "x-amz-meta-sha256": asset["checksum_sha256"],
+        },
+        "expires_in": 300,
+    })
+
+
+@team_worker_api.post("/team-worker/media/<asset_id>/fail")
+def team_worker_media_fail(asset_id):
+    enabled, error = _media_api_enabled_and_authorized()
+    if not enabled:
+        return error
+    payload = _media_json_payload()
+    category = payload.get("error_category") if payload else None
+    if not isinstance(category, str) or not re.fullmatch(r"[a-z0-9_.-]{1,64}", category):
+        return jsonify({"status": "error", "message": "Invalid error category"}), 400
+    try:
+        failed = fail_direct_media_upload(asset_id, error_category=category)
+    except ValueError:
+        return jsonify({"status": "error", "message": "Invalid media asset"}), 400
+    except Exception as exc:
+        logger.warning("MEDIA_WORKER_API stage=fail error_type=%s", type(exc).__name__)
+        return jsonify({"status": "error", "message": "Media registry unavailable"}), 503
+    if not failed:
+        try:
+            asset = get_media_asset(asset_id)
+        except Exception as exc:
+            logger.warning("MEDIA_WORKER_API stage=fail_lookup error_type=%s", type(exc).__name__)
+            return jsonify({"status": "error", "message": "Media registry unavailable"}), 503
+        if not asset:
+            return jsonify({"status": "error", "message": "Media asset not found"}), 404
+        return jsonify({"status": "error", "message": "Media asset cannot be failed"}), 409
+    return jsonify({"status": "ok", "asset_id": asset_id, "asset_status": "failed_permanent"})
+
+
+@team_worker_api.post("/team-worker/media/<asset_id>/complete")
+def team_worker_media_complete(asset_id):
+    enabled, error = _media_api_enabled_and_authorized()
+    if not enabled:
+        return error
+    try:
+        asset = get_media_asset(asset_id)
+    except ValueError:
+        return jsonify({"status": "error", "message": "Invalid asset ID"}), 400
+    except Exception as exc:
+        logger.warning("MEDIA_WORKER_API stage=complete_lookup error_type=%s", type(exc).__name__)
+        return jsonify({"status": "error", "message": "Media registry unavailable"}), 503
+    if not asset:
+        return jsonify({"status": "error", "message": "Media asset not found"}), 404
+    if asset.get("source_platform") not in {"avito", "cian"}:
+        return jsonify({"status": "error", "message": "Media asset is not eligible for local upload"}), 403
+    key = _media_object_key(asset)
+    if not key or not asset.get("size_bytes") or not asset.get("checksum_sha256"):
+        return jsonify({"status": "error", "message": "Media asset has no valid upload intent"}), 409
+    try:
+        from media_storage import verify_head_object
+        client, bucket = _media_storage_config()
+        verified = verify_head_object(
+            client, bucket=bucket, key=key,
+            expected_size=asset["size_bytes"],
+            expected_sha256=asset["checksum_sha256"],
+        )
+    except Exception as exc:
+        logger.warning("MEDIA_WORKER_API stage=complete_head error_type=%s", type(exc).__name__)
+        return jsonify({"status": "error", "message": "Object verification unavailable"}), 503
+    if not verified:
+        return jsonify({"status": "error", "message": "Uploaded object is not verified"}), 409
+    try:
+        completed = complete_direct_media_upload(
+            asset_id, storage_provider="cloudru", storage_key=key,
+            size_bytes=asset["size_bytes"],
+            checksum_sha256=asset["checksum_sha256"],
+            mime_type=asset["mime_type"],
+        )
+    except Exception as exc:
+        logger.warning("MEDIA_WORKER_API stage=complete_commit error_type=%s", type(exc).__name__)
+        return jsonify({"status": "error", "message": "Media completion could not be committed"}), 503
+    if not completed:
+        return jsonify({"status": "error", "message": "Media completion conflicts with the registered intent"}), 409
+    return jsonify({"status": "ok", "asset_id": asset_id, "asset_status": "ready"})
+
+
+@team_worker_api.get("/team-worker/media/<asset_id>")
+def team_worker_media_status(asset_id):
+    enabled, error = _media_api_enabled_and_authorized()
+    if not enabled:
+        return error
+    try:
+        asset = get_media_asset(asset_id)
+    except ValueError:
+        return jsonify({"status": "error", "message": "Invalid asset ID"}), 400
+    except Exception as exc:
+        logger.warning("MEDIA_WORKER_API stage=status error_type=%s", type(exc).__name__)
+        return jsonify({"status": "error", "message": "Media registry unavailable"}), 503
+    if not asset:
+        return jsonify({"status": "error", "message": "Media asset not found"}), 404
+    if asset.get("source_platform") not in {"avito", "cian"}:
+        return jsonify({"status": "error", "message": "Media asset is not eligible for local Worker access"}), 403
+    return jsonify({
+        "status": "ok",
+        "asset": {
+            "id": asset["id"],
+            "source_platform": asset["source_platform"],
+            "media_version": asset["media_version"],
+            "mime_type": asset["mime_type"],
+            "size_bytes": asset["size_bytes"],
+            "checksum_sha256": asset["checksum_sha256"],
+            "sort_order": asset["sort_order"],
+            "asset_status": asset["status"],
+            "created_at": asset["created_at"].isoformat() if asset.get("created_at") else None,
+            "updated_at": asset["updated_at"].isoformat() if asset.get("updated_at") else None,
+            "ready_at": asset["ready_at"].isoformat() if asset.get("ready_at") else None,
+        },
+    })
+
+
+@team_worker_api.post("/team-worker/media/<asset_id>/restore-url")
+def team_worker_media_restore_url(asset_id):
+    enabled, error = _media_api_enabled_and_authorized()
+    if not enabled:
+        return error
+    try:
+        asset = get_media_asset(asset_id)
+    except ValueError:
+        return jsonify({"status": "error", "message": "Invalid asset ID"}), 400
+    except Exception as exc:
+        logger.warning("MEDIA_WORKER_API stage=restore_lookup error_type=%s", type(exc).__name__)
+        return jsonify({"status": "error", "message": "Media registry unavailable"}), 503
+    if not asset:
+        return jsonify({"status": "error", "message": "Media asset not found"}), 404
+    if asset.get("source_platform") not in {"avito", "cian"}:
+        return jsonify({"status": "error", "message": "Media asset is not eligible for local Worker access"}), 403
+    key = _media_object_key(asset)
+    if asset.get("status") != "ready" or asset.get("storage_provider") != "cloudru" or asset.get("storage_key") != key:
+        return jsonify({"status": "error", "message": "Media asset is not ready for restore"}), 409
+    try:
+        from media_storage import presign_get, verify_head_object
+        client, bucket = _media_storage_config()
+        if not verify_head_object(
+            client, bucket=bucket, key=key,
+            expected_size=asset["size_bytes"],
+            expected_sha256=asset["checksum_sha256"],
+        ):
+            return jsonify({"status": "error", "message": "Stored object verification failed"}), 409
+        url = presign_get(client, bucket=bucket, key=key, expires_in=300)
+    except Exception as exc:
+        logger.warning("MEDIA_WORKER_API stage=restore_sign error_type=%s", type(exc).__name__)
+        return jsonify({"status": "error", "message": "Object storage is unavailable"}), 503
+    return jsonify({
+        "status": "ok",
+        "get_url": url,
+        "size_bytes": asset["size_bytes"],
+        "checksum_sha256": asset["checksum_sha256"],
+        "expires_in": 300,
+    })
 
 
 @team_worker_api.post("/team-worker/claim")
@@ -685,7 +1193,7 @@ def team_worker_complete(job_id):
             return jsonify({"status": "ok", "duplicate": True})
         return jsonify({"status": "error", "message": "Job is not owned by this worker"}), 409
     try:
-        _deliver(job, result)
+        delivery_result = _deliver(job, result)
     except _DeliveryBlocked as exc:
         failed = fail_job(
             job_id, str(exc), worker_id=worker, delivery_rejected=True,
@@ -734,7 +1242,16 @@ def team_worker_complete(job_id):
             pass
     if not complete_job(job_id, worker_id=worker):
         return jsonify({"status": "error", "message": "Delivery accepted; completion state needs reconciliation"}), 503
-    return jsonify({"status": "ok"})
+    response_body = {"status": "ok"}
+    if isinstance(delivery_result, dict):
+        if delivery_result.get("draft_id"):
+            response_body["draft_id"] = delivery_result["draft_id"]
+        response_body["local_media_registered"] = bool(
+            delivery_result.get("local_media_registered")
+        )
+        if delivery_result.get("local_media_registered"):
+            response_body["local_media_assets"] = delivery_result.get("local_media_assets") or []
+    return jsonify(response_body)
 
 
 @team_worker_api.post("/team-worker/fail/<job_id>")
@@ -919,7 +1436,9 @@ def _process_catalog_vk_delivery_one_step(worker: str) -> bool:
         return False
 
     if delivery is None:
-        return False
+        # A concurrent property-level duplicate block may have created a
+        # durable owner notice inside claim_next_catalog_vk_delivery().
+        return _process_catalog_vk_notification_one_step(worker)
 
     delivery_id = delivery["id"]
     source_listing_id = delivery["source_listing_id"]
@@ -1068,7 +1587,24 @@ def _process_catalog_vk_delivery_one_step(worker: str) -> bool:
     if not mark_catalog_vk_delivery_sending(
         delivery_id, worker_id=worker, lease_seconds=300,
     ):
-        return False
+        # No VK request has started. If the source state or lease fence rejects
+        # the transition, terminalize this attempt as unknown rather than leave
+        # a processing row to be reclaimed repeatedly against an incompatible
+        # source-listing state.
+        finish(
+            "unknown",
+            error="Could not enter sending under the current outbox lease and source-listing state",
+            result={
+                "vk_status": "unknown",
+                "vk_message_ids": [],
+                "photo_count": photo_count,
+                "next_photo_index": photo_count,
+                "vk_attachments": attachments,
+                "photo_stats": photo_stats,
+                "publication_mode": "send",
+            },
+        )
+        return True
 
     listing.update({
         "property_id": delivery["property_id"],
@@ -1082,6 +1618,7 @@ def _process_catalog_vk_delivery_one_step(worker: str) -> bool:
         "status": "editing",
         "_catalog_vk_delivery_id": delivery_id,
         "_catalog_vk_worker_id": worker,
+        "_catalog_vk_outbox_managed": True,
     })
     heartbeat = _CatalogVKLeaseHeartbeat(delivery_id, worker)
     heartbeat.start()
@@ -1104,6 +1641,7 @@ def _process_catalog_vk_delivery_one_step(worker: str) -> bool:
             result={
                 "vk_status": source_status,
                 "vk_message_ids": outcome.get("vk_message_ids") or [],
+                "publication_mode": outcome.get("publication_mode") or "send",
                 "photo_count": photo_count,
                 "next_photo_index": photo_count,
                 "vk_attachments": attachments,
@@ -1142,24 +1680,52 @@ def _process_catalog_vk_delivery_one_step(worker: str) -> bool:
 
 
 def _run_catalog_vk_delivery_worker(worker: str) -> None:
+    global _catalog_vk_pending
     try:
-        # One run can finish a ten-photo album plus its final text post.
-        for _step in range(12):
-            if not _process_catalog_vk_delivery_one_step(worker):
+        # Drain the currently visible queue, including multi-photo deliveries.
+        # A concurrent schedule request sets _catalog_vk_pending so work added
+        # during the final idle check cannot be stranded behind the single-flight
+        # process-local lock.
+        while True:
+            did_work = False
+            try:
+                for _step in range(12):
+                    if not _process_catalog_vk_delivery_one_step(worker):
+                        break
+                    did_work = True
+            except Exception as exc:
+                logger.warning(
+                    "CATALOG_VK_BACKGROUND_STEP_FAILED error_type=%s",
+                    type(exc).__name__,
+                )
                 break
-    except Exception as exc:
-        logger.warning(
-            "CATALOG_VK_BACKGROUND_STEP_FAILED error_type=%s",
-            type(exc).__name__,
-        )
+
+            if did_work:
+                continue
+
+            with _catalog_vk_pending_lock:
+                if _catalog_vk_pending:
+                    _catalog_vk_pending = False
+                    continue
+            break
     finally:
-        _catalog_vk_executor_lock.release()
+        # Release and inspect the pending flag under the same lock used by
+        # schedule_catalog_vk_delivery(), closing the idle-check/release race.
+        with _catalog_vk_pending_lock:
+            _catalog_vk_executor_lock.release()
+            restart = _catalog_vk_pending
+            _catalog_vk_pending = False
+        if restart:
+            schedule_catalog_vk_delivery(worker)
 
 
 def schedule_catalog_vk_delivery(worker: str) -> bool:
-    """Start at most one bounded outbox step; PostgreSQL remains the durable queue."""
-    if not _catalog_vk_executor_lock.acquire(blocking=False):
-        return False
+    """Start or signal the single-flight durable outbox drainer."""
+    global _catalog_vk_pending
+    with _catalog_vk_pending_lock:
+        if not _catalog_vk_executor_lock.acquire(blocking=False):
+            _catalog_vk_pending = True
+            return False
     try:
         thread = threading.Thread(
             target=_run_catalog_vk_delivery_worker,
@@ -1170,7 +1736,9 @@ def schedule_catalog_vk_delivery(worker: str) -> bool:
         thread.start()
         return True
     except Exception as exc:
-        _catalog_vk_executor_lock.release()
+        with _catalog_vk_pending_lock:
+            _catalog_vk_executor_lock.release()
+            _catalog_vk_pending = False
         logger.warning(
             "CATALOG_VK_BACKGROUND_START_FAILED error_type=%s",
             type(exc).__name__,

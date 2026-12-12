@@ -26,10 +26,10 @@ class FakeCursor:
         self.queries.append((query, params))
         if "SET outcome = 'unknown'" in query:
             self.rowcount = 1 if self.expired_row or self.expired_token is not None else 0
-        elif "received_at <= NOW()" in query:
+        elif "received_at <= clock_timestamp()" in query:
             self.rowcount = 0
         elif (
-            "SET received_at = NOW()" in query
+            "SET received_at = clock_timestamp()" in query
             or "SET outcome = 'sending'" in query
             or "SET processed_at = NOW(), outcome = %s" in query
         ):
@@ -142,7 +142,7 @@ def test_renew_incoming_event_is_scoped_to_current_claim_token(monkeypatch):
     monkeypatch.setattr(team_events, "connect", lambda: FakeConnection(cursor))
 
     assert team_events.renew_incoming_event("telegram", "42", "claim-uuid") is True
-    assert "SET received_at = NOW()" in cursor.query
+    assert "SET received_at = clock_timestamp()" in cursor.query
     assert "claim_token = %s::uuid" in cursor.query
     assert "outcome IN ('processing', 'sending')" in cursor.query
     assert "claim_token = %s::uuid" in cursor.query

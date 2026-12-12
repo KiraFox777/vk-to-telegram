@@ -1,12 +1,14 @@
 from pathlib import Path
+import traceback
 import unittest
 
 from worker_config import (
     PRODUCTION_AVITO_PROFILE, PRODUCTION_RENDER_URL, STAGING_RENDER_URL,
-    STAGING_OREGON_RENDER_URL,
+    STAGING_OREGON_RENDER_URL, STAGING_ACCEPTANCE_RENDER_URL,
     STAGING_AVITO_PROFILE, STAGING_CIAN_PROFILE, STAGING_CIAN_CDP_URL,
     resolve_avito_chrome_profile, resolve_render_url,
     resolve_database_environment, validate_staging_database_url,
+    connect_staging_database,
     validate_worker_environment,
 )
 
@@ -18,6 +20,25 @@ STAGING_DATABASE_URL = (
 
 
 class WorkerConfigTests(unittest.TestCase):
+    def test_staging_connection_driver_errors_never_expose_database_url(self):
+        def failing_connect(database_url, **kwargs):
+            raise RuntimeError(f"driver error for {database_url}")
+
+        with self.assertRaises(RuntimeError) as raised:
+            connect_staging_database(
+                STAGING_DATABASE_URL,
+                connect_fn=failing_connect,
+            )
+
+        self.assertIn("Staging PostgreSQL connection failed (RuntimeError)", str(raised.exception))
+        self.assertNotIn(STAGING_DATABASE_URL, str(raised.exception))
+        self.assertNotIn("fake-password", str(raised.exception))
+        formatted = "".join(traceback.format_exception(raised.exception))
+        self.assertNotIn(STAGING_DATABASE_URL, formatted)
+        self.assertNotIn("fake-password", formatted)
+        self.assertIsNone(raised.exception.__cause__)
+        self.assertTrue(raised.exception.__suppress_context__)
+
     def test_confirmed_render_service_ids_resolve_environment(self):
         for service_id in (
             "srv-dbv15mgm7kps739u5lh0",
@@ -38,6 +59,28 @@ class WorkerConfigTests(unittest.TestCase):
             }),
             "production",
         )
+
+    def test_acceptance_render_url_is_allowed_only_for_acceptance_service(self):
+        self.assertEqual(
+            resolve_render_url({
+                "RENDER": "true",
+                "RENDER_SERVICE_ID": "srv-dcc5cr6q1p3s738efk3g",
+                "RENDER_SERVICE_URL": STAGING_ACCEPTANCE_RENDER_URL,
+            }),
+            STAGING_ACCEPTANCE_RENDER_URL,
+        )
+        with self.assertRaisesRegex(ValueError, "exact service identity"):
+            resolve_render_url({
+                "RENDER": "true",
+                "RENDER_SERVICE_ID": "srv-dcc5cr6q1p3s738efk3g",
+                "RENDER_SERVICE_URL": STAGING_RENDER_URL,
+            })
+        with self.assertRaisesRegex(ValueError, "exact service identity"):
+            resolve_render_url({
+                "RENDER": "true",
+                "RENDER_SERVICE_ID": "srv-dc7loojm8hqs738499bg",
+                "RENDER_SERVICE_URL": STAGING_ACCEPTANCE_RENDER_URL,
+            })
 
     def test_missing_local_environment_markers_fail_closed(self):
         with self.assertRaisesRegex(ValueError, "WORKER_ENVIRONMENT is required"):
@@ -155,9 +198,10 @@ class WorkerConfigTests(unittest.TestCase):
     def staging_environment(self):
         return {
             "WORKER_ENVIRONMENT": "staging",
-            "RENDER_SERVICE_URL": STAGING_RENDER_URL,
+            "RENDER_SERVICE_URL": STAGING_ACCEPTANCE_RENDER_URL,
             "LOCAL_SERVER_SECRET": "staging-only-test-secret",
             "TEAM_BOT_QUEUE_ENABLED": "true",
+            "TEAM_BOT_WEBHOOK_OWNER_SERVICE_ID": "srv-dcc5cr6q1p3s738efk3g",
             "TEAM_BOT_WORKER_ID": "local-listing-worker-staging",
             "AVITO_CHROME_USER_DATA_DIR": STAGING_AVITO_PROFILE,
             "CIAN_CHROME_USER_DATA_DIR": STAGING_CIAN_PROFILE,
@@ -169,12 +213,54 @@ class WorkerConfigTests(unittest.TestCase):
     def test_staging_configuration_accepts_only_the_isolated_contour(self):
         self.assertEqual(validate_worker_environment(self.staging_environment()), "staging")
 
-    def test_staging_accepts_frankfurt_and_legacy_oregon_endpoints(self):
-        for endpoint in (STAGING_RENDER_URL, STAGING_OREGON_RENDER_URL):
+    def test_local_media_uploader_requires_spool_and_team_queue(self):
+        env = self.staging_environment()
+        env["LOCAL_MEDIA_UPLOAD_ENABLED"] = "true"
+        with self.assertRaisesRegex(ValueError, "requires LOCAL_MEDIA_SPOOL_ENABLED"):
+            validate_worker_environment(env)
+
+        env["LOCAL_MEDIA_SPOOL_ENABLED"] = "true"
+        env["TEAM_BOT_QUEUE_ENABLED"] = "false"
+        with self.assertRaisesRegex(ValueError, "requires TEAM_BOT_QUEUE_ENABLED"):
+            validate_worker_environment(env)
+
+    def test_local_media_spool_directory_must_be_absolute(self):
+        env = self.staging_environment()
+        env["LOCAL_MEDIA_SPOOL_DIR"] = "relative-spool"
+        with self.assertRaisesRegex(ValueError, "absolute path"):
+            validate_worker_environment(env)
+
+        env["LOCAL_MEDIA_SPOOL_DIR"] = r"D:\\KiraF-Staging\\MediaSpool"
+        self.assertEqual(validate_worker_environment(env), "staging")
+
+    def test_staging_local_worker_requires_matching_frankfurt_webhook_owner(self):
+        env = self.staging_environment()
+        env["TEAM_BOT_WEBHOOK_OWNER_SERVICE_ID"] = "srv-dcc5cr6q1p3s738efk3g"
+        env["RENDER_SERVICE_URL"] = STAGING_ACCEPTANCE_RENDER_URL
+        self.assertEqual(validate_worker_environment(env), "staging")
+
+        env = self.staging_environment()
+        env["TEAM_BOT_WEBHOOK_OWNER_SERVICE_ID"] = "srv-dcc5cr6q1p3s738efk3g"
+        env["RENDER_SERVICE_URL"] = STAGING_RENDER_URL
+        with self.assertRaisesRegex(ValueError, "must match the configured Frankfurt Telegram webhook owner"):
+            validate_worker_environment(env)
+
+        for owner_service_id, endpoint in (
+            ("srv-dc7loojm8hqs738499bg", STAGING_RENDER_URL),
+            ("srv-dbv15mgm7kps739u5lh0", STAGING_OREGON_RENDER_URL),
+        ):
             env = self.staging_environment()
+            env["TEAM_BOT_WEBHOOK_OWNER_SERVICE_ID"] = owner_service_id
             env["RENDER_SERVICE_URL"] = endpoint
-            with self.subTest(endpoint=endpoint):
-                self.assertEqual(validate_worker_environment(env), "staging")
+            with self.subTest(owner_service_id=owner_service_id):
+                with self.assertRaisesRegex(ValueError, "explicit Frankfurt TEAM_BOT_WEBHOOK_OWNER_SERVICE_ID"):
+                    validate_worker_environment(env)
+
+    def test_local_staging_team_worker_requires_explicit_webhook_owner(self):
+        env = self.staging_environment()
+        env.pop("TEAM_BOT_WEBHOOK_OWNER_SERVICE_ID")
+        with self.assertRaisesRegex(ValueError, "explicit Frankfurt TEAM_BOT_WEBHOOK_OWNER_SERVICE_ID"):
+            validate_worker_environment(env)
 
     def test_staging_rejects_production_render_url(self):
         env = self.staging_environment()

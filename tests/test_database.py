@@ -324,6 +324,33 @@ def test_staging_pool_reuses_connections_and_returns_them(monkeypatch):
 
 
 
+def test_staging_pool_checkout_error_redacts_dsn_from_logs(monkeypatch, caplog):
+    secret_url = STAGING_DATABASE_URL
+
+    class FakePool:
+        def getconn(self, timeout=None):
+            raise RuntimeError(f"pool checkout failed for {secret_url}")
+
+    install_fake_psycopg(monkeypatch, lambda *args, **kwargs: None)
+    monkeypatch.setitem(
+        sys.modules, "psycopg_pool", SimpleNamespace(ConnectionPool=object)
+    )
+    monkeypatch.setenv("RENDER", "true")
+    monkeypatch.setenv("RENDER_SERVICE_ID", "srv-dbv15mgm7kps739u5lh0")
+    monkeypatch.setenv("DATABASE_URL", secret_url)
+    monkeypatch.setenv("DATABASE_POOL_ENABLED", "true")
+    monkeypatch.setattr(database, "_connection_pool", FakePool())
+    monkeypatch.setattr(database, "_connection_pool_url", secret_url)
+
+    with pytest.raises(RuntimeError, match="Staging PostgreSQL pool is unavailable") as error:
+        database.connect()
+
+    assert error.value.__cause__ is None
+    assert secret_url not in caplog.text
+    assert "fake-password" not in caplog.text
+    assert "error_type=RuntimeError" in caplog.text
+
+
 def test_staging_pool_can_be_closed_cleanly(monkeypatch):
     class FakePool:
         def __init__(self):
@@ -346,7 +373,7 @@ def test_staging_pool_can_be_closed_cleanly(monkeypatch):
 def test_staging_pool_shutdown_failure_does_not_escape(monkeypatch, caplog):
     class FakePool:
         def close(self):
-            raise RuntimeError("fake close failure")
+            raise RuntimeError(f"fake close failure for {STAGING_DATABASE_URL}")
 
     monkeypatch.setattr(database, "_connection_pool", FakePool())
     monkeypatch.setattr(database, "_connection_pool_url", STAGING_DATABASE_URL)
@@ -356,6 +383,9 @@ def test_staging_pool_shutdown_failure_does_not_escape(monkeypatch, caplog):
     assert database._connection_pool is None
     assert database._connection_pool_url is None
     assert "STAGING_DB_POOL_CLOSE_FAILED" in caplog.text
+    assert STAGING_DATABASE_URL not in caplog.text
+    assert "fake-password" not in caplog.text
+    assert "error_type=RuntimeError" in caplog.text
 
 
 @pytest.mark.parametrize("pool_enabled,expected_imports", [

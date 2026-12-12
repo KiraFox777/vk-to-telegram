@@ -46,9 +46,12 @@ def close_connection_pool() -> None:
     try:
         pool.close()
         _logger.info("STAGING_DB_POOL_CLOSED")
-    except Exception:
-        # Shutdown must not leak connection details or mask process termination.
-        _logger.exception("STAGING_DB_POOL_CLOSE_FAILED")
+    except Exception as exc:
+        # Never emit driver/pool exception text: it may contain DSN details.
+        _logger.error(
+            "STAGING_DB_POOL_CLOSE_FAILED error_type=%s",
+            type(exc).__name__,
+        )
 
 
 atexit.register(close_connection_pool)
@@ -116,8 +119,11 @@ def _pooled_connection(database_url: str, timeout: int):
     checkout_started = time.perf_counter()
     try:
         connection = pool.getconn(timeout=timeout)
-    except Exception:
-        _logger.exception("STAGING_DB_POOL_CHECKOUT outcome=error")
+    except Exception as exc:
+        _logger.error(
+            "STAGING_DB_POOL_CHECKOUT outcome=error error_type=%s",
+            type(exc).__name__,
+        )
         raise RuntimeError("Staging PostgreSQL pool is unavailable") from None
     checkout_ms = (time.perf_counter() - checkout_started) * 1000
     _logger.info(

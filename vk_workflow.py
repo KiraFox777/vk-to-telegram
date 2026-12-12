@@ -90,6 +90,7 @@ def _send_message(token, chat_id, text, keyboard=None):
         f"https://api.telegram.org/bot{token}/sendMessage",
         json=payload,
         timeout=30,
+        allow_redirects=False,
     )
 
 
@@ -614,6 +615,7 @@ def handle_vk_callback(callback_query, tg_token):
                 f"https://api.telegram.org/bot{tg_token}/answerCallbackQuery",
                 json={"callback_query_id": callback_id},
                 timeout=15,
+                allow_redirects=False,
             )
         except requests.RequestException:
             pass

@@ -9,6 +9,7 @@ import secrets
 import threading
 import time
 from datetime import datetime, timezone
+from uuid import uuid4
 
 import requests
 from requests.adapters import HTTPAdapter
@@ -32,6 +33,7 @@ from listing_drafts import (
 from vk_database import send_catalog_listing_to_vk
 from team_worker_api import _format_listing
 from vk_action_policy import vk_actions_enabled
+from media_repository import enqueue_media_assets, link_draft_media_to_property
 from vk_workflow import _publish_to_vk, render_vk_post
 from listing_ui_state import (
     claim_cached_navigation, refresh_listing_ui_session,
@@ -64,6 +66,18 @@ def _telegram_session():
         session.mount("https://", adapter)
         _telegram_http_local.session = session
     return session
+
+
+def _telegram_post(url, *args, **kwargs):
+    """Send a Telegram Bot API POST without following or accepting redirects."""
+    kwargs["allow_redirects"] = False
+    response = _telegram_session().post(url, *args, **kwargs)
+    status_code = getattr(response, "status_code", None)
+    if isinstance(status_code, int) and 300 <= status_code < 400:
+        raise requests.RequestException(
+            "Telegram Bot API redirect response was not followed"
+        )
+    return response
 
 
 _FIELD_LABELS = {
@@ -138,7 +152,7 @@ def _answer_callback(
     body = {}
     transport_error = None
     try:
-        response = _telegram_session().post(
+        response = _telegram_post(
             _telegram_api(token, "answerCallbackQuery"),
             json={"callback_query_id": callback_id, "text": text[:180]},
             timeout=15,
@@ -243,7 +257,7 @@ def _edit_control_message(token: str, control: dict, text: str, keyboard: list) 
     body = {}
     no_op = False
     try:
-        response = _telegram_session().post(
+        response = _telegram_post(
             _telegram_api(token, "editMessageText"),
             json={
                 "chat_id": control["chat_id"],
@@ -472,7 +486,7 @@ def _refresh_telegram_media_album(
 
     try:
         if len(file_ids) == 1:
-            response = _telegram_session().post(
+            response = _telegram_post(
                 _telegram_api(token, "sendPhoto"),
                 json={
                     "chat_id": chat_id,
@@ -490,7 +504,7 @@ def _refresh_telegram_media_album(
                 }
                 for index, file_id in enumerate(file_ids)
             ]
-            response = _telegram_session().post(
+            response = _telegram_post(
                 _telegram_api(token, "sendMediaGroup"),
                 json={"chat_id": chat_id, "media": media},
                 timeout=90,
@@ -550,7 +564,7 @@ def _refresh_telegram_media_album(
         if message_id in new_message_ids:
             continue
         try:
-            deleted = _telegram_session().post(
+            deleted = _telegram_post(
                 _telegram_api(token, "deleteMessage"),
                 json={"chat_id": chat_id, "message_id": message_id},
                 timeout=20,
@@ -580,7 +594,7 @@ def _refresh_telegram_media_album(
     old_control = payload.get("telegram_control") or {}
     old_control_message_id = str(old_control.get("message_id") or "")
     try:
-        control_response = _telegram_session().post(
+        control_response = _telegram_post(
             _telegram_api(token, "sendMessage"),
             json={
                 "chat_id": chat_id,
@@ -606,7 +620,7 @@ def _refresh_telegram_media_album(
             message_id=new_control_message_id,
         ):
             try:
-                _telegram_session().post(
+                _telegram_post(
                     _telegram_api(token, "deleteMessage"),
                     json={"chat_id": chat_id, "message_id": new_control_message_id},
                     timeout=15,
@@ -619,7 +633,7 @@ def _refresh_telegram_media_album(
         }
         if old_control_message_id and old_control_message_id != new_control_message_id:
             try:
-                old_control_response = _telegram_session().post(
+                old_control_response = _telegram_post(
                     _telegram_api(token, "deleteMessage"),
                     json={"chat_id": chat_id, "message_id": old_control_message_id},
                     timeout=20,
@@ -632,7 +646,7 @@ def _refresh_telegram_media_album(
                 ):
                     warning = warning or "Новое меню создано, но старое сообщение управления не удалось убрать."
                     try:
-                        _telegram_session().post(
+                        _telegram_post(
                             _telegram_api(token, "editMessageText"),
                             json={
                                 "chat_id": chat_id,
@@ -645,7 +659,7 @@ def _refresh_telegram_media_album(
                     except requests.RequestException:
                         pass
                     try:
-                        _telegram_session().post(
+                        _telegram_post(
                             _telegram_api(token, "editMessageText"),
                             json={
                                 "chat_id": chat_id,
@@ -729,7 +743,9 @@ def _schedule_catalog_vk_delivery_if_queued(result: dict | None, actor: dict) ->
         return
     try:
         from team_worker_api import schedule_catalog_vk_delivery
-        schedule_catalog_vk_delivery(f"catalog-{actor['id']}")
+        # The actor ID is useful for diagnostics but is not a unique lease
+        # owner across multiple Render instances or concurrent callback runs.
+        schedule_catalog_vk_delivery(f"catalog-{actor['id']}-{uuid4().hex}")
     except Exception as exc:
         _logger.warning(
             "CATALOG_VK_OUTBOX_SCHEDULE_FAILED error_type=%s",
@@ -768,12 +784,31 @@ def _prepare_property_catalog_add(
             vk_delivery=vk_delivery_request,
             listing_draft_id=draft_id,
         )
+        # The draft is now linked to a catalog object. Re-enqueueing is safe:
+        # media source keys are stable per draft and duplicate jobs are idempotent.
+        try:
+            file_ids = payload.get("telegram_photo_file_ids") or []
+            if file_ids:
+                enqueue_media_assets(
+                    [{"file_id": file_id, "sort_order": index}
+                     for index, file_id in enumerate(file_ids[:10])],
+                    draft_id=draft_id,
+                )
+            link_draft_media_to_property(
+                draft_id, catalog["property_id"],
+                source_listing_id=catalog["source_listing_id"],
+            )
+        except Exception as media_exc:
+            _logger.warning(
+                "DRAFT_MEDIA_LINK_FAILED draft_id=%s error_type=%s",
+                str(draft_id)[:64], type(media_exc).__name__,
+            )
         invalidate_listing_ui_session(draft_id, user_id=actor["id"])
     except Exception:
         # Keep this handler independent of callback-local variables: the catalog
         # save can also be reached from duplicate-resolution callbacks.
         _logger.exception("LISTING_CALLBACK_CATALOG_SAVE_FAILED")
-        _telegram_session().post(
+        _telegram_post(
             _telegram_api(token, "sendMessage"),
             json={
                 "chat_id": chat_id,
@@ -806,6 +841,7 @@ def _prepare_property_catalog_add(
             "text": (
                 "Объект сохранён в PostgreSQL, но очередь VK не создана: "
                 + vk_queue_error
+                + " Автоматического повтора нет; требуется ручная проверка причины."
             ),
         }
     elif catalog.get("vk_delivery_error"):
@@ -813,7 +849,8 @@ def _prepare_property_catalog_add(
             "status": "error",
             "text": (
                 "Объект сохранён в PostgreSQL, но очередь VK не создана "
-                f"({catalog['vk_delivery_error']})."
+                f"({catalog['vk_delivery_error']}). Автоматического повтора нет; "
+                "требуется ручная проверка причины."
             ),
         }
     else:
@@ -821,10 +858,23 @@ def _prepare_property_catalog_add(
         if not delivery:
             vk_result = {
                 "status": "error",
-                "text": "Объект сохранён в PostgreSQL, но запись VK-задачи не подтверждена.",
+                "text": "Объект сохранён в PostgreSQL, но подтверждение создания VK-задачи "
+                "не получено. Автоматического повтора нет; требуется ручная проверка.",
             }
         else:
             delivery_status = delivery["status"]
+            raw_attempts = delivery.get("attempts")
+            try:
+                delivery_attempts = int(raw_attempts)
+            except (TypeError, ValueError):
+                delivery_attempts = None
+            # The worker's current default retry budget is three attempts.
+            # Missing attempt metadata must fail closed rather than promise a retry.
+            retryable_error = (
+                delivery_status == "error"
+                and delivery_attempts is not None
+                and delivery_attempts < 3
+            )
             delivery_text = {
                 "pending": (
                     "Отправка добавлена в очередь. Telegram уже подтвердил сохранение; "
@@ -834,7 +884,14 @@ def _prepare_property_catalog_add(
                 "sending": "Отправка этого объекта в VK уже выполняется.",
                 "sent": "Для этого источника публикация в VK уже подтверждена.",
                 "partial": "Публикация уже выполнена, но часть фотографий не загрузилась.",
-                "error": "Предыдущая попытка завершилась ошибкой; задача будет повторена автоматически.",
+                "error": (
+                    "Предыдущая попытка завершилась ошибкой. Очередь повторит отправку "
+                    "автоматически после паузы."
+                    if retryable_error else
+                    "Лимит автоматических попыток исчерпан или состояние попыток "
+                    "не подтверждено. Требуется ручная проверка; автоматический повтор "
+                    "не выполняется."
+                ),
                 "unknown": "Результат предыдущей отправки неизвестен. Автоматический повтор запрещён.",
                 "blocked": "Повторная публикация заблокирована защитой от дублей или настройкой безопасности.",
             }.get(delivery_status, "Статус VK-задачи сохранён в очереди.")
@@ -843,11 +900,16 @@ def _prepare_property_catalog_add(
                 "delivery_id": delivery["id"],
                 "text": delivery_text,
             }
+            if delivery_status == "error":
+                vk_result["retryable"] = retryable_error
     # A valid VK delivery request was linked to the persistent draft in the
     # same transaction that inserted the outbox row. Do not write the initial
     # status again here: a polling Worker may already have finalized the delivery
     # and atomically stored a newer status before this callback resumes.
-    if not vk_enabled or vk_queue_error:
+    if (
+        not vk_enabled or vk_queue_error
+        or catalog.get("vk_delivery_error") or not catalog.get("vk_delivery")
+    ):
         update_listing_draft(
             draft_id, user_id=actor["id"],
             changes={
@@ -859,7 +921,7 @@ def _prepare_property_catalog_add(
         "sent": "VK: объявление отправлено в «Домики 3.0».",
         "partial": "VK: текст опубликован, но часть фотографий не загрузилась.",
         "blocked": "VK: отправка заблокирована настройкой безопасности или защитой от дублей.",
-        "error": "VK: не удалось завершить отправку. Задача будет повторена автоматически.",
+        "error": "VK: требуется проверить состояние повторной попытки.",
         "unknown": "VK: результат неизвестен. Повтор запрещён до ручной проверки.",
         "sending": "VK: отправка отмечена как выполняющаяся.",
         "pending": "VK: отправка поставлена в очередь.",
@@ -867,6 +929,15 @@ def _prepare_property_catalog_add(
         "editing": "VK: отправка не выполнена.",
         "not_requested": "VK не запрашивалась (сохранение только в БД).",
     }.get(vk_result.get("status"), "VK: статус не определён.")
+    if vk_result.get("status") == "error":
+        if vk_result.get("delivery_id"):
+            status_text = (
+                "VK: задача ожидает автоматического повтора."
+                if vk_result.get("retryable") else
+                "VK: лимит попыток исчерпан или не подтверждён; требуется ручная проверка."
+            )
+        else:
+            status_text = "VK: задача не создана; автоматического повтора нет."
     text = (
         "Объект сохранён в PostgreSQL.\n"
         f"{status_text}\n\n"
@@ -909,7 +980,7 @@ def _load_draft_photos(payload: dict, token: str):
 def _restore_draft_photos(payload: dict, result: dict, token: str, chat_id: str) -> bool:
     photos, error = _load_draft_photos(payload, token)
     if error:
-        _telegram_session().post(
+        _telegram_post(
             _telegram_api(token, "sendMessage"),
             json={"chat_id": chat_id, "text": error + " Действие остановлено."},
             timeout=20,
@@ -1222,7 +1293,7 @@ def handle_listing_callback(
             )
         except Exception:
             _logger.exception("LISTING_CALLBACK_DB_CLAIM_FAILED action=%s", action)
-            _telegram_session().post(
+            _telegram_post(
                 _telegram_api(token, "sendMessage"),
                 json={"chat_id": chat_id, "text": "Не удалось проверить черновик. Попробуйте ещё раз."},
                 timeout=10,
@@ -1658,7 +1729,7 @@ def handle_listing_callback(
                 draft=result, excluded_property_ids=rejected,
             )
         except Exception:
-            _telegram_session().post(
+            _telegram_post(
                 _telegram_api(token, "sendMessage"),
                 json={
                     "chat_id": chat_id,
@@ -1732,7 +1803,7 @@ def handle_listing_callback(
                 draft=result, excluded_property_ids=rejected,
             )
         except Exception:
-            _telegram_session().post(
+            _telegram_post(
                 _telegram_api(token, "sendMessage"),
                 json={
                     "chat_id": chat_id,
@@ -1782,7 +1853,7 @@ def _handle_pending_listing_message_impl(message: dict, actor: dict, token: str)
             "Pending listing edit lookup failed (%s)", type(exc).__name__,
         )
         try:
-            _telegram_session().post(
+            _telegram_post(
                 _telegram_api(token, "sendMessage"),
                 json={"chat_id": chat_id, "text": "Не удалось получить состояние редактора. Черновик не изменён; попробуйте ещё раз."},
                 timeout=15,
@@ -1802,7 +1873,7 @@ def _handle_pending_listing_message_impl(message: dict, actor: dict, token: str)
     if payload.get("pending_edit") == "photos_add":
         photo_sizes = message.get("photo") or []
         if not photo_sizes:
-            _telegram_session().post(
+            _telegram_post(
                 _telegram_api(token, "sendMessage"),
                 json={"chat_id": chat_id, "text": "📷 Отправьте фотографию или нажмите «Готово»."},
                 timeout=20,
@@ -1849,7 +1920,7 @@ def _handle_pending_listing_message_impl(message: dict, actor: dict, token: str)
             "LISTING_FIELD_SAVE duration_ms=%d outcome=validation_error",
             round((time.perf_counter() - save_started) * 1000),
         )
-        _telegram_session().post(
+        _telegram_post(
             _telegram_api(token, "sendMessage"),
             json={"chat_id": chat_id, "text": str(exc)},
             timeout=15,
@@ -1864,7 +1935,7 @@ def _handle_pending_listing_message_impl(message: dict, actor: dict, token: str)
             "Pending listing edit save failed (%s)", type(exc).__name__,
         )
         try:
-            _telegram_session().post(
+            _telegram_post(
                 _telegram_api(token, "sendMessage"),
                 json={"chat_id": chat_id, "text": "Не удалось сохранить значение в базе. Черновик не подтверждён; попробуйте отправить значение ещё раз."},
                 timeout=15,
@@ -1878,7 +1949,7 @@ def _handle_pending_listing_message_impl(message: dict, actor: dict, token: str)
         "saved" if updated is not None else "missing",
     )
     if updated is None:
-        _telegram_session().post(
+        _telegram_post(
             _telegram_api(token, "sendMessage"),
             json={"chat_id": chat_id, "text": "Не нашёл активное поле для сохранения. Откройте редактор объявления и выберите поле ещё раз."},
             timeout=15,
@@ -1900,7 +1971,7 @@ def _handle_pending_listing_message_impl(message: dict, actor: dict, token: str)
         # The value is already persisted; provide an explicit acknowledgement
         # even if Telegram refuses to edit the control message.
         try:
-            _telegram_session().post(
+            _telegram_post(
                 _telegram_api(token, "sendMessage"),
                 json={"chat_id": chat_id, "text": f"✅ Сохранил значение поля «{_FIELD_LABELS.get(updated.get('field'), 'объявления')}». Откройте редактор повторно, чтобы увидеть обновлённую карточку."},
                 timeout=15,
