@@ -1,3 +1,23 @@
+## 2026-12-12 — governance baseline merged; handoff follow-up refreshed
+
+- Merged documentation PR #246 into `main`; merge commit: `cbd8ecb586e3ad266553f7039b67e68b952e8997` (source head `53dc530be74847da964e63dc338bf4272e06c17f`).
+- Retargeted documentation follow-up PR #247 from the #246 branch to `main`; refreshed current handoff, Git state, risk register and release navigation to reflect the merge and the new live `main` HEAD.
+- PR #247 remains Draft pending final review and fresh CI on its updated documentation head. PR #245 was not changed; GitHub now reports it non-mergeable after `main` advanced, so its ancestry/conflict state must be reconciled during the planned audit.
+- No application code, local working-tree files, staging/production resources, Render configuration, databases, queues, Workers, Chrome profiles, Telegram or VK actions were changed.
+
+---
+
+## 2026-12-12 — current handoff, Git state and release risks
+
+- Refreshed the current handoff against live GitHub: `main` `520cefa…`, cumulative PR #245 head `a062be4…`, governance PR #246 head `53dc530…`, and stale docs PR #211 base/head.
+- Recorded the user-reported Windows Cian-preservation worktree and its modified/untracked paths as protected local state; no local Git or filesystem operation was performed.
+- Rechecked the previously reported local `main` SHA against live GitHub: current `main` is 436 commits ahead / 0 behind; the earlier 10-commit lag referred to an older remote snapshot.
+- Replaced stale current-state claims at the top of GIT_STATE and RISKS_AND_TODO while retaining dated historical evidence below.
+- Added PR #246 and the stacked documentation follow-up to project navigation.
+- Documentation-only change. No application code, local tests, staging/production, Render, database, queue, Worker, Chrome, Telegram or VK operation was performed.
+
+---
+
 ## 2026-12-12 — documentation governance baseline
 
 - Added root `AGENTS.md` with mandatory engineering bootstrap, preservation of pre-existing work, branch/PR safety, approval gates, and completion-report requirements.

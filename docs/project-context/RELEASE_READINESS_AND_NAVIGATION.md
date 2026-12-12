@@ -36,15 +36,17 @@
 |---|---|---|
 | Инструкции coding agents | Обязательный bootstrap, preflight, безопасность и формат отчёта. | [AGENTS.md](../../AGENTS.md) |
 | Правила документации | Владельцы источников истины, evidence/status labels и checklist. | [DOCUMENTATION_RULES.md](../DOCUMENTATION_RULES.md) |
-| `main` | Стабильная базовая ветка. На 2026-12-12 live HEAD: `520cefa6468d58c83ef8972c2b5b9bd1fdc32329`; перед действием всегда перепроверять live. | [GitHub main](https://github.com/KiraFox777/vk-to-telegram/tree/main), [GIT_STATE](GIT_STATE.md) |
+| `main` | Стабильная базовая ветка. На 2026-12-12 live HEAD: `cbd8ecb586e3ad266553f7039b67e68b952e8997` (после merge PR #246); перед действием всегда перепроверять live. | [GitHub main](https://github.com/KiraFox777/vk-to-telegram/tree/main), [GIT_STATE](GIT_STATE.md) |
 | `fix/telegram-legacy-callback-idempotency` | Текущая cumulative integration branch. | [Branch](https://github.com/KiraFox777/vk-to-telegram/tree/fix/telegram-legacy-callback-idempotency) |
-| [PR #245](https://github.com/KiraFox777/vk-to-telegram/pull/245) | Draft / Open / не слит на последней сверке; base `main`; содержит PostgreSQL foundation и cumulative stack Worker, Cian, Catalog/VK Outbox, webhook/callback idempotency. | Сам PR — актуальный источник HEAD, diff и CI. |
+| [PR #246](https://github.com/KiraFox777/vk-to-telegram/pull/246) | Merged into `main` at `cbd8ecb586e3ad266553f7039b67e68b952e8997`; governance baseline (`AGENTS.md`, documentation rules, root README and navigation). | PR #246 |
+| [PR #247](https://github.com/KiraFox777/vk-to-telegram/pull/247) | Open / Draft / unmerged follow-up for current handoff, Git state and release risks; now based on `main` after #246. | PR #247 |
+| [PR #245](https://github.com/KiraFox777/vk-to-telegram/pull/245) | Open / Draft / unmerged; cumulative PostgreSQL, Worker, Cian, Catalog/VK Outbox and webhook/callback idempotency integration candidate. | Live PR for exact HEAD, diff and CI. |
 | `feature/postgres-foundation` | Более ранняя foundation/staging ветка; не путать с main и текущей integration branch. | [GIT_STATE](GIT_STATE.md) |
 | [PR #204](https://github.com/KiraFox777/vk-to-telegram/pull/204) | Отдельная ветка retry limit/attempt accounting; проверить уникальный diff, не считать автоматически включённой. | PR #204 + compare с #245 |
 | [PR #205](https://github.com/KiraFox777/vk-to-telegram/pull/205) | Add Object atomic enqueue/recovery; критические части портированы, но ветка не влита целиком. Сверить остаточный diff отдельно. | PR #205 + compare с #245 |
-| [PR #211](https://github.com/KiraFox777/vk-to-telegram/pull/211) | Отдельный docs-only Draft PR, основанный на более старом `main` (`271b4f3…`); его README/RISKS diff требует отдельной сверки и не считается актуальным источником состояния. | PR #211 |
+| [PR #211](https://github.com/KiraFox777/vk-to-telegram/pull/211) | Старый docs-only Draft PR на base SHA `271b4f3…`, mergeable=false; README/RISKS diff не является актуальным источником состояния. | Rebase and reconcile before any merge consideration. |
 
-Live snapshot 2026-12-12: PR #245 — Open / Draft / unmerged, base `main` (`520cefa6468d58c83ef8972c2b5b9bd1fdc32329`), head `fix/telegram-legacy-callback-idempotency` (`a062be4cf7db1d91e30d1b64a0fe33a82d720291`), 904 commits и 154 changed files. Snapshot не заменяет live PR metadata; точные checks и последний code-tested SHA проверять на вкладке Checks. Документационные commits не являются новой code validation.
+Live snapshot 2026-12-12: `main` HEAD `cbd8ecb586e3ad266553f7039b67e68b952e8997` after PR #246 merged. PR #245 remains Open / Draft / unmerged at `a062be4cf7db1d91e30d1b64a0fe33a82d720291` (904 commits, 154 changed files); GitHub currently reports `mergeable=false` after the base advanced. PR #247 is Open / Draft / unmerged, based on `main`, with pre-refresh head `be4071b7caf6dccd756e949c3717d931bb37710c`; its two `tests` checks passed on that exact head, but this documentation refresh requires new CI. PR #211 remains based on the older `271b4f3…` main and is not mergeable. These are dated snapshots; recheck live before acting. CI is not staging acceptance.
 
 ## 3. Навигация: какой документ открыть под какую задачу
 
