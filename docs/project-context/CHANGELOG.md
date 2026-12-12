@@ -1,3 +1,12 @@
+## 2026-12-12 — documentation governance baseline
+
+- Added root `AGENTS.md` with mandatory engineering bootstrap, preservation of pre-existing work, branch/PR safety, approval gates, and completion-report requirements.
+- Added `docs/DOCUMENTATION_RULES.md` defining canonical document ownership, evidence/status language, history handling, and the documentation review checklist.
+- Shortened the root README to an entry point and updated release-readiness navigation with the governance documents and a dated live GitHub snapshot.
+- Documentation-only change. No application code, tests, CI, staging, production, Render, database, queue, Telegram, or VK operations were run.
+
+---
+
 ## 2026-12-11 — Worker heartbeat cannot outlive sending lease
 
 - The team Worker API's sending lease is 120 seconds; the local heartbeat interval is now capped at 60 seconds (minimum 10), even if `AVITO_WORKER_LEASE_RENEW_SECONDS` is configured higher.
