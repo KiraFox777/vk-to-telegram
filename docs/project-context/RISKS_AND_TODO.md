@@ -4,7 +4,7 @@
 
 ## Active release blockers
 
-1. **Cumulative integration review:** PR [#245](https://github.com/KiraFox777/vk-to-telegram/pull/245) remains Draft/unmerged with 154 changed files at live HEAD `a062be4cf7db1d91e30d1b64a0fe33a82d720291`. CI checks succeeded except one skipped `media-postgres` job. Complete line-level review, ancestry reconciliation, and unique-diff review (#204/#205) remain required; no blind merge.
+1. **Cumulative integration review:** PR [#245](https://github.com/KiraFox777/vk-to-telegram/pull/245) remains Draft/unmerged with 154 changed files at live HEAD `a062be4cf7db1d91e30d1b64a0fe33a82d720291`. After PR #246 advanced `main`, GitHub reports `mergeable=false`; recheck ancestry/conflicts and complete line-level plus unique-diff review (#204/#205) before any integration. CI checks on the recorded head succeeded except one skipped `media-postgres` job; this is not staging acceptance. No blind merge.
 2. **Staging database identity:** It is not proven that the staging Telegram webhook owner and Frankfurt Worker API use the same Aiven database identity. Never read or expose DATABASE_URL/secret values; use only approved read-only identity evidence.
 3. **Migration 010:** `010_catalog_vk_notification_outbox.sql` remains unapplied according to the current project evidence. Run a fresh read-only preflight and obtain separate explicit authorization before any migration apply.
 4. **Worker isolation and queue ownership:** Render workspace has no confirmed separate background Worker/Workflow. The parser Worker is local because it requires Chrome/CDP and manual CAPTCHA. Do not start it against a live/staging queue until DB identity, queue ownership/state, and isolated Worker configuration are confirmed.
@@ -12,7 +12,7 @@
 6. **Aiven connectivity:** PostgreSQL pool/connectivity timeouts and HTTP 503 were observed; root cause remains unresolved. Do not start a Worker against an unverified queue or change pool/service settings without approval.
 7. **Staging Telegram wiring:** A second staging bot exists, but current webhook, secret, DB wiring and full E2E readiness are not confirmed. Do not alter production bot/webhook.
 8. **End-to-end acceptance:** Avito/Cian/Youla → Telegram, catalog/draft/notification and restart recovery still require a separately controlled staging window. CAPTCHA remains manual; no bypass.
-9. **Documentation PR ordering:** PR #246 is the governance baseline; PR #247 is stacked on it. PR #211 is based on old main SHA `271b4f3…`, is not mergeable, and its README/RISKS diff is stale. Do not merge it independently or copy its risk replacement over the current register.
+9. **Documentation PR ordering:** PR #246 is merged into `main` at `cbd8ecb586e3ad266553f7039b67e68b952e8997`. PR #247 is the follow-up documentation PR, now based directly on `main`; refresh its handoff snapshots and rerun CI before merge. PR #211 is based on old main SHA `271b4f3…`, is not mergeable, and its README/RISKS diff is stale. Do not merge it independently or copy its risk replacement over the current register.
 10. **Local Windows preservation:** The user-reported `safety/cian-local-preservation` worktree contains modified Cian parser/tests plus an untracked backup and two BAT launchers. No local branch switch, pull, reset, clean, stash, or overwrite until a fresh preflight and explicit approval.
 
 ## Stop conditions
