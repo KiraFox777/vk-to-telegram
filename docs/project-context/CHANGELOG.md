@@ -1,3 +1,13 @@
+## 2026-12-12 — current handoff, Git state and release risks
+
+- Refreshed the current handoff against live GitHub: `main` `520cefa…`, cumulative PR #245 head `a062be4…`, governance PR #246 head `53dc530…`, and stale docs PR #211 base/head.
+- Recorded the user-reported Windows Cian-preservation worktree and its modified/untracked paths as protected local state; no local Git or filesystem operation was performed.
+- Replaced stale current-state claims at the top of GIT_STATE and RISKS_AND_TODO while retaining dated historical evidence below.
+- Added PR #246 and the stacked documentation follow-up to project navigation.
+- Documentation-only change. No application code, local tests, staging/production, Render, database, queue, Worker, Chrome, Telegram or VK operation was performed.
+
+---
+
 ## 2026-12-12 — documentation governance baseline
 
 - Added root `AGENTS.md` with mandatory engineering bootstrap, preservation of pre-existing work, branch/PR safety, approval gates, and completion-report requirements.

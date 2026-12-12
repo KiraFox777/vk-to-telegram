@@ -1,26 +1,36 @@
 # Git state — current source of truth
 
-Актуальная интеграционная карта, назначения веток/PR, текущий code-validation HEAD, CI, сделанное и правила продолжения собраны в [единый handoff](README.md#актуальная-контрольная-точка-kiraf--2026-12-11-единый-handoff-для-следующей-сессии). Последний подтверждённый code-validation HEAD: `e9edd64a2a8fe8bd40222eadb17469481f0932f1`; CI: **768 passed, 10 skipped, 38 subtests passed; py_compile passed** (push [48793424386](https://github.com/KiraFox777/vk-to-telegram/actions/runs/48793424386), PR [48793432781](https://github.com/KiraFox777/vk-to-telegram/actions/runs/48793432781) и [48793434276](https://github.com/KiraFox777/vk-to-telegram/actions/runs/48793434276)). Текущий PR #245 может содержать дополнительные docs-only commits; всегда сверять live HEAD/CI в [PR #245](https://github.com/KiraFox777/vk-to-telegram). PR остаётся Draft/Open, base `main`, не слит.
+Актуальное состояние проекта и краткие блокеры находятся в [единый handoff](README.md#актуальная-контрольная-точка-kiraf--2026-12-12-единый-handoff-для-следующей-сессии). Этот документ владеет Git branch/PR картой и локальными workspace snapshots. Все SHA ниже датированы и должны перепроверяться перед действием.
 
-Последние изменения в интеграционной ветке:
-- Team Worker sending lease is 120 seconds; the local worker heartbeat is now clamped to 10–60 seconds so configured intervals cannot exceed the active sending lease. Regression test covers a 300-second environment setting.
-- Cian and Avito Telegram acceptance acknowledgements use the shared result classifier; unknown ack no longer generates a false enqueue-failure message. Unhandled pre-enqueue failures request provider retry, and affected exception logs now expose only exception types, not token-bearing URLs.
-- All Telegram Bot API POST call sites in `telegram_listing_callbacks.py` now go through a helper that disables redirects and rejects 3xx as unconfirmed; regression tests cover 307 and no-follow behavior.
-- VK `message_new`: authorization/database outages and unhandled pre-enqueue failures now return retryable 503 instead of acknowledging and losing the event; enqueue retries remain idempotent by event key. Once VK Youla has entered `sending`, uncertain outcomes remain quarantined as `unknown` and are acknowledged to prevent replay. Regression tests cover both boundaries.
-- Telegram redirects отключены во всех обнаруженных API POST call sites в app.py, vk_workflow.py, vk_database.py и Worker wrappers; 3xx в durable listing delivery — unknown, без небезопасного media-to-text fallback.
-- Cian loader поддерживает ручное прохождение challenge в другой вкладке того же CDP browser context и один reload исходной страницы; CAPTCHA не обходится.
-- Worker config проверяет точное соответствие acceptance Render service ID и URL. PostgreSQL drivers прогреваются при старте приложения без DB connection.
-- Lease ownership/renewal/expiry в team_jobs.py и team_events.py используют PostgreSQL clock_timestamp(), а не transaction-stable NOW().
-- VK duplicate guards учитывают исторический vk_sent_at: retryable error после предыдущей успешной публикации не позволяет другой source URL того же property создать дубль.
-- PR #205 reconciled selectively; startup migration switch и configurable webhook target override из него намеренно не портированы. Миграции остаются manual-only, webhook setup сохраняет строгую staging guard.
-- VK outbox repeat enqueue использует append-only history; owner notification создаётся только после финального исхода.
-- Source relink теперь fenced по последнему outbox intent, vk_sent_at и непустому vk_message_ids; legacy publication evidence сохраняется даже если timestamp неизвестен.
+## Live GitHub snapshot — 2026-12-12
 
-Перед продолжением всегда сверять live PR #245 и не считать CI доказательством runtime/staging acceptance.
+- Repository: [KiraFox777/vk-to-telegram](https://github.com/KiraFox777/vk-to-telegram).
+- `main`: `520cefa6468d58c83ef8972c2b5b9bd1fdc32329`.
+- PR #245: Open / Draft / unmerged / mergeable; base `main` at the SHA above; head `a062be4cf7db1d91e30d1b64a0fe33a82d720291`; 904 commits / 154 changed files. On this exact head, 3 `tests` checks succeeded, 3 `media-postgres` checks succeeded and 1 was skipped. The skipped job is not acceptance evidence.
+- PR #246: Open / Draft / unmerged / mergeable; base `main`; head `53dc530be74847da964e63dc338bf4272e06c17f`; 5 files changed. Two GitHub Actions `tests` checks succeeded on this exact documentation head.
+- PR #247 (this follow-up): stacked on PR #246 branch `docs/agent-governance-baseline-2026-12-12`; do not retarget/merge independently until #246 is accepted.
+- PR #211: Open / Draft / unmerged / not mergeable; base SHA `271b4f3574d385ac5ca120f55f72794f7716cb3e`; head `7948d88cf708a96cdc332b58929163e64b76a588`; changes `README.md` and `docs/project-context/RISKS_AND_TODO.md`. Its two tests checks succeeded on that head, but its docs are stale relative to current main and it must be rebased/reconciled before consideration.
+- PR #244 is an intermediate stacked PR in the #245 ancestry: base `fix/vk-message-event-durable-idempotency` at `0dd6522ec345ea6b2bab143d318cc09c3036a6dc`, head branch `fix/telegram-legacy-callback-idempotency` at `a062be4cf7db1d91e30d1b64a0fe33a82d720291`; Open / Draft / unmerged. Do not treat it as an independent main promotion.
+- Do not infer runtime, staging, deployment, migration, or production acceptance from PR state or CI.
 
-Ниже сохранён исторический журнал Git-состояний. Старые разделы не удалялись; их ветки и SHA действительны только для дат соответствующих записей.
+## User-reported Windows workspace snapshot — 2026-12-12
+
+Path: `D:\БОТ\GITgabClone\vk-to-telegram-main`.
+
+- Branch: `safety/cian-local-preservation`; last previously reported HEAD: `118a0f0783b0303c9b16ab6eb65300532bbb78b8`.
+- Modified: `cian_parser.py`, `tests/test_cian_parser.py`.
+- Untracked: `cian_parser.py.backup_before_access_validation`, `start_cian_chrome.bat`, `start_cian_chrome_pr99_test.bat`.
+- `git diff --stat`: 47 insertions / 5 deletions across the two modified tracked files; staged diff empty.
+- This is user-provided terminal output, not a live filesystem inspection. Preserve all five paths. No reset, clean, stash, checkout, branch switch, pull, or file replacement is authorized by this snapshot.
+- Earlier local branch listing showed local `main` at `57dbc60`, 10 commits behind `origin/main`; refresh the local status before any future local operation.
+
+## Safe Git handling
+
+Use isolated GitHub branches/worktrees. Before any local Git action, request a fresh `git status --short --branch`, `git diff --stat`, and `git diff --cached --stat`; preserve modified and untracked files. Never infer a clean worktree from a prior session.
 
 ---
+
+# Historical Git-state journal
 
 # Текущее состояние GitHub — 2026-12-04 (после PR #187)
 

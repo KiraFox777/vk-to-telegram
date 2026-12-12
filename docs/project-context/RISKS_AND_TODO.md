@@ -1,3 +1,32 @@
+# Current release risks and next steps — 2026-12-12
+
+Каноническая краткая контрольная точка: [project-context README](README.md#актуальная-контрольная-точка-kiraf--2026-12-12-единый-handoff-для-следующей-сессии). Git branch/PR snapshots: [GIT_STATE.md](GIT_STATE.md). Этот блок — актуальный risk register; датированные записи ниже сохранены как история и evidence, а не как автоматически действующие runtime facts.
+
+## Active release blockers
+
+1. **Cumulative integration review:** PR [#245](https://github.com/KiraFox777/vk-to-telegram/pull/245) remains Draft/unmerged with 154 changed files at live HEAD `a062be4cf7db1d91e30d1b64a0fe33a82d720291`. CI checks succeeded except one skipped `media-postgres` job. Complete line-level review, ancestry reconciliation, and unique-diff review (#204/#205) remain required; no blind merge.
+2. **Staging database identity:** It is not proven that the staging Telegram webhook owner and Frankfurt Worker API use the same Aiven database identity. Never read or expose DATABASE_URL/secret values; use only approved read-only identity evidence.
+3. **Migration 010:** `010_catalog_vk_notification_outbox.sql` remains unapplied according to the current project evidence. Run a fresh read-only preflight and obtain separate explicit authorization before any migration apply.
+4. **Worker isolation and queue ownership:** Render workspace has no confirmed separate background Worker/Workflow. The parser Worker is local because it requires Chrome/CDP and manual CAPTCHA. Do not start it against a live/staging queue until DB identity, queue ownership/state, and isolated Worker configuration are confirmed.
+5. **Cian CDP profile mapping:** Config expects port 9224, while a prior audit associated 9224 with a primary profile and 9231 with a test profile. Current port ↔ user-data-dir mapping remains unverified. Do not launch or attach to a protected profile as a diagnostic shortcut.
+6. **Aiven connectivity:** PostgreSQL pool/connectivity timeouts and HTTP 503 were observed; root cause remains unresolved. Do not start a Worker against an unverified queue or change pool/service settings without approval.
+7. **Staging Telegram wiring:** A second staging bot exists, but current webhook, secret, DB wiring and full E2E readiness are not confirmed. Do not alter production bot/webhook.
+8. **End-to-end acceptance:** Avito/Cian/Youla → Telegram, catalog/draft/notification and restart recovery still require a separately controlled staging window. CAPTCHA remains manual; no bypass.
+9. **Documentation PR ordering:** PR #246 is the governance baseline; PR #247 is stacked on it. PR #211 is based on old main SHA `271b4f3…`, is not mergeable, and its README/RISKS diff is stale. Do not merge it independently or copy its risk replacement over the current register.
+10. **Local Windows preservation:** The user-reported `safety/cian-local-preservation` worktree contains modified Cian parser/tests plus an untracked backup and two BAT launchers. No local branch switch, pull, reset, clean, stash, or overwrite until a fresh preflight and explicit approval.
+
+## Stop conditions
+
+Without separate explicit authorization, do not merge/close PRs; deploy/restart; mutate Render services, env, webhooks or secrets; apply migrations; write to staging/production databases or queues; start Workers/parsers/browser automation against live resources; perform Cloud.ru writes/deletes; send real Telegram/VK messages or publish; or change protected local Chrome profiles/worktrees. Never print or store secret values.
+
+---
+
+# Historical risk journal
+
+The dated entries below preserve prior investigations and decisions. Their statements about current services, branches, queue rows, migrations, and blockers are historical unless independently revalidated.
+
+---
+
 ## 2026-12-11 — preserve legacy VK message-ID evidence
 
 - Migration 009 intentionally does not backfill vk_sent_at from generic updated_at values. For legacy source listings whose vk_sent_at remains NULL, non-empty vk_message_ids are now treated as durable publication evidence in get_property_vk_publications(), claim_source_listing_vk_delivery(), claim_next_catalog_vk_delivery() and the source-relink guard.
