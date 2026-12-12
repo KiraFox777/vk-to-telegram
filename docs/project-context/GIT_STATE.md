@@ -5,10 +5,10 @@
 ## Live GitHub snapshot — 2026-12-12
 
 - Repository: [KiraFox777/vk-to-telegram](https://github.com/KiraFox777/vk-to-telegram).
-- `main`: `520cefa6468d58c83ef8972c2b5b9bd1fdc32329`.
-- PR #245: Open / Draft / unmerged / mergeable; base `main` at the SHA above; head `a062be4cf7db1d91e30d1b64a0fe33a82d720291`; 904 commits / 154 changed files. On this exact head, 3 `tests` checks succeeded, 3 `media-postgres` checks succeeded and 1 was skipped. The skipped job is not acceptance evidence.
-- PR #246: Open / Draft / unmerged / mergeable; base `main`; head `53dc530be74847da964e63dc338bf4272e06c17f`; 5 files changed. Two GitHub Actions `tests` checks succeeded on this exact documentation head.
-- PR #247 (this follow-up): stacked on PR #246 branch `docs/agent-governance-baseline-2026-12-12`; do not retarget/merge independently until #246 is accepted.
+- `main`: `cbd8ecb586e3ad266553f7039b67e68b952e8997` (merge commit PR #246).
+- PR #245: Open / Draft / unmerged; base `main`; head `a062be4cf7db1d91e30d1b64a0fe33a82d720291`; 904 commits / 154 changed files. GitHub currently reports `mergeable=false` after `main` advanced through PR #246; ancestry/conflict state must be reconciled before considering integration. On this exact head, 3 `tests` checks succeeded, 3 `media-postgres` checks succeeded and 1 was skipped. The skipped job is not acceptance evidence.
+- PR #246: Merged into `main` at merge commit `cbd8ecb586e3ad266553f7039b67e68b952e8997`; source head `53dc530be74847da964e63dc338bf4272e06c17f`; 5 documentation files. Two GitHub Actions `tests` checks succeeded on the exact source head.
+- PR #247 (this follow-up): Open / Draft / unmerged; retargeted from the #246 branch to `main` after #246 merged. Base `main` at `cbd8ecb586e3ad266553f7039b67e68b952e8997`; source head before this documentation refresh `be4071b7caf6dccd756e949c3717d931bb37710c`; 5 documentation files. Two `tests` checks succeeded on that previous exact head; new CI is required after this refresh.
 - PR #211: Open / Draft / unmerged / not mergeable; base SHA `271b4f3574d385ac5ca120f55f72794f7716cb3e`; head `7948d88cf708a96cdc332b58929163e64b76a588`; changes `README.md` and `docs/project-context/RISKS_AND_TODO.md`. Its two tests checks succeeded on that head, but its docs are stale relative to current main and it must be rebased/reconciled before consideration.
 - PR #244 is an intermediate stacked PR in the #245 ancestry: base `fix/vk-message-event-durable-idempotency` at `0dd6522ec345ea6b2bab143d318cc09c3036a6dc`, head branch `fix/telegram-legacy-callback-idempotency` at `a062be4cf7db1d91e30d1b64a0fe33a82d720291`; Open / Draft / unmerged. Do not treat it as an independent main promotion.
 - Do not infer runtime, staging, deployment, migration, or production acceptance from PR state or CI.
