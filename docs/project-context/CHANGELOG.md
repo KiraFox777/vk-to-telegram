@@ -1,3 +1,12 @@
+## 2026-12-12 — document local OpenCode + Ollama development setup
+
+- Updated the existing `docs/project-context/LOCAL_SETUP.md` in place with the verified Windows OpenCode Desktop 2.5.1 / Ollama 0.40.22 / Qwen3:8b configuration, active 8192-token context, `reasoningEffort: none`, global Russian-language instructions, and the isolated test workspace.
+- Distinguished the user-level OpenCode configuration from repository instructions and clarified that `%USERPROFILE%\\OpenCode-Test` is not the KiraF repository root.
+- Recorded only checks actually performed: direct Ollama parameter/tool-call tests, OpenCode file-read tool call, and Russian response after restart. Performance observations are not presented as guarantees.
+- Documentation-only change. No application code, tests, CI, local project checkout, Render, database, queue, migration, Worker, secrets, webhook, Telegram/VK API or deployment was changed. No Python test claim is added.
+
+---
+
 ## 2026-12-11 — mandatory agent bootstrap and documentation governance
 
 - Added root `AGENTS.md` with mandatory first-read instructions, session bootstrap, live-HEAD/diff preflight, safety constraints and a required completion report.
