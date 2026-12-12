@@ -205,3 +205,81 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\staging_prefli
 ```
 
 It checks `.env.staging` without printing values, verifies the staging-only endpoint/database/profile settings, checks the Frankfurt `/health` endpoint and local Cian CDP port 9224, warns about any existing Worker process, and runs the focused CIAN/staging configuration tests. It also opens the approved staging Aiven database and performs a read-only count of job statuses; if pending/processing/sending jobs exist or the DB cannot be checked, it blocks Worker start. It does not start Chrome or Worker, claim queue jobs, send Telegram messages, or call VK.
+
+
+---
+
+## OpenCode + Ollama: локальный AI coding assistant (проверено 2026-12-12)
+
+Эта конфигурация относится к локальному рабочему окружению OpenCode на Windows. Она не является настройкой приложения KiraF и не заменяет корневой проектный `AGENTS.md`.
+
+### Версии и оборудование
+
+- Windows 11.
+- OpenCode Desktop **2.5.1**.
+- Ollama **0.40.22**; локальный API слушает `127.0.0.1:11434`.
+- Модель: `qwen3:8b`, квантование **Q4_K_M**.
+- GPU: NVIDIA GeForce RTX 3060, 12 GB VRAM; драйвер 616.92.
+- CPU: AMD Ryzen 5 3600; RAM: 16 GB.
+- По `ollama show qwen3:8b` модель сообщает контекст 40960 tokens. Фактически активный контекст процесса по `ollama ps` и настройке OpenCode — **8192 tokens**. Не считать паспортный предел модели активным лимитом сессии.
+
+### Конфигурация OpenCode
+
+Файл: `%USERPROFILE%\\.config\\opencode\\opencode.json`.
+
+Проверенная конфигурация модели:
+
+```json
+{
+  "$schema": "https://opencode.ai/config.json",
+  "agents": {
+    "build": {
+      "steps": 5
+    }
+  },
+  "providers": {
+    "ollama": {
+      "models": {
+        "qwen3:8b": {
+          "limit": {
+            "context": 8192
+          },
+          "settings": {
+            "reasoningEffort": "none"
+          }
+        }
+      }
+    }
+  }
+}
+```
+
+- `agents.build.steps = 5` ограничивает число шагов build-агента; это не размер контекста.
+- `limit.context = 8192` задаёт активный контекст модели в OpenCode.
+- `settings.reasoningEffort = "none"` передаётся OpenCode через OpenAI-compatible chat protocol. Прямой тест Ollama endpoint подтвердил приём параметра; отдельный тест подтвердил структурированный tool call. Полный цикл вызова инструмента также проверен через OpenCode Desktop.
+- Не переносить настройку в устаревшее поле `options`: для текущего v2 config используется `settings`.
+
+### Глобальный русский язык OpenCode
+
+Пользовательская инструкция находится отдельно от репозитория:
+
+`%USERPROFILE%\\.config\\opencode\\AGENTS.md`
+
+Содержит правило отвечать на русском, оставляя имена API, команд, идентификаторы и код в оригинальном виде; другой язык используется по явному запросу пользователя. OpenCode автоматически загружает этот глобальный файл для рабочих пространств. Он дополняет, а не заменяет проектные инструкции `AGENTS.md`.
+
+Проверка 2026-12-12: после полного перезапуска OpenCode английский запрос о Python `print()` получил содержательный ответ на русском. Следовательно, правило языка проверено в пользовательской сессии.
+
+### Проверочная папка
+
+Для проверки чтения файлов использовалось отдельное рабочее пространство:
+
+`%USERPROFILE%\\OpenCode-Test`
+
+В момент проверки в нём находился только `hello.py`; файл содержал простой вызов `print('Привет от KiraF!')`. OpenCode прочитал его через встроенный tool calling. Эта папка была тестовым workspace и **не является корнем репозитория KiraF**.
+
+### Ограничения и безопасность
+
+- Не публиковать пользовательские конфиги целиком, если они содержат локальные пути, токены или другие секреты.
+- Не запускать второй экземпляр Ollama server на занятом порту и не завершать работающий серверный процесс для обычной диагностики.
+- Изменения пользовательского OpenCode config и глобального `AGENTS.md` не меняют файлы или runtime KiraF.
+- Скорость генерации зависит от длины запроса, размера ответа и нагрузки; отдельные измерения производительности не являются гарантированной постоянной скоростью.
