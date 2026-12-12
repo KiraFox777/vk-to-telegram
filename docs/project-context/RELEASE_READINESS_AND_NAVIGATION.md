@@ -1,213 +1,98 @@
-# KiraF — карта проекта и план выхода на стабильный релиз
+# KiraF — карта проекта и готовности
 
-> Назначение: единая навигационная карта для следующих инженерных сессий. Документ помогает быстро найти первоисточник, восстановить состояние проекта и продолжить работу без повторного полного аудита. Это индекс и план исполнения, а не замена тематическим документам.
->
-> Последняя сверка содержимого GitHub: **2026-12-11**. Перед любым действием сверять live GitHub: ветки, PR HEAD, CI, Render и фактическую схему БД могут измениться.
+Этот документ — краткая карта навигации и последовательности выхода на стабильный релиз. Он не заменяет live GitHub, тематические runbooks или отдельное разрешение на runtime-действия.
 
-## 1. Быстрый старт для следующего чата
+## Быстрый старт
 
-Прочитать в указанном порядке:
+0. Coding agents: first read root [AGENTS.md](../../AGENTS.md) and [documentation rules](../DOCUMENTATION_RULES.md); complete its mandatory bootstrap before any task.
 
-1. [Project Context README](README.md) — актуальный handoff, текущая контрольная точка, запреты и состояние работ.
-2. **Этот документ** — карта документов, компонентов, release-последовательность и чек-лист продолжения.
-3. [GIT_STATE.md](GIT_STATE.md) — ветки, PR, ancestry, GitHub baseline и правила работы с клонами.
-4. [RISKS_AND_TODO.md](RISKS_AND_TODO.md) — незакрытые риски, блокеры и история их устранения.
-5. [ARCHITECTURE.md](ARCHITECTURE.md) — текущая архитектура, runtime paths и границы гарантий.
-6. Тематический документ под конкретный блокер (см. таблицу ниже).
-7. [CHANGELOG.md](CHANGELOG.md) — история изменений, если нужно выяснить, когда и почему появилось поведение.
+1. Проверить [PR #245](https://github.com/KiraFox777/vk-to-telegram/pull/245): state, Draft, base/head SHA и checks.
+2. Прочитать [текущий handoff](README.md).
+3. Открыть [Git state](GIT_STATE.md) и [риски](RISKS_AND_TODO.md).
+4. По выбранному блокеру прочитать [архитектуру](ARCHITECTURE.md) и один тематический runbook.
+5. Сверить реализацию и тесты в текущем PR HEAD. Не повторять полный аудит без причины.
 
-**Не перечитывать весь CHANGELOG и весь README при каждом продолжении.** Сначала определить блокер по этому индексу, открыть только связанные тематические документы/отчёты, затем сверить соответствующий код и тесты.
+## Источники истины
 
-### Обязательная live-проверка перед началом
+| Вопрос | Источник |
+|---|---|
+| Текущий код и ветка | Live [PR #245](https://github.com/KiraFox777/vk-to-telegram/pull/245) |
+| Что сделано и как продолжать | [README handoff](README.md) |
+| Runtime architecture и data flow | [ARCHITECTURE.md](ARCHITECTURE.md) |
+| Блокеры и запреты | [RISKS_AND_TODO.md](RISKS_AND_TODO.md) |
+| Git workflow и branch rules | [GIT_STATE.md](GIT_STATE.md) |
+| История изменений | [CHANGELOG.md](CHANGELOG.md) |
+| Инструкции coding agents | [AGENTS.md](../../AGENTS.md) |
+| Правила ведения документации | [DOCUMENTATION_RULES.md](../DOCUMENTATION_RULES.md) |
+| Детальные результаты отдельных проверок | [docs/agent-tasks/reports](../agent-tasks/reports/) |
 
-- Открыть [PR #245](https://github.com/KiraFox777/vk-to-telegram/pull/245): state, Draft, base, head branch, точный HEAD SHA, changed files, commits, checks.
-- Проверить, не изменились ли main HEAD и PR #245 HEAD; не полагаться на SHA, записанные в старых handoff.
-- Убедиться, что PR #245 всё ещё единственный cumulative integration target; проверить ancestry и отдельно оставшиеся ветки #204, #205, #211.
-- Не считать зелёный CI доказательством staging/runtime/production readiness.
-- Проверять фактические Render service IDs/URLs и DB identity только read-only, не раскрывая секреты.
+Старые SHA, CI numbers, service snapshots и migration states в исторических документах не являются текущими фактами. Проверять их по live источнику перед действием.
 
-## 2. Источник истины и Git-карта
+## Навигация по подсистемам
 
-Репозиторий: [KiraFox777/vk-to-telegram](https://github.com/KiraFox777/vk-to-telegram).
+| Задача | Документ |
+|---|---|
+| Архитектура и data flow | [ARCHITECTURE.md](ARCHITECTURE.md) |
+| Avito/Cian, Chrome, Playwright, CDP, CAPTCHA | [AVITO_CIAN.md](AVITO_CIAN.md) |
+| Локальная Windows-среда | [LOCAL_SETUP.md](LOCAL_SETUP.md) |
+| Worker, PostgreSQL queue, lease, heartbeat, retry | [QUEUE_WORKER.md](QUEUE_WORKER.md) |
+| Telegram delivery, retry и unknown outcomes | [TELEGRAM_DELIVERY_RELIABILITY.md](TELEGRAM_DELIVERY_RELIABILITY.md) |
+| VK Catalog/outbox и migrations | [CATALOG_VK_ROLLOUT_CHECKLIST.md](CATALOG_VK_ROLLOUT_CHECKLIST.md) |
+| Cloud.ru media ingestion и orphan planning | [ADD_OBJECT_STAGE_3_MEDIA_INGESTION_2026-12-03.md](ADD_OBJECT_STAGE_3_MEDIA_INGESTION_2026-12-03.md) |
+| Staging topology and runtime evidence | [RISKS_AND_TODO.md](RISKS_AND_TODO.md) + [agent reports](../agent-tasks/reports/) |
 
-| Объект | Подтверждённое назначение / состояние | Где проверять |
+## Где искать реализацию
+
+| Компонент | Основные ориентиры |
+|---|---|
+| Flask ingress / webhook / API | `app.py` |
+| Legacy in-memory queue | `avito_queue.py` |
+| Local parser Worker | `avito_worker.py`, `worker_config.py` |
+| Durable team queue | `team_worker_api.py`, `team_jobs.py`, `team_events.py` |
+| Avito parser | `avito_parser.py` |
+| Cian browser path | `cian_parser.py`, Playwright/CDP loader |
+| VK Catalog/outbox | `property_catalog.py`, catalog sender/worker modules |
+| Telegram/VK delivery | `app.py`, `vk_workflow.py`, `vk_database.py`, `telegram_listing_callbacks.py` |
+| Cloud.ru media | `media_sync_executor.py`, `media_storage.py`, `media_repository.py`, `media_orphan_planner.py` |
+| DB schema and migration gates | `migrations/`, `scripts/*preflight*`, `scripts/*readonly*` |
+| Regression and integration tests | `tests/`, `.github/workflows/` |
+
+## Runtime paths: не смешивать
+
+- Legacy `/worker/*` — старый in-memory путь.
+- PostgreSQL `/team-worker/*` — durable queue с lease/claim/heartbeat.
+- `/catalog-vk/process-next` — отдельный VK publication outbox.
+- Telegram/VK webhooks — durable incoming-event idempotency.
+- Youla — отдельный server-side processing path.
+- Avito/Cian browser parsing — локальный Worker и Chrome/CDP profiles, не stateless cloud worker.
+- Cloud.ru media executor — отдельный consumer; наличие кода и CI не означает, что он запущен.
+
+## Матрица готовности
+
+1. **Implemented** — код присутствует.
+2. **Code-tested** — тесты прошли на конкретном SHA.
+3. **Staging-accepted** — подтверждено staging E2E с evidence.
+4. **Production-ready** — есть review, migration/rollback plan, acceptance evidence и разрешение владельца.
+
+| Подсистема | Код / CI | Staging / runtime |
 |---|---|---|
-| `main` | Стабильная базовая ветка. На контрольной точке README указывал HEAD `271b4f3574d385ac5ca120f55f72794f7716cb3e`; всегда перепроверять live. | [GitHub main](https://github.com/KiraFox777/vk-to-telegram/tree/main), [GIT_STATE](GIT_STATE.md) |
-| `fix/telegram-legacy-callback-idempotency` | Текущая cumulative integration branch. | [Branch](https://github.com/KiraFox777/vk-to-telegram/tree/fix/telegram-legacy-callback-idempotency) |
-| [PR #245](https://github.com/KiraFox777/vk-to-telegram/pull/245) | Draft / Open / не слит на последней сверке; base `main`; содержит PostgreSQL foundation и cumulative stack Worker, Cian, Catalog/VK Outbox, webhook/callback idempotency. | Сам PR — актуальный источник HEAD, diff и CI. |
-| `feature/postgres-foundation` | Более ранняя foundation/staging ветка; не путать с main и текущей integration branch. | [GIT_STATE](GIT_STATE.md) |
-| [PR #204](https://github.com/KiraFox777/vk-to-telegram/pull/204) | Отдельная ветка retry limit/attempt accounting; проверить уникальный diff, не считать автоматически включённой. | PR #204 + compare с #245 |
-| [PR #205](https://github.com/KiraFox777/vk-to-telegram/pull/205) | Add Object atomic enqueue/recovery; критические части портированы, но ветка не влита целиком. Сверить остаточный diff отдельно. | PR #205 + compare с #245 |
-| [PR #211](https://github.com/KiraFox777/vk-to-telegram/pull/211) | Отдельный docs-only Draft PR; не часть cumulative #245. Не использовать как источник более свежего runtime-контекста без сравнения дат. | PR #211 |
+| PostgreSQL foundation, durable jobs | Реализовано в PR #245; CI checks есть | DB identity и staging migration state не подтверждены |
+| Telegram/VK reliability | Idempotency, retry и unknown-outcome guards покрыты тестами | Требуется staging bot/DB/webhook acceptance |
+| VK Catalog/outbox | Lease fencing, atomic finalization, duplicate/relink guards реализованы | Требуется migration readiness и controlled acceptance |
+| Avito/Cian | Parser/Worker code и regression tests есть | Staging Worker выключен; CDP isolation не подтверждена |
+| Cloud.ru Stage 3 | Media pipeline и read-only orphan planner в коде | Bucket/credentials/consumer и live acceptance не готовы |
+| Второй Telegram bot | Identity/routing guards реализованы | Полный wiring и E2E не подтверждены |
 
-На момент последней live-проверки PR #245: Draft/Open/unmerged, 675 commits, 123 changed files; последний наблюдавшийся PR HEAD — `a3f52b1031b6573bec627388cc52d34785b1b371`. Это snapshot 2026-12-11, а не вечная константа. Документация фиксировала code-validation SHA `e9edd64a2a8fe8bd40222eadb17469481f0932f1` с 768 passed, 10 skipped, 38 subtests и py_compile success. Перед утверждением о текущем CI открыть Checks и удостовериться, что проверенный code SHA соответствует актуальному коду PR. Docs-only commits не заменяют code validation нового кода.
+## План закрытия блокеров
 
-## 3. Навигация: какой документ открыть под какую задачу
+1. Ротация раскрытого Aiven credential.
+2. Read-only proof of staging DB/queue identity.
+3. Read-only preflight migrations 010/011; apply только с отдельным разрешением.
+4. Chrome/CDP profile isolation proof.
+5. Cloud.ru bucket/credentials и отдельно согласованный consumer plan.
+6. Staging E2E основных flows и второго бота.
+7. Rollout/rollback plan с exact SHA, schema state и approval gates.
 
-| Если задача про… | Сначала открыть | Затем / подтверждение |
-|---|---|---|
-| Общее состояние, что сделано и что дальше | [README.md](README.md) | Этот документ, [RISKS_AND_TODO](RISKS_AND_TODO.md) |
-| Ветки, PR, ancestry, безопасная синхронизация | [GIT_STATE.md](GIT_STATE.md) | PR #245, compare commits |
-| Архитектура и полный путь данных | [ARCHITECTURE.md](ARCHITECTURE.md) | Кодовые модули из раздела 4 |
-| Release blockers и приоритеты | [RISKS_AND_TODO.md](RISKS_AND_TODO.md) | Связанные task reports |
-| История исправлений | [CHANGELOG.md](CHANGELOG.md) | PR/commit/CI ссылки в записи |
-| Legacy Worker, PostgreSQL team queue, lease, heartbeat, claim/retry | [QUEUE_WORKER.md](QUEUE_WORKER.md) | `avito_worker.py`, `team_worker_api.py`, `team_jobs.py`, `team_events.py`, тесты |
-| Avito/Cian, Chrome, Playwright, CDP, CAPTCHA, профили | [AVITO_CIAN.md](AVITO_CIAN.md) | [Task 015](../agent-tasks/reports/015-cian-cdp-live-tests-and-cors-header-2026-12-10.md), [Task 017](../agent-tasks/reports/017-worker-lease-retry-and-cian-stability-2026-12-10.md) |
-| Telegram delivery outcomes, неизвестный результат, retry/fallback | [TELEGRAM_DELIVERY_RELIABILITY.md](TELEGRAM_DELIVERY_RELIABILITY.md) | [ARCHITECTURE](ARCHITECTURE.md), `app.py`, `team_worker_api.py`, `vk_database.py`, tests |
-| VK Catalog, outbox, lease fencing, duplicate/relink/repeat publication, owner notices | [CATALOG_VK_ROLLOUT_CHECKLIST.md](CATALOG_VK_ROLLOUT_CHECKLIST.md) | [RISKS_AND_TODO](RISKS_AND_TODO.md), `property_catalog.py`, migration 009/010, tests |
-| PostgreSQL migration/preflight/schema/FK/checksum | [CATALOG_VK_ROLLOUT_CHECKLIST.md](CATALOG_VK_ROLLOUT_CHECKLIST.md) | `scripts/preflight_staging_migrations_readonly.py`, `scripts/check_staging_schema_readonly.py`, `migrations/` |
-| Render topology, staging service, DB ownership, timeouts | [Task 016](../agent-tasks/reports/016-render-staging-runtime-audit-2026-12-10.md) | [README current handoff](README.md), [RISKS_AND_TODO](RISKS_AND_TODO.md) |
-| Youla parser / district resolver / delivery | [ARCHITECTURE](ARCHITECTURE.md), [TELEGRAM_DELIVERY_RELIABILITY](TELEGRAM_DELIVERY_RELIABILITY.md) | `youla_parser.py`, shared resolver, incoming event path, tests |
-| Локальная Windows-среда, Chrome profiles, команды и пути | [LOCAL_SETUP.md](LOCAL_SETUP.md) | [AVITO_CIAN](AVITO_CIAN.md); не менять пользовательские worktrees/profiles без разрешения |
-| Задачи и отчёты 10–11 декабря | [Task 015](../agent-tasks/reports/015-cian-cdp-live-tests-and-cors-header-2026-12-10.md), [Task 016](../agent-tasks/reports/016-render-staging-runtime-audit-2026-12-10.md), [Task 017](../agent-tasks/reports/017-worker-lease-retry-and-cian-stability-2026-12-10.md) | [CHANGELOG](CHANGELOG.md), [RISKS_AND_TODO](RISKS_AND_TODO.md) |
+## Стоп-условия
 
-## 4. Карта кода: где искать реализацию
-
-Пути ниже — навигационные ориентиры; перед правкой сверять наличие/переименование файлов в актуальном PR HEAD.
-
-| Подсистема | Основные файлы / символы | Что проверять |
-|---|---|---|
-| Flask/webhook/API | `app.py` | Telegram/VK ingress, enqueue, delivery classification, webhook handlers, startup |
-| Legacy in-memory queue | `avito_queue.py` | Старый `/worker/*` путь; не смешивать с durable PostgreSQL queue |
-| Local parser Worker | `avito_worker.py`, `worker_config.py` | Выбор queue mode, polling, claim/heartbeat/complete/fail, catalog drainer, service identity |
-| Durable team Worker API | `team_worker_api.py`, `team_jobs.py`, `team_events.py` | Claim/lease fencing, event idempotency, retryable pre-send errors, unknown outcome |
-| Avito | `avito_parser.py`, browser loader | Extraction, media, fixtures, parser regression |
-| Cian | `cian_parser.py`, Playwright/CDP loader | Main-document response, ServicePipe/blank page, manual challenge recovery, correct Chrome profile/port |
-| VK Catalog/outbox | `property_catalog.py`, catalog sender/worker modules | Claim, heartbeat, attempt accounting, lease fencing, atomic finalization, duplicate/relink guards |
-| Telegram/VK delivery | `app.py`, `team_worker_api.py`, `vk_database.py`, `vk_workflow.py`, `telegram_listing_callbacks.py` | Redirect policy, explicit success/rejection/unknown, durable callback and notice state |
-| Youla | `youla_parser.py` and shared resolver/delivery modules | Pre-send retry vs post-send unknown quarantine |
-| DB/migrations | `database.py`, `migrations/*.sql`, `scripts/*preflight*`, `scripts/*schema*readonly*` | Migration ledger/checksum, prerequisites, FK/unique target, read-only gate |
-| Tests/CI | `tests/`, `.github/workflows/` | Regression tests and exact commit association of CI |
-
-### Важные runtime distinction
-
-- Legacy `/worker/*`: in-memory `avito_queue.py` и legacy path.
-- PostgreSQL `/team-worker/*`: durable queue, lease/claim/heartbeat/complete/fail.
-- `/catalog-vk/process-next`: отдельный durable VK publication outbox processing path.
-- Telegram/VK webhooks: durable incoming-event claim/idempotency.
-- Youla: отдельный server-side processing path.
-- Parser Worker использует локальные Chrome/CDP profiles и ручной CAPTCHA; это не обычный stateless cloud worker.
-
-## 5. Матрица готовности: не смешивать код, CI и runtime
-
-Для каждой подсистемы вести четыре отдельных статуса:
-
-1. **Implemented** — изменение присутствует в коде.
-2. **Code-tested** — unit/contract/regression tests и CI успешны на конкретном SHA.
-3. **Staging-accepted** — подтверждено на staging с безопасным тестовым сценарием и зафиксированными логами.
-4. **Production-ready** — есть review, миграционный/rollback plan, acceptance evidence и разрешение на выпуск.
-
-Зелёные тесты не переводят автоматически задачу в staging-accepted.
-
-| Блок | Код / CI (по документам) | Что ещё доказать до релиза |
-|---|---|---|
-| PostgreSQL foundation | Большая часть cumulative stack реализована в PR #245; preflight подготовлен | Совпадение DB identity webhook owner и Worker API; актуальный ledger/checksums; migration 010 preflight/apply approval; acceptance |
-| Worker / durable queue | Lease fencing, heartbeat bounds, retries, lost-claim recovery, NULL lease recovery реализованы и покрыты тестами | Безопасное staging E2E; состояние просроченных jobs; один owner на queue; restart recovery |
-| Cian / CDP | Навигация, диагностика, manual challenge recovery и тесты развиваются | Реальный mapping CDP port ↔ Chrome profile; ServicePipe/blank-page поведение; isolated staging profile |
-| Avito | Парсер и worker paths имеют регрессионную базу | Полный актуальный staging parser → queue → delivery acceptance |
-| VK Catalog | Outbox, fencing, atomic finalization, duplicate/relink/repeat safeguards реализованы в PR #245 | DB migration readiness; безопасный тест без публикации или отдельное разрешение на тестовую публикацию; notification outcome |
-| Telegram | Idempotency, redirect hardening, delivery classifier, callback handling покрыты тестами | Проверить staging bot/webhook/secret/DB wiring; тестовая доставка только с разрешением |
-| Youla | Pre-send retry / post-send unknown semantics уточнены | Сквозной staging сценарий и проверка reconciliation неизвестного исхода |
-| Render | Есть audit и конфигурационная поддержка Frankfurt acceptance target | Подтвердить реальную топологию, service identity, DB wiring, connection pool/timeout и deployment health |
-
-## 6. Приоритетный план завершения проекта
-
-Работать по блокерам и зависимостям, не по хронологии PR.
-
-### P0 — подтвердить baseline и интеграционную целостность
-
-- [ ] Снять live snapshot main и PR #245: HEAD, base, checks, changed files, commits.
-- [ ] Сверить все 123 (или актуальное число) изменённых файлов и выполнить line-level review cumulative diff.
-- [ ] Проверить PR ancestry: какие ветки уже включены, какие superseded, какие имеют уникальный остаточный diff (#204/#205/#211).
-- [ ] Выявить файлы, добавленные только в PR, и main-only workflows/bootstrap/runtime differences.
-- [ ] Установить последний code-tested SHA, отделив его от docs-only HEAD.
-- [ ] Убедиться, что документация не содержит конфликтующих текущих контрольных точек; старые блоки явно исторические.
-
-**Выход P0:** один подтверждённый baseline, список уникальных рисков и отсутствие случайного пропуска изменений.
-
-### P1 — PostgreSQL и staging identity (read-only)
-
-- [ ] Подтвердить, что Telegram webhook owner и Frankfurt Worker API смотрят в один и тот же staging Aiven DB identity.
-- [ ] Не читать и не выводить DATABASE_URL/пароли/токены; использовать только безопасный fingerprint в read-only транзакции.
-- [ ] Запустить только разрешённые read-only preflight/schema checks после подтверждения target.
-- [ ] Проверить migration ledger и checksums 001–009.
-- [ ] Проверить migration 010 SQL/checksum, prerequisites, FK/unique target и отсутствие конфликтующей таблицы.
-- [ ] Проверить незавершённые jobs/events и неоднозначные sending outcomes, ничего не сбрасывая и не меняя.
-
-**Выход P1:** staging DB однозначно идентифицирована, preflight чистый, migration plan готов. Это ещё не разрешение применять миграцию.
-
-### P2 — Worker и очереди
-
-- [ ] Проверить claim/renew/complete/fail и соответствие heartbeat максимальному sending lease.
-- [ ] Проверить потерянный HTTP claim response и повтор claim тем же worker identity.
-- [ ] Проверить recovery истёкшего processing; sending без достоверного результата — только unknown/quarantine, не автоматический resend.
-- [ ] Подтвердить один ожидаемый Worker owner и отсутствие конкурирующих локальных процессов.
-- [ ] Проверить service identity и точный Render URL/ID acceptance service.
-- [ ] Только после DB/queue gate планировать изолированный staging Worker запуск отдельным разрешённым окном.
-
-**Выход P2:** предсказуемые lease/retry/recovery semantics и безопасная готовность staging Worker.
-
-### P3 — интеграции и сквозные сценарии
-
-- [ ] Avito: вход → queue → parser → result → Telegram.
-- [ ] Cian: то же, включая ручной challenge; CAPTCHA не обходить.
-- [ ] Youla: pre-send failure retry; post-send ambiguity quarantine.
-- [ ] Telegram: webhook idempotency, callback deduplication, explicit delivery outcome.
-- [ ] VK Catalog: outbox lifecycle, atomic finalization, owner notice, duplicate/relink/repeat policy.
-- [ ] Проверить restart recovery и повторные webhook events.
-- [ ] Отдельно фиксировать тестовые данные, логи, SHA и outcome. Никаких реальных публикаций/сообщений без разрешения.
-
-**Выход P3:** доказанные end-to-end сценарии по каждому обязательному бизнес-пути.
-
-### P4 — Release Candidate и production
-
-- [ ] Review cumulative diff и разрешение на merge.
-- [ ] Зафиксировать release candidate SHA и зелёный CI на нём.
-- [ ] Утвердить backup, migration sequence и rollback/reconciliation plan.
-- [ ] Отдельно получить разрешение на production migration/deploy.
-- [ ] Выпустить контролируемо, проверить health/logs/queue/delivery, иметь план отката.
-- [ ] После релиза обновить этот документ и все тематические checkpoints.
-
-**Выход P4:** воспроизводимый release с доказательствами, а не только «CI зелёный».
-
-## 7. Стоп-условия и безопасность
-
-До отдельного явного разрешения пользователя запрещено:
-
-- merge PR #245 или других PR;
-- deploy/restart Render services, менять env vars, webhook wiring или инфраструктуру;
-- применять любую миграцию, включая 010;
-- писать в staging/production DB или queue, сбрасывать/requeue jobs, менять их статусы;
-- запускать staging Worker на живой очереди;
-- отправлять реальные Telegram сообщения, публиковать VK или выполнять listing actions;
-- автоматизировать CAPTCHA/challenge bypass;
-- читать, печатать, копировать или помещать в документацию секреты;
-- reset/clean/stash drop или перезаписывать пользовательские локальные worktrees и Chrome profiles.
-
-Особенно важно: истёкший `sending` означает потенциально неизвестный внешний результат. Не делать blind retry. `POST /team-worker/claim` — мутация, а не health check.
-
-## 8. Протокол обновления документации после каждого инженерного блока
-
-После завершения каждого логического блока:
-
-1. Зафиксировать задачу, причину и изменённые файлы/символы.
-2. Записать тестовую команду, результат, CI run и точный tested SHA.
-3. Отдельно отметить, что НЕ проверялось: staging, live API, migration, Render, production.
-4. Обновить тематический документ и RISKS_AND_TODO; CHANGELOG — только для подтверждённых изменений.
-5. Обновить текущий handoff в README, если изменились рабочая ветка, PR, HEAD, блокеры или запреты.
-6. Обновить этот индекс только при изменении структуры документов, карты кода, release-последовательности или ключевого статуса.
-7. Не дублировать полные отчёты в нескольких местах: в README — короткий handoff, в тематическом документе — инженерные детали, в CHANGELOG — история, здесь — ссылки и маршрут.
-
-## 9. Шаблон старта следующей сессии
-
-Следующий инженерный чат должен выполнить последовательно:
-
-1. Прочитать [README.md](README.md) и этот документ.
-2. Проверить live PR #245 и main refs.
-3. Прочитать только тематические документы по самому высокому открытому блокеру.
-4. Сверить этот блокер с кодом, тестами и CI на соответствующем SHA.
-5. Выбрать следующую крупную работу, которая закрывает зависимость для release, а не добавляет scope.
-6. Выполнить максимально возможный безопасный объём работы без live-операций, требующих разрешения.
-7. Обновить handoff и тематическую документацию, затем перейти к следующему блокеру.
-
-**Критерий успеха:** следующая сессия за несколько минут понимает где работать, где искать доказательства, что нельзя трогать и какой следующий блокер закрывать — без повторного исследования всего репозитория.
+PR #245 остаётся Draft. Не выполнять merge, deploy, restart, env/secrets/webhook changes, migrations, DB/queue writes, Worker start, Cloud.ru writes/deletes или реальные Telegram/VK sends без отдельного явного разрешения. Не создавать Render Background Worker. Не запускать local staging Worker до подтверждения DB/queue identity и Chrome/CDP isolation.

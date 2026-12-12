@@ -4,6 +4,7 @@ import os
 import sys
 import threading
 import time
+import signal
 from uuid import uuid4
 from pathlib import Path
 from urllib.parse import urlparse
@@ -12,46 +13,260 @@ import requests
 from dotenv import load_dotenv
 
 from avito_parser import parse_avito
-from avito_parser_playwright import CianPageNotReadyError, fetch_cian_page
+from youla_parser import set_learned_district_rules
+from avito_parser_playwright import (
+    CianPageNotReadyError,
+    fetch_cian_page,
+    setup_logging as setup_playwright_logging,
+)
 from cian_parser import crop_cian_photo, parse_cian_html
 from worker_config import (
     resolve_render_url,
     resolve_worker_env_file,
     validate_worker_environment,
 )
+from local_media_spool import (
+    inspect_spool_capacity, persist_job_photos,
+    set_job_draft_id, update_photo_upload_state,
+)
+from local_media_uploader import start_uploader_thread
 
-try:
-    selected_env_file = resolve_worker_env_file()
-    if selected_env_file is None:
-        load_dotenv()
-    else:
-        # An explicitly selected staging file is authoritative; never load .env as fallback.
-        load_dotenv(dotenv_path=selected_env_file, override=True)
-    validate_worker_environment()
-    RENDER_URL = resolve_render_url()
-except ValueError as exc:
-    raise SystemExit(str(exc)) from exc
-
-for stream in (sys.stdout, sys.stderr):
-    reconfigure = getattr(stream, "reconfigure", None)
-    if callable(reconfigure):
-        reconfigure(encoding="utf-8", errors="backslashreplace")
-
-WORKER_SECRET = os.getenv("LOCAL_SERVER_SECRET", "").strip()
-POLL_SECONDS = max(1, int(os.getenv("AVITO_WORKER_POLL_SECONDS", "10")))
+RENDER_URL = None
+WORKER_SECRET = ""
+POLL_SECONDS = 2
 MAX_PHOTOS = 10
-TEAM_QUEUE_MODE = os.getenv("TEAM_BOT_QUEUE_ENABLED", "false").strip().lower() in {"1", "true", "yes", "on"}
-WORKER_INSTANCE_ID = f"{os.getenv('TEAM_BOT_WORKER_ID', 'local-listing-worker').strip() or 'local-listing-worker'}-{uuid4().hex[:12]}"
+TEAM_QUEUE_MODE = False
+WORKER_INSTANCE_ID = None
+_WORKER_INITIALIZED = False
+LOCAL_MEDIA_SPOOL_ENABLED = False
+LOCAL_MEDIA_UPLOAD_ENABLED = False
+LOCAL_MEDIA_UPLOAD_POLL_SECONDS = 15
+LOCAL_MEDIA_SPOOL_DIR = None
+LOCAL_MEDIA_SPOOL_MAX_BYTES = 10 * 1024 ** 3
+LOCAL_MEDIA_SPOOL_MIN_FREE_BYTES = 2 * 1024 ** 3
+
+
+def local_media_upload_mode_enabled(*, spool_enabled=None, upload_enabled=None, team_queue_enabled=None):
+    """Only enable the local-cloud contract when all required modes are active."""
+    return all((
+        LOCAL_MEDIA_SPOOL_ENABLED if spool_enabled is None else spool_enabled,
+        LOCAL_MEDIA_UPLOAD_ENABLED if upload_enabled is None else upload_enabled,
+        TEAM_QUEUE_MODE if team_queue_enabled is None else team_queue_enabled,
+    ))
 
 LOG_DIR = Path(__file__).resolve().parent / "logs"
-LOG_DIR.mkdir(parents=True, exist_ok=True)
 transfer_logger = logging.getLogger("render_transfer")
-transfer_logger.setLevel(logging.INFO)
-transfer_logger.propagate = False
-if not transfer_logger.handlers:
-    handler = logging.FileHandler(LOG_DIR / "render_transfer.log", encoding="utf-8")
-    handler.setFormatter(logging.Formatter("%(asctime)s | %(levelname)s | %(message)s"))
-    transfer_logger.addHandler(handler)
+
+
+def setup_worker_logging():
+    transfer_logger.setLevel(logging.INFO)
+    transfer_logger.propagate = False
+    if not transfer_logger.handlers:
+        transfer_logger.addHandler(logging.NullHandler())
+
+    LOG_DIR.mkdir(parents=True, exist_ok=True)
+    expected_log_path = os.path.normcase(
+        os.path.abspath(os.fspath(LOG_DIR / "render_transfer.log"))
+    )
+    file_handlers_for_path = tuple(
+        handler
+        for handler in transfer_logger.handlers
+        if isinstance(handler, logging.FileHandler)
+        and os.path.normcase(os.path.abspath(handler.baseFilename))
+        == expected_log_path
+    )
+    has_worker_file_handler = any(
+        getattr(handler, "_avito_worker_file_handler", False)
+        for handler in file_handlers_for_path
+    )
+    has_file_handler_for_path = bool(file_handlers_for_path)
+    if not has_worker_file_handler and not has_file_handler_for_path:
+        handler = None
+        try:
+            handler = logging.FileHandler(
+                LOG_DIR / "render_transfer.log", encoding="utf-8"
+            )
+            handler.setFormatter(
+                logging.Formatter("%(asctime)s | %(levelname)s | %(message)s")
+            )
+            handler._avito_worker_file_handler = True
+            transfer_logger.addHandler(handler)
+        except BaseException:
+            if handler is not None:
+                _discard_pending_file_handler(transfer_logger, handler)
+            raise
+
+
+def _discard_pending_file_handler(logger, handler):
+    try:
+        logger.removeHandler(handler)
+    except BaseException:
+        pass
+    if handler not in logger.handlers:
+        try:
+            handler.close()
+        except BaseException:
+            pass
+
+
+def _rollback_logger_setup(logger_states):
+    protected_handler_ids = {
+        id(handler)
+        for _, handlers, _, _ in logger_states
+        for handler in handlers
+    }
+    closed_handler_ids = set()
+
+    for logger, handlers, level, propagate in logger_states:
+        original_handler_ids = {id(handler) for handler in handlers}
+        for handler in tuple(logger.handlers):
+            if id(handler) in original_handler_ids:
+                continue
+            try:
+                logger.removeHandler(handler)
+            except BaseException:
+                pass
+            handler_id = id(handler)
+            if (
+                handler_id not in protected_handler_ids
+                and handler_id not in closed_handler_ids
+            ):
+                closed_handler_ids.add(handler_id)
+                try:
+                    handler.close()
+                except BaseException:
+                    pass
+
+        lock_acquired = False
+        try:
+            logging._acquireLock()
+            lock_acquired = True
+            logger.handlers[:] = handlers
+            logger.setLevel(level)
+            logger.propagate = propagate
+        except BaseException:
+            pass
+        finally:
+            if lock_acquired:
+                try:
+                    logging._releaseLock()
+                except BaseException:
+                    pass
+
+
+def _read_nonnegative_env_int(name, default):
+    raw = os.getenv(name, str(default)).strip()
+    try:
+        value = int(raw)
+    except (TypeError, ValueError):
+        raise ValueError(f"{name} must be a non-negative integer") from None
+    if value < 0:
+        raise ValueError(f"{name} must be a non-negative integer")
+    return value
+
+
+def initialize_worker():
+    """Load and validate runtime configuration before enabling worker side effects."""
+    global RENDER_URL, WORKER_SECRET, POLL_SECONDS
+    global TEAM_QUEUE_MODE, WORKER_INSTANCE_ID, _WORKER_INITIALIZED
+    global LOCAL_MEDIA_SPOOL_ENABLED, LOCAL_MEDIA_UPLOAD_ENABLED
+    global LOCAL_MEDIA_UPLOAD_POLL_SECONDS, LOCAL_MEDIA_SPOOL_DIR
+    global LOCAL_MEDIA_SPOOL_MAX_BYTES, LOCAL_MEDIA_SPOOL_MIN_FREE_BYTES
+
+    _WORKER_INITIALIZED = False
+
+    try:
+        selected_env_file = resolve_worker_env_file()
+        if selected_env_file is None:
+            load_dotenv()
+        else:
+            # An explicitly selected staging file is authoritative; never load .env as fallback.
+            load_dotenv(dotenv_path=selected_env_file, override=True)
+        validate_worker_environment()
+        render_url = resolve_render_url()
+    except ValueError as exc:
+        raise SystemExit(str(exc)) from exc
+
+    worker_secret = os.getenv("LOCAL_SERVER_SECRET", "").strip()
+    if not worker_secret:
+        raise SystemExit("Не задан LOCAL_SERVER_SECRET")
+    try:
+        poll_seconds = max(
+            1, min(3, int(os.getenv("AVITO_WORKER_POLL_SECONDS", "2")))
+        )
+    except ValueError as exc:
+        raise SystemExit(
+            "AVITO_WORKER_POLL_SECONDS must be an integer"
+        ) from exc
+    team_queue_mode = os.getenv(
+        "TEAM_BOT_QUEUE_ENABLED", "false"
+    ).strip().lower() in {"1", "true", "yes", "on"}
+    worker_id = (
+        os.getenv("TEAM_BOT_WORKER_ID", "local-listing-worker").strip()
+        or "local-listing-worker"
+    )
+    worker_instance_id = f"{worker_id}-{uuid4().hex[:12]}"
+    local_media_spool_enabled = os.getenv("LOCAL_MEDIA_SPOOL_ENABLED", "false").strip().lower() in {"1", "true", "yes", "on"}
+    local_media_upload_enabled = os.getenv("LOCAL_MEDIA_UPLOAD_ENABLED", "false").strip().lower() in {"1", "true", "yes", "on"}
+    try:
+        local_media_poll_seconds = int(os.getenv("LOCAL_MEDIA_UPLOAD_POLL_SECONDS", "15"))
+    except (TypeError, ValueError):
+        local_media_poll_seconds = 15
+    local_media_spool_dir = os.getenv("LOCAL_MEDIA_SPOOL_DIR", "").strip() or None
+    try:
+        local_media_spool_max_bytes = _read_nonnegative_env_int(
+            "LOCAL_MEDIA_SPOOL_MAX_BYTES", 10 * 1024 ** 3
+        )
+        local_media_spool_min_free_bytes = _read_nonnegative_env_int(
+            "LOCAL_MEDIA_SPOOL_MIN_FREE_BYTES", 2 * 1024 ** 3
+        )
+    except ValueError as exc:
+        raise SystemExit(str(exc)) from exc
+
+    for stream in (sys.stdout, sys.stderr):
+        reconfigure = getattr(stream, "reconfigure", None)
+        if callable(reconfigure):
+            reconfigure(encoding="utf-8", errors="backslashreplace")
+
+    diagnostics_logger = logging.getLogger("avito_diagnostics")
+    logger_states = (
+        (
+            transfer_logger,
+            tuple(transfer_logger.handlers),
+            transfer_logger.level,
+            transfer_logger.propagate,
+        ),
+        (
+            diagnostics_logger,
+            tuple(diagnostics_logger.handlers),
+            diagnostics_logger.level,
+            diagnostics_logger.propagate,
+        ),
+    )
+    try:
+        setup_worker_logging()
+        setup_playwright_logging()
+    except BaseException:
+        _rollback_logger_setup(logger_states)
+        raise
+
+    RENDER_URL = render_url
+    WORKER_SECRET = worker_secret
+    POLL_SECONDS = poll_seconds
+    TEAM_QUEUE_MODE = team_queue_mode
+    WORKER_INSTANCE_ID = worker_instance_id
+    LOCAL_MEDIA_SPOOL_ENABLED = local_media_spool_enabled
+    LOCAL_MEDIA_UPLOAD_ENABLED = local_media_upload_enabled
+    LOCAL_MEDIA_UPLOAD_POLL_SECONDS = max(5, min(120, local_media_poll_seconds))
+    LOCAL_MEDIA_SPOOL_DIR = local_media_spool_dir
+    LOCAL_MEDIA_SPOOL_MAX_BYTES = local_media_spool_max_bytes
+    LOCAL_MEDIA_SPOOL_MIN_FREE_BYTES = local_media_spool_min_free_bytes
+    _WORKER_INITIALIZED = True
+
+
+def _require_worker_initialized():
+    if not _WORKER_INITIALIZED or not RENDER_URL or not WORKER_SECRET:
+        raise RuntimeError("Avito Worker is not initialized; refusing network request")
 
 
 def _host(url):
@@ -69,7 +284,28 @@ def _is_avito_host(host):
     return host == "avito.ru" or host.endswith(".avito.ru")
 
 
-def post(path, payload=None, log_response=False):
+def get(path):
+    _require_worker_initialized()
+    response = requests.get(
+        f"{RENDER_URL}{path}",
+        headers={
+            "X-Local-Secret": WORKER_SECRET,
+            **({"X-Worker-ID": WORKER_INSTANCE_ID} if TEAM_QUEUE_MODE else {}),
+        },
+        timeout=20,
+    )
+    response.raise_for_status()
+    try:
+        data = response.json()
+    except ValueError as exc:
+        raise RuntimeError(f"Render вернул не JSON для {path}") from exc
+    if not isinstance(data, dict) or data.get("status") != "ok":
+        raise RuntimeError("Render не подтвердил получение справочника районов")
+    return data
+
+
+def post(path, payload=None, log_response=False, timeout=180):
+    _require_worker_initialized()
     response = requests.post(
         f"{RENDER_URL}{path}",
         headers={
@@ -77,7 +313,7 @@ def post(path, payload=None, log_response=False):
             **({"X-Worker-ID": WORKER_INSTANCE_ID} if TEAM_QUEUE_MODE else {}),
         },
         json=payload or {},
-        timeout=180,
+        timeout=timeout,
     )
     response.raise_for_status()
     if log_response:
@@ -96,13 +332,44 @@ def post(path, payload=None, log_response=False):
     return data
 
 
+
+def poll_catalog_vk_delivery():
+    """Drain one catalog VK outbox item without starving the parser queue on failure."""
+    if not TEAM_QUEUE_MODE:
+        return False
+    try:
+        response = post("/catalog-vk/process-next", timeout=210)
+        return bool(response.get("scheduled"))
+    except requests.HTTPError as exc:
+        response = getattr(exc, "response", None)
+        status_code = getattr(response, "status_code", None)
+        transfer_logger.warning(
+            "CATALOG_VK_QUEUE_POLL_FAILED error_type=%s http_status=%s; continuing normal worker queue",
+            type(exc).__name__,
+            status_code if status_code is not None else "unknown",
+        )
+        return False
+    except Exception as exc:
+        transfer_logger.warning(
+            "CATALOG_VK_QUEUE_POLL_FAILED error_type=%s; continuing normal worker queue",
+            type(exc).__name__,
+        )
+        return False
+
+
 class _LeaseHeartbeat:
-    """Keep a PostgreSQL queue lease alive while a listing is being parsed."""
+    """Keep a PostgreSQL queue lease alive, recovering from brief API outages."""
 
     def __init__(self, job_id):
         self.job_id = str(job_id)
         interval = int(os.getenv("AVITO_WORKER_LEASE_RENEW_SECONDS", "60"))
-        self.interval = max(10, min(interval, 300))
+        # The API's sending lease is 120 seconds. Renew at most every 60 seconds
+        # so a configured long poll interval cannot let a live send expire first.
+        self.interval = max(10, min(interval, 60))
+        retry_window = int(os.getenv("AVITO_WORKER_LEASE_RETRY_WINDOW_SECONDS", "180"))
+        self.retry_window = max(30, min(retry_window, 300))
+        retry_delay = int(os.getenv("AVITO_WORKER_LEASE_RETRY_DELAY_SECONDS", "5"))
+        self.retry_delay = max(1, min(retry_delay, 30))
         self._stop = threading.Event()
         self._lost = threading.Event()
         self._thread = threading.Thread(
@@ -111,19 +378,79 @@ class _LeaseHeartbeat:
             daemon=True,
         )
 
+    @staticmethod
+    def _is_retryable_renew_error(exc):
+        if isinstance(exc, (requests.ConnectionError, requests.Timeout)):
+            return True
+        if isinstance(exc, requests.HTTPError):
+            response = getattr(exc, "response", None)
+            status_code = getattr(response, "status_code", None)
+            return status_code is not None and status_code >= 500
+        return False
+
     def start(self):
         self._thread.start()
 
+    def _renew_with_retries(self):
+        deadline = time.monotonic() + self.retry_window
+        delay = self.retry_delay
+        attempt = 0
+
+        while not self._stop.is_set():
+            attempt += 1
+            try:
+                post(f"/team-worker/renew/{self.job_id}", timeout=20)
+                if attempt > 1:
+                    transfer_logger.info(
+                        "JOB_LEASE_RENEW_RECOVERED id=%s attempts=%s",
+                        self.job_id,
+                        attempt,
+                    )
+                return True
+            except Exception as exc:
+                if not self._is_retryable_renew_error(exc):
+                    self._lost.set()
+                    transfer_logger.error(
+                        "JOB_LEASE_RENEW_PERMANENT_FAILURE id=%s attempt=%s "
+                        "error_type=%s; result delivery will be stopped",
+                        self.job_id,
+                        attempt,
+                        type(exc).__name__,
+                        exc_info=True,
+                    )
+                    return False
+
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
+                    self._lost.set()
+                    transfer_logger.error(
+                        "JOB_LEASE_RENEW_RETRY_EXHAUSTED id=%s attempts=%s "
+                        "window_sec=%s; result delivery will be stopped",
+                        self.job_id,
+                        attempt,
+                        self.retry_window,
+                        exc_info=True,
+                    )
+                    return False
+
+                wait_seconds = min(delay, remaining)
+                transfer_logger.warning(
+                    "JOB_LEASE_RENEW_RETRY id=%s attempt=%s wait_sec=%.1f "
+                    "error_type=%s",
+                    self.job_id,
+                    attempt,
+                    wait_seconds,
+                    type(exc).__name__,
+                )
+                if self._stop.wait(wait_seconds):
+                    return False
+                delay = min(delay * 2, 30)
+
+        return False
+
     def _run(self):
         while not self._stop.wait(self.interval):
-            try:
-                post(f"/team-worker/renew/{self.job_id}")
-            except Exception:
-                self._lost.set()
-                transfer_logger.exception(
-                    "JOB_LEASE_RENEW_FAILED id=%s; result delivery will be stopped",
-                    self.job_id,
-                )
+            if not self._renew_with_retries():
                 return
 
     def ensure_owned(self):
@@ -302,6 +629,16 @@ def process_job(job, lease_guard=None):
     print(f"[Avito Worker] ЗАДАЧА ПОЛУЧЕНА: id={job_id} host={host} url={job_url}", flush=True)
     transfer_logger.info("JOB_PROCESSING_START id=%s host=%s url=%s", job_id, host, job_url)
 
+    try:
+        district_payload = get("/worker/district-rules")
+        learned_rules = district_payload.get("rules") or []
+        set_learned_district_rules(learned_rules)
+        transfer_logger.info("DISTRICT_RULE_SYNC rules=%d", len(learned_rules))
+    except Exception as exc:
+        # Static parser dictionaries remain available if the optional learning
+        # endpoint is unavailable; parsing and delivery must continue.
+        transfer_logger.warning("DISTRICT_RULE_SYNC_FAILED error_type=%s", type(exc).__name__)
+
     if _is_cian_host(host):
         result = parse_cian_listing(job_url)
     elif _is_avito_host(host):
@@ -322,6 +659,80 @@ def process_job(job, lease_guard=None):
         len(result.get("photos") or []),
         result.get("diagnostic_only", False),
     )
+
+    local_media_manifest = None
+    if LOCAL_MEDIA_SPOOL_ENABLED and result.get("photos"):
+        # Local originals are optional: capacity pressure must never block the
+        # existing Base64/Telegram delivery path.
+        try:
+            photo_payloads = result.get("photos") or []
+            incoming_bytes = sum(
+                len(payload) if isinstance(payload, bytes)
+                else (len(payload) * 3) // 4 if isinstance(payload, str)
+                else 0
+                for payload in photo_payloads
+            )
+            capacity = inspect_spool_capacity(
+                root=LOCAL_MEDIA_SPOOL_DIR,
+                incoming_bytes=incoming_bytes,
+                max_bytes=LOCAL_MEDIA_SPOOL_MAX_BYTES,
+                min_free_bytes=LOCAL_MEDIA_SPOOL_MIN_FREE_BYTES,
+            )
+            transfer_logger.info(
+                "LOCAL_MEDIA_SPOOL_CAPACITY total_bytes=%s pending_bytes=%s "
+                "manifests=%s oldest_pending_age_sec=%s free_bytes=%s "
+                "incoming_bytes=%s max_bytes=%s min_free_bytes=%s",
+                capacity["total_bytes"], capacity["pending_bytes"],
+                capacity["manifest_count"], capacity["oldest_pending_age_seconds"],
+                capacity["free_bytes"], incoming_bytes,
+                LOCAL_MEDIA_SPOOL_MAX_BYTES, LOCAL_MEDIA_SPOOL_MIN_FREE_BYTES,
+            )
+            if not capacity["allowed"]:
+                transfer_logger.warning(
+                    "LOCAL_MEDIA_SPOOL_SKIPPED reason=%s total_bytes=%s free_bytes=%s; "
+                    "existing Base64 delivery continues",
+                    capacity["reason"], capacity["total_bytes"], capacity["free_bytes"],
+                )
+            else:
+                manifest = persist_job_photos(
+                    worker_job_id=str(job_id),
+                    source_platform=str(result.get("source") or ""),
+                    photo_payloads=photo_payloads,
+                    root=LOCAL_MEDIA_SPOOL_DIR,
+                    media_version=1,
+                )
+                transfer_logger.info(
+                    "LOCAL_MEDIA_SPOOL_SAVED id=%s photos=%s",
+                    job_id,
+                    len(manifest.get("photos") or []),
+                )
+                if local_media_upload_mode_enabled():
+                    local_media_manifest = {
+                        "worker_job_id": str(job_id),
+                        "source_platform": manifest["source_platform"],
+                        "media_version": manifest["media_version"],
+                        "photos": [
+                            {
+                                "photo_index": photo["photo_index"],
+                                "sort_order": photo["sort_order"],
+                                "mime_type": photo["mime_type"],
+                                "size_bytes": photo["size_bytes"],
+                                "checksum_sha256": photo["checksum_sha256"],
+                            }
+                            for photo in manifest["photos"]
+                        ],
+                    }
+                    # Only metadata crosses the Render boundary; local paths and
+                    # photo bytes remain in the Worker spool / existing result.
+                    result["_local_media_manifest"] = local_media_manifest
+        except Exception as exc:
+            transfer_logger.warning(
+                "LOCAL_MEDIA_SPOOL_FAILED id=%s error_type=%s; continuing delivery",
+                job_id,
+                type(exc).__name__,
+            )
+
+
     complete_path = f"/team-worker/complete/{job_id}" if TEAM_QUEUE_MODE else f"/worker/complete/{job_id}"
     print(
         f"[Avito Worker] ОТПРАВКА НА RENDER: POST {complete_path} "
@@ -338,6 +749,40 @@ def process_job(job, lease_guard=None):
     # Keep the heartbeat alive while Render delivers the result. The lease
     # remains renewable in both processing and sending states.
     completion = post(complete_path, {"result": result}, log_response=True)
+    if (
+        local_media_manifest
+        and isinstance(completion, dict)
+        and completion.get("local_media_registered")
+        and completion.get("draft_id")
+    ):
+        try:
+            set_job_draft_id(
+                str(job_id), str(completion["draft_id"]),
+                root=LOCAL_MEDIA_SPOOL_DIR,
+            )
+            for asset in completion.get("local_media_assets") or []:
+                if not isinstance(asset, dict) or type(asset.get("photo_index")) is not int:
+                    continue
+                asset_id = asset.get("asset_id")
+                if not isinstance(asset_id, str):
+                    continue
+                asset_state = (
+                    "ready" if asset.get("asset_status") == "ready"
+                    else "failed_permanent" if asset.get("asset_status") == "failed_permanent"
+                    else "registered"
+                )
+                update_photo_upload_state(
+                    str(job_id), asset["photo_index"], asset_state,
+                    root=LOCAL_MEDIA_SPOOL_DIR, asset_id=asset_id,
+                )
+            transfer_logger.info("LOCAL_MEDIA_DRAFT_LINKED id=%s", job_id)
+        except Exception as exc:
+            # The server-side job lookup endpoint can recover this link after
+            # a crash or a lost completion response.
+            transfer_logger.warning(
+                "LOCAL_MEDIA_DRAFT_LINK_WRITE_FAILED id=%s error_type=%s",
+                job_id, type(exc).__name__,
+            )
     if isinstance(completion, dict) and completion.get("status") == "unknown":
         transfer_logger.warning(
             "RENDER_DELIVERY_OUTCOME_UNKNOWN id=%s; automatic resend suppressed",
@@ -353,7 +798,13 @@ def process_job(job, lease_guard=None):
     print(f"[Avito Worker] RENDER ПОДТВЕРДИЛ ПРИЁМ: id={job_id}", flush=True)
 
 
+def _next_render_connection_backoff(current_delay, base_delay, max_delay=30):
+    """Increase retry delay after API/claim failures without slowing healthy polling."""
+    return min(max_delay, max(base_delay, current_delay * 2))
+
+
 def main():
+    initialize_worker()
     if not WORKER_SECRET:
         raise SystemExit("Не задан LOCAL_SERVER_SECRET")
 
@@ -361,13 +812,96 @@ def main():
     print(f"Polling interval: {POLL_SECONDS}s")
     print(f"Queue mode: {'PostgreSQL team queue' if TEAM_QUEUE_MODE else 'legacy in-memory queue'}")
 
-    while True:
+    uploader_handle = None
+    shutdown_event = threading.Event()
+    shutdown_signal = {"number": None}
+
+    def request_shutdown(signum, _frame):
+        shutdown_signal["number"] = signum
+        shutdown_event.set()
+
+    previous_handlers = {}
+    for signum in (getattr(signal, "SIGINT", None), getattr(signal, "SIGTERM", None)):
+        if signum is None:
+            continue
         try:
+            previous_handlers[signum] = signal.getsignal(signum)
+            signal.signal(signum, request_shutdown)
+        except (ValueError, OSError) as exc:
+            transfer_logger.warning(
+                "WORKER_SIGNAL_HANDLER_UNAVAILABLE signal=%s error_type=%s",
+                signum, type(exc).__name__,
+            )
+
+    try:
+        if LOCAL_MEDIA_UPLOAD_ENABLED:
+            if local_media_upload_mode_enabled():
+                uploader_handle = start_uploader_thread(
+                    api_base=RENDER_URL,
+                    secret=WORKER_SECRET,
+                    worker_id=WORKER_INSTANCE_ID,
+                    root=LOCAL_MEDIA_SPOOL_DIR,
+                    poll_seconds=LOCAL_MEDIA_UPLOAD_POLL_SECONDS,
+                    logger=transfer_logger,
+                )
+                transfer_logger.info(
+                    "LOCAL_MEDIA_UPLOADER_STARTED poll_seconds=%s",
+                    LOCAL_MEDIA_UPLOAD_POLL_SECONDS,
+                )
+            else:
+                transfer_logger.warning(
+                    "LOCAL_MEDIA_UPLOADER_NOT_STARTED requires spool + upload + PostgreSQL team queue; "
+                    "local upload manifest will not be sent"
+                )
+
+        _run_worker_loop(shutdown_event)
+    finally:
+        shutdown_event.set()
+        try:
+            if uploader_handle is not None:
+                uploader_handle.stop()
+                if uploader_handle.join(timeout=5):
+                    transfer_logger.info("LOCAL_MEDIA_UPLOADER_STOPPED")
+                else:
+                    transfer_logger.warning(
+                        "LOCAL_MEDIA_UPLOADER_STOP_TIMEOUT grace_seconds=5; "
+                        "restart reconciliation remains available"
+                    )
+        finally:
+            for signum, previous_handler in previous_handlers.items():
+                try:
+                    signal.signal(signum, previous_handler)
+                except (ValueError, OSError) as exc:
+                    transfer_logger.warning(
+                        "WORKER_SIGNAL_HANDLER_RESTORE_FAILED signal=%s error_type=%s",
+                        signum, type(exc).__name__,
+                    )
+        if shutdown_signal["number"] is not None:
+            transfer_logger.info(
+                "WORKER_SHUTDOWN_COMPLETE signal=%s",
+                shutdown_signal["number"],
+            )
+
+
+def _run_worker_loop(shutdown_event):
+    connection_backoff_seconds = POLL_SECONDS
+
+    while not shutdown_event.is_set():
+        try:
+            # The same already-running local worker also drains the durable
+            # catalog VK outbox; failures must not starve the parser queue.
+            poll_catalog_vk_delivery()
+            if shutdown_event.is_set():
+                break
+
             claim_path = "/team-worker/claim" if TEAM_QUEUE_MODE else "/worker/claim"
             data = post(claim_path)
+            # A successful claim/empty poll proves the API recovered. Keep the
+            # normal low-latency polling cadence after this point.
+            connection_backoff_seconds = POLL_SECONDS
             job = data.get("job")
             if not job:
-                time.sleep(POLL_SECONDS)
+                shutdown_event.wait(POLL_SECONDS)
                 continue
 
             heartbeat = _LeaseHeartbeat(job["id"]) if TEAM_QUEUE_MODE else None
@@ -391,9 +925,19 @@ def main():
                     heartbeat.stop()
 
         except Exception:
-            transfer_logger.exception("RENDER_CONNECTION_ERROR")
-            print("Ошибка соединения с Render; повтор через", POLL_SECONDS, "сек.")
-            time.sleep(POLL_SECONDS)
+            retry_delay = connection_backoff_seconds
+            next_delay = _next_render_connection_backoff(
+                retry_delay, POLL_SECONDS
+            )
+            transfer_logger.exception(
+                "RENDER_CONNECTION_ERROR retry_delay_sec=%s next_delay_sec=%s",
+                retry_delay,
+                next_delay,
+            )
+            print("Ошибка соединения с Render; повтор через", retry_delay, "сек.")
+            shutdown_event.wait(retry_delay)
+            connection_backoff_seconds = next_delay
+
 
 
 if __name__ == "__main__":

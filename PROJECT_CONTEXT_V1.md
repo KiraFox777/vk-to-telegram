@@ -1,8 +1,8 @@
-> **Исторический файл.** Для новых инженерных сессий сначала открывать [карту проекта и план релиза](docs/project-context/RELEASE_READINESS_AND_NAVIGATION.md), затем актуальный [handoff](docs/project-context/README.md). Этот документ содержит исторические сведения и не заменяет свежие Git refs, тематические документы и CHANGELOG. Этот документ содержит исторические сведения и не заменяет свежие Git refs, тематические документы и CHANGELOG.
-
 # Юла → Telegram → VK → API → Telegram
 
 # PROJECT CONTEXT V3
+
+> Исторический документ. Для актуального состояния и продолжения разработки используйте [карту проекта и Release Readiness](docs/project-context/RELEASE_READINESS_AND_NAVIGATION.md) и текущий [handoff](docs/project-context/README.md).
 
 ## АКТУАЛЬНОЕ СОСТОЯНИЕ ПРОЕКТА
 
@@ -1318,18 +1318,399 @@ git push origin main
 
 ---
 
-# 46. СТАТУС ЭТОГО ФАЙЛА И ЕДИНЫЙ ВХОД В ДОКУМЕНТАЦИЮ
+# 46. ЕДИНСТВЕННЫЙ АКТУАЛЬНЫЙ ДОКУМЕНТ КОНТЕКСТА
 
-Этот файл — исторический агрегированный контекст. Его дата, старые branch/commit references и ранние ограничения не являются текущим состоянием проекта. Не использовать его как единственный актуальный handoff.
+Основная историческая и рабочая памятка: `PROJECT_CONTEXT_V1.md`.
 
-**Единая точка входа для следующих сессий:**
-`docs/project-context/README.md`
+Новая краткая памятка `PROJECT_CONTEXT_RU.md`, созданная 06.11.2026, дублирует часть разделов 45 и не является отдельным источником истины. При дальнейшей работе ориентироваться на этот файл; не поддерживать два расходящихся описания проекта.
 
-Порядок чтения:
-1. `docs/project-context/README.md` — актуальная навигация и контрольная точка.
-2. `docs/project-context/GIT_STATE.md` — ветки, клоны, PR и правила синхронизации.
-3. `docs/project-context/RISKS_AND_TODO.md` — актуальные риски и следующие проверки.
-4. Тематический документ (`AVITO_CIAN.md`, `QUEUE_WORKER.md`, `LOCAL_SETUP.md` и другие) по текущей задаче.
-5. `docs/project-context/CHANGELOG.md` — хронология подтверждённых изменений.
 
-При расхождении приоритет: свежие фактические Git refs и код → актуальные тематические документы → CHANGELOG → этот исторический файл и старые handoff. Не удалять исторические сведения, но не переносить их в актуальное состояние без повторной проверки.
+## 47. Frankfurt staging — переключение Telegram webhook и реестр временных работ (02.12.2026)
+
+### Контуры — не путать
+- **Текущий тестовый контур:** Frankfurt, Render service `vk-to-telegram-test-fra`, ID `srv-dc7loojm8hqs738499bg`, URL `https://vk-to-telegram-test-fra.onrender.com`.
+- **Oregon staging:** `vk-to-telegram-test`, ID `srv-dbv15mgm7kps739u5lh0`. В текущем эксперименте не трогать.
+- **Production:** `vk-to-telegram-1`, ID `srv-d90ja4btqb8s73ft58a0`. Никогда не трогать.
+- Auto Deploy на обоих staging выключен. Не включать.
+
+### PR #130 — безопасная настройка webhook тестового бота
+- PR: https://github.com/KiraFox777/vk-to-telegram/pull/130
+- Ветка PR: `ops/frankfurt-staging-webhook-setup`; squash commit: `f2c12f7349c6e0d8b30860f5659be3ca1e5cfb18`.
+- Изменения: startup helper в `app.py` настраивает webhook только при явном флаге `STAGING_TELEGRAM_WEBHOOK_SET_ON_START=true`, только при точном Frankfurt Render service ID, при включённых team auth/queue и валидной конфигурации.
+- Перед `setWebhook` код вызывает `getMe` и требует username `KiraF_StagingBot`. URL зафиксирован как `https://vk-to-telegram-test-fra.onrender.com/telegram`; pending updates не сбрасываются. Затем вызывается `getWebhookInfo` для проверки.
+- Тесты в `tests/test_app_team_auth.py`: успешная настройка+проверка; отказ на неверном Render service ID; отказ при неожиданной личности бота.
+- CI для PR прошёл успешно.
+- **Ограничение:** флаг не является самосбрасывающимся. После подтверждённого успеха его обязательно выключить (`false` или удалить) и дождаться штатного рестарта/deploy Frankfurt. Не оставлять true.
+- **Секреты:** не читать и не выводить значения `TG_BOT_TOKEN` / `TELEGRAM_WEBHOOK_SECRET`; не просить присылать их в чат.
+
+### Текущий статус на момент записи
+- На Frankfurt было установлено только имя флага `STAGING_TELEGRAM_WEBHOOK_SET_ON_START` со значением true через Render env update; Render автоматически инициировал новый deploy несмотря на Auto Deploy OFF.
+- Deploy: `dep-dc7mrtmi0phs73dk07qg`, commit `f2c12f7...`, старт `2026-12-02T01:01:42Z`. Последняя проверка в доступных логах: build ещё выполнялся; подтверждения старта приложения, успешного `STAGING_TELEGRAM_WEBHOOK_SETUP` и webhook host Frankfurt **пока нет**.
+- Следовательно, нельзя считать переключение завершённым и нельзя отключать флаг до проверки результата. Следующий шаг — проверить именно этот deploy и свежие логи Frankfurt. При успехе проверить `STAGING_TELEGRAM_WEBHOOK_INFO` с host `vk-to-telegram-test-fra.onrender.com`, затем выключить флаг и проверить второй deploy.
+- После этого пользователь вручную тестирует @KiraF_StagingBot, например редактирование поля объявления; проверять `TELEGRAM_UPDATE_RECEIVED` и `LISTING_FIELD_LOOKUP/SAVE/MESSAGE` именно в логах Frankfurt.
+- Не путать старые Oregon webhook diagnostics из предыдущих deploy с логами текущего Frankfurt deploy.
+
+### Правила учёта тестов и мусора
+- Единственный реестр временных диагностик и cleanup-кандидатов: `docs/STAGING_DIAGNOSTICS_REGISTER.md`.
+- Список файлов в `tests/` сам по себе не означает мусор. Постоянные регрессионные тесты, в том числе тесты staging guard, webhook, Telegram callbacks, очереди, worker, PostgreSQL и схемы, сохранять.
+- Новые тесты по существующей теме добавлять в уже имеющийся тематический файл; не плодить временные копии/файлы `test_temp_*.py`.
+- Ни один тестовый файл или Render/Redis ресурс не удалять по одному только внешнему виду или возрасту. Сначала проверить ссылки в коде, импорты, CI/workflows, docs и staging config; составить отдельный список кандидатов с причиной и риском; только затем согласовывать удаление.
+- Текущая уборка не выполнялась. Неизвестные/старые артефакты остаются нетронутыми до инвентаризации.
+
+
+## 48. ОБЯЗАТЕЛЬНЫЙ РЕЕСТР PR И ЕДИНЫЙ ТЕКУЩИЙ СТАТУС (02.12.2026)
+
+> Этот раздел — актуальная сводка поверх исторических разделов 46–47. Если старые записи расходятся с ним, приоритет у этого раздела и у свежей проверки GitHub/Render. Исторические записи не удалять: они объясняют, откуда возникла путаница.
+
+### Обязательное правило ведения проекта — документация обновляется вместе с каждым PR
+
+Для **каждого** PR, который создаётся или меняет состояние (открыт, проверен, слит, отменён, развёрнут, откатан), одновременно обновлять документацию в том же PR либо отдельным связанным docs PR. Это обязательная часть Definition of Done, а не необязательная заметка.
+
+Минимум фиксировать:
+1. номер и ссылку PR, название, ветку, базовую ветку, итоговый merge commit SHA;
+2. цель и точный перечень файлов/поведения, которые изменены;
+3. проверки: CI поимённо и результат; локальные/ручные тесты отдельно; что **не** проверялось;
+4. статус merge и статус deploy отдельно — PR merged не означает deployed;
+5. среду и точный Render service ID, deploy ID, commit SHA, итоговый статус;
+6. внешние переключения/побочные эффекты (Telegram webhook, poller/receiver, очереди) и их подтверждение;
+7. ограничения, rollback/recovery, незакрытые действия и ответственного за следующий шаг;
+8. cleanup: что является постоянным кодом/регрессионным тестом, что временное, критерий и разрешение на удаление.
+
+Перед следующим PR сначала прочитать этот раздел и `docs/STAGING_DIAGNOSTICS_REGISTER.md`. В описании каждого PR должен быть раздел **Documentation updated** со ссылками на изменённые документы. Если PR не требует изменения состояния проекта, всё равно записать причину «документация не менялась — состояние/поведение не менялось» в PR description или review checklist.
+
+**Запрещено** закрывать задачу формулировкой «PR слит» без отдельной фиксации CI, deploy и runtime verification. Не писать «работает», если это не подтверждено фактическими логами/проверкой.
+
+### Реестр PR #126–#132
+
+| PR | Назначение | Результат / важная деталь |
+|---|---|---|
+| [#126](https://github.com/KiraFox777/vk-to-telegram/pull/126) | Оптимизация авторизации callback: атомарный SQL claim проверяет identity/owner, активного пользователя, TTL draft, chat/message ID и дедупликацию; auth LRU TTL 5 сек. | Слит ранее; CI/подробный merge SHA в текущей сводке не подтверждены — не додумывать. |
+| [#127](https://github.com/KiraFox777/vk-to-telegram/pull/127) | Redis-кеш простых Telegram navigation actions с PostgreSQL fallback; PostgreSQL остаётся источником истины. | Слит ранее. Измеренный Oregon fast path около 212–348 мс; первый DB fallback/warm-up около 1845 мс. Поле редактирования намеренно не кешируется. |
+| [#128](https://github.com/KiraFox777/vk-to-telegram/pull/128) | Идемпотентная обработка Telegram API 400 `message is not modified` как no-op только для точного совпадения ошибки. | Слит ранее; CI прошёл, ранее отмечен deploy в Oregon. Не подавлять другие Telegram 400. |
+| [#129](https://github.com/KiraFox777/vk-to-telegram/pull/129) | Диагностика задержек редактирования поля объявления: `LISTING_FIELD_LOOKUP`, `LISTING_FIELD_SAVE`, `LISTING_FIELD_MESSAGE`. | Слит ранее; merge commit `1133dece7fe1812aaeac289dcbabb841ddac76de`; ранее вручную развернут на Frankfurt. Следующий E2E замер требует пользовательского теста через staging Telegram. |
+| [#130](https://github.com/KiraFox777/vk-to-telegram/pull/130) | Guarded setup webhook для отдельного `@KiraF_StagingBot`: точный Frankfurt service guard, getMe identity check, setWebhook на Frankfurt, getWebhookInfo verify; pending updates не сбрасываются. | Слит. Merge commit в исторической записи: `f2c12f7349c6e0d8b30860f5659be3ca1e5cfb18`. PR head commit, который Render фактически собирал 02.12: `38d27fb1cf86f7e5a18f80dfba2dbff126128388`. Первый deploy `dep-dc7mrtmi0phs73dk07qg` был отменён после зависания без app startup. Последующий runtime log подтвердил setup success и Frankfurt webhook. |
+| [#131](https://github.com/KiraFox777/vk-to-telegram/pull/131) | Документация rollout webhook и безопасной инвентаризации cleanup-кандидатов. | Слит; merge commit `3118ae376e430e79e7d2850d39fcfd0c2e976bde`. Документация сохранена последующим recovery PR. |
+| [#132](https://github.com/KiraFox777/vk-to-telegram/pull/132) | Recovery revert startup helper из `app.py` и его тестов к состоянию commit `1133dece...`, сохранив docs PR #131. | Слит; merge commit `15068928637d9bef7e267006a2c3910be5b49056`; CI: все 3 check runs success. Render deploy `dep-dc7n57m8bjmc7385eup0` на этот commit завершился Live, но позднее был deactivated последующим deploy. ВАЖНО: последующая фактическая Render сборка и содержимое `feature/postgres-foundation` снова содержат helper из PR #130 (см. состояние ниже). Поэтому PR #132 нельзя считать действующим revert в текущем runtime. |
+
+### Frankfurt webhook — фактическое состояние, не путать с историей PR
+
+**Цели и границы**
+- Текущий staging: Frankfurt `vk-to-telegram-test-fra`, service ID `srv-dc7loojm8hqs738499bg`, URL `https://vk-to-telegram-test-fra.onrender.com`.
+- Oregon staging: `vk-to-telegram-test`, service ID `srv-dbv15mgm7kps739u5lh0`; не менять в этой работе.
+- Production: `vk-to-telegram-1`, service ID `srv-d90ja4btqb8s73ft58a0`; никогда не трогать.
+- Frankfurt service branch `feature/postgres-foundation`; Auto Deploy OFF (`autoDeploy=no`, trigger off). Не включать.
+- Только отдельный staging bot `@KiraF_StagingBot`. Production bot/token/secret не использовать.
+
+**Подтверждённое переключение**
+- Логи Frankfurt 02.12.2026 около 01:26:15 UTC: `STAGING_TELEGRAM_WEBHOOK_SETUP success bot=@KiraF_StagingBot host=vk-to-telegram-test-fra.onrender.com path=/telegram`.
+- Следующий `STAGING_TELEGRAM_WEBHOOK_INFO` подтвердил host `vk-to-telegram-test-fra.onrender.com`, path `/telegram`, pending=0, last_error_message=[none].
+- Значит, тестовый webhook фактически переключён на Frankfurt. Это подтверждено Telegram getWebhookInfo, но ещё не заменяет E2E проверку входящего пользовательского update и обработки редактора.
+
+**Важное расхождение PR #132 / runtime**
+- Render service metadata подтверждает branch `feature/postgres-foundation`, Auto Deploy OFF.
+- Deploy `dep-dc7n7f8m7kps73fi1s40` и queued deploy `dep-dc7n7pt1lr6c73bmri2g` ссылаются на commit `38d27fb1cf86f7e5a18f80dfba2dbff126128388` (код setup helper PR #130), а не на recovery merge commit `15068928...`.
+- Read-only GitHub fetch `app.py` на `feature/postgres-foundation` также показал наличие `_configure_frankfurt_staging_telegram_webhook()`.
+- Следовательно, нельзя считать, что PR #132 revert остаётся в текущей ветке/runtime. Причину расхождения истории merge/branch/deploy выяснить отдельной read-only проверкой GitHub commit ancestry/branch head перед любыми новыми code changes. Не делать reset/force-push.
+- Render env update для Frankfurt был выполнен, чтобы выключить `STAGING_TELEGRAM_WEBHOOK_SET_ON_START` (значение не читать/не выводить). Render подтвердил принятие обновления и создал deploy request. На момент этой записи deploy `dep-dc7n7pt1lr6c73bmri2g` находится `update_in_progress`; **не считать выключение флага применённым до статуса Live и проверки startup logs**.
+- Не менять env vars повторно и не запускать новый deploy поверх текущего. Сначала дождаться завершения `dep-dc7n7pt1lr6c73bmri2g`, проверить startup logs: helper не должен выполнять setWebhook повторно; webhook должен остаться Frankfurt.
+- Существующий диагностический probe `getWebhookInfo` read-only и может продолжать логировать только безопасные поля.
+
+**Что ещё не доказано**
+- Нет подтверждённого E2E сообщения пользователя, обработанного Frankfurt после переключения.
+- Следующий тест: пользователь отправляет тестовому боту действие редактора/изменение поля; затем проверить логи Frankfurt на `TELEGRAM_UPDATE_RECEIVED` и `LISTING_FIELD_LOOKUP/SAVE/MESSAGE`. Не просить пользователя присылать секреты.
+- До E2E не утверждать, что весь Telegram workflow исправен.
+
+### Стандартный порядок для каждого следующего PR
+
+1. Read-only сверить актуальную базовую ветку и нужные файлы; проверить, нет ли незавершённого deploy.
+2. Создать ветку от актуального base SHA.
+3. Внести минимальные изменения и тесты.
+4. Обновить `PROJECT_CONTEXT_V1.md` и тематический реестр/документ в том же PR или связанном docs PR.
+5. В PR body указать docs links, CI, непроверенные вещи, deploy target и rollback.
+6. Дождаться CI; зафиксировать имена checks и результаты.
+7. После merge отдельно проверить, какой commit реально находится в базовой ветке.
+8. Deploy — только разрешённый staging service; production запрещён. После deploy записать deploy ID, commit, статус и runtime evidence.
+9. Отдельно проверить внешние интеграции и отсутствие двойных poller/receiver.
+10. Завершить документацию только после проверки фактического результата. Если статус изменился — исправить запись, не оставлять устаревшее «ожидает».
+11. Cleanup-кандидаты только инвентаризировать; ничего не удалять без отдельного согласования.
+
+### Документы истины
+- Основной контекст и PR ledger: `PROJECT_CONTEXT_V1.md`.
+- Реестр staging diagnostics / experiments / cleanup: `docs/STAGING_DIAGNOSTICS_REGISTER.md`.
+- Не создавать третий параллельный документ с теми же фактами. В каждом PR поддерживать оба документа согласованными, если меняются проектный контекст или staging-ресурсы.
+
+
+### Runtime follow-up — 02.12.2026 01:28 UTC
+- Frankfurt deploy `dep-dc7n7pt1lr6c73bmri2g` завершился со статусом **Live** на commit `38d27fb1cf86f7e5a18f80dfba2dbff126128388`.
+- После обновления startup logs: webhook probe показал host `vk-to-telegram-test-fra.onrender.com`, path `/telegram`, pending=0, last_error_message=[none]. В этих startup logs не наблюдалось повторного `STAGING_TELEGRAM_WEBHOOK_SETUP success`; то есть повторный setWebhook после выключения startup flag не подтверждён и не выглядит произошедшим.
+- Startup dependency probe: `postgres=ok` (1514 ms), `redis=ok` (1299 ms). Это подтверждает доступность зависимостей на этом запуске.
+- Во время завершения предыдущего процесса снова был `PythonFinalizationError: cannot join thread at interpreter shutdown` из `psycopg_pool.ConnectionPool.__del__`. Это shutdown warning; причина первоначального зависания не доказана. Не объявлять его причиной без отдельного расследования.
+- Следующий незакрытый шаг — пользовательский E2E update через `@KiraF_StagingBot` и проверка `TELEGRAM_UPDATE_RECEIVED` + `LISTING_FIELD_*` в Frankfurt.
+
+
+
+
+### PR ledger follow-up — PR #143 and documentation supersessions (02.12.2026)
+
+- **PR #143** — `fix: align staging worker with Frankfurt queue`; merged squash, merge SHA `37890f61b44509ac5f771969b7fb4872a655fde7`. Changes `worker_config.py`, `tests/test_worker_config.py`, `.env.staging.example`, and staging documentation. CI passed: Python tests run #1712; Listing UI cache tests run #23. No Render deploy or local Worker restart; actual ignored `.env.staging` remains uninspected and must be aligned before Frankfurt Avito E2E.
+- **PR #142** — documentation ledger PR; superseded by this consolidated ledger update and closed without merge.
+- **PR #144** — initial Redis-disabled editor E2E documentation PR; superseded by this consolidated documentation PR and closed without merge.
+
+
+### PR ledger follow-up — PR #145–#146 (02.12.2026)
+
+- **PR #145** — `docs: record Frankfurt Redis fallback E2E and PR ledger`; merged squash, merge SHA `4e74ab14890ed8eb0549c4b77856cd0c75eefc2e`. Documentation only. CI passed: Python tests run #1718; Listing UI cache tests run #24. Recorded partial Redis-disabled editor E2E.
+- **PR #146** — `fix: classify Telegram Update variants in webhook logs`; merged squash, merge SHA `17d998ac97b397118ed561f6e99581d57725f0a9`. CI passed: Python tests run #1728; Listing UI cache tests run #26. Deployed only to Frankfurt as `dep-dc7o6kuc6qcc73d3nkig`, Live at 02:33:56 UTC. Startup confirmed Telegram webhook remains Frankfurt `/telegram`, PostgreSQL OK, Redis disabled. No Oregon/production changes.
+
+
+### PR ledger follow-up — PR #147 (02.12.2026)
+
+- **PR #147** — `docs: record Telegram diagnostic deploy and PR ledger`; merged squash, merge SHA `d522b8181f1ef0347543bf30bd12518357e16402`. Documentation only. CI passed: Python tests run #1734; Listing UI cache tests run #27. No deployment or runtime side effects.
+
+
+### PR ledger follow-up — PR #148 (02.12.2026)
+
+- **PR #148** — `docs: align Frankfurt staging Worker endpoint references`; merged squash, merge SHA `f3ca3cf95666dfc5eb7daffb31f3b8ca3276d646`. Documentation-only; updated `PROJECT_CONTEXT_V1.md`, `docs/STAGING_DIAGNOSTICS_REGISTER.md`, `docs/project-context/LOCAL_SETUP.md`, and `docs/project-context/SECOND_TELEGRAM_BOT_STAGING_WORKER_2026-11-30.md` to make Frankfurt the active staging endpoint and Oregon explicitly legacy. CI passed: Python tests run #1742; Listing UI cache tests run #28. No deploy or runtime side effects. The running local Worker endpoint remains unverified because the ignored `.env.staging` was not read.
+
+## 49. STAGING → PRODUCTION: ОБЯЗАТЕЛЬНЫЙ ПЛАН ПЕРЕНОСА И ЗАЩИТНЫЕ ВОРОТА (02.12.2026)
+
+**Назначение:** Frankfurt — испытательный контур. Production — отдельная рабочая среда. Успех на staging не даёт разрешения автоматически переносить изменения или переключать production. Этот раздел обязателен для каждой будущей миграции и должен сохраняться при обновлении проекта.
+
+### Жёсткое разделение сред
+
+- **Текущий тестовый контур:** Frankfurt Render service `vk-to-telegram-test-fra`, ID `srv-dc7loojm8hqs738499bg`, URL `https://vk-to-telegram-test-fra.onrender.com`.
+- **Дополнительный staging:** Oregon Render service `vk-to-telegram-test`, ID `srv-dbv15mgm7kps739u5lh0`. Не использовать как текущую точку теста без отдельного решения.
+- **Production:** Render service `vk-to-telegram-1`, ID `srv-d90ja4btqb8s73ft58a0`. **Запрещено трогать до отдельного согласованного production rollout.**
+- На staging Auto Deploy OFF; не включать. Деплои staging — только вручную и только после проверки целевого service ID.
+- Тестовый Telegram bot `@KiraF_StagingBot` и его webhook не смешивать с production bot/token/secret. Не копировать тестовые значения в production.
+- Не допускать двух одновременных poller/receiver для одного Telegram bot token.
+
+### Правило продвижения изменений
+
+Продвигать в production не ветку целиком и не «всё, что уже есть на staging», а только проверенные PR/коммиты и необходимые миграции. Перед переносом составить список конкретных SHA/PR, файлов, зависимостей и побочных эффектов. Проверить, что production target branch содержит именно согласованный набор изменений и не включает экспериментальные staging-only операции.
+
+### Обязательные ворота до production
+
+1. **Staging E2E:** входящий Telegram update, обработка объявления, редактор полей, сохранение в PostgreSQL, повторные действия/idempotency, фото/альбом, ошибки Telegram, очередь и worker. Проверять реальные Frankfurt logs: `TELEGRAM_UPDATE_RECEIVED`, `LISTING_FIELD_LOOKUP`, `LISTING_FIELD_SAVE`, `LISTING_FIELD_MESSAGE`; фиксировать успешные и отрицательные сценарии.
+2. **Данные и схема:** сравнить применённые миграции, таблицы, колонки, constraints, indexes и права; определить, какие миграции нужны production. Сделать backup/restore plan. Не выполнять миграции на production до отдельного согласования.
+3. **PostgreSQL/Aiven:** подтвердить целевой production database по безопасным метаданным и проверкам приложения; не переносить staging connection string или базу. Не читать/публиковать секреты и полные connection strings.
+4. **Redis/Valkey:** определить отдельный production instance/namespace, ключевые префиксы, TTL и fallback. Не направлять production в общий staging Oregon Redis. PostgreSQL остаётся source of truth.
+5. **Render config:** составить allowlist обязательных имён env vars, flags, health/start/build commands, region, instance plan, disk/cache и service IDs. Сравнивать только имена/наличие/безопасные статусы; значения секретов не читать и не копировать через чат. Проверить guards, чтобы staging IDs/URLs не могли разрешить production side effects и наоборот.
+6. **Telegram:** отдельный production bot token, webhook secret, URL и проверенная identity через безопасный runtime механизм. До переключения иметь план единственного receiver, окна переключения, pending updates, проверку `getWebhookInfo` и rollback. Не менять webhook без согласованного плана.
+7. **VK и внешние эффекты:** тестовые публикации/черновики не должны попадать в реальные каналы. Для production публикаций требуется отдельное явное подтверждение; никакие live wall posts в рамках staging-проверок.
+8. **Локальный Worker/браузер:** зафиксировать требуемые VPN, Chrome profile path, browser trust/CAPTCHA условия и доступы. Не переносить staging Chrome profile в production; рабочий профиль Avito и staging profile изолировать. Пользователь запускает локальный Worker сам, терминал остаётся открытым.
+9. **Rollback:** записать предыдущий production commit/deploy, способ возврата приложения, совместимость схемы назад, восстановление данных, webhook/receiver plan и ответственного. Если миграция необратима — отдельный backup и восстановительный план до старта.
+10. **Окно и подтверждение:** перед любым production action показать точный scope (service ID, commit SHA, migration, env names, webhook target, внешние эффекты) и получить отдельное явное подтверждение пользователя. Никаких production deploy/env/schema/webhook изменений по умолчанию.
+
+### Runbook переноса
+
+- [ ] Зафиксировать завершённые staging PR и точные merge SHA.
+- [ ] Убедиться, что CI зелёный; ручные и E2E тесты перечислены отдельно.
+- [ ] Сверить текущий staging deploy commit с GitHub branch/PR; устранить любые расхождения.
+- [ ] Проверить, что все документационные разделы и реестр диагностики актуальны.
+- [ ] Подготовить отдельный production change set/PR с минимальным diff; не переносить staging-only startup helpers, debug flags, test bot identity, test URLs или staging service IDs.
+- [ ] Проверить миграции и совместимость приложения со старой схемой.
+- [ ] Подготовить backup и rollback.
+- [ ] Проверить production env var names/availability и сервисные зависимости без чтения секретных значений.
+- [ ] Проверить webhook/poller ownership и отсутствие двойного receiver.
+- [ ] Получить отдельное подтверждение пользователя на каждый production rollout scope.
+- [ ] Выполнить согласованные шаги по одному, после каждого проверить deploy status, runtime logs и внешние интеграции.
+- [ ] Обновить оба документа: что перенесено, что осталось staging-only, production deploy ID/commit, smoke/E2E evidence, rollback status.
+
+**Критерий готовности:** production rollout запрещён, пока каждый обязательный пункт не отмечен как выполненный либо явно согласованно исключён с обоснованием. «Staging Live», «CI зелёный» или «PR merged» сами по себе не являются разрешением на перенос.
+
+### GitHub branch / PR #132 recovery finding — 02.12.2026
+
+- Read-only GitHub branch lookup подтвердил: `feature/postgres-foundation` HEAD = `f3b24de0db8e32b12ad63fdf3571f91e078dc372`; его parent = `38d27fb1cf86f7e5a18f80dfba2dbff126128388`.
+- PR #132 действительно merged: merge commit `15068928637d9bef7e267006a2c3910be5b49056`; PR base SHA при merge был `212219842ec7b1021b25e8b1ba71977b94d31141`.
+- Commit `38d27fb1cf86f7e5a18f80dfba2dbff126128388` создан после #132 (01:25:17Z), является прямым потомком #132 merge commit и повторно добавляет helper `_configure_frankfurt_staging_telegram_webhook()` и три теста. Это отдельный commit с тем же PR #130 subject, не merge SHA PR #130 (`f2c12f...`). GitHub commit-to-PR association показывает его в контексте открытого umbrella PR #124; PR #124 head указывает на `feature/postgres-foundation`.
+- PR #134 base SHA был `38d27fb...`; docs merge `f3b24de...` поэтому закономерно сохранил этот код. Это объясняет, почему Render и ветка показывали helper после #132: он был добавлен заново отдельным commit после recovery revert, а не потому что Render проигнорировал commit #132.
+- Render Frankfurt metadata подтверждает branch `feature/postgres-foundation`, Auto Deploy OFF. Последние deploys: `dep-dc7n7pt1lr6c73bmri2g` Live на `38d27fb...`; recovery deploy `dep-dc7n57m8bjmc7385eup0` на `1506892...` стал deactivated после следующего deploy. Production и Oregon не затрагивались.
+- **Причина появления commit 38 как отдельного повторного изменения в ветке окончательно не установлена.** Не приписывать это Render и не делать reset/force-push. Перед следующими code PR проверить открытый PR #124, его head/base и точный diff; решить, должен ли этот helper оставаться в целевой staging ветке. Текущий helper имеет явный startup flag и hard guard на Frankfurt service ID; env flag ранее выключен, но не читать его значение.
+- PR #134 уже обновил документы на branch; следующий docs PR должен добавить собственную запись в PR ledger.
+
+## 50. FRANKFURT STAGING — ЗАДЕРЖКА РЕДАКТОРА УСТРАНЕНА ПО ПОЛЬЗОВАТЕЛЬСКОЙ ПРОВЕРКЕ (02.12.2026)
+
+### Итог
+- Пользователь подтвердил: после последних изменений задержка в работе редактора больше не ощущается; «работает отлично сейчас».
+- Это успешная пользовательская проверка текущего Frankfurt staging, но не доказательство завершения всего E2E или готовности production.
+- Не приписывать результат одной конкретной оптимизации без отдельного причинно-следственного измерения.
+
+### Проверенные сценарии
+- В Frankfurt logs за bulk run подтверждены 12 LISTING_FIELD_LOOKUP outcome=found и 12 LISTING_FIELD_SAVE outcome=saved; lookup 28–50 ms, save преимущественно 35–36 ms (один 44 ms). ERROR-level logs в проверенном интервале отсутствовали.
+- Пользователь повторно открыл карточку/редактор и визуально увидел ранее сохранённые значения. Отдельный свежий DB-read marker именно на момент повторного открытия не был выделен, поэтому это визуальная, а не серверно подтверждённая read-after-write проверка.
+- Пользователь проверил возврат кнопкой «Назад» из редактора в исходное меню и затем к карточке объявления; оба перехода визуально прошли ожидаемо.
+- Не нажимать «Опубликовать» в staging без отдельного тестового плана и явного подтверждения внешнего эффекта.
+- «Добавить объект» не подключён и не считается проверенным/рабочим.
+- Не подтверждено, что 12 сохранений охватывали все 11 типов полей: диагностические логи не включают имена полей.
+
+### Статус ворот staging → production
+- Редактор/сохранение: частично подтверждено — 12 успешных save/lookup по логам + визуальная проверка повторно открытых значений.
+- Навигация «Назад»: визуально подтверждена; для последнего выхода из редактора отдельное серверное событие не найдено.
+- Входящий Telegram update и callback: ранее подтверждены Frankfurt runtime logs, callback claim и Telegram HTTP 200.
+- Полный photo/album E2E в текущем Frankfurt run ещё не закрыт.
+- Идемпотентность, очередь/Worker, полный сквозной E2E и migration/schema/production parity остаются отдельными незакрытыми воротами раздела 49.
+- Production и Oregon не трогали. Frankfurt Auto Deploy остаётся OFF; в рамках пользовательской проверки deploy/env/webhook/database изменений не выполнялось.
+
+### Следующий порядок работ
+1. Не менять код, пока нет воспроизводимого дефекта или конкретного незакрытого требования.
+2. Продолжить staging E2E по уже подключённым сценариям: повторные действия/idempotency, полный photo/album путь, очередь и локальный Worker.
+3. До следующих code PR read-only проверить открытый umbrella PR #124 (head/base/diff); не merge, не force-push/reset.
+4. Сверить migration/schema, production dependencies, env-name parity и backup/rollback по разделу 49.
+5. После закрытия ворот сформировать отдельный минимальный production change set из конкретных проверенных PR/commits. Production rollout требует отдельного явного подтверждения точного scope.
+
+### Документационная запись
+- Эта запись фиксирует пользовательское подтверждение устранения задержки и разграничивает подтверждённые, визуальные и ещё не пройденные проверки.
+- Этот docs-only PR не меняет код, Render, env vars, webhook, БД, Redis, Worker или VK.
+
+
+## 51. FRANKFURT REDIS — ПРЕДВАРИТЕЛЬНАЯ ДИАГНОСТИКА CROSS-REGION TIMEOUTS (02.12.2026)
+
+### Подтверждённая конфигурация
+- Frankfurt app: Render service `srv-dc7loojm8hqs738499bg`, region Frankfurt, plan Free, один instance; Auto Deploy OFF.
+- Redis cache: Render Key Value `kiraf-staging-session-cache`, ID `red-dc7lfmijnfac73d7pebg`, region Oregon, plan Free, status available, Redis 8.1.10.
+- Следовательно, Redis-запросы Frankfurt app идут к Oregon Key Value через межрегиональную сеть. Это подтверждённое архитектурное обстоятельство, но само по себе ещё не доказывает причину каждого timeout.
+- В `listing_ui_state.py` Redis client задаёт `socket_connect_timeout=0.35` и `socket_timeout=0.35` секунды; `max_connections=32`.
+- `refresh_listing_ui_session` выполняет последовательные Redis GET и SET; `warm_listing_ui_session` выполняет SET; navigation claim использует один Lua EVAL round trip. PostgreSQL остаётся source of truth, Redis — ускоряющий слой с fallback.
+
+### Runtime evidence — 02.12.2026
+- В Frankfurt logs 01:50:52–01:51:53 UTC были успешные `LISTING_CALLBACK_REDIS_CLAIM` с duration около 155–157 ms; один замер — 310 ms.
+- В 01:53:58 UTC: `LISTING_UI_SESSION_WARM_FAILED error_type=TimeoutError`.
+- В 01:54:04, 01:54:08, 01:54:21, 01:54:25, 01:54:30, 01:56:47 и 01:56:50 UTC: `LISTING_UI_REDIS_REFRESH_FAILED error_type=TimeoutError`.
+- Render Key Value metrics за 00:00–02:05 UTC показали низкое потребление CPU (примерно 0.0013–0.0023 CPU units), память порядка 3.6–9.5 MB и 1–2 активных подключения в sampled points. Данных о насыщении Redis по этим метрикам нет.
+- Redis resource logs за этот интервал не вернули событий. Это не доказывает отсутствие сетевых проблем.
+- После 02:00 UTC в указанном проверенном интервале Frankfurt app logs новых событий не было.
+
+### Вывод и ограничения
+- Подтверждены cross-region topology и короткие 350 ms socket/connect timeouts; успешный Redis claim обычно занимал около 156 ms, иногда до 310 ms. Такая комбинация делает сетевую задержку/вариативность правдоподобным фактором, но точная причина TimeoutError пока НЕ доказана.
+- По доступным метрикам не видно перегрузки CPU/памяти/подключений Redis.
+- Unit tests в `tests/test_listing_ui_state.py` используют FakeRedis; они проверяют штатную логику, но не моделируют реальные сетевые задержки, timeout и деградацию соединения.
+- Никаких Redis ключей, данных, environment values или secrets не читали и не меняли.
+
+### Следующий безопасный шаг
+1. Сохранить PostgreSQL source-of-truth и текущий fallback.
+2. Не увеличивать timeout и не отключать Redis вслепую: сначала определить желаемую архитектуру и измерить реальную latency/connect failures.
+3. Сравнить два варианта: Frankfurt-local Key Value для Frankfurt app (потребует отдельного ресурса и безопасной настройки подключения) либо отказаться от cross-region Redis fast path на Frankfurt и использовать DB fallback. Создание ресурса и изменение Render env/deploy — отдельное согласование.
+4. После выбора провести controlled staging test: одинаковые операции, latency p50/p95, timeout count, callback response time, PostgreSQL fallback; production и Oregon не трогать.
+
+### Runtime / side effects
+- Проверка была read-only: Render service metadata, Key Value metadata/metrics/logs и GitHub source/tests.
+- Не читали env var values, Redis keys, credentials или connection strings.
+- Не меняли Frankfurt/Oregon/production configuration, не запускали deploy, не меняли webhook, Worker, PostgreSQL, VK или Telegram.
+
+
+## 52. FRANKFURT REDIS FAST-PATH TEMPORARILY DISABLED (02.12.2026)
+
+- After REDIS-001 diagnosis, Frankfurt-only Render env flag `LISTING_UI_REDIS_ENABLED=false` was set. No other environment variable was changed.
+- Reason: Frankfurt-local free Key Value could not be created because the workspace already has its single free Key Value instance in Oregon. No paid resource was created and no plan upgrade was performed.
+- This is a temporary isolation/fallback measure, NOT a proven root-cause fix. `listing_ui_state.enabled()` returns false, so Redis UI cache calls are bypassed and the existing PostgreSQL authorization/read path is used. PostgreSQL remains source of truth.
+- Frankfurt service `srv-dc7loojm8hqs738499bg`; Auto Deploy remains OFF.
+- Manual deploys of the unchanged app commit `a898d3fdaf035ab69500eb16f8188e2456c98e6` completed Live:
+  - `dep-dc7ns095efls73958410` — Live at 02:11:01 UTC.
+  - `dep-dc7ns17udhic73ddg5s0` — Live at 02:12:04 UTC.
+  Both deploys used the same code commit and same env state; the second was an unintended duplicate manual deploy and completed successfully.
+- Runtime evidence after first deploy: `STAGING_DEPENDENCY_PROBE postgres=ok duration_ms=1634.0` and `STAGING_DEPENDENCY_PROBE redis=disabled`; webhook probe reported Frankfurt host/path and pending=0, no last error. Second deploy also reached Live.
+- A psycopg pool deallocator emitted `PythonFinalizationError: cannot join thread at interpreter shutdown` during the first old-process shutdown. It occurred during process teardown while the deploy completed Live; investigate separately, do not classify as harmless without follow-up.
+- No live callback/editor E2E was possible without a fresh Telegram interaction. Do not claim latency preserved or Redis issue fixed until callback and editor flows are tested with Redis disabled and DB timings reviewed.
+- No production/Oregon changes, no Redis key/data access, no VK publication, no webhook change, no Worker action, no DB migration.
+
+## 53. STAGING POSTGRES POOL SHUTDOWN CLEANUP — RUNTIME VERIFIED (02.12.2026)
+
+- Repeated Frankfurt deploy shutdown logs had shown `PythonFinalizationError: cannot join thread at interpreter shutdown` from `psycopg_pool.ConnectionPool.__del__`.
+- Source inspection found a process-global staging `ConnectionPool` with no explicit process-exit close hook.
+- PR #138 merged into `feature/postgres-foundation`: merge commit `819529d98f86baaf04433ecec65a392c9e88dfd6`. It adds `close_connection_pool()`, detaches/resets the global pool, closes it explicitly, and registers cleanup with `atexit`; tests cover successful close and contained close failure.
+- CI passed: Python tests run #1670 and Listing UI cache tests run #15.
+- Frankfurt deploy `dep-dc7nvgek1f9s73aml240` ran commit `819529d98f86baaf04433ecec65a392c9e88dfd6` and reached Live at 02:18:30 UTC.
+- A subsequent Frankfurt deploy `dep-dc7o02t9fdbs73bpr7k0` ran commit `f9cd0718f51258bb9f4e2fdb48ce15a3d7bb3fc0` and reached Live at 02:19:40 UTC. During shutdown of the preceding process, runtime logged `STAGING_DB_POOL_CLOSED` at 02:19:40.905 UTC and no `PythonFinalizationError` in that shutdown interval.
+- Startup after the deploy confirmed PostgreSQL `ok` (1558 ms), Redis `disabled`, and Telegram webhook still configured for Frankfurt `/telegram`, pending=0, no last error.
+- **Conclusion:** explicit pool close is runtime-verified for this Frankfurt process shutdown. This does not resolve or validate Redis cross-region timeout behavior or editor E2E with Redis disabled.
+- Scope remains process cleanup only; no connection URL, pool sizing, schema, query semantics, production behavior, or external integration changes. Production and Oregon untouched.
+
+## 54. FRANKFURT REDIS FALLBACK — USER-FACING E2E STILL PENDING (02.12.2026)
+
+- Frankfurt-only `LISTING_UI_REDIS_ENABLED=false` remains in effect; PostgreSQL is the source of truth and fallback path.
+- Runtime dependency probe after the latest deploy confirms PostgreSQL `ok` and Redis `disabled`; webhook probe confirms Frankfurt host/path and no pending updates or last error.
+- Added unit test `test_disabled_redis_navigation_falls_back_to_postgres` verifies that with `LISTING_UI_REDIS_ENABLED=false`, navigation callbacks use the PostgreSQL authorization claim and continue to render the editor. This is code-level fallback coverage, not live Telegram E2E.
+- Live Frankfurt Telegram callback/editor E2E was observed on 2026-12-02 02:24:52–02:25:04 UTC with Redis disabled: edit navigation, back navigation, re-enter edit, field selection, field lookup and save all completed; Telegram editMessageText responses were HTTP 200. Detailed timings are in Section 56. This does not yet cover photo operations, repeat/idempotency or Youla after the bypass.
+- Next acceptance test: navigation/back, field lookup/save, photo operations, repeat callback/idempotency, and Youla link with photo delivery; compare callback and PostgreSQL timings. No VK publication.
+
+## 56. FRANKFURT REDIS-DISABLED EDITOR E2E — PARTIAL PASS (02.12.2026)
+
+- **Environment:** Frankfurt staging `srv-dc7loojm8hqs738499bg`; Redis explicitly disabled by the existing Frankfurt-only flag; PostgreSQL pool checkout succeeded.
+- **Observed Telegram callbacks:** 02:24:52.414 UTC action=edit; 02:24:54.283 action=back; 02:24:55.657 action=edit; 02:24:58.176 action=field. All callback acknowledgements returned Telegram HTTP 200.
+- **PostgreSQL fallback:** callback claims logged `cache_status=unavailable` for edit/back/edit and `cache_status=requires_db` for field; DB atomic claims all returned `outcome=claimed`.
+- **Timings:** first edit claim 486.7 ms (one cold/outlier operation); back claim 124.3 ms; second edit claim 79.6 ms; field claim 92.0 ms. Telegram control-message edits returned HTTP 200 in 48, 49, 36 and 21 ms respectively.
+- **Field operation:** lookup `outcome=found` in 129 ms; save `outcome=saved` in 136 ms; final editor message handled in 298 ms. This confirms live editor navigation and one field read/write through PostgreSQL while Redis is disabled.
+- **Assessment:** Redis-disabled fallback is now partially E2E verified. Do not generalize one field operation to all editable fields. One initial DB claim was slower (486.7 ms); subsequent operations were 79.6–124.3 ms. No HTTP 4xx/5xx in the observed callback/edit markers.
+- **Still pending:** photo add/remove/clear and album operations, repeat callback/idempotency under Redis-disabled mode, full Youla link/photo E2E after bypass, broader latency sample/p95, Worker endpoint alignment and Avito/Cian E2E on Frankfurt.
+- **No side effects:** no VK publication, production/Oregon change, migration, webhook change or Worker process action.
+
+## 55. FRANKFURT STAGING WORKER ENDPOINT ALIGNMENT (02.12.2026)
+
+- Active Telegram staging webhook and current end-to-end test service are Frankfurt: `vk-to-telegram-test-fra.onrender.com` / `srv-dc7loojm8hqs738499bg`.
+- The local staging Worker configuration previously hard-coded only the Oregon staging URL `vk-to-telegram-test.onrender.com`. This could leave the Worker polling the Oregon queue while the test bot webhook enqueues jobs in Frankfurt.
+- PR #143 merged (SHA `37890f61b44509ac5f771969b7fb4872a655fde7`) and CI passed (Python tests #1712; Listing UI cache tests #23). `STAGING_RENDER_URL` and `.env.staging.example` now use Frankfurt; Oregon remains an explicitly named legacy endpoint in the allowlist. Production remains excluded by the existing fail-closed checks.
+- The actual ignored local `.env.staging` is not accessible through GitHub and was not read or modified. Before restarting the local Worker for Frankfurt E2E, its `RENDER_SERVICE_URL` must be aligned with Frankfurt. Do not infer the running Worker target from this code change.
+- No local Worker was started/stopped; no Render deploy, env update, webhook, database, Redis, VK or production action performed by this change.
+- Next acceptance: verify the staging Worker process reports the Frankfurt endpoint without exposing secrets, then send a harmless Avito test URL and confirm matching job enqueue/claim/complete logs all originate from Frankfurt. If the Worker cannot be switched safely, retain separate Oregon/Frankfurt test-bot ownership.
+
+
+
+## 57. TELEGRAM UPDATE DIAGNOSTIC CLASSIFICATION FIX (02.12.2026)
+
+- Runtime logs previously reported `type=unknown` for ordinary Telegram Updates because the classifier looked only for a non-standard top-level `type` field. Telegram Update objects identify variants by keys such as `message` and `callback_query`.
+- PR #146 merged (merge SHA `17d998ac97b397118ed561f6e99581d57725f0a9`) and deployed to Frankfurt as `dep-dc7o6kuc6qcc73d3nkig` (Live at 02:33:56 UTC); it adds a safe classifier for documented Telegram Update variant keys, falling back to an explicitly supplied string type or `unknown`. It logs only the variant name and existing presence booleans; no message text, IDs, URLs or secrets are added.
+- Tests cover message, callback_query, custom type, unknown and invalid payloads.
+- CI passed: Python tests run #1728 and Listing UI cache tests run #26. Frankfurt startup after deploy confirmed PostgreSQL `ok`, Redis `disabled`, and webhook host/path Frankfurt `/telegram`, pending=0, no last error. Production and Oregon untouched.
+
+
+## 58. TELEGRAM EDITOR ALBUM REFRESH (02.12.2026)
+
+- Root cause confirmed in telegram_listing_callbacks.py: photo_remove and photos_clear changed the PostgreSQL photo file_id list and editor text only. They never re-sent the Telegram media group. The existing album message_id references were stored separately and remained stale.
+- Initial album delivery is performed by Frankfurt's team_worker_api._deliver() or send_listing_control_card(). These paths store Telegram album message IDs and photo file IDs in the persistent draft.
+- PR #150 was squash-merged only into feature/postgres-foundation. Merge SHA: 2f04aa61f651508d903d076ef56fc29d67e97d8d. It refreshes the album after photo removal/clear and after additions are confirmed with «Готово»: 2+ photos use sendMediaGroup, one photo uses sendPhoto, zero photos clears album metadata. New media references are persisted before attempting to delete old album messages. Unconfirmed replacement sends leave the old album untouched.
+- The photo-add flow refreshes the Redis UI session from PostgreSQL after each added photo; «Готово» re-reads the current draft so it cannot use an outdated cached photo list.
+- CI passed: 468 Python tests and 38 subtests; Listing UI cache workflow passed. Code commit checked: df550ea7b3991bb57c1958577dc4b5513b12d6ff.
+- Frankfurt staging deploy dep-dc816ndg1s2s738dkd7g is Live on merge SHA 2f04aa61f651508d903d076ef56fc29d67e97d8d. Service srv-dc7loojm8hqs738499bg remains linked to feature/postgres-foundation with Auto Deploy OFF.
+- Runtime startup diagnostics: PostgreSQL OK (1760 ms); Redis disabled; Telegram webhook still Frankfurt /telegram, pending=0. The diagnostic still reports a previous Read timeout expired as last_error_message; webhook was not changed. No new webhook error was established by this deploy.
+- Known Telegram limitation: deleting old messages can be rejected (for example, due to Telegram's deletion time window or chat permissions). The new album is still persisted; the editor reports incomplete old-album cleanup.
+- Remaining acceptance gate: user E2E in Telegram — remove one photo and confirm a fresh album appears with one fewer photo and the previous album is gone. Also test add-photo → «Готово» and clear-all. No VK publication is required.
+- No production/Oregon change, webhook mutation, environment-variable change, database migration or VK write. PR #124 into main remains untouched.
+
+
+## 59. TELEGRAM EDITOR CONTROLS AFTER ALBUM REFRESH (02.12.2026)
+
+- User E2E after PR #150 found a UX defect: refreshed photos arrived with the new caption, but inline navigation remained attached to the previous control message. Telegram media groups do not support inline keyboards, so buttons cannot be embedded in the album itself.
+- Root cause: `_refresh_telegram_media_album()` sent the replacement media group but left the editor keyboard on the old control message.
+- PR #151 (`fix/editor-album-control-message`) adds a new editor control message immediately after the refreshed album, using the existing `set_listing_draft_control_message()` persistence helper. Only after Telegram confirms the new message and PostgreSQL stores its ID does the code retire the old control message.
+- If the old control message cannot be deleted, the code attempts to disable its keyboard and leaves a warning in the new menu. If the replacement control cannot be confirmed/persisted, the old control is retained and the existing callback path reports the problem rather than silently orphaning the editor.
+- Applies to multi-photo `sendMediaGroup`, one-photo `sendPhoto`, and the zero-photo state; the same refresh helper is used by photo removal, clear-all and add-photo → «Готово».
+- CI on head SHA `dc15ff7e0f7701f6c6cf89c093c69e4eb52b734b`: Python tests run #1798 — success; Listing UI cache run #43 — success. The previous intermediate run #1787 exposed a mocked-control regression; the fallback condition was corrected and the final head passed both workflows.
+- PR #151 squash-merged into `feature/postgres-foundation`; merge SHA `2dc754af15837f901597420dc7abaf59e9105c95`. Frankfurt deploy `dep-dc81edmtlv9c73c5f56g` is Live on that SHA. Startup confirmed PostgreSQL OK (3116.9 ms), Redis disabled, Frankfurt webhook `/telegram`, pending=0. Existing historical `Read timeout expired` remains in Telegram webhook diagnostics; webhook was not changed. Auto Deploy remains OFF. Пользователь подтвердил, что расположение нового альбома и меню с кнопками после PR #151 визуально корректное («Вот щас нормально да!»). Дополнительные photo add/remove/clear E2E остаются отдельными проверками.
+- Expected Telegram layout: refreshed photo album with caption, followed immediately by one compact editor message containing the complete navigation keyboard. Telegram does not allow the keyboard to be attached directly to a media group.
+- No production/Oregon change, Render deploy, webhook/environment change, database migration, VK publication or Worker process action. PR #124 into `main` remains untouched.
+
+
+## 60. TELEGRAM EDITOR VISUAL FEEDBACK (02.12.2026)
+
+- Отдельная staging-only задача: единый визуальный стиль Telegram listing editor — интуитивные emoji у всех редактируемых полей и фото-действий, более заметное расположение действия «Добавить объект», краткие callback toast-подсказки для основных переходов и операций.
+- Telegram Bot API не позволяет задавать цвет фона inline-кнопки. Поэтому «Добавить объект» вынесено на отдельную строку и помечено синим геометрическим emoji 🔷; это визуальный маркер, а не изменение реального цвета кнопки.
+- Callback toast используется как лёгкая обратная связь при нажатии; полноценная плавная анимация переходов между сообщениями Telegram не поддерживает. Не добавлять искусственные задержки и лишние сообщения.
+- PR #152 merged squash в feature/postgres-foundation, merge SHA 220906deaa8570de5acb47550116f8dec022b9d4. CI: Python tests, compile application/database modules и listing UI/cache callback tests — success.
+- Frankfurt deploy dep-dc81l46tlv9c73c64r20 — Live на merge SHA 220906deaa8570de5acb47550116f8dec022b9d4. Startup: PostgreSQL OK (1510 ms), Redis disabled, webhook host vk-to-telegram-test-fra.onrender.com /telegram, pending=0. В диагностике сохранилась историческая Telegram Read timeout expired; webhook не меняли. ERROR-level logs в проверенном startup interval не обнаружены.
+- Пользовательский визуальный E2E именно новых emoji/toast/акцента «Добавить объект» ожидает проверки. Не считать UI полностью принятым до подтверждения пользователя.
+- Сохранить существующую архитектуру control-message/media album из PR #150/#151; не менять порядок отправки/персистирования новых album/control references.
+- Цель — только Frankfurt staging srv-dc7loojm8hqs738499bg, Auto Deploy OFF. Oregon и production не трогать. Перенос в production — только отдельным отобранным change set и после подтверждения пользователя.
+
+
+## 61. TELEGRAM EDITOR QUICK CHOICES AND SAFE DISTRICT LEARNING (02.12.2026)
+
+- PR #156 is open against `feature/postgres-foundation`; it is not merged or deployed.
+- The editor now proposes direct choices for utilities (Включены / Не включены), price terms (За всё / +КУ), and room/object type (Студия, 2х ком кв, 3х ком кв, Дом, Комната). The price menu retains a separate action to edit the numeric amount.
+- Room choices are stored in normalized card form: `2х комнатная квартира`, `3х комнатная квартира`; `Дом` and `Комната` remain valid standalone values through extraction and formatting.
+- The district picker is derived from the parser's two JSON dictionaries and special street+house rules. It currently exposes 53 distinct raw labels, 10 per page (6 pages). Similar-looking labels such as «Арбеково Застава» and «Арбековская застава» are intentionally not merged without review.
+- Manual district selection updates the current draft. A dedicated PostgreSQL table stores learned rules by normalized street+house or street key. Existing special street+house rules and curated exact-address/street dictionaries keep priority; learned exact-address rules can override only generic street fallbacks; learned street-only rules are the final fallback. Existing learned rules are never overwritten on conflict.
+- Learned rules are read by Frankfurt Render for Youla parsing and exposed through authenticated `GET /worker/district-rules` for the local Avito Worker to sync before parsing each job. Static dictionaries remain the fallback if the endpoint or learning table is unavailable.
+- Migration `005_district_learning_rules.sql` creates the learned-rules table. It has NOT been applied. Applying it to shared staging Aiven PostgreSQL requires explicit user approval via the guarded `APPLY_STAGING_MIGRATION` workflow. Until then, quick-choice menus can be deployed independently, but district learning will report that persistence is unavailable.
+- CI on current code head `1f21654f4e0d396dd286eff64b99f3ad3e04b6f9`: 512 Python tests and 38 subtests passed; Listing UI/cache workflow passed; compile step passed.
+- No Render deploy, DB migration, webhook change, local Worker restart, VK post, production or Oregon action performed. Auto Deploy remains OFF.

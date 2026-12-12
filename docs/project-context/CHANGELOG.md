@@ -1,3 +1,201 @@
+## 2026-12-12 — document local OpenCode + Ollama development setup
+
+- Updated the existing `docs/project-context/LOCAL_SETUP.md` in place with the verified Windows OpenCode Desktop 2.5.1 / Ollama 0.40.22 / Qwen3:8b configuration, active 8192-token context, `reasoningEffort: none`, global Russian-language instructions, and the isolated test workspace.
+- Distinguished the user-level OpenCode configuration from repository instructions and clarified that `%USERPROFILE%\\OpenCode-Test` is not the KiraF repository root.
+- Recorded only checks actually performed: direct Ollama parameter/tool-call tests, OpenCode file-read tool call, and Russian response after restart. Performance observations are not presented as guarantees.
+- Documentation-only change. No application code, tests, CI, local project checkout, Render, database, queue, migration, Worker, secrets, webhook, Telegram/VK API or deployment was changed. No Python test claim is added.
+
+---
+
+## 2026-12-11 — mandatory agent bootstrap and documentation governance
+
+- Added root `AGENTS.md` with mandatory first-read instructions, session bootstrap, live-HEAD/diff preflight, safety constraints and a required completion report.
+- Added `docs/DOCUMENTATION_RULES.md` defining canonical source ownership, evidence/status labels, anti-duplication rules, update workflow and documentation checklist.
+- Linked both documents from the root README, current handoff and project navigation. No application code or runtime configuration changed.
+- Documentation-only change; Python tests were not rerun and no new code-test claim is made. No Render, database, queue, migration, Cloud.ru, Telegram, VK or deployment action was performed.
+
+---
+
+## 2026-12-11 — documentation navigation and current-state cleanup
+
+- Replaced the root README with a short project entry point and explicit reading order; removed stale embedded snapshots that contradicted the live PR state.
+- Reworked the project-context handoff into a concise current-state guide: code/CI evidence, subsystem status, active blockers, safety rules and next steps.
+- Rewrote Git state, risks and release-navigation pages to separate current decisions from historical evidence and avoid pinning volatile PR HEAD/count values as permanent facts.
+- Preserved the previous long README, handoff, Git state and risks documents under `docs/project-context/history/`, clearly marked as dated archives and not current sources of truth.
+- Documentation-only: no application code, tests, migrations, Render configuration, secrets, databases, queues, webhooks, Workers or external APIs were changed. Last code/test evidence remains tied to SHA `f60370ce166f69a2abe67b643a5c1d6d80fe72f4`; documentation commits do not inherit that test claim as new code validation.
+
+---
+
+## 2026-12-11 — fail-closed local Worker webhook-owner routing
+
+- Added `TEAM_BOT_WEBHOOK_OWNER_SERVICE_ID` as an explicit local staging team-worker setting. In queue/auth mode, `worker_config.resolve_render_url()` accepts only the current PR's static acceptance owner service ID and exact matching acceptance URL; missing ID, test-FRA, Oregon and mismatched URL fail closed.
+- Updated `.env.staging.example` to show the acceptance URL and a non-valid placeholder owner ID. The user's local `.env`, Windows Worker and Chrome/CDP profiles were not read or changed. The local staging Worker remains OFF.
+- Validation on code-and-test HEAD `540030f152bbb265c9a86290f73e6d716e09b415`: Python CI **988 passed, 11 skipped, 38 subtests**, `py_compile` passed (push run [48843923312](https://github.com/KiraFox777/vk-to-telegram/actions/runs/48843923312)). The PostgreSQL job was skipped because no migration/schema changed; the previous disposable PostgreSQL 16 migration/media integration passed **2 tests** on `bd63ea32c808a25e6844f369d33dbd5b2bafe199` (PR run [48840495067](https://github.com/KiraFox777/vk-to-telegram/actions/runs/48840495067)).
+- No live Worker, webhook, Render config, database, queue, secret, Cloud.ru bucket, Telegram/VK delivery or production resource was changed.
+
+---
+
+## 2026-12-11 — opt-in media executor inside existing acceptance Web Service
+
+- Added `media_sync_executor.start_background_thread()`: a daemon poller with a unique per-process lease-owner ID and a stoppable handle. It does not create a Render service.
+- `app.py` may start it only after the Frankfurt staging bot identity probe verifies `@KiraF_StagingBot`, and only on exact acceptance service ID `srv-dcc5cr6q1p3s738efk3g`. Startup requires `MEDIA_SYNC_EXECUTOR_ENABLED=true`, queue/auth/webhook-secret configuration, staging DB environment/URL validation, and local Cloud.ru client/bucket preflight. The flag defaults OFF. No flag was enabled, no deploy occurred, and no executor was started in this work.
+- The existing Frankfurt Free Web Service can sleep; an embedded daemon thread is therefore opportunistic and not a continuous-worker guarantee. Local staging Worker remains OFF; no Render Background Worker is created. Runtime acceptance still requires Aiven credential rotation, exact DB/queue identity, migrations 010/011, private Cloud.ru bucket/credentials and explicit owner approval to enable/deploy.
+- Local staging team Worker routing now fails closed unless `TEAM_BOT_WEBHOOK_OWNER_SERVICE_ID` is the acceptance service ID and `RENDER_SERVICE_URL` matches the acceptance URL exactly; the example keeps a placeholder and no local file was changed.
+- Validation on code-and-test HEAD `540030f152bbb265c9a86290f73e6d716e09b415`: Python CI **988 passed, 11 skipped, 38 subtests**, `py_compile` passed (push run [48843923312](https://github.com/KiraFox777/vk-to-telegram/actions/runs/48843923312)). PostgreSQL integration job was skipped because no migration/schema changed; previous disposable PostgreSQL 16 migration/media integration passed **2 tests** on `bd63ea32c808a25e6844f369d33dbd5b2bafe199` (PR run [48840495067](https://github.com/KiraFox777/vk-to-telegram/actions/runs/48840495067)).
+- No live Worker, Render mutation, DB/queue operation, migration, Cloud.ru request, Telegram/VK delivery, secret or webhook change was performed.
+
+---
+
+## 2026-12-11 — Cloud.ru media transport and second-bot identity hardening
+
+- Telegram-originated media downloads now disable redirects for both Bot API `getFile` and file-download GET requests, explicitly reject 3xx, and close response objects on all paths. Regression tests cover redirect responses at both stages and verify redirect suppression/response closure.
+- Frankfurt staging startup probe verifies the configured bot identity with read-only `getMe` on both exact Frankfurt service IDs (test-FRA and acceptance), requiring `is_bot=true` and `@KiraF_StagingBot`; production and Oregon retain their own bot identity. Fresh Render logs identify acceptance as the observed webhook owner. The static setter is now pinned to acceptance only; test-FRA is denied, legacy URL/service-ID/username overrides remain ignored, and diagnostics-only mode prevents all Telegram API calls. No live webhook was changed.
+- Updated existing Stage 3 design/spec, second-bot handoff, canonical project handoff, Git state and risks documents in place. Explicitly documented that `media_sync_executor.py` is standalone and is not launched by the existing Frankfurt Web Services; the local staging Worker remains OFF; no Render Background Worker is to be created. Cloud.ru runtime remains incomplete until an approved executor execution mechanism and external prerequisites exist.
+- Cloud.ru client endpoint validation now rejects embedded URL username/password even when the hostname is the approved `s3.cloud.ru`; a regression test covers the credential-bearing endpoint. This prevents credentials embedded in endpoint configuration from being forwarded to the S3 host.
+- Static webhook setter is now pinned to acceptance service `srv-dcc5cr6q1p3s738efk3g` and URL observed in read-only logs; test-FRA is denied. Legacy target/username overrides are ignored, and `STAGING_TELEGRAM_WEBHOOK_DIAGNOSTICS_ONLY=true` prevents all setter API calls. Regression tests verify acceptance-only target, test-FRA refusal, diagnostics-only mode, and no redirect following.
+- Media queue lease expiry/reclaim, lease creation/renewal, owner/unexpired predicates and retry/defer scheduling use PostgreSQL `clock_timestamp()`, not transaction-stable `NOW()`. This closes the stale-lease race after row-lock waits. Tests cover claim, renewal, completion, retry and defer.
+- Added a mocked regression proving legacy webhook target/service-ID/username environment variables cannot redirect the static acceptance target.
+- Latest code-and-test SHA `7d8c7e0ffc767180687f35be99ddb842f9e826c6`: Python CI **981 passed, 11 skipped, 38 subtests**, py_compile passed (push run [48840695916](https://github.com/KiraFox777/vk-to-telegram/actions/runs/48840695916)). Disposable PostgreSQL 16 migration 001–011/media integration: **2 passed** on preceding code-and-test SHA `bd63ea32c808a25e6844f369d33dbd5b2bafe199` (PR run [48840495067](https://github.com/KiraFox777/vk-to-telegram/actions/runs/48840495067)); no migration changed in the latest test-only commit.
+- No live Telegram request, Cloud.ru operation, Render mutation, Worker start, DB/queue mutation, migration, secret change, webhook change or production action was performed.
+
+---
+
+## 2026-12-11 — documentation correction CI confirmation
+
+- The Stage 3 topology/runbook documentation correction passed Python CI on docs-only HEAD `5983098210b817fb39049e57989ea10f153dfde1`: **967 passed, 11 skipped, 38 subtests**, `py_compile` passed (push run [48831003562](https://github.com/KiraFox777/vk-to-telegram/actions/runs/48831003562)).
+- Media PostgreSQL integration was skipped for this documentation-only push; the immediately preceding code/documentation HEAD `87e63bc568092cd06f7e4eb2c409ad0a62f8fb89` had a successful disposable PostgreSQL 16 migration/media integration run with **2 passed** (run [48829651408](https://github.com/KiraFox777/vk-to-telegram/actions/runs/48829651408)).
+- No code, local Worker, Render resource, database, secret, webhook or migration was changed.
+
+---
+
+## 2026-12-11 — clarify active staging Worker topology in legacy Stage 3 docs
+
+- Marked the 2026-12-03 Render Background Worker runbook as a superseded optional design, not an instruction to create a Render service. Current staging remains on existing Frankfurt Render Web Services; no Render Background Worker is required.
+- Updated the local Worker lifecycle audit: the dedicated local staging Worker on the PC is currently OFF, and may only be started after DB/queue identity, Aiven credential rotation, and Chrome/CDP isolation are confirmed.
+- Marked the 2026-12-07 staging runtime checkpoint as historical; its old “Worker remains running” observation is superseded by the owner's 2026-12-11 clarification.
+- Updated the second-bot staging handoff with the same current topology and stop gates. No local files, Worker process, Render resource, database, secret, webhook, migration, Cloud.ru resource or external integration was touched.
+
+---
+
+## 2026-12-11 — PR #205 residual behavior reconciled against #245
+
+- Rechecked focused PR #205 diffs for Cian challenge handling, acceptance service identity, Telegram Avito queue idempotency, Add Object repeat intent, worker finish-state behavior, and auth instrumentation.
+- Cian cross-tab challenge recovery and acceptance Render service ID/URL pairing are present in #245 with regression tests. Telegram event handling in #245 supersedes the narrower Avito duplicate guard with stable chat-scoped keys, durable claims and pre-enqueue retry semantics.
+- Saved-draft repeat-add is covered; the misleading retry status was fixed in #245. The post-save Add keyboard remains visible intentionally to preserve explicit repeat intent. Generic TEAM_AUTH_LOOKUP timing remains optional observability.
+- Startup migration-on-start and configurable webhook target overrides remain excluded for safety. The stale PR #205 status checkpoint remains historical only.
+- Current HEAD CI: Python 967 passed, 11 skipped, 38 subtests + py_compile; disposable PostgreSQL 16 media integration 2 passed (runs 48829651228 / 48829651408). No staging runtime or external integration was changed.
+
+---
+
+## 2026-12-11 — Render staging runtime verification (read-only)
+
+- Confirmed four Render Web Services and no Background Worker; the two Frankfurt staging services are on historical branches, not the current PR #245 integration branch. Auto Deploy is off for all four services.
+- Fresh acceptance startup logs showed PostgreSQL probe success, migration check up to date, expected staging Telegram bot identity, successful webhook setup, and no pending webhook updates or last webhook error at that observation. Test-FRA also showed successful DB pool checkout/probe. Exact DB identity remains unproven.
+- Both Frankfurt services later shut down cleanly via SIGTERM after roughly 15 minutes, consistent with Free Web Service idle spin-down. This does not constitute a persistent Worker runtime.
+- The separate Render Free PostgreSQL resource is available in Oregon, but read-only SQL inspection was blocked by its empty external IP allowlist. The allowlist was not changed. Historical Dec 9 pool timeout / Add Object claim errors remain noted.
+- No secret values were read; no service, deploy, env var, webhook, database, migration, Worker or external delivery was changed.
+
+---
+
+## 2026-12-11 — report Add Object VK retry state accurately
+
+- Reconciled the remaining PR #205 Add Object callback behavior against the cumulative #245 implementation.
+- Fixed a misleading status: previously every `error` was described as automatically retryable, even when the three-attempt budget was exhausted. The callback now reports automatic retry only when the persisted delivery row confirms `attempts < 3`; missing attempt metadata fails closed and requests manual review.
+- If the outbox insert/confirmation failed and no durable delivery row exists, the Telegram callback now explicitly says that no automatic retry exists and manual review is required. The draft's `vk_status=error` is persisted in that no-row case without re-writing a delivery status that a Worker may already have finalized.
+- Added regression tests for retryable attempt 2, exhausted attempt 3, and outbox enqueue failure. Ported the saved-listing repeat-add callback regression from PR #205.
+- Functional commit: `36c3c7b67dd29af29242fee5c8e00c3767411510` — Python CI **965 passed, 11 skipped, 38 subtests**, `py_compile` passed (run [48825875265](https://github.com/KiraFox777/vk-to-telegram/actions/runs/48825875265)); disposable PostgreSQL 16 migrations 001–011 + media integration **2 passed** (run [48825875218](https://github.com/KiraFox777/vk-to-telegram/actions/runs/48825875218)).
+- Test-only follow-up `81c90a71b337fe90a5a53d5e6077a9115f388d74` — **966 passed, 11 skipped, 38 subtests**, `py_compile` passed (run [48826182882](https://github.com/KiraFox777/vk-to-telegram/actions/runs/48826182882)); added saved-listing repeat-add coverage.
+- Test-only follow-up `14bbd4f6f3a8611e867645fabefc77773e19a655` — **967 passed, 11 skipped, 38 subtests**, `py_compile` passed (run [48826811337](https://github.com/KiraFox777/vk-to-telegram/actions/runs/48826811337)); added outbox-managed sender no-stale-status-reread coverage.
+- No staging/production database, Render service, Cloud.ru bucket, webhook, Worker or external Telegram/VK delivery was touched.
+
+---
+
+## 2026-12-11 — close Cloud.ru media PUT responses
+
+- The local media uploader now closes every Cloud.ru PUT response in a finally block, on both successful and unsuccessful HTTP status paths. This prevents a long-running spool uploader from retaining response connections across repeated photo uploads.
+- tests/test_local_media_uploader.py now asserts that the successful PUT response is closed.
+- Validation on integration HEAD 94ce6035cf766a317d54321f45470d811655fc9c: Python tests and py_compile succeeded (PR run [48818568912](https://github.com/KiraFox777/vk-to-telegram/actions/runs/48818568912)); disposable PostgreSQL 16 migration chain 001–011 and media integration succeeded (PR run [48818568894](https://github.com/KiraFox777/vk-to-telegram/actions/runs/48818568894)).
+- No Cloud.ru request, staging database, Render service, or external delivery was performed.
+
+---
+
+## 2026-12-11 — redact staging admin verification connection errors
+
+- The manually dispatched read-only initial-admin verification workflow now suppresses PostgreSQL driver exception text and reports only the exception class.
+- This closes the remaining direct psycopg.connect(os.environ["DATABASE_URL"]) workflow path found by the credential-output review.
+- No workflow was dispatched and no staging connection was opened.
+
+---
+
+## 2026-12-11 — staging credential log hardening validated
+
+- Code-tested SHA: `51e645c4d5e6cf84ea826b1a40a8f457eed45cf7`.
+- Python CI: **962 passed, 11 skipped, 38 subtests**, py_compile passed (run [48817449045](https://github.com/KiraFox777/vk-to-telegram/actions/runs/48817449045)).
+- Disposable PostgreSQL 16 migrations 001–011 + media repository integration: **2 passed** (run [48817448949](https://github.com/KiraFox777/vk-to-telegram/actions/runs/48817448949)).
+- Staging acceptance connector and pool failure logging now suppress DSN-bearing driver exception text.
+- The previously exposed staging Aiven credential remains compromised until rotation is independently confirmed; code redaction does not revoke it.
+
+---
+
+## 2026-12-11 — Redact staging PostgreSQL failures and local media credentials
+
+- Staging acceptance connections now use `connect_staging_database()`: validate the approved target and suppress raw driver exceptions. The test verifies both exception text and formatted traceback exclude the DSN/password.
+- Staging pool checkout and shutdown logs now emit exception types only; driver/pool tracebacks are not logged. Tests inject fake DSNs into failing pool operations and verify logs remain clean.
+- The manual read-only staging-admin workflow suppresses PostgreSQL driver exception text and reports only the exception type; the workflow was not dispatched. The main-branch copy remains unchanged until an approved merge/backport.
+- Local media authenticated API calls disable redirects and close responses, preventing `X-Local-Secret` forwarding to redirect targets; regression covers HTTP 302.
+- Earlier validated code SHA `d9566f70f6169282889a0a8a300a134eeee62da1` (superseded by `51e645c4d5e6cf84ea826b1a40a8f457eed45cf7`): **962 passed, 11 skipped, 38 subtests**, py_compile passed (PR run [48816470043](https://github.com/KiraFox777/vk-to-telegram/actions/runs/48816470043)); disposable PostgreSQL 16 migrations 001–011 and media repository tests **2 passed** (PR run [48816469942](https://github.com/KiraFox777/vk-to-telegram/actions/runs/48816469942)).
+- The previously exposed staging Aiven credential remains compromised until separately rotated; these code changes prevent future error/log disclosure but do not revoke the existing credential.
+
+---
+
+## 2026-12-11 — VK photo rendition selection and final CI checkpoint
+
+- VK wall-post photo extraction now chooses the largest valid rendition by width × height rather than assuming the last sizes[] entry is largest. Invalid or empty URLs are ignored.
+- Added a regression test selecting the largest rendition from a mixed-size response.
+- Latest code-tested SHA: `d9566f70f6169282889a0a8a300a134eeee62da1`; Python CI **962 passed, 11 skipped, 38 subtests**, py_compile passed (run 48816470043).
+- Disposable PostgreSQL 16 migration chain 001–011 and media repository integration: **2 passed** (run 48816469942).
+- Subsequent changes after the code-tested SHA are documentation/handoff-only. PR #245 remains Draft/Open/unmerged; consult live PR for the current documentation HEAD.
+
+---
+
+## 2026-12-11 — Earlier media-capacity checkpoint (superseded by d9566f7)
+
+- Historical code-tested SHA: `4b84a91502bc323cf6bf8aa061f6d67e86998709` (superseded by the later 962-test security-hardening checkpoint at `d9566f70f6169282889a0a8a300a134eeee62da1`).
+- At this earlier checkpoint, Python CI reported **959 passed, 11 skipped, 38 subtests**, py_compile passed (run 48814124177); disposable PostgreSQL 16 migration chain 001–011 and media repository tests reported **2 passed** (run 48814126032).
+- PR #245 remains Draft/Open/unmerged. No Aiven migration, Render mutation, Cloud.ru operation, Worker start, Telegram/VK delivery or publication occurred.
+- Staging Aiven credential exposure disclosed in PR #205 remains a separate security blocker until rotation is confirmed. Local media flags remain disabled.
+
+---
+
+## 2026-12-11 — PR #204 attempt-accounting regression reconciled
+
+- Compared the complete PR #204 patch with the current cumulative integration branch.
+- The PR's literal predicate was stale: the current SQL additionally gates the attempt increment on next_photo_index being below photo_count.
+- Added an equivalent regression assertion requiring both CASE expressions to contain the same progress-aware guard.
+- No runtime behavior or SQL was changed. PR #204 remains open as source history.
+
+---
+
+## 2026-12-11 — Local media spool capacity guard
+
+- Added read-only spool metrics: total bytes, pending bytes, valid manifest count, oldest pending age and filesystem free space.
+- The Worker checks a configurable spool high-water mark and free-space reserve before persisting local originals. Defaults are 10 GiB total and 2 GiB free; zero disables an individual threshold.
+- Capacity pressure or a metrics error skips only the optional local copy; the existing Base64/Telegram delivery path continues. No files are automatically deleted.
+- Added regression coverage for metrics, threshold decisions, READY vs pending accounting, and fail-open Worker delivery.
+- CI validation is pending for this integration commit; local media flags remain disabled and no Worker/runtime resource was started or changed.
+
+---
+
+## 2026-12-11 — Graceful local media uploader shutdown
+
+- Added an explicit uploader lifecycle handle with a stop event and bounded join.
+- The local Worker now handles SIGINT/SIGTERM as graceful shutdown requests, stops taking new jobs, completes any job already claimed, stops its lease heartbeat, then stops the uploader and waits up to five seconds.
+- Idle polling and connection backoff are interruptible; a blocked upload cannot hold process shutdown indefinitely, and the existing manifest/HEAD reconciliation remains the restart fallback.
+- Added regression tests for claimed-job completion, uploader stop/join, and Worker cleanup/signal restoration.
+- CI validation is pending for the integration commit; local media flags remain disabled and no Worker/runtime resource was started or changed.
+
+---
+
 ## 2026-12-11 — Worker heartbeat cannot outlive sending lease
 
 - The team Worker API's sending lease is 120 seconds; the local heartbeat interval is now capped at 60 seconds (minimum 10), even if `AVITO_WORKER_LEASE_RENEW_SECONDS` is configured higher.
@@ -245,6 +443,51 @@
 - Код: commit [1866be9](https://github.com/KiraFox777/vk-to-telegram/commit/1866be99a13d8d826cd200579cde30a2c8c29255), branch `feature/avito-parser-decoupling-20261204-clean`. GitHub Actions [Python tests #47338917703](https://github.com/KiraFox777/vk-to-telegram/actions/runs/47338917703) — success, включая шаг компиляции.
 - Локальные Windows-тесты пользователем ещё не запускались; Render, Worker, Chrome/Playwright, Avito и Cian не запускались. Это code/CI validation, не E2E.
 - Следующие отдельные этапы: убрать жёсткий Windows Chrome path в `avito_parser_playwright.py`; сделать Avito page dumps opt-in; добавить synthetic HTML fixtures для Avito.
+
+---
+
+
+## 2026-12-03 — Follow-up media pipeline code review
+
+- Fixed an unbound `selected` reference in `enqueue_local_media_assets`, which prevented local media intent registration from completing.
+- Fixed partial Telegram fallback selection so only uncovered/failed photo slots are returned and queued; covered local slots no longer cause a missing-key lookup.
+- Fixed uploader restart handling for assets already marked `failed_permanent`, symlinked spool-root acceptance, and mixed-version worker-job recovery.
+- Saturated retry counters at the manifest validation limit and clarified Cloud.ru HEAD match/missing/mismatch semantics.
+- Added regression coverage for local intent batch registration, partial fallback, terminal-state restart, symlink spool root, mixed media versions, out-of-order SQL RETURNING rows and mismatched HEAD metadata.
+- CI remains unavailable for the newest changes: GitHub Actions exits before runner allocation (runner ID 0, zero steps). No green result is claimed.
+
+## 2026-12-03 — Local media spool, uploader, restore and fallback foundation
+
+- Added `local_media_spool.py`: atomic local photo writes and manifest replacement, relative-only paths, image/MIME/size/pixel validation, SHA-256, restart discovery, symlink/path containment, serialized in-process manifest mutations, retry metadata and verified atomic restore.
+- Wired Avito/Cian `process_job` to persist local originals behind `LOCAL_MEDIA_SPOOL_ENABLED` (default false). A spool write error is logged by type and does not stop the existing Base64 delivery path. Spool writing is synchronous before Render completion and its T1 disk-write overhead still needs measurement.
+- Added `local_media_uploader.py`: separate daemon thread, one photo per cycle, Render register/presign/complete calls, direct Cloud.ru PUT with exact signed checksum headers, persistent exponential retry, safe signed-URL host/path checks, and recovery of server draft/asset IDs after a lost response.
+- Added automatic restore of missing/corrupt local originals from READY Cloud.ru objects: authenticated restore URL, private streamed GET, exact size/SHA-256 check, atomic local replace. No automatic cleanup/deletion is implemented.
+- Server registers local upload intents against the Telegram draft before the album is shown, using two SQL statements for up to ten photos. Telegram file-ID ingestion skips photo slots covered by active local assets. A permanent local failure is marked in PostgreSQL and queues Telegram fallback in the same transaction, including property linkage where already saved.
+- Added authenticated job recovery and permanent-failure endpoints. The API and Worker flags remain default-off; no Cloud.ru credentials are sent to the local Worker.
+- Review fixes: local spool failure is fail-open for delivery; symlink checks preserve lexical path identity; invalid poll interval no longer prevents Worker startup; Telegram fallback reconciliation handles partial local slots and interrupted property linking.
+- Added tests for local spool invariants, retry backoff, upload request contract, restart recovery, atomic restore, permanent-failure fallback, Worker integration order, and PostgreSQL local/Telegram slot deduplication.
+- Current code is in Draft PR #173 only. GitHub Actions attempts after the local spool/uploader additions ended before runner allocation (runner ID 0, zero steps). This is not a test result; no green status is claimed for these latest changes.
+- No migration was applied, no Cloud.ru bucket/resources were created, no Render configuration/deployment changed, and no Windows Worker/local user files were touched.
+
+## 2026-12-03 — предлокальный resource audit и снижение idle polling
+
+- Добавлен PRE_LOCAL_RESOURCE_AUDIT_2026-12-03.md: официальные Cloud.ru Free Tier, актуальные тарифы, организационные квоты, bucket hard cap, versioning, retention, скрытые затраты, Render/Aiven polling, presigned API gaps, Telegram restore fallback, Base64 limits и VPN/Chrome ограничения.
+- Media executor получил adaptive idle backoff 2→4→8→16→30 секунд; после появления работы быстрый интервал восстанавливается. Reconciliation cadence остаётся 60 секунд.
+- Первый CI выявил устаревшее ожидание в idle-poll unit test; интервал исправлен так, чтобы первая пауза оставалась базовой. На code head ac03efc481db112e9dd41b245aaf2d573ff5be7f: Python **663 passed, 1 skipped, 38 subtests**, UI/cache success; PostgreSQL integration не затрагивалась и последний завершённый прогон остаётся 2 passed.
+
+---
+
+## 2026-12-03 — Add Object Stage 3 Phase 0 review fixes
+
+- Restored the complete historical changelog from the PR base branch; the Phase 0 entry is additive and no previous project history is removed.
+- Fixed Telegram draft media reconciliation transaction ownership: the initial SELECT and nested idempotent enqueue/property-link savepoints now commit together before the owned PostgreSQL connection closes. Added disposable PostgreSQL integration coverage for the full reconciliation path.
+- Scoped expired-lease recovery to the claiming worker's source/operation filters; the Telegram worker no longer mutates expired Avito/Cian jobs.
+- Added per-process worker-owner fencing, 300-second lease heartbeat (60-second renewal), 40 MP image dimension guard, bounded Cloud.ru SDK timeouts/retries, 60-second draft reconciliation cadence and a supporting partial index.
+- Cloud.ru PutObject payload integrity now uses its documented S3 `X-Amz-Checksum-Sha256` header; presigned PUT binds the checksum header in SigV4, so object metadata is no longer the only SHA-256 evidence.
+- Classified permanent media errors for immediate dead-letter and transient network/429/5xx/BadDigest for retry; retry backoff includes bounded jitter.
+- Credential/permission failures and missing Cloud.ru bucket now release the lease and defer jobs without consuming attempts, protecting the durable queue from bad runtime configuration.
+- Aligned the asset lifecycle contract with the atomic Telegram ingest operation: claim sets `uploading`, verified completion sets `ready`, and retry/defer returns to `retry_wait`.
+- Added PostgreSQL integration coverage for owned-connection reconciliation commit and cross-source lease isolation. Exact CI results are tracked in the Phase 0 report and PR #173.
 
 ---
 
@@ -884,3 +1127,55 @@
 - CI code-validation: 745 passed, 10 skipped, 38 subtests passed, py_compile success (run 48773740855); последующие push/PR checks на HEAD 0185001 также success. Opt-in PostgreSQL acceptance tests не запускались против staging DB.
 - Никаких merge/deploy/restart, env/webhook mutation, migration apply, real DB/queue writes, Worker start или реальных Telegram/VK отправок в этом цикле не выполнялось.
 
+
+
+
+## 2026-12-03 — Stage 3 Phase 0 local Worker API contract
+
+- Draft PR #173 now includes a guarded server-side HTTP API for future local Avito/Cian Worker uploads: register intent, issue checksum-bound short-lived presigned PUT, verify object HEAD and atomically complete, expose safe status, and issue verified short-lived restore GET URL.
+- Added dedicated direct-upload PostgreSQL completion transaction; it does not invent a background queue lease. It marks the upload job succeeded and asset READY only after server-side object verification, and preserves photo sort order when linking to `property_media`.
+- Registration idempotency key is derived server-side from source platform, Worker job ID, photo index and media version. Conflicting metadata is rejected rather than silently reusing an asset.
+- API is protected by existing local Worker authentication and `MEDIA_LOCAL_UPLOAD_API_ENABLED`, default false. It is code-only and not deployed.
+- Added route tests and disposable PostgreSQL integration coverage for direct completion, READY state, property linkage/order and idempotent repeats.
+- Latest fully validated code HEAD recorded in PR #173: `3148eb4bfff191364068a03d9b22c5df2313651b`; Python 683 passed / 1 skipped / 38 subtests, PostgreSQL 16 integration 2 passed, UI/cache success. Documentation updates after this code HEAD do not imply that later code changes were tested.
+- Still deferred: Windows Worker manifest/spool, atomic restore-to-file, local retry/restart handling, VPN-on benchmark and live Cloud.ru test. Migration 009 not applied; no bucket/credentials provisioned; no Render config/deploy or Worker run; no production/Oregon/Frankfurt service changes.
+- Canonical handoff: [ADD_OBJECT_STAGE_3_PRE_LOCAL_AUDIT_2026-12-03.md](ADD_OBJECT_STAGE_3_PRE_LOCAL_AUDIT_2026-12-03.md).
+
+## 2026-12-03 — Local media spool Phase 1 foundation
+
+> Historical checkpoint: this describes the initial spool-only slice. The later Phase 1–2 uploader, restore, fallback, and follow-up review are documented in the newer entries at the top of this changelog.
+
+
+- Added `local_media_spool.py` with atomic photo writes, atomic manifest persistence, relative-only manifest paths, SHA-256/size/MIME validation, restart discovery, upload-state metadata and checksum-verified atomic restore.
+- Added tests for idempotent persistence, changed-payload/version conflicts, restart discovery, path traversal/other-job path rejection, restore integrity and failure preservation.
+- Wired into `avito_worker.py` behind `LOCAL_MEDIA_SPOOL_ENABLED` (default false): when explicitly enabled, local photo copies and manifest are persisted before the existing Base64 result is sent to Render. No Cloud.ru uploader/retry loop yet; the current user-visible delivery payload remains unchanged. No feature flag was enabled; no local Windows files or Worker processes were touched.
+- GitHub Actions on the new commits failed before runner allocation (runner ID 0, zero steps). This is not counted as a test failure or a pass; validation remains pending a functioning runner.
+- Next: wire local spool into the existing Worker with a default-off flag, preserve current user-visible delivery, then add a separate bounded background uploader and restart recovery.
+
+## 2026-12-03 — Follow-up audit and test correction
+
+- Re-audited the current local spool/uploader implementation and the latest GitHub Actions attempts.
+- Found and corrected a deterministic test-fixture mismatch in `tests/test_local_media_spool.py`: the test persisted a UUID asset ID but asserted the unrelated literal `asset-123`.
+- Fix commit: `1378ff0e73ff14aa2a0b602e6443e002558d54b9`.
+- GitHub Actions reran for that exact commit, but Python, PostgreSQL integration, and UI/cache jobs again terminated before runner execution (jobs expose no steps/logs). No pass or test-level failure is claimed; local spool/uploader code remains unvalidated by CI.
+- No runtime flags enabled, no local Worker run, no Cloud.ru calls, no migration, no Render changes, and no merge.
+
+
+## 2026-12-03 — Worker flag-routing integration coverage
+
+- Added an integration-level parametrized test for all eight combinations of LOCAL_MEDIA_SPOOL_ENABLED, LOCAL_MEDIA_UPLOAD_ENABLED, and TEAM_BOT_QUEUE_ENABLED.
+- The test exercises process_job() with parser and HTTP boundaries stubbed; it verifies the actual legacy vs team-queue completion endpoint, manifest attachment, and whether spool persistence is called.
+- The invariant is explicit: spool-only remains valid; a Cloud upload manifest is sent only when all three flags are enabled.
+- Test commit: 9d0ff5a50d4872859696f1857662eb645daceb7f. Lifecycle audit updated in the same PR branch.
+- Current CI remains inconclusive: Python, UI/cache and PostgreSQL jobs on the follow-up head again report failure with steps=null. No test execution or assertion failure is evidenced; root cause remains undetermined. Do not treat the new tests or current spool/uploader code as CI-validated.
+- All local-media flags remain default-off. No local Worker, Windows files, Cloud.ru resource, database/migration, Render service/configuration, Telegram/VK API, or secret was touched. PR #173 remains Draft and unmerged.
+
+
+## 2026-12-03 — GitHub Actions startup investigation
+
+- Compared a known-good Python run (46995781370; 9 recorded steps and downloadable runner logs) with the latest failing PR jobs.
+- Python (47171451035), UI/cache (47171451036), and PostgreSQL (47171451037) failed in about 3–4 seconds with `steps: null`. A manual retry of only the failed Python job (attempt 2, job 144487277463) reproduced the same behavior.
+- Job log downloads for both Python attempts return `BlobNotFound`. Check metadata has one annotation per failed job, but the available response exposes no annotation text.
+- Reviewed all three workflow definitions: they use standard `ubuntu-latest` jobs and ordinary checkout/setup/pip/test steps. No self-hosted runner or special gate is configured.
+- Current conclusion: failure occurs before any workflow step executes, consistent with GitHub Actions scheduling/hosted-runner provisioning or job initialization. Exact GitHub-side cause is not established. This is not a test failure and not evidence of a defect in the new code.
+- No workflow YAML changes, application changes, deployment, migration, Cloud.ru, local Worker, or external API writes were performed during this investigation. Retry did not touch application environments.

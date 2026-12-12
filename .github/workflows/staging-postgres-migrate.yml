@@ -17,14 +17,16 @@ concurrency:
 
 jobs:
   migrate:
-    if: github.ref == 'refs/heads/feature/postgres-foundation' && inputs.confirmation == 'APPLY_STAGING_MIGRATION'
+    if: (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/feature/postgres-foundation') && inputs.confirmation == 'APPLY_STAGING_MIGRATION'
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 15
+    env:
+      WORKER_ENVIRONMENT: staging
     steps:
-      - name: Checkout staging feature branch
+      - name: Checkout exact authorized staging commit
         uses: actions/checkout@v4
         with:
-          ref: feature/postgres-foundation
+          ref: ${{ github.sha }}
 
       - name: Set up Python
         uses: actions/setup-python@v5
@@ -76,8 +78,16 @@ jobs:
           DATABASE_CONNECT_TIMEOUT: "10"
         run: python database.py migrate
 
-      - name: Verify migration is idempotent
+      - name: Verify migration runner is idempotent
         env:
           DATABASE_URL: ${{ secrets.STAGING_DATABASE_URL }}
           DATABASE_CONNECT_TIMEOUT: "10"
         run: python database.py migrate
+
+      - name: Run strict read-only schema audit after migrations
+        env:
+          DATABASE_URL: ${{ secrets.STAGING_DATABASE_URL }}
+          DATABASE_CONNECT_TIMEOUT: "10"
+          GITHUB_ACTIONS: "true"
+          WORKER_ENVIRONMENT: staging
+        run: python scripts/check_staging_schema_readonly.py
