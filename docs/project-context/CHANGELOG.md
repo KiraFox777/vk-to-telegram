@@ -1,3 +1,12 @@
+## 2026-12-12 — governance baseline merged; handoff follow-up refreshed
+
+- Merged documentation PR #246 into `main`; merge commit: `cbd8ecb586e3ad266553f7039b67e68b952e8997` (source head `53dc530be74847da964e63dc338bf4272e06c17f`).
+- Retargeted documentation follow-up PR #247 from the #246 branch to `main`; refreshed current handoff, Git state, risk register and release navigation to reflect the merge and the new live `main` HEAD.
+- PR #247 remains Draft pending final review and fresh CI on its updated documentation head. PR #245 was not changed; GitHub now reports it non-mergeable after `main` advanced, so its ancestry/conflict state must be reconciled during the planned audit.
+- No application code, local working-tree files, staging/production resources, Render configuration, databases, queues, Workers, Chrome profiles, Telegram or VK actions were changed.
+
+---
+
 ## 2026-12-12 — current handoff, Git state and release risks
 
 - Refreshed the current handoff against live GitHub: `main` `520cefa…`, cumulative PR #245 head `a062be4…`, governance PR #246 head `53dc530…`, and stale docs PR #211 base/head.
