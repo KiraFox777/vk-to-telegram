@@ -307,7 +307,7 @@ def fail_job(
 
 def retry_job(
     job_id: str, error: str, *, worker_id: str,
-    max_attempts: int = 3, connection=None,
+    max_attempts: int = 3, delivery_rejected: bool = False, connection=None,
 ) -> str | None:
     """Retry parser/worker failures only before delivery starts; never retry sending."""
     worker = _worker_id(worker_id)
@@ -323,13 +323,16 @@ def retry_job(
                         error = %s, lease_until = NULL, lease_owner = NULL,
                         updated_at = NOW(),
                         completed_at = CASE WHEN attempts >= %s THEN NOW() ELSE NULL END
-                    WHERE id = %s AND status = 'processing' AND lease_owner = %s
+                    WHERE id = %s
+                      AND status = %s AND lease_owner = %s
                       AND lease_until > NOW()
                     RETURNING status
                     """,
                     (
                         attempts_limit, str(error or "Worker error")[:1000],
-                        attempts_limit, job_id, worker,
+                        attempts_limit, job_id,
+                        "sending" if delivery_rejected else "processing",
+                        worker,
                     ),
                 )
                 row = cursor.fetchone()

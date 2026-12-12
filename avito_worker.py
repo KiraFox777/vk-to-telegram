@@ -12,21 +12,31 @@ import requests
 from dotenv import load_dotenv
 
 from avito_parser import parse_avito
-from avito_parser_playwright import fetch_cian_page
+from avito_parser_playwright import CianPageNotReadyError, fetch_cian_page
 from cian_parser import crop_cian_photo, parse_cian_html
-from worker_config import resolve_render_url
+from worker_config import (
+    resolve_render_url,
+    resolve_worker_env_file,
+    validate_worker_environment,
+)
 
-load_dotenv()
+try:
+    selected_env_file = resolve_worker_env_file()
+    if selected_env_file is None:
+        load_dotenv()
+    else:
+        # An explicitly selected staging file is authoritative; never load .env as fallback.
+        load_dotenv(dotenv_path=selected_env_file, override=True)
+    validate_worker_environment()
+    RENDER_URL = resolve_render_url()
+except ValueError as exc:
+    raise SystemExit(str(exc)) from exc
 
 for stream in (sys.stdout, sys.stderr):
     reconfigure = getattr(stream, "reconfigure", None)
     if callable(reconfigure):
         reconfigure(encoding="utf-8", errors="backslashreplace")
 
-try:
-    RENDER_URL = resolve_render_url()
-except ValueError as exc:
-    raise SystemExit(str(exc)) from exc
 WORKER_SECRET = os.getenv("LOCAL_SERVER_SECRET", "").strip()
 POLL_SECONDS = max(1, int(os.getenv("AVITO_WORKER_POLL_SECONDS", "10")))
 MAX_PHOTOS = 10
@@ -78,6 +88,9 @@ def post(path, payload=None, log_response=False):
         raise RuntimeError(f"Render вернул не JSON для {path}") from exc
     if not isinstance(data, dict):
         raise RuntimeError(f"Render вернул неожиданный JSON для {path}")
+    if data.get("status") == "unknown":
+        # Telegram may already have accepted the listing; do not fail/retry it.
+        return data
     if data.get("status") != "ok":
         raise RuntimeError(data.get("message") or f"Render вернул ошибку для {path}")
     return data
@@ -127,7 +140,37 @@ class _LeaseHeartbeat:
 
 def parse_cian_listing(url):
     """Открывает Циан в локальном Chrome, разбирает HTML и переносит фото."""
-    html, page_title, final_url, status_code, content_type = fetch_cian_page(url)
+    try:
+        html, page_title, final_url, status_code, content_type = fetch_cian_page(url)
+    except CianPageNotReadyError as exc:
+        # A manual challenge timeout is a terminal diagnostic outcome, not a
+        # transient parser failure. Deliver the warning instead of re-claiming
+        # the same URL and opening another challenge tab automatically.
+        return {
+            "source": "cian",
+            "title": "",
+            "price": "",
+            "description": "",
+            "address": "",
+            "district": "",
+            "latitude": "",
+            "longitude": "",
+            "url": exc.url or url,
+            "photos": [],
+            "characteristics": [],
+            "rooms": "",
+            "area": "",
+            "deposit": "",
+            "prepayment": "",
+            "utilities": "",
+            "floor": "",
+            "total_floors": "",
+            "phone": "",
+            "access": exc.access,
+            "reason": exc.reason,
+            "diagnostic_only": True,
+        }
+
     listing = parse_cian_html(
         html=html,
         url=final_url,
@@ -294,7 +337,18 @@ def process_job(job, lease_guard=None):
         lease_guard.ensure_owned()
     # Keep the heartbeat alive while Render delivers the result. The lease
     # remains renewable in both processing and sending states.
-    post(complete_path, {"result": result}, log_response=True)
+    completion = post(complete_path, {"result": result}, log_response=True)
+    if isinstance(completion, dict) and completion.get("status") == "unknown":
+        transfer_logger.warning(
+            "RENDER_DELIVERY_OUTCOME_UNKNOWN id=%s; automatic resend suppressed",
+            job_id,
+        )
+        print(
+            f"[Avito Worker] РЕЗУЛЬТАТ ДОСТАВКИ НЕИЗВЕСТЕН: id={job_id}; "
+            "повторная отправка подавлена",
+            flush=True,
+        )
+        return
     transfer_logger.info("RENDER_COMPLETE_CONFIRMED id=%s", job_id)
     print(f"[Avito Worker] RENDER ПОДТВЕРДИЛ ПРИЁМ: id={job_id}", flush=True)
 

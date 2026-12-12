@@ -122,11 +122,12 @@ def test_vk_webhook_uses_real_staging_claim_and_ignores_duplicate(monkeypatch):
         "_prepare_youla_listing",
         lambda url: parsed.append(url) or ({"photos": [], "title": "Staging"}, "STAGING-TEST-RESULT", None),
     )
-    monkeypatch.setattr(
-        app_module,
-        "_send_youla_to_vk",
-        lambda *args: deliveries.append(args),
-    )
+    def fake_send_youla_to_vk(*args, claim_check=None):
+        if claim_check is not None:
+            claim_check()
+        deliveries.append(args)
+
+    monkeypatch.setattr(app_module, "_send_youla_to_vk", fake_send_youla_to_vk)
 
     update = {
         "type": "message_new",

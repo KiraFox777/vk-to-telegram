@@ -3,6 +3,13 @@ import pytest
 import app as app_module
 from team_access import NotAuthorized
 
+@pytest.fixture(autouse=True)
+def _trust_telegram_webhook_in_queue_route_tests(monkeypatch):
+    # These tests exercise queue routing, not the Telegram secret-header guard.
+    monkeypatch.setattr(app_module, "telegram_webhook_secret_configured", lambda: True)
+    monkeypatch.setattr(app_module, "verify_telegram_webhook_secret", lambda supplied: True)
+
+
 
 def test_vk_private_message_is_authorized_and_queued(monkeypatch):
     monkeypatch.setattr(app_module, "VK_SECRET", "secret")
@@ -788,4 +795,148 @@ def test_telegram_exception_during_delivery_finishes_unknown(monkeypatch):
         "chat": {"id": 123456, "type": "private"}, "text": "https://youla.ru/item/42"},
     })
     assert response.status_code == 200
+    assert outcomes == ["unknown"]
+
+
+@pytest.mark.parametrize("failing_action", ["vk_prepare", "database_prepare"])
+def test_telegram_youla_post_delivery_preparation_failures_are_isolated(
+    monkeypatch, failing_action
+):
+    """A failed secondary action must not suppress the independent preparation."""
+    monkeypatch.setattr(app_module, "queue_enabled", lambda: True)
+    monkeypatch.setattr(app_module, "team_auth_enabled", lambda: True)
+    monkeypatch.setattr(
+        app_module, "authorize_telegram_update",
+        lambda update: {"id": 8, "role": "user", "is_active": True},
+    )
+    monkeypatch.setattr(app_module, "claim_incoming_event", lambda *args: True)
+    monkeypatch.setattr(app_module, "ensure_incoming_event_claim", lambda *args: True)
+    monkeypatch.setattr(app_module, "begin_incoming_event_sending", lambda *args: True)
+    monkeypatch.setattr(app_module, "finish_incoming_event", lambda *args: True)
+    monkeypatch.setattr(app_module, "resolve_url", lambda url: "https://youla.ru/item/42")
+    monkeypatch.setattr(app_module, "get_previous_success", lambda url: None)
+    monkeypatch.setattr(app_module, "format_previous_notice", lambda previous: "")
+    monkeypatch.setattr(
+        app_module, "_prepare_youla_listing",
+        lambda url: ({"photos": [], "state": {}}, "YOULA-LISTING", None),
+    )
+    monkeypatch.setattr(
+        app_module, "enqueue_for_user",
+        lambda **kwargs: pytest.fail("Youla must stay on the server-side path"),
+    )
+    monkeypatch.setattr(app_module, "handle_vkdb_message", lambda *args: None)
+    monkeypatch.setattr(app_module, "handle_vk_message", lambda *args: None)
+
+    events = []
+
+    class Response:
+        ok = True
+        status_code = 200
+        text = "ok"
+
+        def json(self):
+            return {"ok": True}
+
+    def telegram_post(url, **kwargs):
+        events.append("listing_delivery")
+        return Response()
+
+    def vk_prepare(*args):
+        events.append("vk_prepare")
+        if failing_action == "vk_prepare":
+            raise RuntimeError("simulated VK preparation failure")
+        return Response()
+
+    def database_prepare(*args):
+        events.append("database_prepare")
+        if failing_action == "database_prepare":
+            raise RuntimeError("simulated database preparation failure")
+        return Response()
+
+    monkeypatch.setattr(app_module.requests, "post", telegram_post)
+    monkeypatch.setattr(app_module, "send_prepare_message", vk_prepare)
+    monkeypatch.setattr(app_module, "send_database_prepare_message", database_prepare)
+    monkeypatch.setattr(
+        app_module, "record_successful_processing",
+        lambda url: events.append("history_recorded"),
+    )
+
+    response = app_module.app.test_client().post("/telegram", json={
+        "update_id": 990,
+        "message": {
+            "message_id": 990,
+            "from": {"id": 123456},
+            "chat": {"id": 123456, "type": "private"},
+            "text": "https://youla.ru/item/42",
+        },
+    })
+
+    assert response.status_code == 200
+    assert events == [
+        "listing_delivery",
+        "vk_prepare",
+        "database_prepare",
+        "history_recorded",
+    ]
+
+
+def test_telegram_youla_post_delivery_claim_loss_is_not_swallowed(monkeypatch):
+    monkeypatch.setattr(app_module, "queue_enabled", lambda: True)
+    monkeypatch.setattr(app_module, "team_auth_enabled", lambda: True)
+    monkeypatch.setattr(app_module, "authorize_telegram_update", lambda update: {"id": 8})
+    monkeypatch.setattr(app_module, "claim_incoming_event", lambda *args: True)
+    checks = iter([True, True, True, False])
+    monkeypatch.setattr(
+        app_module, "ensure_incoming_event_claim",
+        lambda *args: next(checks),
+    )
+    monkeypatch.setattr(app_module, "begin_incoming_event_sending", lambda *args: True)
+    monkeypatch.setattr(app_module, "resolve_url", lambda url: "https://youla.ru/item/42")
+    monkeypatch.setattr(app_module, "get_previous_success", lambda url: None)
+    monkeypatch.setattr(app_module, "format_previous_notice", lambda previous: "")
+    monkeypatch.setattr(
+        app_module, "_prepare_youla_listing",
+        lambda url: ({"photos": [], "state": {}}, "YOULA-LISTING", None),
+    )
+    outcomes = []
+    monkeypatch.setattr(
+        app_module, "finish_incoming_event",
+        lambda platform, event_key, outcome: outcomes.append(outcome) or True,
+    )
+
+    events = []
+
+    class Response:
+        ok = True
+        status_code = 200
+        text = "ok"
+
+        def json(self):
+            return {"ok": True}
+
+    monkeypatch.setattr(
+        app_module.requests, "post",
+        lambda *args, **kwargs: events.append("listing_delivery") or Response(),
+    )
+    monkeypatch.setattr(
+        app_module, "send_prepare_message",
+        lambda *args: events.append("vk_prepare") or Response(),
+    )
+    monkeypatch.setattr(
+        app_module, "send_database_prepare_message",
+        lambda *args: pytest.fail("database preparation must stop after claim loss"),
+    )
+
+    response = app_module.app.test_client().post("/telegram", json={
+        "update_id": 991,
+        "message": {
+            "message_id": 991,
+            "from": {"id": 123456},
+            "chat": {"id": 123456, "type": "private"},
+            "text": "https://youla.ru/item/42",
+        },
+    })
+
+    assert response.status_code == 200
+    assert events == ["listing_delivery", "vk_prepare"]
     assert outcomes == ["unknown"]

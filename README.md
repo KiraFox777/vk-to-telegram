@@ -1,25 +1,25 @@
-# vk-to-telegram
+# KiraF — автоматизация объявлений и рабочих процессов
 
-Автоматизация обработки объявлений недвижимости с Youla, Avito и Cian, Telegram и VK.
+> **Для coding agents:** перед любой инженерной работой прочитайте [AGENTS.md](AGENTS.md) и выполните обязательный bootstrap.
 
-## Документация проекта
+KiraF объединяет обработку объявлений с Youla, Avito и Cian, доставку в Telegram, публикацию в VK и внутренние инструменты команды.
 
-**Для продолжения работы сначала откройте [актуальный статус проекта на 19.11.2026](docs/project-context/PROJECT_STATUS_2026-11-19_CURRENT.md).**
+## С чего начать
 
-Он фиксирует:
-- актуальные ветки и PR;
-- что уже слито и в какую ветку;
-- результаты CI и live staging PostgreSQL tests;
-- состояние staging migrations;
-- текущую задачу heartbeat/fencing;
-- следующие шаги и правила безопасности.
+1. [Инструкции агентам](AGENTS.md) — обязательный порядок начала работы, безопасность и итоговый отчёт.
+2. [Правила документации](docs/DOCUMENTATION_RULES.md) — источники истины и требования к изменениям.
+3. [Текущий handoff](docs/project-context/README.md) — состояние проекта, блокеры и безопасные следующие шаги.
+4. [Карта проекта и готовности](docs/project-context/RELEASE_READINESS_AND_NAVIGATION.md) — навигация по подсистемам и release gates.
+5. [Архитектура](docs/project-context/ARCHITECTURE.md) — компоненты и потоки данных.
+6. [Риски и следующие задачи](docs/project-context/RISKS_AND_TODO.md) — открытые риски и ограничения.
+7. [Git state](docs/project-context/GIT_STATE.md) — ветки, PR и правила работы с GitHub.
 
-Навигация по остальным техническим документам: [docs/project-context/README.md](docs/project-context/README.md).
+Тематические runbooks находятся в [docs/project-context](docs/project-context/), история изменений — в [CHANGELOG](docs/project-context/CHANGELOG.md), подробные результаты проверок — в [agent-tasks/reports](docs/agent-tasks/reports/).
 
-## Важные правила
+## Текущее состояние
 
-- Новые изменения — только в отдельных feature branches и PR.
-- Не сливать PR, не применять миграции, не включать live flags и не делать deploy без отдельного разрешения.
-- Production Render и production database не трогать без отдельного явного согласования.
-- Не публиковать VK посты и не выполнять реальные внешние отправки в рамках тестов без отдельного разрешения.
-- Секреты, токены и DATABASE_URL не помещать в Git или документацию.
+README — точка входа, а не источник изменчивых operational facts. Актуальные branch/PR HEAD, checks, staging и runtime status проверяйте в live GitHub и соответствующих источниках. Не переносите сюда старые SHA, CI totals, deployment snapshots или предположения о готовности.
+
+## Безопасность
+
+Не выполняйте merge, deploy/restart, изменение secrets/webhooks/configuration, migrations, staging/production DB или queue writes, запуск Worker, реальные Telegram/VK отправки или публикации без отдельного явного разрешения. Подробные ограничения и актуальные approval gates находятся в [handoff](docs/project-context/README.md) и [risk register](docs/project-context/RISKS_AND_TODO.md).
