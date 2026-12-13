@@ -1,7 +1,8 @@
 ## 2026-12-13 — serialize local media uploader cycles per spool root
 
 - Added a persistent OS-backed exclusive lock for each canonical local media spool root. Concurrent thread/process cycles now fail fast without manifest scans or HTTP calls; lock ownership is released on exceptions and process exit while the lock file remains in place.
-- Added regression coverage for two-thread and two-process contention, no-I/O/no-manifest-write behavior while busy, crash/exception release, and independent spool roots. The tests are added but are not yet reported as passing; validation is pending on the resulting commit.
+- Added regression coverage for two-thread and two-process contention, no-I/O/no-manifest-write behavior while busy, crash/exception release, and independent spool roots.
+- Code-tested checkpoint: `0f02a7573ef3ba1b7de12af1030b2a6696864a2a`; GitHub Actions run [49110505284](https://github.com/KiraFox777/vk-to-telegram/actions/runs/49110505284) on Ubuntu/Python 3.11: **1034 passed, 11 skipped, 38 subtests passed**; application/module `py_compile` succeeded. The optional `media-postgres` job was skipped. Windows-local execution and runtime acceptance remain unverified.
 
 ---
 
