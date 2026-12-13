@@ -1,8 +1,12 @@
 import base64
 import hashlib
+import multiprocessing
+import os
+import threading
 import io
 
 import pytest
+import portalocker
 from PIL import Image
 
 from local_media_spool import (
@@ -17,6 +21,24 @@ from local_media_uploader import (
     sync_spool_once,
     start_uploader_thread,
 )
+
+
+
+_SPOOL_LOCK = ".media-uploader.lock"
+
+
+def _hold_spool_lock(root, acquired, release):
+    with portalocker.Lock(str(root / _SPOOL_LOCK), mode="a", timeout=5):
+        acquired.set()
+        if not release.wait(10):
+            raise RuntimeError("test lock holder timed out")
+
+
+def _crash_with_spool_lock(root, acquired):
+    lock = portalocker.Lock(str(root / _SPOOL_LOCK), mode="a", timeout=5)
+    lock.acquire()
+    acquired.set()
+    os._exit(0)
 
 
 ASSET_ID = "11111111-1111-4111-8111-111111111111"
@@ -459,3 +481,176 @@ def test_uploader_handle_stops_and_joins_without_waiting_for_poll_interval(monke
     finally:
         handle.stop()
         handle.join(timeout=1)
+
+
+def test_sync_spool_once_serializes_two_threads_and_skips_busy_cycle(tmp_path):
+    _spool(tmp_path, "thread-lock-job")
+    set_job_draft_id("thread-lock-job", "draft-123", root=tmp_path)
+    entered = threading.Event()
+    release = threading.Event()
+    result = []
+    errors = []
+
+    class BlockingSession(FakeSession):
+        def post(self, url, **kwargs):
+            self.posts.append((url, kwargs))
+            entered.set()
+            if not release.wait(5):
+                raise RuntimeError("test HTTP request timed out")
+            return Response(503, {"status": "error"})
+
+    first_session = BlockingSession()
+
+    def first_cycle():
+        try:
+            result.append(sync_spool_once(
+                api_base="https://frankfurt.example.test",
+                secret="test-secret",
+                worker_id="worker-test",
+                root=tmp_path,
+                session=first_session,
+            ))
+        except Exception as exc:
+            errors.append(exc)
+
+    thread = threading.Thread(target=first_cycle)
+    thread.start()
+    try:
+        assert entered.wait(5)
+        before = load_job_manifest("thread-lock-job", root=tmp_path)
+        second_session = FakeSession()
+        assert sync_spool_once(
+            api_base="https://frankfurt.example.test",
+            secret="test-secret",
+            worker_id="worker-test",
+            root=tmp_path,
+            session=second_session,
+        ) is False
+        assert second_session.gets == []
+        assert second_session.posts == []
+        assert second_session.puts == []
+        assert load_job_manifest("thread-lock-job", root=tmp_path) == before
+    finally:
+        release.set()
+        thread.join(timeout=5)
+
+    assert not thread.is_alive()
+    assert errors == []
+    assert result == [True]
+    assert (tmp_path / _SPOOL_LOCK).is_file()
+
+
+def test_sync_spool_once_fails_fast_when_another_process_holds_lock(tmp_path):
+    _spool(tmp_path, "process-lock-job")
+    set_job_draft_id("process-lock-job", "draft-123", root=tmp_path)
+    context = multiprocessing.get_context("spawn")
+    acquired = context.Event()
+    release = context.Event()
+    process = context.Process(
+        target=_hold_spool_lock,
+        args=(tmp_path, acquired, release),
+    )
+    process.start()
+    try:
+        assert acquired.wait(10)
+        before = load_job_manifest("process-lock-job", root=tmp_path)
+        session = FakeSession()
+        assert sync_spool_once(
+            api_base="https://frankfurt.example.test",
+            secret="test-secret",
+            worker_id="worker-test",
+            root=tmp_path,
+            session=session,
+        ) is False
+        assert session.gets == []
+        assert session.posts == []
+        assert session.puts == []
+        assert load_job_manifest("process-lock-job", root=tmp_path) == before
+    finally:
+        release.set()
+        process.join(timeout=10)
+        if process.is_alive():
+            process.terminate()
+            process.join(timeout=5)
+
+    assert process.exitcode == 0
+    assert (tmp_path / _SPOOL_LOCK).is_file()
+
+
+def test_spool_lock_is_released_by_operating_system_after_process_crash(tmp_path):
+    context = multiprocessing.get_context("spawn")
+    acquired = context.Event()
+    process = context.Process(
+        target=_crash_with_spool_lock,
+        args=(tmp_path, acquired),
+    )
+    process.start()
+    assert acquired.wait(10)
+    process.join(timeout=10)
+    if process.is_alive():
+        process.terminate()
+        process.join(timeout=5)
+
+    assert process.exitcode == 0
+    lock_path = tmp_path / _SPOOL_LOCK
+    assert lock_path.is_file()
+    # The lock file persists, but the kernel releases the dead process's lock.
+    assert sync_spool_once(
+        api_base="https://frankfurt.example.test",
+        secret="test-secret",
+        worker_id="worker-test",
+        root=tmp_path,
+        session=FakeSession(),
+    ) is False
+
+
+def test_spool_lock_is_released_when_cycle_raises(tmp_path):
+    _spool(tmp_path, "exception-lock-job")
+    set_job_draft_id("exception-lock-job", "draft-123", root=tmp_path)
+
+    class ExplodingSession(FakeSession):
+        def post(self, url, **kwargs):
+            raise RuntimeError("simulated unexpected failure")
+
+    with pytest.raises(RuntimeError, match="simulated unexpected failure"):
+        sync_spool_once(
+            api_base="https://frankfurt.example.test",
+            secret="test-secret",
+            worker_id="worker-test",
+            root=tmp_path,
+            session=ExplodingSession(),
+        )
+
+    retry_session = FakeSession(post_responses=[Response(503, {"status": "error"})])
+    assert sync_spool_once(
+        api_base="https://frankfurt.example.test",
+        secret="test-secret",
+        worker_id="worker-test",
+        root=tmp_path,
+        session=retry_session,
+    ) is True
+    assert len(retry_session.posts) == 1
+    assert (tmp_path / _SPOOL_LOCK).is_file()
+
+
+def test_different_spool_roots_use_independent_locks(tmp_path):
+    first_root = tmp_path / "first"
+    second_root = tmp_path / "second"
+    first_root.mkdir()
+    second_root.mkdir()
+    _spool(second_root, "independent-lock-job")
+    set_job_draft_id("independent-lock-job", "draft-123", root=second_root)
+
+    with portalocker.Lock(str(first_root / _SPOOL_LOCK), mode="a", timeout=0):
+        session = FakeSession(post_responses=[Response(503, {"status": "error"})])
+        assert sync_spool_once(
+            api_base="https://frankfurt.example.test",
+            secret="test-secret",
+            worker_id="worker-test",
+            root=second_root,
+            session=session,
+        ) is True
+        assert len(session.posts) == 1
+
+    assert (first_root / _SPOOL_LOCK).is_file()
+    assert (second_root / _SPOOL_LOCK).is_file()
