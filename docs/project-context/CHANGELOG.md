@@ -1,3 +1,10 @@
+## 2026-12-13 — serialize local media uploader cycles per spool root
+
+- Added a persistent OS-backed exclusive lock for each canonical local media spool root. Concurrent thread/process cycles now fail fast without manifest scans or HTTP calls; lock ownership is released on exceptions and process exit while the lock file remains in place.
+- Added regression coverage for two-thread and two-process contention, no-I/O/no-manifest-write behavior while busy, crash/exception release, and independent spool roots. The tests are added but are not yet reported as passing; validation is pending on the resulting commit.
+
+---
+
 ## 2026-12-12 — document local OpenCode + Ollama development setup
 
 - Updated the existing `docs/project-context/LOCAL_SETUP.md` in place with the verified Windows OpenCode Desktop 2.5.1 / Ollama 0.40.22 / Qwen3:8b configuration, active 8192-token context, `reasoningEffort: none`, global Russian-language instructions, and the isolated test workspace.
