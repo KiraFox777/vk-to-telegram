@@ -4,44 +4,42 @@
 
 ## Mandatory session bootstrap
 
-Before doing any work:
+Before engineering work:
 
-1. Read this `AGENTS.md` completely.
-2. Read [the project README](README.md).
-3. Read [the current project handoff](docs/project-context/README.md).
-4. Read [the documentation rules](docs/DOCUMENTATION_RULES.md).
-5. Check the live GitHub PR/branch state and exact HEAD. Do not rely on a SHA copied from an old chat or document.
-6. Check the working tree and existing diff before editing. Preserve all pre-existing and other-agent changes.
-7. Identify the one canonical document for the subsystem/task and read it before changing that subsystem. Use the navigation map in the handoff.
+1. Read this file completely.
+2. Read [README.md](README.md).
+3. Read the [current project handoff](docs/project-context/README.md).
+4. Read [documentation rules](docs/DOCUMENTATION_RULES.md).
+5. Check live GitHub branch/PR state, exact HEADs, base/head relationships, changed files, and checks. Never rely on old chat/document SHAs.
+6. Check the working tree and staged, unstaged, and untracked changes. Preserve all pre-existing and other-agent work.
+7. Identify and read the canonical document for the requested subsystem before changing it.
 
-If a required file cannot be accessed, say so and stop before making changes that depend on its contents. Do not claim the bootstrap was completed if it was not.
+If a required source is unavailable, state the blocker and stop before dependent changes. Never claim bootstrap completion when a step was skipped.
 
 ## Task execution rules
 
-- Work on the explicitly requested task only. Prefer one bounded, reviewable change per cycle.
-- Do not broaden scope, rewrite working subsystems, or start unrelated audits.
-- Before edits, state the intended files and why each must change. Search for an existing document before creating a new one.
-- Never overwrite, revert, force-push, or silently incorporate another contributor's changes.
-- Re-check the branch HEAD immediately before publishing a commit. Use a compare-and-swap/expected-SHA update where available; if HEAD moved, stop and reconcile.
-- Review the complete diff before committing. Keep unrelated files out.
-- Tests and CI claims must name the exact tested commit. A docs-only commit does not inherit a code-test claim as a new validation.
-- After implementation, update only the canonical docs that the change actually affects, plus the changelog when appropriate.
-- Report exact commit SHA, changed files, validation performed/not performed, PR state, and any remaining blockers.
+- Work only on the requested scope; prefer one bounded, reviewable change.
+- Before editing, list intended files and why each must change. Search for an existing canonical document before creating one.
+- Never overwrite, revert, discard, stash-drop, clean, or silently incorporate pre-existing changes.
+- Do not switch a branch/worktree containing user changes without explicit approval. Prefer an isolated worktree or a new branch from a verified base.
+- Never force-push or rewrite another contributor's branch.
+- Re-check target HEAD immediately before publishing; use expected-SHA/compare-and-swap where available. If HEAD moved, stop and reconcile.
+- Review the complete diff before commit/PR. Keep unrelated files out.
+- Tests/CI claims must name the exact tested SHA and environment. Docs-only commits do not inherit code-test claims.
+- Update only canonical documents actually affected, plus the changelog for meaningful changes.
+- Report starting/final SHAs, changed files, checks, PR state, external actions, and blockers.
 
-## Documentation rules
+## Documentation
 
-Follow [docs/DOCUMENTATION_RULES.md](docs/DOCUMENTATION_RULES.md). In particular:
+Follow [docs/DOCUMENTATION_RULES.md](docs/DOCUMENTATION_RULES.md). Keep one canonical owner per fact, avoid duplicate handoffs, distinguish implementation/code tests/CI/staging acceptance/production readiness, and label dated evidence as historical. Verify volatile HEAD, counts, CI, deployment, and runtime facts live.
 
-- Do not create a new document when an existing canonical document can be updated.
-- Do not duplicate facts across multiple documents; link to the owner/source of truth.
-- Separate implemented, code-tested, staging-accepted, and production-ready states.
-- Mark dated evidence and historical snapshots as historical; never present them as current state.
-- Keep the handoff concise. Put detailed evidence in the existing report location and link to it.
-- Do not update volatile HEAD, commit-count, CI-count, or runtime facts from memory; verify the authoritative live source.
+## Project safety
 
-## Project safety constraints
+The current handoff and risk register are authoritative for project-specific gates. Without separate explicit authorization for the particular action, do not merge/close PRs; deploy/restart or mutate infrastructure; change secrets, env, webhooks, or service configuration; apply migrations or write staging/production DB/queues; start workers/parsers/browser automation against live resources; perform Cloud.ru writes/deletes; or send real Telegram/VK messages or publish content.
 
-The current handoff and risk register define additional project-specific constraints. At minimum:
+Never print or commit credentials, tokens, private keys, full DSNs, or secret values. Never bypass fail-closed checks.
+
+### KiraF-specific constraints (PR #245)
 
 - PR #245 remains Draft and unmerged unless the owner explicitly authorizes otherwise.
 - No merge, deploy/restart, Render mutation, secrets/configuration change, webhook mutation, migration apply, staging/production DB or queue write, Worker start, Cloud.ru write/delete, or real Telegram/VK send/publication without separate explicit authorization.
@@ -50,16 +48,10 @@ The current handoff and risk register define additional project-specific constra
 - Do not start the local staging Worker before the documented DB/queue identity and Chrome/CDP isolation gates are proven.
 - Treat the previously exposed staging Aiven credential as compromised until rotation is confirmed. Never print or copy secrets.
 - Never bypass fail-closed gates to make a test or workflow pass.
+- Preserve all staged, unstaged, and untracked changes. Destructive Git commands (reset, clean, stash drop, checkout, switch, force push) are forbidden without explicit user approval.
 
 ## Required completion report
 
-Include:
+List: (1) bootstrap files actually read; (2) repository, branch, starting/final HEAD; (3) scope and changed files; (4) tests/CI on exact final code SHA or why not run; (5) PR state and external actions; (6) documentation updated and remaining blockers.
 
-1. Bootstrap completed: list the instruction/context files actually read.
-2. Repository, branch, exact starting HEAD and final HEAD.
-3. Task scope and changed files.
-4. Tests/CI run on the exact final code SHA, or explicitly state why they were not run.
-5. PR state and whether any external/runtime action occurred.
-6. Documentation updated and any remaining blockers.
-
-**If you cannot read these instructions in the current environment, do not imply that you did.** Ask for the instructions or stop safely rather than guessing.
+**If these instructions cannot be read, do not imply that they were. Stop safely.**

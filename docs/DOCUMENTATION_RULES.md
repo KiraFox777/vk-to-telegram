@@ -112,7 +112,13 @@ Do not touch every document after every task. Do not create a changelog entry fo
 - Avoid vague statements such as "everything works", "fully ready" or "tested" without scope and evidence.
 - Never include credentials, tokens, private keys, full DSNs, or secret values. Refer to secret names only when necessary.
 
-## 10. Documentation change checklist
+## 10. Additional requirements for this project
+
+- Verify actual deployment state, migration ledger, and queue status from live sources before recording them.
+- Indicate the exact SHA of CI checks when referencing test results.
+- Do not create parallel sources of truth for handoff, risks, or Git state.
+
+## 11. Documentation change checklist
 
 Before committing documentation changes, confirm:
 
