@@ -16,6 +16,7 @@ from pathlib import Path
 from urllib.parse import urlparse
 
 import requests
+import portalocker
 
 from local_media_spool import (
     SpoolError,
@@ -28,6 +29,7 @@ from local_media_spool import (
 )
 
 _MAX_PHOTO_BYTES = 20 * 1024 * 1024
+_SPOOL_LOCK_FILENAME = ".media-uploader.lock"
 _WORKER_ID_RE = re.compile(r"^[A-Za-z0-9_.-]{1,128}$")
 
 
@@ -452,7 +454,7 @@ def _restore_ready_photo(
 
 
 
-def sync_spool_once(
+def _sync_spool_once_locked(
     *,
     api_base: str,
     secret: str,
@@ -609,6 +611,51 @@ def sync_spool_once(
                     pass
             return True
     return False
+
+
+
+def sync_spool_once(
+    *,
+    api_base: str,
+    secret: str,
+    worker_id: str,
+    root: str | Path | None = None,
+    session=requests,
+    logger: logging.Logger | None = None,
+) -> bool:
+    """Run one spool cycle under an OS-backed lock scoped to the canonical root."""
+    log = logger or logging.getLogger(__name__)
+    if not secret or not _WORKER_ID_RE.fullmatch(str(worker_id or "")):
+        raise ValueError("local media uploader authentication is not configured")
+    base = _safe_api_base(api_base)
+    spool_root = Path(root).expanduser() if root is not None else default_spool_root()
+    if not spool_root.is_absolute():
+        raise ValueError("local media spool root must be absolute")
+    if spool_root.is_symlink():
+        raise ValueError("local media spool root must not be a symlink")
+    if not spool_root.exists():
+        return False
+    spool_root = spool_root.resolve(strict=True)
+    if not spool_root.is_dir():
+        raise ValueError("local media spool root must be a directory")
+
+    # Keep this file permanently: deleting a lock file after release can let
+    # concurrent processes lock different inodes under the same pathname.
+    lock_path = spool_root / _SPOOL_LOCK_FILENAME
+    try:
+        with portalocker.Lock(str(lock_path), mode="a", timeout=0):
+            return _sync_spool_once_locked(
+                api_base=base,
+                secret=secret,
+                worker_id=worker_id,
+                root=spool_root,
+                session=session,
+                logger=log,
+            )
+    except portalocker.AlreadyLocked:
+        # Another process or thread is already handling this spool root.
+        # Fail fast without scanning manifests or issuing HTTP requests.
+        return False
 
 
 class LocalMediaUploaderHandle:
