@@ -1,0 +1,73 @@
+KiraF PROPRIETARY LICENSE
+ALL RIGHTS RESERVED
+Version 1.0 — 2026-12-03
+
+Copyright (c) 2026 KiraFox777
+
+1. OWNERSHIP
+
+The KiraF project, including its source code, object code, documentation, designs,
+architecture, database schemas, scripts, tests, and other materials in this
+repository (the "Work"), is protected by copyright and other applicable laws.
+All rights are reserved by the copyright holder, except for the limited rights
+expressly granted by this notice and by the applicable terms of the hosting
+platform.
+
+2. NO GENERAL LICENSE
+
+No license or other permission is granted to use, reproduce, modify, adapt,
+translate, merge, publish, distribute, sublicense, sell, rent, provide as a
+service, or create derivative works from the Work, in whole or in part.
+
+Without prior written permission from the copyright holder, you may not:
+
+- incorporate any part of the Work into another project or product;
+- use the Work in commercial or non-commercial services, applications, or
+  internal business systems;
+- copy or redistribute the Work, or publish mirrors or modified versions,
+  outside rights expressly provided by the hosting platform;
+- remove or alter copyright, authorship, or license notices;
+- claim authorship of, or ownership over, the Work or any part of it.
+
+3. PUBLIC REPOSITORY AND HOSTING-PLATFORM RIGHTS
+
+Making this repository publicly accessible permits people to view its contents.
+It does not place the Work in the public domain and does not make the Work
+open-source software.
+
+Nothing in this notice limits rights that the hosting platform's applicable
+terms expressly grant to platform users, including platform functionality for
+viewing or forking public repositories. Those platform rights apply only within
+the scope of the applicable platform terms and do not grant any separate right
+to exploit, publish, distribute, or use the Work outside that scope.
+
+4. THIRD-PARTY MATERIALS
+
+Files or components identified as belonging to third parties remain subject to
+their respective licenses and terms. This notice does not revoke or replace
+third-party rights and does not grant rights to third-party materials.
+
+5. PERMISSION REQUESTS
+
+Any permission beyond the limited platform rights described above must be
+obtained in advance in writing from the copyright holder. Silence, public
+availability, contribution access, or the ability to download or fork the
+repository does not constitute permission.
+
+6. NO WARRANTY
+
+THE WORK IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO WARRANTIES OF MERCHANTABILITY, FITNESS
+FOR A PARTICULAR PURPOSE, TITLE, AND NON-INFRINGEMENT. TO THE MAXIMUM EXTENT
+PERMITTED BY APPLICABLE LAW, THE COPYRIGHT HOLDER SHALL NOT BE LIABLE FOR ANY
+CLAIM, DAMAGES, OR OTHER LIABILITY ARISING FROM, OUT OF, OR IN CONNECTION
+WITH THE WORK OR ITS USE.
+
+7. APPLICABLE LAW
+
+This notice is to be interpreted and applied subject to mandatory applicable
+law. If any provision is held unenforceable, the remaining provisions shall
+remain in effect to the maximum extent permitted by law.
+
+For written permission, contact the copyright holder through the contact
+information published in the repository profile.
