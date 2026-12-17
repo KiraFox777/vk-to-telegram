@@ -2,7 +2,7 @@
 
 > Здесь перечислены действующие блокеры и безопасный порядок их закрытия. Старые аудиты и записи об устранённых дефектах сохранены в истории и тематических отчётах; они не должны выглядеть как новые задачи.
 
-> **Последняя актуализация:** **2026-12-17** — PR #247 merged, PR #245 остаётся Open/Draft/unmerged/mergeable=false. Apply-readiness preflight mode added; workflow updated to run it before `database.py migrate`; regression tests added.
+> **Последняя актуализация:** **2026-12-17** — создан тег `kiraf-development-baseline-2026-12-17` на историческом `main` (57dbc60). Актуальный `main` HEAD: `cf7508847018916744ea89409cfa76b572419865`. PR #245 Open/Draft/unmerged/mergeable=true (HEAD 575a9b6, 912 ahead / 0 behind, 156 files, +39,741/−1,807). PR #248 Open/Draft/unmerged, base `main`. PR #248 остаётся отдельным открытым Draft PR (#248), не слитым в main. Его отношение к интеграции PR #245 отдельно не определено; не считать его superseded без отдельного решения владельца. Apply-readiness preflight mode added; workflow updated; regression tests added. Release blockers remain unchanged (see Critical staging blockers below).
 
 ## Критические staging blockers
 
@@ -24,8 +24,8 @@
 - Не применять миграции без отдельного согласования и подтверждения целевой БД.
 - **Added:** `apply-readiness` mode in `scripts/preflight_staging_migrations_readonly.py` validates prerequisites for 010/011 (ledger exists, no unknown/checksum mismatches, required tables/columns present, FK targets have single-column PK/UK, no conflicting tables). Workflow `.github/workflows/staging-postgres-migrate.yml` now runs this preflight before `database.py migrate`. All tests are mock-only. Migration application still requires separate explicit authorization.
 
-### 4. PR #245 — крупный cumulative diff, mergeable=false
-- 909 commits, 154 files, +38,552/–2,750 над main; ancestry diverged от main (merge base `520cefa6`).
+### 4. PR #245 — крупный cumulative diff, mergeable=true
+- 912 commits ahead / 0 behind, 156 files, +39,741/−1,807 над main; merge base is current `main` HEAD `cf7508847018916744ea89409cfa76b572419865` (PR #245 contains all `main` commits).
 - Требуется ancestry/conflict и line-level review перед любым merge.
 - PR #245 остаётся Draft; **не выполнять merge без явного разрешения владельца** (AGENTS.md).
 

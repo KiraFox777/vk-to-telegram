@@ -4,7 +4,7 @@
 
 > **Назначение:** за несколько минут восстановить состояние проекта и безопасно выбрать следующую инженерную задачу. Это основной документ передачи работы. Для точных live-значений GitHub всегда проверяйте PR #245.
 
-> **Последняя актуализация:** **2026-12-16** — документационная синхронизация после merge PR #247.
+> **Последняя актуализация:** **2026-12-17** — создан тег `kiraf-development-baseline-2026-12-17` на историческом `main` (57dbc60). Актуальный `main` HEAD: `cf7508847018916744ea89409cfa76b572419865`. PR #245: Open/Draft/unmerged/mergeable=true, HEAD `575a9b66b06560756f85fd7de109a4ff9c95c48b`. PR #248: Open/Draft/unmerged, base `main`. PR #248 остаётся отдельным открытым Draft PR (#248), не слитым в main. Его отношение к интеграции PR #245 отдельно не определено; не считать его superseded без отдельного решения владельца.
 
 ## 1. Проект в двух словах
 
@@ -18,31 +18,40 @@ KiraF обрабатывает объявления с Youla, Avito и Cian, д�
 |---|---|
 | Репозиторий | [KiraFox777/vk-to-telegram](https://github.com/KiraFox777/vk-to-telegram) |
 | Интеграционная ветка | [fix/telegram-legacy-callback-idempotency](https://github.com/KiraFox777/vk-to-telegram/tree/fix/telegram-legacy-callback-idempotency) |
-| Основной PR | [#245](https://github.com/KiraFox777/vk-to-telegram/pull/245) — Open / Draft / unmerged, base `main`, HEAD `13ddfce06961b1f36a04ae8caf3ffdfc08fb6834`, 909 commits, 154 files, +38,552/–2,750, **mergeable=false** |
+| Основной PR | [#245](https://github.com/KiraFox777/vk-to-telegram/pull/245) — Open / Draft / unmerged, base `main`, HEAD `575a9b66b06560756f85fd7de109a4ff9c95c48b`, 912 commits ahead / 0 behind, 156 files, +39,741/−1,807, **mergeable=true** |
 | Stacked PR | [#244](https://github.com/KiraFox777/vk-to-telegram/pull/244) — промежуточный stacked PR в ancestry #245, base `fix/vk-message-event-durable-idempotency`, head `fix/telegram-legacy-callback-idempotency` |
-| main HEAD | `cf7508847018916744ea89409cfa76b572419865` (merge commit PR #247) |
+| main HEAD | `cf7508847018916744ea89409cfa76b572419865` (текущий live HEAD); baseline tag `kiraf-development-baseline-2026-12-17` указывает на исторический `main` commit `57dbc6065f526b91a5cc0d97257be49e88ad0801` |
 | PR #246 | Merged: source `53dc530be74847da964e63dc338bf4272e06c17f`, merge `cbd8ecb586e3ad266553f7039b67e68b952e8997` |
 | PR #247 | Merged: source `d268091b93122c91536d29602b6eb3a19a4fe80e`, merge `cf7508847018916744ea89409cfa76b572419865` |
 | PR #211 | Open / Draft / unmerged / mergeable=false, base `main`, 2 files, 9 commits — старый docs PR, не переносить его diff |
 | PR #204 / #205 | Open, не Draft, не merged, base `feature/postgres-foundation` — требуют отдельной проверки уникального diff |
 
-### CI на точном PR #245 HEAD (`13ddfce06961b1f36a04ae8caf3ffdfc08fb6834`)
+### CI на точном PR #245 HEAD (`575a9b66b06560756f85fd7de109a4ff9c95c48b`)
 
-- Run `49110601713`: Python tests **1034 passed, 11 skipped, 38 subtests passed**, `py_compile` success
-- Run `49110601712`: Media migration PostgreSQL integration **2 passed**
+- Run `49959673258`: Python tests **success**, `media-postgres` **success** (pull_request trigger)
+- Run `49959673138`: Media migration PostgreSQL integration **success** (pull_request trigger)
+- Run `49959663826`: Python tests **success** (push trigger)
 - Это CI именно на PR #245 HEAD; не переносить результат на другой SHA и не объявлять staging/production acceptance
 
-## 3. Текущая рабочая копия (user terminal snapshot, 2026-12-16)
+## 3. Текущая рабочая копия (user terminal snapshot, 2026-12-17)
 
 > **Примечание:** нижеследующие цифры отражают состояние **после** документационной синхронизации. Снимок до синхронизации (7 modified, 59/47) сохранён в истории.
 
 - Path: `D:\БОТ\GITgabClone\vk-to-telegram-pr245`
 - Branch: `fix/telegram-legacy-callback-idempotency`
-- HEAD: `f9613840be5a1d7a97d83819d07c97a22a8caffb` (merge commit `origin/main` → branch)
-- Parents: `13ddfce06961b1f36a04ae8caf3ffdfc08fb6834` (PR #245 tip) + `cf7508847018916744ea89409cfa76b572419865` (main HEAD)
-- `git status --short --branch`: ahead 13, **13 modified**, 5 untracked
+- HEAD: `575a9b66b06560756f85fd7de109a4ff9c95c48b` (PR #245 tip + apply-readiness preflight commit)
+- `git status --short --branch`: ahead 14, **6 modified**, 5 untracked
 - Staged diff: пуст
-- Unstaged diff: **406 insertions / 229 deletions** (включает 6 целевых документов + пользовательские изменения)
+- Unstaged diff: **5 canonical docs changed** (documentation synchronization only; previous 1008/177 stat is stale and its origin in the current snapshot is unconfirmed; it does not describe the current local diff)
+
+### Modified (committed in PR #245 — apply-readiness preflight, 2026-12-17)
+
+- `.github/workflows/staging-postgres-migrate.yml`
+- `scripts/preflight_staging_migrations_readonly.py`
+- `tests/test_staging_migration_preflight.py`
+- `docs/project-context/CATALOG_VK_ROLLOUT_CHECKLIST.md`
+- `docs/project-context/RISKS_AND_TODO.md`
+- `docs/project-context/CHANGELOG.md`
 
 ### Modified (user work, не коммичены, не в PR #245 remote)
 
@@ -60,13 +69,13 @@ KiraF обрабатывает объявления с Youla, Avito и Cian, д�
 
 > Эти файлы — пользовательская работа. Не редактировать, не удалять, не форматировать, не перемещать, не включать в документационный diff. Полный список — в [GIT_STATE.md](GIT_STATE.md).
 
-Live PR #245 и GitHub branch ref: **Open, Draft, unmerged**; base `main`. Точный live HEAD всегда проверяйте в PR #245 и GitHub Refs API. Текущий локальный HEAD `f9613840...` — merge commit с родителями `13ddfce...` и `cf750884...`; docs-only `b872e72...` является предком, но не непосредственным родителем. Точная Git/CI-картина и привязка запусков к SHA ведётся в [GIT_STATE.md](GIT_STATE.md).
+Live PR #245 и GitHub branch ref: **Open, Draft, unmerged, mergeable=true**; base `main` (`cf7508847018916744ea89409cfa76b572419865`). Точный live HEAD всегда проверяйте в PR #245 и GitHub Refs API. Текущий локальный HEAD `575a9b66b06560756f85fd7de109a4ff9c95c48b` (PR #245 tip + apply-readiness preflight commit). Точная Git/CI-картина и привязка запусков к SHA ведётся в [GIT_STATE.md](GIT_STATE.md).
 
 ## 4. Что подтверждено кодом и CI
 
-**Последний подтверждённый code/test checkpoint:** `0f02a7573ef3ba1b7de12af1030b2a6696864a2a` (2026-12-13). GitHub Actions run [49110505284](https://github.com/KiraFox777/vk-to-telegram/actions/runs/49110505284): **1034 passed, 11 skipped, 38 subtests passed**; `py_compile` success; `media-postgres` skipped. Windows-local execution и runtime acceptance не проверены.
+**Последний подтверждённый code/test checkpoint:** `575a9b66b06560756f85fd7de109a4ff9c95c48b` (2026-12-17). GitHub Actions runs [49959673258](https://github.com/KiraFox777/vk-to-telegram/actions/runs/49959673258) (pull_request), [49959673138](https://github.com/KiraFox777/vk-to-telegram/actions/runs/49959673138) (pull_request), [49959663826](https://github.com/KiraFox777/vk-to-telegram/actions/runs/49959663826) (push): Python tests success, `media-postgres` success. Windows-local execution и runtime acceptance не проверены.
 
-**Предыдущий code/test checkpoint:** `9aef3ee97e800e49233d9225d42bf1fd1fd3e34a` (2026-12-11). Push run [48876992651](https://github.com/KiraFox777/vk-to-telegram/actions/runs/48876992651): **1029 passed, 11 skipped, 38 subtests passed**; PR run [48877004767](https://github.com/KiraFox777/vk-to-telegram/actions/runs/48877004767): disposable PostgreSQL 16 integration — **2 passed**.
+**Предыдущий code/test checkpoint:** `0f02a7573ef3ba1b7de12af1030b2a6696864a2a` (2026-12-13). GitHub Actions run [49110505284](https://github.com/KiraFox777/vk-to-telegram/actions/runs/49110505284): **1034 passed, 11 skipped, 38 subtests passed**; `py_compile` success; `media-postgres` skipped.
 
 Это **code/CI validation**, а не staging acceptance. Более ранние контрольные точки `54c6bbbbef7ad1654a5ca13cb459115bde2a5262` и `b872e72df1d25c42610ad8e9616974d68b52bf2e` являются предками текущего HEAD; полная Git/CI-история с run IDs находится в [GIT_STATE.md](GIT_STATE.md) и [CHANGELOG.md](CHANGELOG.md).
 
@@ -215,14 +224,15 @@ Live PR #245 и GitHub branch ref: **Open, Draft, unmerged**; base `main`. То�
 - Regression tests покрывают 307 в webhook/Worker и default policy VK-draft sender. Это не означает, что все прямые requests.post в legacy app.py уже централизованы: оставшиеся legacy call sites требуют отдельного инвентарного аудита.
 - CI на 5627059ba645766ec87a1c10a7dd7d4bdc30a073: 752 passed, 10 skipped, 38 subtests passed; py_compile success. 10 skipped включают opt-in PostgreSQL acceptance tests.
 
-### Где находится работа сейчас
+### Где находится работа сейчас (2026-12-17 baseline snapshot)
 
 - Репозиторий: [KiraFox777/vk-to-telegram](https://github.com/KiraFox777/vk-to-telegram).
-- Live `main` на 2026-12-12: `cbd8ecb586e3ad266553f7039b67e68b952e8997` (после merge PR #246). Перед любым действием HEAD перепроверять.
-- Главный cumulative integration candidate: [PR #245](https://github.com/KiraFox777/vk-to-telegram/pull/245), branch `fix/telegram-legacy-callback-idempotency`, base `main`, Open / Draft / unmerged. После продвижения `main` через PR #246 GitHub сообщает `mergeable=false`; требуется повторная проверка ancestry/conflicts до любых дальнейших действий. Live head `a062be4cf7db1d91e30d1b64a0fe33a82d720291`; 904 commits, 154 changed files. На этом SHA ранее подтверждены 3 `tests` checks success, 3 `media-postgres` checks success и 1 skipped. Это CI, не staging acceptance.
-- [PR #246](https://github.com/KiraFox777/vk-to-telegram/pull/246) — документационный baseline (`AGENTS.md`, `DOCUMENTATION_RULES.md`, root README и навигация), merged в `main` commit `cbd8ecb586e3ad266553f7039b67e68b952e8997`; исходный head `53dc530be74847da964e63dc338bf4272e06c17f`, 5 файлов. На точном HEAD два GitHub Actions `tests` checks success.
-- [PR #247](https://github.com/KiraFox777/vk-to-telegram/pull/247) — follow-up handoff/Git/risk docs, Open / Draft / unmerged; base `main` на `cbd8ecb586e3ad266553f7039b67e68b952e8997`, head до текущей синхронизации `be4071b7caf6dccd756e949c3717d931bb37710c`, 5 файлов. Два `tests` checks прошли на этом прежнем head; после актуализации документации требуется новый CI.
-- [PR #211](https://github.com/KiraFox777/vk-to-telegram/pull/211) — старый docs-only Draft PR, Open / unmerged, head `7948d88cf708a96cdc332b58929163e64b76a588`, base SHA `271b4f3574d385ac5ca120f55f72794f7716cb3e`, mergeable=false. Он меняет README и RISKS_AND_TODO; не переносить его содержимое и не сливать отдельно без rebase и line-level reconciliation.
+- Live `main`: `cf7508847018916744ea89409cfa76b572419865` (текущий HEAD). Baseline tag `kiraf-development-baseline-2026-12-17` указывает на исторический `main` commit `57dbc6065f526b91a5cc0d97257be49e88ad0801`. Перед любым действием HEAD перепроверять в GitHub.
+- Главный cumulative integration candidate: [PR #245](https://github.com/KiraFox777/vk-to-telegram/pull/245), branch `fix/telegram-legacy-callback-idempotency`, base `main`, Open / Draft / unmerged. GitHub сообщает `mergeable=true`; требуется ancestry/conflict review и line-level review перед любым merge. Live head `575a9b66b06560756f85fd7de109a4ff9c95c48b`; 912 commits ahead / 0 behind, 156 changed files, +39,741/−1,807. На этом SHA: Python tests success, `media-postgres` success (pull_request + push triggers). Это CI, не staging acceptance.
+- [PR #248](https://github.com/KiraFox777/vk-to-telegram/pull/248) — docs-only: добавляет FAST/FULL bootstrap modes в `DOCUMENTATION_RULES.md`. Open / Draft / unmerged, base `main`. PR #248 остаётся отдельным открытым Draft PR (#248), не слитым в main. Его отношение к интеграции PR #245 отдельно не определено; не считать его superseded без отдельного решения владельца.
+- [PR #246](https://github.com/KiraFox777/vk-to-telegram/pull/246) — документационный baseline (`AGENTS.md`, `DOCUMENTATION_RULES.md`, root README и навигация), merged в `main` commit `cbd8ecb586e3ad266553f7039b67e68b952e8997`; исходный head `53dc530be74847da964e63dc338bf4272e06c17f`, 5 файлов.
+- [PR #247](https://github.com/KiraFox777/vk-to-telegram/pull/247) — follow-up handoff/Git/risk docs, merged в `main` merge commit `cf7508847018916744ea89409cfa76b572419865` (предок текущего main).
+- [PR #211](https://github.com/KiraFox777/vk-to-telegram/pull/211) — старый docs-only Draft PR, Open / unmerged, head `7948d88cf708a96cdc332b58929163e64b76a588`, base SHA `271b4f3574d385ac5ca120f55f72794f7716cb3e`, mergeable=false. Не переносить содержимое.
 - `feature/postgres-foundation` — более ранняя foundation/staging ветка; не путать с `main` и cumulative branch #245.
 - Локальная Windows-папка: пользователь сообщил снимок `D:\БОТ\GITgabClone\vk-to-telegram-main` на ветке `safety/cian-local-preservation`, HEAD `118a0f0783b0303c9b16ab6eb65300532bbb78b8`. Незакоммиченные файлы: `M cian_parser.py`, `M tests/test_cian_parser.py`; untracked: `cian_parser.py.backup_before_access_validation`, `start_cian_chrome.bat`, `start_cian_chrome_pr99_test.bat`. Это пользовательский snapshot, не live inspection из текущей среды. Не переключать ветки, не stash/clean/reset и не изменять эти файлы.
 - Локальная ветка `main` ранее сообщалась на SHA `57dbc6065f526b91a5cc0d97257be49e88ad0801`. Live compare текущего GitHub `main` с этим SHA показывает `main` ahead by 436 / behind by 0; прежнее сообщение `behind 10` было сделано на более раннем remote snapshot и больше не является актуальным. Перед любыми локальными действиями запросить свежие `git fetch`/status отдельно, не синхронизировать автоматически.

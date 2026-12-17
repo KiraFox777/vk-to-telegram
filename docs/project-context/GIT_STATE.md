@@ -4,40 +4,61 @@
 
 ## Текущая интеграционная работа
 
-Проверка GitHub на **2026-12-16** — документационная синхронизация после merge PR #247:
+Проверка GitHub на **2026-12-17** — baseline tag created, apply-readiness preflight committed:
 
 - Репозиторий: [KiraFox777/vk-to-telegram](https://github.com/KiraFox777/vk-to-telegram).
 - Интеграционная ветка: `fix/telegram-legacy-callback-idempotency`.
 - Главный PR: [#245](https://github.com/KiraFox777/vk-to-telegram/pull/245), base `main` (`cf7508847018916744ea89409cfa76b572419865`).
-- Live PR state: **Open / Draft / not merged / mergeable=false**; base SHA `cf7508847018916744ea89409cfa76b572419865`.
-- PR #245 HEAD: `13ddfce06961b1f36a04ae8caf3ffdfc08fb6834`.
-- Merge base (PR #245 head vs main): `520cefa6468d58c83ef8972c2b5b9bd1fdc32329`.
-- PR #245 ahead/behind main: **909 ahead / 12 behind**; 154 changed files, +38,552 / –2,750.
+- Live PR state: **Open / Draft / not merged / mergeable=true**; base SHA `cf7508847018916744ea89409cfa76b572419865`.
+- PR #245 HEAD: `575a9b66b06560756f85fd7de109a4ff9c95c48b`.
+- Merge base (PR #245 head vs main): `cf7508847018916744ea89409cfa76b572419865` (current `main` HEAD; PR #245 is 0 behind).
+- PR #245 ahead/behind main: **912 ahead / 0 behind**; 156 changed files, +39,741 / −1,807.
 - PR #246: **Merged** — source HEAD `53dc530be74847da964e63dc338bf4272e06c17f`, merge commit `cbd8ecb586e3ad266553f7039b67e68b952e8997`.
 - PR #247: **Merged** — source HEAD `d268091b93122c91536d29602b6eb3a19a4fe80e`, merge commit `cf7508847018916744ea89409cfa76b572419865` (текущий `main` HEAD).
 - PR #244: промежуточный stacked PR в ancestry #245 — base `fix/vk-message-event-durable-idempotency`, head `fix/telegram-legacy-callback-idempotency`.
 - PR #211: Open / Draft / unmerged / mergeable=false, base `main`, 2 files, 9 commits — старый docs PR.
 - PR #204 / #205: Open, не Draft, не merged, base `feature/postgres-foundation` — требуют отдельной проверки уникального diff.
+- PR #248: [docs/fast-bootstrap-rules](https://github.com/KiraFox777/vk-to-telegram/pull/248) — docs-only FAST/FULL modes, Open / Draft / unmerged, base `main`. PR #248 остаётся отдельным открытым Draft PR (#248), не слитым в main. Его отношение к интеграции PR #245 отдельно не определено; не считать его superseded без отдельного решения владельца.
+- **Baseline tag:** `kiraf-development-baseline-2026-12-17` → `57dbc6065f526b91a5cc0d97257be49e88ad0801` (исторический `main` commit, не текущий HEAD).
 
-### CI на точном PR #245 HEAD (`13ddfce06961b1f36a04ae8caf3ffdfc08fb6834`)
+### CI на точном PR #245 HEAD (`575a9b66b06560756f85fd7de109a4ff9c95c48b`)
 
-- Run `49110601713`: Python tests **1034 passed, 11 skipped, 38 subtests passed**, `py_compile` success
-- Run `49110601712`: Media migration PostgreSQL integration **2 passed**
+- Run `49959673258`: Python tests **success**, `media-postgres` **success** (pull_request trigger)
+- Run `49959673138`: Media migration PostgreSQL integration **success** (pull_request trigger)
+- Run `49959663826`: Python tests **success** (push trigger)
 - Это CI именно на PR #245 HEAD; не переносить результат на другой SHA и не объявлять staging/production acceptance
 
 ---
 
-## Пользовательский локальный snapshot (2026-12-16)
+## CI evidence по историческому PR #245 HEAD (`13ddfce06961b1f36a04ae8caf3ffdfc08fb6834`)
+
+- Run `49110601713`: Python tests **1034 passed, 11 skipped, 38 subtests passed**, `py_compile` success
+- Run `49110601712`: Media migration PostgreSQL integration **2 passed**
+- Это CI именно на историческом PR #245 HEAD; не переносить результат на другой SHA и не объявлять staging/production acceptance
+
+---
+
+## Пользовательский локальный snapshot (2026-12-17 — post baseline tag)
 
 > Это terminal snapshot пользовательской рабочей копии, не независимая live-инспекция из внешней среды.
 
 - Path: `D:\БОТ\GITgabClone\vk-to-telegram-pr245`
 - Branch: `fix/telegram-legacy-callback-idempotency`
-- HEAD: `f9613840be5a1d7a97d83819d07c97a22a8caffb` (merge commit `origin/main` → branch)
-- Parents: `13ddfce06961b1f36a04ae8caf3ffdfc08fb6834` (origin/branch tip) + `cf7508847018916744ea89409cfa76b572419865` (origin/main)
-- `git status --short --branch`: `## fix/telegram-legacy-callback-idempotency...origin/fix/telegram-legacy-callback-idempotency [ahead 13]`
+- HEAD: `575a9b66b06560756f85fd7de109a4ff9c95c48b` (PR #245 tip + apply-readiness preflight commit)
+- `git status --short --branch`: `## fix/telegram-legacy-callback-idempotency...origin/fix/telegram-legacy-callback-idempotency`
 - Staged diff: **пуст**
-- Unstaged diff: **59 insertions / 47 deletions** (7 файлов)
+- Unstaged diff: **5 canonical docs changed** (documentation synchronization only; previous 1008/177 stat is stale and its origin in the current snapshot is unconfirmed; it does not describe the current local diff)
+
+### Modified (committed in PR #245 — apply-readiness preflight, 2026-12-17)
+
+| Файл | Описание изменений |
+|---|---|
+| `.github/workflows/staging-postgres-migrate.yml` | Apply-readiness preflight step before migrate |
+| `scripts/preflight_staging_migrations_readonly.py` | `--mode apply-readiness` implementation |
+| `tests/test_staging_migration_preflight.py` | 22 regression tests for apply-readiness |
+| `docs/project-context/CATALOG_VK_ROLLOUT_CHECKLIST.md` | Pre-migration checks updated |
+| `docs/project-context/RISKS_AND_TODO.md` | Blocker 3 updated |
+| `docs/project-context/CHANGELOG.md` | 2026-12-17 baseline entry |
 
 ### Modified (пользовательская работа, незакоммичена, отсутствует в PR #245 remote)
 
@@ -60,14 +81,6 @@
 - `test_normalize2.py` — mixed-script analysis, Latin tokens not filtered, `_ADDRESS_TYPE_TOKENS` inspection
 
 > **Важно:** локальный `worker_config.py` diff исключает Oregon URL/service ID из allowlist, но это **незакоммиченное изменение, отсутствующее на PR #245 remote HEAD**. Не представлять его как merged или CI-validated.
-
----
-
-## CI evidence по точному текущему PR #245 HEAD (`13ddfce06961b1f36a04ae8caf3ffdfc08fb6834`)
-
-- Run `49110601713`: Python tests **1034 passed, 11 skipped, 38 subtests passed**, `py_compile` success
-- Run `49110601712`: Media migration PostgreSQL integration **2 passed**
-- Это CI именно на PR #245 HEAD; не переносить результат на другой SHA и не объявлять staging/production acceptance
 
 ---
 

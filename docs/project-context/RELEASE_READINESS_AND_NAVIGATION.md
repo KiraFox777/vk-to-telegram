@@ -2,7 +2,7 @@
 
 > Назначение: единая навигационная карта для следующих инженерных сессий. Документ помогает быстро найти первоисточник, восстановить состояние проекта и продолжить работу без повторного полного аудита. Это индекс и план исполнения, а не замена тематическим документам.
 >
-> Последняя редакционная сверка: **2026-12-16**. Все изменяемые сведения о ветках, PR, CI и runtime необходимо перепроверять по live-источникам перед действием.
+> Последняя редакционная сверка: **2026-12-17**. Baseline tag `kiraf-development-baseline-2026-12-17` created on `main` at `57dbc60`. Все изменяемые сведения о ветках, PR, CI и runtime необходимо перепроверять по live-источникам перед действием.
 
 ## 1. Быстрый старт для следующего часа
 
@@ -36,19 +36,19 @@
 |---|---|---|
 | Инструкции coding agents | Обязательный bootstrap, preflight, безопасность и формат отчёта. | [AGENTS.md](../../AGENTS.md) |
 | Правила документации | Владельцы источников истины, evidence/status labels и checklist. | [DOCUMENTATION_RULES.md](../DOCUMENTATION_RULES.md) |
-| `main` | Стабильная базовая ветка. На **2026-12-16** live HEAD: `cf7508847018916744ea89409cfa76b572419865` (merge commit PR #247); перед действием всегда перепроверять live. | [GitHub main](https://github.com/KiraFox777/vk-to-telegram/tree/main), [GIT_STATE](GIT_STATE.md) |
+| `main` | Стабильная базовая ветка. На **2026-12-17** live HEAD: `cf7508847018916744ea89409cfa76b572419865`; baseline tag `kiraf-development-baseline-2026-12-17` указывает на исторический commit `57dbc6065f526b91a5cc0d97257be49e88ad0801`. Перед действием всегда перепроверять live. | [GitHub main](https://github.com/KiraFox777/vk-to-telegram/tree/main), [GIT_STATE](GIT_STATE.md) |
 | `fix/telegram-legacy-callback-idempotency` | Текущая cumulative integration branch. | [Branch](https://github.com/KiraFox777/vk-to-telegram/tree/fix/telegram-legacy-callback-idempotency) |
 | [PR #246](https://github.com/KiraFox777/vk-to-telegram/pull/246) | **Merged** into `main` at `cbd8ecb586e3ad266553f7039b67e68b952e8997`; governance baseline (`AGENTS.md`, documentation rules, root README and navigation). | PR #246 |
 | [PR #247](https://github.com/KiraFox777/vk-to-telegram/pull/247) | **Merged** — source HEAD `d268091b93122c91536d29602b6eb3a19a4fe80e`, merge commit `cf7508847018916744ea89409cfa76b572419865` (текущий `main` HEAD). | PR #247 |
-| [PR #245](https://github.com/KiraFox777/vk-to-telegram/pull/245) | Open / Draft / unmerged; cumulative PostgreSQL, Worker, Cian, Catalog/VK Outbox и webhook/callback idempotency integration candidate. HEAD `13ddfce06961b1f36a04ae8caf3ffdfc08fb6834`, base `main` (`cf750884...`), 909 ahead / 12 behind, 154 files, +38,552/–2,750, **mergeable=false**. | Live PR for exact HEAD, diff and CI. |
+| [PR #245](https://github.com/KiraFox777/vk-to-telegram/pull/245) | Open / Draft / unmerged; cumulative PostgreSQL, Worker, Cian, Catalog/VK Outbox и webhook/callback idempotency integration candidate. HEAD `575a9b66b06560756f85fd7de109a4ff9c95c48b`, base `main` (`cf750884...`), 912 ahead / 0 behind, 156 files, +39,741/−1,807, **mergeable=true**. | Live PR for exact HEAD, diff and CI. |
 | `feature/postgres-foundation` | Более ранняя foundation/staging ветка; не путать с main и текущей integration branch. | [GIT_STATE](GIT_STATE.md) |
 | [PR #204](https://github.com/KiraFox777/vk-to-telegram/pull/204) | Отдельная ветка retry limit/attempt accounting; проверить уникальный diff, не считать автоматически включённым. | PR #204 + compare с #245 |
 | [PR #205](https://github.com/KiraFox777/vk-to-telegram/pull/205) | Add Object atomic enqueue/recovery; критические части портированы, но ветка не влита целиком. Сверить остаточный diff отдельно. | PR #205 + compare с #245 |
 | [PR #211](https://github.com/KiraFox777/vk-to-telegram/pull/211) | Старый docs-only Draft PR на base SHA `271b4f3…`, mergeable=false; README/RISKS diff не является актуальным источником состояния. | Rebase and reconcile before any merge consideration. |
 
-### Исторический снимок 2026-12-16
+### Исторический снимок 2026-12-17 (baseline)
 
-`main` HEAD `cf7508847018916744ea89409cfa76b572419865` после merge PR #247. PR #245 остался Open / Draft / unmerged at `13ddfce06961b1f36a04ae8caf3ffdfc08fb6834` (909 commits, 154 changed files); GitHub на 2026-12-16 сообщает `mergeable=false`. PR #246 и #247 — оба merged. PR #211 остался на старом `271b4f3…` main и не mergeable. CI на точном PR #245 HEAD `13ddfce...`: Python **1034 passed, 11 skipped, 38 subtests**, `py_compile` success; PostgreSQL media integration **2 passed**. CI не является staging acceptance.
+`main` HEAD `cf7508847018916744ea89409cfa76b572419865` (текущий live HEAD). Baseline tag `kiraf-development-baseline-2026-12-17` указывает на исторический `main` commit `57dbc6065f526b91a5cc0d97257be49e88ad0801`. PR #245 Open / Draft / unmerged at `575a9b66b06560756f85fd7de109a4ff9c95c48b` (912 commits ahead / 0 behind, 156 changed files, +39,741/−1,807); GitHub `mergeable=true`. PR #246, #247 — merged. PR #248 (docs-only FAST/FULL) Open / Draft / unmerged, base `main`. PR #248 остаётся отдельным открытым Draft PR (#248), не слитым в main. Его отношение к интеграции PR #245 отдельно не определено; не считать его superseded без отдельного решения владельца. PR #211 остался на старом `271b4f3…` main и не mergeable. CI на точном PR #245 HEAD `575a9b6...`: Python tests success, `media-postgres` success (pull_request + push). CI не является staging acceptance.
 
 ## 3. Навигация: какой документ открыть под какую задачу
 
