@@ -72,6 +72,14 @@ jobs:
           DATABASE_CONNECT_TIMEOUT: "10"
         run: python database.py check
 
+      - name: Apply-readiness preflight (allows only 010/011 as pending)
+        env:
+          DATABASE_URL: ${{ secrets.STAGING_DATABASE_URL }}
+          DATABASE_CONNECT_TIMEOUT: "10"
+          GITHUB_ACTIONS: "true"
+          WORKER_ENVIRONMENT: staging
+        run: python scripts/preflight_staging_migrations_readonly.py --mode apply-readiness
+
       - name: Apply pending migrations
         env:
           DATABASE_URL: ${{ secrets.STAGING_DATABASE_URL }}

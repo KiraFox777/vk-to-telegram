@@ -1,13 +1,15 @@
-## 2026-12-16 — synchronize handoff after PR #247 merge
+## 2026-12-17 — staging migration apply-readiness preflight and workflow fix
 
-- PR #247 merged into `main` at `cf7508847018916744ea89409cfa76b572419865`; governance baseline, Git state refresh and release risk updates now in main.
-- Updated current Git/PR snapshots across handoff, Git state, risks, release navigation and queue worker docs (six canonical documents in `docs/project-context/`).
-- CI facts refer to exact PR #245 HEAD `13ddfce06961b1f36a04ae8caf3ffdfc08fb6834`: Python **1034 passed, 11 skipped, 38 subtests**, `py_compile` success; PostgreSQL media integration **2 passed** (run `49110601712`).
-- **Local documentation changes only** (the six canonical handoff/Git/risks/release/queue docs); no application code, tests, CI configuration, Render, database, queue, migrations, Worker, Chrome profiles, Telegram/VK API or deployment changed.
-- Local tests not run; local modified/untracked files preserved per AGENTS.md.
-- PR #245 remains Open / Draft / unmerged / mergeable=false.
+- Added `--mode apply-readiness` to `scripts/preflight_staging_migrations_readonly.py`: allows ONLY migrations 010 (`010_catalog_vk_notification_outbox.sql`) and 011 (`011_media_ingestion.sql`) as pending, requires existing ledger, blocks unknown versions and checksum mismatches, validates prerequisites (catalog_vk_outbox for 010; source_listings and properties for 011), verifies FK target columns have single-column PK/UK constraints, and blocks conflicting tables (catalog_vk_notification_outbox for 010; media_assets/media_sync_jobs for 011). Outputs `PREFLIGHT_READY` with allowed pending list. Default `--mode strict` unchanged (full ledger match required).
+- Updated `.github/workflows/staging-postgres-migrate.yml` to run apply-readiness preflight before `database.py migrate` with `GITHUB_ACTIONS=true`, `WORKER_ENVIRONMENT=staging`, `DATABASE_CONNECT_TIMEOUT=10`.
+- Added 22 regression tests in `tests/test_staging_migration_preflight.py` covering: apply-readiness constants, arg parser, strict mode blocking, apply-readiness allowed/blocked scenarios (010/011 prerequisites, missing tables, conflicting tables, missing FK columns, composite FK targets, unknown versions, checksum mismatches, missing ledger, disallowed pending 001-009), workflow order and env vars preservation.
+- All tests mock-only; no staging Aiven connection. py_compile passes; git diff --check clean.
+- Updated canonical docs: CATALOG_VK_ROLLOUT_CHECKLIST.md (pre-migration checks), RISKS_AND_TODO.md (blocker 3), CHANGELOG.md (this entry).
+- PR #245 remains Open / Draft / unmerged / mergeable=false. No migration applied, no Worker started, no real DB/queue writes, no Render mutation, no secrets changed.
 
 ---
+
+## 2026-12-16 — synchronize handoff after PR #247 merge
 
 ## 2026-12-13 — serialize local media uploader cycles per spool root
 

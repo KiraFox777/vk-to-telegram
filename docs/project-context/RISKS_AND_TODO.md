@@ -2,7 +2,7 @@
 
 > Здесь перечислены действующие блокеры и безопасный порядок их закрытия. Старые аудиты и записи об устранённых дефектах сохранены в истории и тематических отчётах; они не должны выглядеть как новые задачи.
 
-> **Последняя актуализация:** **2026-12-16** — PR #247 merged, PR #245 остаётся Open/Draft/unmerged/mergeable=false.
+> **Последняя актуализация:** **2026-12-17** — PR #247 merged, PR #245 остаётся Open/Draft/unmerged/mergeable=false. Apply-readiness preflight mode added; workflow updated to run it before `database.py migrate`; regression tests added.
 
 ## Критические staging blockers
 
@@ -22,6 +22,7 @@
 - Последняя документированная информация говорит, что migration 010 не применена; актуальное состояние БД в этом проходе не проверялось.
 - Migration 011 (media) также не подтверждена применённой.
 - Не применять миграции без отдельного согласования и подтверждения целевой БД.
+- **Added:** `apply-readiness` mode in `scripts/preflight_staging_migrations_readonly.py` validates prerequisites for 010/011 (ledger exists, no unknown/checksum mismatches, required tables/columns present, FK targets have single-column PK/UK, no conflicting tables). Workflow `.github/workflows/staging-postgres-migrate.yml` now runs this preflight before `database.py migrate`. All tests are mock-only. Migration application still requires separate explicit authorization.
 
 ### 4. PR #245 — крупный cumulative diff, mergeable=false
 - 909 commits, 154 files, +38,552/–2,750 над main; ancestry diverged от main (merge base `520cefa6`).
