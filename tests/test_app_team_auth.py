@@ -226,7 +226,8 @@ def test_frankfurt_staging_webhook_setup_sets_and_verifies_only_staging_bot(monk
 
 def test_frankfurt_staging_webhook_setup_refuses_other_render_service(monkeypatch):
     monkeypatch.setenv("STAGING_TELEGRAM_WEBHOOK_SET_ON_START", "true")
-    monkeypatch.setenv("RENDER_SERVICE_ID", "srv-dbv15mgm7kps739u5lh0")
+    # Use a synthetic non-Frankfurt service ID; Oregon (srv-dbv15mgm7kps739u5lh0) is no longer a valid staging service
+    monkeypatch.setenv("RENDER_SERVICE_ID", "srv-invalid-test-123")
     monkeypatch.setattr(
         app_module.requests, "get",
         lambda *args, **kwargs: pytest.fail("must not call Telegram API outside Frankfurt"),

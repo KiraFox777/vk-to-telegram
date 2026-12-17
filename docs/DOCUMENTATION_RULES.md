@@ -22,9 +22,31 @@ Each kind of information has one canonical owner:
 
 If ownership is unclear, update the closest existing canonical document and link to it. Do not create another competing source of truth.
 
-## 2. Before creating or changing documentation
+## 2. Work modes and bootstrap
 
-1. Complete the mandatory bootstrap in root `AGENTS.md`.
+### FAST — default mode for most tasks
+
+1. **Quick preflight (10s)**: `git status --short --branch`, `git log -1 --oneline`, live PR check if task involves PR
+2. **Version-aware reading**:
+   - `AGENTS.md` — read fully on first run in a worktree, then only when its Blob SHA changes
+   - `README.md`, `docs/project-context/README.md`, `DOCUMENTATION_RULES.md` — check Blob SHA at task start; re-read fully only if changed
+   - Subsystem canonical document — read only the one for the current task (see table in §1)
+3. Targeted code analysis → execute task → targeted tests → concise report
+
+### FULL — architectural changes, migrations, security, contract changes, doc conflicts, release prep, wide blast radius
+
+- Complete bootstrap per `AGENTS.md` (all steps)
+- Full repository scan, line-level PR review, comprehensive CI verification
+- Agent self-selects FULL when objective grounds exist; FAST is default
+- After FUL task, return to FAST for subsequent ordinary tasks unless grounds persist
+
+### Blocking condition
+
+If local state or a mandatory document is unavailable, explicitly state the blocker and stop. Do not claim bootstrap completed when a required check was skipped.
+
+## 3. Before creating or changing documentation
+
+1. Complete the mandatory bootstrap in root `AGENTS.md` (FAST or FULL as selected).
 2. Search the repository for the topic, terminology and existing document.
 3. Decide which single document owns the fact or procedure.
 4. Prefer editing that document over creating a new one.
@@ -33,7 +55,7 @@ If ownership is unclear, update the closest existing canonical document and link
 
 Do not create date-stamped documents for ordinary task updates, duplicate handoffs, parallel TODO lists, or a new report for a small fix.
 
-## 3. Keep documents in their proper roles
+## 4. Keep documents in their proper roles
 
 - Root README: short entry point, reading order and links. No long operational narrative or copied audit results.
 - Current handoff: concise state, evidence pointers, active blockers, safety constraints and next safe steps.
@@ -43,7 +65,7 @@ Do not create date-stamped documents for ordinary task updates, duplicate handof
 - Changelog: brief chronological record of meaningful changes, not a second handoff.
 - History: immutable/superseded snapshots retained for traceability. Clearly mark them historical and point to the current source.
 
-## 4. Evidence and status language
+## 5. Evidence and status language
 
 Use precise status labels and distinguish:
 
@@ -64,7 +86,7 @@ For every important validation claim, record:
 
 Do not attach old test results to a later code SHA. A docs-only commit may refer to the latest code-tested SHA, but must say that tests were not rerun on the docs-only SHA.
 
-## 5. Volatile facts and current state
+## 6. Volatile facts and current state
 
 - Verify current branch, PR state, HEAD, checks, deployment and migration state from their authoritative live sources before acting.
 - Do not treat a README, changelog, report, chat transcript or old commit SHA as live GitHub/runtime truth.
@@ -72,7 +94,7 @@ Do not attach old test results to a later code SHA. A docs-only commit may refer
 - If a snapshot is necessary, date it and label it as a snapshot with its evidence source.
 - Never infer a live deployment from merged code, or staging acceptance from CI.
 
-## 6. Avoid duplication and documentation drift
+## 7. Avoid duplication and documentation drift
 
 - State a fact once in its canonical document.
 - Elsewhere, use a short summary and a relative link to the canonical owner.
@@ -80,7 +102,7 @@ Do not attach old test results to a later code SHA. A docs-only commit may refer
 - If two documents conflict, verify the live evidence, correct the canonical owner, and remove or mark the stale copy as superseded. Do not silently choose whichever version looks newer.
 - Preserve useful history; do not delete evidence merely to make current docs shorter.
 
-## 7. Updating docs after engineering work
+## 8. Updating docs after engineering work
 
 For each completed task:
 
@@ -96,14 +118,14 @@ For each completed task:
 
 Do not touch every document after every task. Do not create a changelog entry for trivial wording/formatting edits.
 
-## 8. Historical material
+## 9. Historical material
 
 - Move superseded long snapshots to `docs/project-context/history/` only when there is a clear reason.
 - Keep the original date and meaning; add a visible warning that it is historical and not current operational guidance.
 - Do not rewrite historical test evidence to look like a current result.
 - Current documents must link to the relevant historical source only when it adds traceability.
 
-## 9. Writing standards
+## 10. Writing standards
 
 - Prefer concise, factual language and descriptive headings.
 - Use absolute dates (YYYY-MM-DD) for dated evidence.
@@ -112,13 +134,13 @@ Do not touch every document after every task. Do not create a changelog entry fo
 - Avoid vague statements such as "everything works", "fully ready" or "tested" without scope and evidence.
 - Never include credentials, tokens, private keys, full DSNs, or secret values. Refer to secret names only when necessary.
 
-## 10. Additional requirements for this project
+## 11. Additional requirements for this project
 
 - Verify actual deployment state, migration ledger, and queue status from live sources before recording them.
 - Indicate the exact SHA of CI checks when referencing test results.
 - Do not create parallel sources of truth for handoff, risks, or Git state.
 
-## 11. Documentation change checklist
+## 12. Documentation change checklist
 
 Before committing documentation changes, confirm:
 
@@ -132,3 +154,15 @@ Before committing documentation changes, confirm:
 - [ ] No secrets or sensitive runtime values are present.
 - [ ] The complete diff contains only intended changes.
 - [ ] The handoff/risk register/changelog were updated only where justified.
+
+## 13. Safety gates (unchanged — never weaken)
+
+FAST mode does not bypass any safety requirement. The following remain in full force:
+
+- No loss of other contributors' or user changes
+- No force-push or rewrite of another's branch
+- No unexpected merge, deploy, restart, or infrastructure mutation
+- Separate explicit authorization for production/staging, DB, queues, secrets, webhooks, external sends
+- Exact HEAD verification before publish
+- Full diff review before commit/PR
+- Exact SHA, changed files, and check results in completion report

@@ -4,34 +4,72 @@
 
 ## Текущая интеграционная работа
 
-Проверка GitHub на **2026-12-11** перед документационной синхронизацией:
+Проверка GitHub на **2026-12-16** — документационная синхронизация после merge PR #247:
 
 - Репозиторий: [KiraFox777/vk-to-telegram](https://github.com/KiraFox777/vk-to-telegram).
 - Интеграционная ветка: `fix/telegram-legacy-callback-idempotency`.
-- Главный PR: [#245](https://github.com/KiraFox777/vk-to-telegram/pull/245), base `main`.
-- Live PR state: **Open / Draft / not merged / mergeable=true**; base SHA `520cefa6468d58c83ef8972c2b5b9bd1fdc32329`.
-- На момент независимой проверки PR #245 и GitHub Refs API совпадали на `9aef3ee97e800e49233d9225d42bf1fd1fd3e34a`; PR head ref — `fix/telegram-legacy-callback-idempotency`, base SHA — `520cefa6468d58c83ef8972c2b5b9bd1fdc32329`.
-- PR #245 тогда был **Open / Draft / not merged / mergeable=true**. Code/test HEAD `9aef3ee…` имел непосредственный parent — docs-only `b872e72df1d25c42610ad8e9616974d68b52bf2e`.
-- Эта документационная синхронизация добавляет docs-only descendant(s) поверх code/test checkpoint `9aef3ee…`; точный текущий PR/branch HEAD следует читать из live GitHub, а не угадывать по self-referential snapshot в этом файле.
-- Ancestry подтверждена GitHub compare и commit parents: `54c6bbbbef7ad1654a5ca13cb459115bde2a5262` → `b872e72df1d25c42610ad8e9616974d68b52bf2e` → `9aef3ee97e800e49233d9225d42bf1fd1fd3e34a`. Все три SHA существуют; `9aef3ee…` — потомок `b872e72…` на один commit.
-- Расхождение старых записей: root README и прежний GIT_STATE указывали на `54c6…`; PR description — на `b872…`; оба значения были промежуточными предками, а не текущим HEAD. Handoff содержал опечатанный SHA `54c6bbbbef7ad165e5c45dcb7892f6aa184ad96d`, которого GitHub не находит. Текущая контрольная точка теперь едина: `9aef3ee…`.
-- PR diff содержит **154 файла**. Последний commit `9aef3ee…` изменяет ровно `media_sync_executor.py` и `tests/test_media_sync_executor.py` (19 additions/7 deletions и 30 additions соответственно). CI evidence всегда относится только к SHA, который checkout'ил соответствующий workflow.
+- Главный PR: [#245](https://github.com/KiraFox777/vk-to-telegram/pull/245), base `main` (`cf7508847018916744ea89409cfa76b572419865`).
+- Live PR state: **Open / Draft / not merged / mergeable=false**; base SHA `cf7508847018916744ea89409cfa76b572419865`.
+- PR #245 HEAD: `13ddfce06961b1f36a04ae8caf3ffdfc08fb6834`.
+- Merge base (PR #245 head vs main): `520cefa6468d58c83ef8972c2b5b9bd1fdc32329`.
+- PR #245 ahead/behind main: **909 ahead / 12 behind**; 154 changed files, +38,552 / –2,750.
+- PR #246: **Merged** — source HEAD `53dc530be74847da964e63dc338bf4272e06c17f`, merge commit `cbd8ecb586e3ad266553f7039b67e68b952e8997`.
+- PR #247: **Merged** — source HEAD `d268091b93122c91536d29602b6eb3a19a4fe80e`, merge commit `cf7508847018916744ea89409cfa76b572419865` (текущий `main` HEAD).
+- PR #244: промежуточный stacked PR в ancestry #245 — base `fix/vk-message-event-durable-idempotency`, head `fix/telegram-legacy-callback-idempotency`.
+- PR #211: Open / Draft / unmerged / mergeable=false, base `main`, 2 files, 9 commits — старый docs PR.
+- PR #204 / #205: Open, не Draft, не merged, base `feature/postgres-foundation` — требуют отдельной проверки уникального diff.
 
-### CI evidence по точному текущему SHA
+### CI на точном PR #245 HEAD (`13ddfce06961b1f36a04ae8caf3ffdfc08fb6834`)
 
-**Текущий code/test HEAD `9aef3ee97e800e49233d9225d42bf1fd1fd3e34a`:**
+- Run `49110601713`: Python tests **1034 passed, 11 skipped, 38 subtests passed**, `py_compile` success
+- Run `49110601712`: Media migration PostgreSQL integration **2 passed**
+- Это CI именно на PR #245 HEAD; не переносить результат на другой SHA и не объявлять staging/production acceptance
 
-- Push run [48876992651](https://github.com/KiraFox777/vk-to-telegram/actions/runs/48876992651): job `tests` — success (**1029 passed, 11 skipped, 38 subtests passed**); `py_compile` для application, database и scripts modules — success. Job `media-postgres` — **skipped** в push-triggered run.
-- PR run [48877004767](https://github.com/KiraFox777/vk-to-telegram/actions/runs/48877004767) на том же SHA: jobs `tests` и `media-postgres` — success; Python suite — **1029 passed, 11 skipped, 38 subtests passed**; disposable PostgreSQL 16 integration — **2 passed**. Это отдельный PR-triggered run, не результат push-run.
-- Focused тесты не запускались отдельно; регрессионные тесты из коммита входят в полный Python suite. PostgreSQL использовался только в disposable CI container, не в staging/production.
+---
 
-**Предыдущие checkpoints (исторические, не текущий HEAD):**
+## Пользовательский локальный snapshot (2026-12-16)
 
-- `b872e72df1d25c42610ad8e9616974d68b52bf2e` — docs-only parent текущего code commit; его push run [48875457978](https://github.com/KiraFox777/vk-to-telegram/actions/runs/48875457978) имел `tests` success и `media-postgres` skipped; PR run [48875467301](https://github.com/KiraFox777/vk-to-telegram/actions/runs/48875467301) на том же SHA завершил оба job успешно.
-- `54c6bbbbef7ad1654a5ca13cb459115bde2a5262` — более ранний docs-only ancestor; CI evidence для него сохранена в истории этого документа и не относится к текущему SHA.
-- Code/test checkpoint `33e4d2177b92af8b6ddd179f605fda3e3a23b7f8` и его PR run [48869799423](https://github.com/KiraFox777/vk-to-telegram/actions/runs/48869799423) — более ранняя validation history; не использовать как подтверждение текущего HEAD.
+> Это terminal snapshot пользовательской рабочей копии, не независимая live-инспекция из внешней среды.
 
-Все CI results относятся только к SHA, указанным выше, и не доказывают staging acceptance или production readiness.
+- Path: `D:\БОТ\GITgabClone\vk-to-telegram-pr245`
+- Branch: `fix/telegram-legacy-callback-idempotency`
+- HEAD: `f9613840be5a1d7a97d83819d07c97a22a8caffb` (merge commit `origin/main` → branch)
+- Parents: `13ddfce06961b1f36a04ae8caf3ffdfc08fb6834` (origin/branch tip) + `cf7508847018916744ea89409cfa76b572419865` (origin/main)
+- `git status --short --branch`: `## fix/telegram-legacy-callback-idempotency...origin/fix/telegram-legacy-callback-idempotency [ahead 13]`
+- Staged diff: **пуст**
+- Unstaged diff: **59 insertions / 47 deletions** (7 файлов)
+
+### Modified (пользовательская работа, незакоммичена, отсутствует в PR #245 remote)
+
+| Файл | Описание изменений |
+|---|---|
+| `docs/STAGING_DIAGNOSTICS_REGISTER.md` | Актуализация staging реестра: Oregon удалён из активной конфигурации |
+| `docs/project-context/LOCAL_SETUP.md` | Oregon references removed; Frankfurt test/acceptance pinned |
+| `docs/project-context/SECOND_TELEGRAM_BOT_STAGING_WORKER_2026-11-30.md` | Актуализация 2026-12-11: Oregon убран, acceptance service ID pinned |
+| `tests/test_app_team_auth.py` | Synthetic non-Frankfurt service ID вместо Oregon |
+| `tests/test_database.py` | Все staging тесты используют Frankfurt test service ID `srv-dc7loojm8hqs738499bg` |
+| `tests/test_worker_config.py` | Oregon service ID rejected, acceptance service added, URL/service ID pairing validated |
+| `worker_config.py` | **Oregon constants removed, Frankfurt test/acceptance pinned, STAGING_RENDER_SERVICE_IDS updated** — это незакоммиченное изменение, которого нет в PR #245 remote HEAD |
+
+### Untracked (пользовательская работа)
+
+- `probe.txt` — diagnostic artifact `FCC_NEMOTRON_TOOL_TEST_2026`
+- `scan_oregon.py` — Oregon scan script
+- `test_address_flow.py` — duplicate matching experiment with empty-normalized address
+- `test_normalize.py` — normalize_address edge cases (Cyrillic tokens, empty, None)
+- `test_normalize2.py` — mixed-script analysis, Latin tokens not filtered, `_ADDRESS_TYPE_TOKENS` inspection
+
+> **Важно:** локальный `worker_config.py` diff исключает Oregon URL/service ID из allowlist, но это **незакоммиченное изменение, отсутствующее на PR #245 remote HEAD**. Не представлять его как merged или CI-validated.
+
+---
+
+## CI evidence по точному текущему PR #245 HEAD (`13ddfce06961b1f36a04ae8caf3ffdfc08fb6834`)
+
+- Run `49110601713`: Python tests **1034 passed, 11 skipped, 38 subtests passed**, `py_compile` success
+- Run `49110601712`: Media migration PostgreSQL integration **2 passed**
+- Это CI именно на PR #245 HEAD; не переносить результат на другой SHA и не объявлять staging/production acceptance
+
+---
 
 ## Исторический снимок GitHub — 2026-12-12 (post-merge PR #246)
 
@@ -45,6 +83,22 @@
 - PR #211: Open / Draft / unmerged / not mergeable; base SHA `271b4f3574d385ac5ca120f55f72794f7716cb3e`; head `7948d88cf708a96cdc332b58929163e64b76a588`; changes `README.md` and `docs/project-context/RISKS_AND_TODO.md`. Docs stale relative to current main; must be rebased/reconciled before consideration.
 - PR #244: intermediate stacked PR in the #245 ancestry; base `fix/vk-message-event-durable-idempotency` at `0dd6522ec345ea6b2bab143d318cc09c3036a6dc`, head branch `fix/telegram-legacy-callback-idempotency` at `a062be4cf7db1d91e30d1b64a0fe33a82d720291`; Open / Draft / unmerged. Do not treat as independent main promotion.
 - Do not infer runtime, staging, deployment, migration, or production acceptance from PR state or CI.
+
+---
+
+## CI evidence по историческому HEAD `9aef3ee97e800e49233d9225d42bf1fd1fd3e34a` (PR #245 HEAD на 2026-12-12)
+
+- Push run [48876992651](https://github.com/KiraFox777/vk-to-telegram/actions/runs/48876992651): job `tests` — success (**1029 passed, 11 skipped, 38 subtests passed**); `py_compile` для application, database и scripts modules — success. Job `media-postgres` — **skipped** в push-triggered run.
+- PR run [48877004767](https://github.com/KiraFox777/vk-to-telegram/actions/runs/48877004767) на том же SHA: jobs `tests` и `media-postgres` — success; Python suite — **1029 passed, 11 skipped, 38 subtests passed**; disposable PostgreSQL 16 integration — **2 passed**. Это отдельный PR-triggered run, не результат push-run.
+- Focused тесты не запускались отдельно; регрессионные тесты из коммита входят в полный Python suite. PostgreSQL использовался только в disposable CI container, не в staging/production.
+
+**Предыдущие checkpoints (исторические, не текущий HEAD):**
+
+- `b872e72df1d25c42610ad8e9616974d68b52bf2e` — docs-only parent текущего code commit; его push run [48875457978](https://github.com/KiraFox777/vk-to-telegram/actions/runs/48875457978) имел `tests` success и `media-postgres` skipped; PR run [48875467301](https://github.com/KiraFox777/vk-to-telegram/actions/runs/48875467301) на том же SHA завершил оба job успешно.
+- `54c6bbbbef7ad1654a5ca13cb459115bde2a5262` — более ранний docs-only ancestor; CI evidence для него сохранена в истории этого документа и не относится к текущему SHA.
+- Code/test checkpoint `33e4d2177b92af8b6ddd179f605fda3e3a23b7f8` и его PR run [48869799423](https://github.com/KiraFox777/vk-to-telegram/actions/runs/48869799423) — более ранняя validation history; не использовать как подтверждение текущего HEAD.
+
+Все CI results относятся только к SHA, указанным выше, и не доказывают staging acceptance или production readiness.
 
 ## User-reported Windows workspace snapshot — 2026-12-12
 

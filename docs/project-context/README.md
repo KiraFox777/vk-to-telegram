@@ -4,6 +4,8 @@
 
 > **Назначение:** за несколько минут восстановить состояние проекта и безопасно выбрать следующую инженерную задачу. Это основной документ передачи работы. Для точных live-значений GitHub всегда проверяйте PR #245.
 
+> **Последняя актуализация:** **2026-12-16** — документационная синхронизация после merge PR #247.
+
 ## 1. Проект в двух словах
 
 KiraF обрабатывает объявления с Youla, Avito и Cian, доставляет их в Telegram, поддерживает VK Catalog/outbox и внутренние командные сценарии. Система состоит из webhook/API приложения, PostgreSQL persistence и очередей, локального browser Worker для Avito/Cian, отдельных delivery paths и media pipeline.
@@ -16,12 +18,51 @@ KiraF обрабатывает объявления с Youla, Avito и Cian, д�
 |---|---|
 | Репозиторий | [KiraFox777/vk-to-telegram](https://github.com/KiraFox777/vk-to-telegram) |
 | Интеграционная ветка | [fix/telegram-legacy-callback-idempotency](https://github.com/KiraFox777/vk-to-telegram/tree/fix/telegram-legacy-callback-idempotency) |
-| Главный интеграционный PR | [PR #245](https://github.com/KiraFox777/vk-to-telegram/pull/245) |
-| Базовая ветка PR | `main` |
+| Основной PR | [#245](https://github.com/KiraFox777/vk-to-telegram/pull/245) — Open / Draft / unmerged, base `main`, HEAD `13ddfce06961b1f36a04ae8caf3ffdfc08fb6834`, 909 commits, 154 files, +38,552/–2,750, **mergeable=false** |
+| Stacked PR | [#244](https://github.com/KiraFox777/vk-to-telegram/pull/244) — промежуточный stacked PR в ancestry #245, base `fix/vk-message-event-durable-idempotency`, head `fix/telegram-legacy-callback-idempotency` |
+| main HEAD | `cf7508847018916744ea89409cfa76b572419865` (merge commit PR #247) |
+| PR #246 | Merged: source `53dc530be74847da964e63dc338bf4272e06c17f`, merge `cbd8ecb586e3ad266553f7039b67e68b952e8997` |
+| PR #247 | Merged: source `d268091b93122c91536d29602b6eb3a19a4fe80e`, merge `cf7508847018916744ea89409cfa76b572419865` |
+| PR #211 | Open / Draft / unmerged / mergeable=false, base `main`, 2 files, 9 commits — старый docs PR, не переносить его diff |
+| PR #204 / #205 | Open, не Draft, не merged, base `feature/postgres-foundation` — требуют отдельной проверки уникального diff |
 
-Live PR #245 и GitHub branch ref: **Open, Draft, unmerged**; base `main`. Точный live HEAD всегда проверяйте в PR #245 и GitHub Refs API. Непосредственный parent последнего code commit — docs-only `b872e72df1d25c42610ad8e9616974d68b52bf2e`. Точная Git/CI-картина и привязка запусков к SHA ведётся в [GIT_STATE.md](GIT_STATE.md).
+### CI на точном PR #245 HEAD (`13ddfce06961b1f36a04ae8caf3ffdfc08fb6834`)
 
-## 3. Что подтверждено кодом и CI
+- Run `49110601713`: Python tests **1034 passed, 11 skipped, 38 subtests passed**, `py_compile` success
+- Run `49110601712`: Media migration PostgreSQL integration **2 passed**
+- Это CI именно на PR #245 HEAD; не переносить результат на другой SHA и не объявлять staging/production acceptance
+
+## 3. Текущая рабочая копия (user terminal snapshot, 2026-12-16)
+
+> **Примечание:** нижеследующие цифры отражают состояние **после** документационной синхронизации. Снимок до синхронизации (7 modified, 59/47) сохранён в истории.
+
+- Path: `D:\БОТ\GITgabClone\vk-to-telegram-pr245`
+- Branch: `fix/telegram-legacy-callback-idempotency`
+- HEAD: `f9613840be5a1d7a97d83819d07c97a22a8caffb` (merge commit `origin/main` → branch)
+- Parents: `13ddfce06961b1f36a04ae8caf3ffdfc08fb6834` (PR #245 tip) + `cf7508847018916744ea89409cfa76b572419865` (main HEAD)
+- `git status --short --branch`: ahead 13, **13 modified**, 5 untracked
+- Staged diff: пуст
+- Unstaged diff: **406 insertions / 229 deletions** (включает 6 целевых документов + пользовательские изменения)
+
+### Modified (user work, не коммичены, не в PR #245 remote)
+
+- `docs/STAGING_DIAGNOSTICS_REGISTER.md`
+- `docs/project-context/LOCAL_SETUP.md`
+- `docs/project-context/SECOND_TELEGRAM_BOT_STAGING_WORKER_2026-11-30.md`
+- `tests/test_app_team_auth.py`
+- `tests/test_database.py`
+- `tests/test_worker_config.py`
+- `worker_config.py` — **локальный diff удаляет Oregon URL/service ID из allowlist; этого изменения нет в PR #245 remote HEAD**
+
+### Untracked (user work)
+
+- `probe.txt`, `scan_oregon.py`, `test_address_flow.py`, `test_normalize.py`, `test_normalize2.py`
+
+> Эти файлы — пользовательская работа. Не редактировать, не удалять, не форматировать, не перемещать, не включать в документационный diff. Полный список — в [GIT_STATE.md](GIT_STATE.md).
+
+Live PR #245 и GitHub branch ref: **Open, Draft, unmerged**; base `main`. Точный live HEAD всегда проверяйте в PR #245 и GitHub Refs API. Текущий локальный HEAD `f9613840...` — merge commit с родителями `13ddfce...` и `cf750884...`; docs-only `b872e72...` является предком, но не непосредственным родителем. Точная Git/CI-картина и привязка запусков к SHA ведётся в [GIT_STATE.md](GIT_STATE.md).
+
+## 4. Что подтверждено кодом и CI
 
 **Последний подтверждённый code/test checkpoint:** `0f02a7573ef3ba1b7de12af1030b2a6696864a2a` (2026-12-13). GitHub Actions run [49110505284](https://github.com/KiraFox777/vk-to-telegram/actions/runs/49110505284): **1034 passed, 11 skipped, 38 subtests passed**; `py_compile` success; `media-postgres` skipped. Windows-local execution и runtime acceptance не проверены.
 
@@ -29,7 +70,7 @@ Live PR #245 и GitHub branch ref: **Open, Draft, unmerged**; base `main`. То�
 
 Это **code/CI validation**, а не staging acceptance. Более ранние контрольные точки `54c6bbbbef7ad1654a5ca13cb459115bde2a5262` и `b872e72df1d25c42610ad8e9616974d68b52bf2e` являются предками текущего HEAD; полная Git/CI-история с run IDs находится в [GIT_STATE.md](GIT_STATE.md) и [CHANGELOG.md](CHANGELOG.md).
 
-## 4. Состояние основных подсистем
+## 5. Состояние основных подсистем
 
 | Подсистема | Состояние |
 |---|---|
@@ -42,7 +83,7 @@ Live PR #245 и GitHub branch ref: **Open, Draft, unmerged**; base `main`. То�
 
 Подробности: [архитектура](ARCHITECTURE.md), [риски](RISKS_AND_TODO.md), [тематические документы](RELEASE_READINESS_AND_NAVIGATION.md).
 
-## 5. Открытые блокеры
+## 6. Открытые блокеры
 
 1. **Aiven credential:** ранее раскрытый staging DATABASE_URL считать compromised до подтверждённой ротации и безопасного обновления зависимых secret stores.
 2. **DB/queue identity:** read-only доказать, что Frankfurt webhook-owner и Worker API используют одну и ту же ожидаемую staging PostgreSQL/queue.
@@ -53,7 +94,7 @@ Live PR #245 и GitHub branch ref: **Open, Draft, unmerged**; base `main`. То�
 
 Подробный список и зависимости: [RISKS_AND_TODO.md](RISKS_AND_TODO.md).
 
-## 6. Обязательные ограничения
+## 7. Обязательные ограничения
 
 - PR #245 не сливать и не переводить из Draft без отдельного решения владельца.
 - Не делать force push и не переписывать чужие изменения.
@@ -65,7 +106,7 @@ Live PR #245 и GitHub branch ref: **Open, Draft, unmerged**; base `main`. То�
 - Не включать `MEDIA_SYNC_EXECUTOR_ENABLED`; он default-off.
 - Не выводить секреты, DATABASE_URL, bot tokens или значения env в логи/документацию.
 
-## 7. Следующий безопасный маршрут
+## 8. Следующий безопасный маршрут
 
 1. Проверить live PR #245: state, Draft, base, head SHA и CI.
 2. Выбрать один конкретный кодовый или документальный блокер; не запускать параллельные изменения той же ветки.
@@ -73,12 +114,12 @@ Live PR #245 и GitHub branch ref: **Open, Draft, unmerged**; base `main`. То�
 4. Для runtime blockers — сначала только read-only evidence; любые writes/activation требуют отдельного согласования.
 5. После каждого завершённого блока обновить handoff, риски и changelog.
 
-## 8. Инструкции для агентов и документация
+## 9. Инструкции для агентов и документация
 
 - [AGENTS.md](../../AGENTS.md) — обязательный входной протокол, безопасность, preflight и формат отчёта.
 - [DOCUMENTATION_RULES.md](../DOCUMENTATION_RULES.md) — единые правила ведения документации и источники истины.
 
-## 9. Тематические документы
+## 10. Тематические документы
 
 - [Git и PR](GIT_STATE.md)
 - [Архитектура](ARCHITECTURE.md)

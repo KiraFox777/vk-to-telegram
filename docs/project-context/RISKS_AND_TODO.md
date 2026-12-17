@@ -2,6 +2,8 @@
 
 > Здесь перечислены действующие блокеры и безопасный порядок их закрытия. Старые аудиты и записи об устранённых дефектах сохранены в истории и тематических отчётах; они не должны выглядеть как новые задачи.
 
+> **Последняя актуализация:** **2026-12-16** — PR #247 merged, PR #245 остаётся Open/Draft/unmerged/mergeable=false.
+
 ## Критические staging blockers
 
 ### 1. Ротация staging Aiven credential
@@ -17,10 +19,48 @@
 - Пока identity не доказана, не запускать staging Worker и не выполнять queue/DB writes.
 
 ### 3. Staging migrations 010 и 011
-- Последняя известная подтверждённая staging ledger содержала 001–009.
-- Применение 010 и 011 на staging не подтверждено.
-- Сначала read-only preflight: target identity, ledger, checksums, pending/unknown migrations.
-- Любое применение — только после отдельного явного разрешения. Auto-migrations не включать.
+- Последняя документированная информация говорит, что migration 010 не применена; актуальное состояние БД в этом проходе не проверялось.
+- Migration 011 (media) также не подтверждена применённой.
+- Не применять миграции без отдельного согласования и подтверждения целевой БД.
+
+### 4. PR #245 — крупный cumulative diff, mergeable=false
+- 909 commits, 154 files, +38,552/–2,750 над main; ancestry diverged от main (merge base `520cefa6`).
+- Требуется ancestry/conflict и line-level review перед любым merge.
+- PR #245 остаётся Draft; **не выполнять merge без явного разрешения владельца** (AGENTS.md).
+
+### 5. Уникальный остаточный diff PR #204 / #205
+- Оба PR основаны на `feature/postgres-foundation`, не на `main`.
+- Их уникальный остаточный diff ещё требует отдельной проверки.
+- Не считать их автоматически включёнными целиком в #245 и не менять их.
+
+### 6. PR #211 — старый Open/Draft/unmergeable docs PR
+- Не переносить его содержимое как актуальное.
+
+### 7. Staging webhook/secret/DB wiring и полный E2E не подтверждены
+- Telegram webhook, secret, DB wiring — нет read-only доказательства что всё сконфигурировано как ожидается.
+- Полный end-to-end staging прогон не выполнялся.
+
+### 8. Chrome/CDP profile mapping не подтверждён
+- Отдельные профили Avito/Cian и CDP endpoint 9224 заявлены в документации, но live-проверка не выполнялась.
+
+### 9. Ранее обнаруженные pool/connectivity timeouts требуют диагностики
+- Read-only Render logs (Task 016, 2026-12-10) показывали PostgreSQL pool checkout timeouts на `vk-to-telegram-test-fra` и webhook/Gunicorn timeout + callback DB-claim errors на `kiraf-add-object-acceptance-fra`.
+- Это исторические наблюдения 2026-12-10, не сегодняшние live runtime проверки.
+
+### 10. Local Worker не запускать до gatев
+- DB/queue identity, queue inspection (stale pending/processing jobs), Chrome/CDP isolation должны быть подтверждены.
+- CAPTCHA только вручную.
+
+---
+
+## Stop conditions (не смягчать без явного разрешения)
+
+- PR #245 остаётся Draft/unmerged — **нет merge, deploy, restart, Render mutation, secrets/config change, webhook mutation, migration apply, staging/production DB/queue write, Worker start, Cloud.ru write/delete, real Telegram/VK send/publication** без отдельного явного разрешения (AGENTS.md).
+- Render workspace "Алексей's workspace" — read-only.
+- Не создавать Render Background Worker.
+- Ранее засвеченный staging Aiven credential считать скомпрометированным до подтверждения ротации.
+- Не обходить fail-closed gates чтобы заставить тест/воркфлоу пройти.
+- Сохранить все staged/unstaged/untracked изменения. Деструктивные Git команды (reset, clean, stash drop, checkout, switch, force push) запрещены без явного одобрения пользователя.
 
 ### 4. Chrome/CDP ownership isolation
 - Не подтверждена фактическая связка staging CDP port ↔ Chrome user-data-dir/profile.

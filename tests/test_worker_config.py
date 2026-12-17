@@ -4,7 +4,7 @@ import unittest
 
 from worker_config import (
     PRODUCTION_AVITO_PROFILE, PRODUCTION_RENDER_URL, STAGING_RENDER_URL,
-    STAGING_OREGON_RENDER_URL, STAGING_ACCEPTANCE_RENDER_URL,
+    STAGING_ACCEPTANCE_RENDER_URL,
     STAGING_AVITO_PROFILE, STAGING_CIAN_PROFILE, STAGING_CIAN_CDP_URL,
     resolve_avito_chrome_profile, resolve_render_url,
     resolve_database_environment, validate_staging_database_url,
@@ -40,18 +40,20 @@ class WorkerConfigTests(unittest.TestCase):
         self.assertTrue(raised.exception.__suppress_context__)
 
     def test_confirmed_render_service_ids_resolve_environment(self):
-        for service_id in (
-            "srv-dbv15mgm7kps739u5lh0",
-            "srv-dc7loojm8hqs738499bg",
-        ):
-            with self.subTest(service_id=service_id):
-                self.assertEqual(
-                    resolve_database_environment({
-                        "RENDER": "true",
-                        "RENDER_SERVICE_ID": service_id,
-                    }),
-                    "staging",
-                )
+        self.assertEqual(
+            resolve_database_environment({
+                "RENDER": "true",
+                "RENDER_SERVICE_ID": "srv-dc7loojm8hqs738499bg",
+            }),
+            "staging",
+        )
+        self.assertEqual(
+            resolve_database_environment({
+                "RENDER": "true",
+                "RENDER_SERVICE_ID": "srv-dcc5cr6q1p3s738efk3g",
+            }),
+            "staging",
+        )
         self.assertEqual(
             resolve_database_environment({
                 "RENDER": "true",
@@ -59,6 +61,15 @@ class WorkerConfigTests(unittest.TestCase):
             }),
             "production",
         )
+
+    def test_oregon_render_service_id_is_rejected(self):
+        """Regression test: Oregon service ID must not be accepted as staging."""
+        for env in (
+            {"RENDER": "true", "RENDER_SERVICE_ID": "srv-dbv15mgm7kps739u5lh0"},
+            {"RENDER_SERVICE_ID": "srv-dbv15mgm7kps739u5lh0"},
+        ):
+            with self.subTest(env=env), self.assertRaises(ValueError):
+                resolve_database_environment(env)
 
     def test_acceptance_render_url_is_allowed_only_for_acceptance_service(self):
         self.assertEqual(
@@ -101,8 +112,8 @@ class WorkerConfigTests(unittest.TestCase):
 
     def test_render_service_and_worker_environment_must_agree(self):
         for service_id, worker_environment in (
-            ("srv-dbv15mgm7kps739u5lh0", "production"),
             ("srv-dc7loojm8hqs738499bg", "production"),
+            ("srv-dcc5cr6q1p3s738efk3g", "production"),
             ("srv-d90ja4btqb8s73ft58a0", "staging"),
         ):
             with self.subTest(service_id=service_id):
@@ -245,16 +256,19 @@ class WorkerConfigTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "must match the configured Frankfurt Telegram webhook owner"):
             validate_worker_environment(env)
 
-        for owner_service_id, endpoint in (
-            ("srv-dc7loojm8hqs738499bg", STAGING_RENDER_URL),
-            ("srv-dbv15mgm7kps739u5lh0", STAGING_OREGON_RENDER_URL),
-        ):
-            env = self.staging_environment()
-            env["TEAM_BOT_WEBHOOK_OWNER_SERVICE_ID"] = owner_service_id
-            env["RENDER_SERVICE_URL"] = endpoint
-            with self.subTest(owner_service_id=owner_service_id):
-                with self.assertRaisesRegex(ValueError, "explicit Frankfurt TEAM_BOT_WEBHOOK_OWNER_SERVICE_ID"):
-                    validate_worker_environment(env)
+        # test-FRA service ID with wrong URL is rejected at webhook owner matching level
+        env = self.staging_environment()
+        env["TEAM_BOT_WEBHOOK_OWNER_SERVICE_ID"] = "srv-dc7loojm8hqs738499bg"
+        env["RENDER_SERVICE_URL"] = STAGING_RENDER_URL
+        with self.assertRaisesRegex(ValueError, "explicit Frankfurt TEAM_BOT_WEBHOOK_OWNER_SERVICE_ID"):
+            validate_worker_environment(env)
+
+        # Oregon service ID and URL are rejected at URL allowlist level (not in STAGING_RENDER_URLS)
+        env = self.staging_environment()
+        env["TEAM_BOT_WEBHOOK_OWNER_SERVICE_ID"] = "srv-dbv15mgm7kps739u5lh0"
+        env["RENDER_SERVICE_URL"] = "https://vk-to-telegram-test.onrender.com"
+        with self.assertRaisesRegex(ValueError, "approved staging Render service"):
+            validate_worker_environment(env)
 
     def test_local_staging_team_worker_requires_explicit_webhook_owner(self):
         env = self.staging_environment()

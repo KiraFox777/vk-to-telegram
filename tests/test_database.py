@@ -97,7 +97,7 @@ def test_staging_connect_accepts_approved_database_before_driver(monkeypatch):
         lambda url, **kwargs: calls.append((url, kwargs)) or connection,
     )
     monkeypatch.setenv("RENDER", "true")
-    monkeypatch.setenv("RENDER_SERVICE_ID", "srv-dbv15mgm7kps739u5lh0")
+    monkeypatch.setenv("RENDER_SERVICE_ID", "srv-dc7loojm8hqs738499bg")
     monkeypatch.setenv("DATABASE_URL", STAGING_DATABASE_URL)
 
     assert database.connect() is connection
@@ -128,7 +128,7 @@ def test_staging_rejects_wrong_database_target_before_driver(
         lambda *args, **kwargs: calls.append((args, kwargs)),
     )
     monkeypatch.setenv("RENDER", "true")
-    monkeypatch.setenv("RENDER_SERVICE_ID", "srv-dbv15mgm7kps739u5lh0")
+    monkeypatch.setenv("RENDER_SERVICE_ID", "srv-dc7loojm8hqs738499bg")
     monkeypatch.setenv("DATABASE_URL", database_url)
 
     with pytest.raises(RuntimeError):
@@ -142,7 +142,7 @@ def test_staging_missing_database_url_fails_before_driver(monkeypatch):
         monkeypatch,
         lambda *args, **kwargs: calls.append((args, kwargs)),
     )
-    monkeypatch.setenv("RENDER_SERVICE_ID", "srv-dbv15mgm7kps739u5lh0")
+    monkeypatch.setenv("RENDER_SERVICE_ID", "srv-dc7loojm8hqs738499bg")
     monkeypatch.delenv("DATABASE_URL", raising=False)
 
     with pytest.raises(RuntimeError, match="DATABASE_URL is not configured"):
@@ -171,7 +171,7 @@ def test_render_and_worker_environment_conflict_fails_before_driver(monkeypatch)
         monkeypatch,
         lambda *args, **kwargs: calls.append((args, kwargs)),
     )
-    monkeypatch.setenv("RENDER_SERVICE_ID", "srv-dbv15mgm7kps739u5lh0")
+    monkeypatch.setenv("RENDER_SERVICE_ID", "srv-dc7loojm8hqs738499bg")
     monkeypatch.setenv("WORKER_ENVIRONMENT", "production")
     monkeypatch.setenv("DATABASE_URL", STAGING_DATABASE_URL)
 
@@ -216,7 +216,7 @@ def test_staging_connection_errors_do_not_expose_credentials(monkeypatch, error_
         "psycopg",
         SimpleNamespace(connect=fail_connect, Error=fake_psycopg_error),
     )
-    monkeypatch.setenv("RENDER_SERVICE_ID", "srv-dbv15mgm7kps739u5lh0")
+    monkeypatch.setenv("RENDER_SERVICE_ID", "srv-dc7loojm8hqs738499bg")
     monkeypatch.setenv("DATABASE_URL", database_url)
 
     with pytest.raises(RuntimeError) as error:
@@ -255,7 +255,7 @@ def test_staging_connection_does_not_swallow_process_control_exceptions(
         raise exception_type()
 
     install_fake_psycopg(monkeypatch, interrupt)
-    monkeypatch.setenv("RENDER_SERVICE_ID", "srv-dbv15mgm7kps739u5lh0")
+    monkeypatch.setenv("RENDER_SERVICE_ID", "srv-dc7loojm8hqs738499bg")
     monkeypatch.setenv("DATABASE_URL", STAGING_DATABASE_URL)
 
     with pytest.raises(exception_type):
@@ -302,7 +302,7 @@ def test_staging_pool_reuses_connections_and_returns_them(monkeypatch):
         sys.modules, "psycopg_pool", SimpleNamespace(ConnectionPool=FakePool)
     )
     monkeypatch.setenv("RENDER", "true")
-    monkeypatch.setenv("RENDER_SERVICE_ID", "srv-dbv15mgm7kps739u5lh0")
+    monkeypatch.setenv("RENDER_SERVICE_ID", "srv-dc7loojm8hqs738499bg")
     monkeypatch.setenv("DATABASE_URL", STAGING_DATABASE_URL)
     monkeypatch.setenv("DATABASE_POOL_ENABLED", "true")
     monkeypatch.setattr(database, "_connection_pool", None)
@@ -336,7 +336,7 @@ def test_staging_pool_checkout_error_redacts_dsn_from_logs(monkeypatch, caplog):
         sys.modules, "psycopg_pool", SimpleNamespace(ConnectionPool=object)
     )
     monkeypatch.setenv("RENDER", "true")
-    monkeypatch.setenv("RENDER_SERVICE_ID", "srv-dbv15mgm7kps739u5lh0")
+    monkeypatch.setenv("RENDER_SERVICE_ID", "srv-dc7loojm8hqs738499bg")
     monkeypatch.setenv("DATABASE_URL", secret_url)
     monkeypatch.setenv("DATABASE_POOL_ENABLED", "true")
     monkeypatch.setattr(database, "_connection_pool", FakePool())

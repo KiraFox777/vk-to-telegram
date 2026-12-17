@@ -1,3 +1,14 @@
+## 2026-12-16 — synchronize handoff after PR #247 merge
+
+- PR #247 merged into `main` at `cf7508847018916744ea89409cfa76b572419865`; governance baseline, Git state refresh and release risk updates now in main.
+- Updated current Git/PR snapshots across handoff, Git state, risks, release navigation and queue worker docs (six canonical documents in `docs/project-context/`).
+- CI facts refer to exact PR #245 HEAD `13ddfce06961b1f36a04ae8caf3ffdfc08fb6834`: Python **1034 passed, 11 skipped, 38 subtests**, `py_compile` success; PostgreSQL media integration **2 passed** (run `49110601712`).
+- **Local documentation changes only** (the six canonical handoff/Git/risks/release/queue docs); no application code, tests, CI configuration, Render, database, queue, migrations, Worker, Chrome profiles, Telegram/VK API or deployment changed.
+- Local tests not run; local modified/untracked files preserved per AGENTS.md.
+- PR #245 remains Open / Draft / unmerged / mergeable=false.
+
+---
+
 ## 2026-12-13 — serialize local media uploader cycles per spool root
 
 - Added a persistent OS-backed exclusive lock for each canonical local media spool root. Concurrent thread/process cycles now fail fast without manifest scans or HTTP calls; lock ownership is released on exceptions and process exit while the lock file remains in place.

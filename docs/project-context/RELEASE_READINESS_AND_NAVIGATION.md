@@ -1,81 +1,83 @@
-﻿# KiraF вЂ” РєР°СЂС‚Р° РїСЂРѕРµРєС‚Р° Рё РіРѕС‚РѕРІРЅРѕСЃС‚Рё
+﻿# KiraF — Карта проекта и готовности
 
-> РќР°Р·РЅР°С‡РµРЅРёРµ: РµРґРёРЅР°СЏ РЅР°РІРёРіР°С†РёРѕРЅРЅР°СЏ РєР°СЂС‚Р° РґР»СЏ СЃР»РµРґСѓСЋС‰РёС… РёРЅР¶РµРЅРµСЂРЅС‹С… СЃРµСЃСЃРёР№. Р”РѕРєСѓРјРµРЅС‚ РїРѕРјРѕРіР°РµС‚ Р±С‹СЃС‚СЂРѕ РЅР°Р№С‚Рё РїРµСЂРІРѕРёСЃС‚РѕС‡РЅРёРє, РІРѕСЃСЃС‚Р°РЅРѕРІРёС‚СЊ СЃРѕСЃС‚РѕСЏРЅРёРµ РїСЂРѕРµРєС‚Р° Рё РїСЂРѕРґРѕР»Р¶РёС‚СЊ СЂР°Р±РѕС‚Сѓ Р±РµР· РїРѕРІС‚РѕСЂРЅРѕРіРѕ РїРѕР»РЅРѕРіРѕ Р°СѓРґРёС‚Р°. Р­С‚Рѕ РёРЅРґРµРєСЃ Рё РїР»Р°РЅ РёСЃРїРѕР»РЅРµРЅРёСЏ, Р° РЅРµ Р·Р°РјРµРЅР° С‚РµРјР°С‚РёС‡РµСЃРєРёРј РґРѕРєСѓРјРµРЅС‚Р°Рј.
+> Назначение: единая навигационная карта для следующих инженерных сессий. Документ помогает быстро найти первоисточник, восстановить состояние проекта и продолжить работу без повторного полного аудита. Это индекс и план исполнения, а не замена тематическим документам.
 >
-> РџРѕСЃР»РµРґРЅСЏСЏ СЂРµРґР°РєС†РёРѕРЅРЅР°СЏ СЃРІРµСЂРєР°: **2026-12-12**. Р’СЃРµ РёР·РјРµРЅС‡РёРІС‹Рµ СЃРІРµРґРµРЅРёСЏ Рѕ РІРµС‚РєР°С…, PR, CI Рё runtime РЅРµРѕР±С…РѕРґРёРјРѕ РїРµСЂРµРїСЂРѕРІРµСЂСЏС‚СЊ РїРѕ live-РёСЃС‚РѕС‡РЅРёРєР°Рј РїРµСЂРµРґ РґРµР№СЃС‚РІРёРµРј.
+> Последняя редакционная сверка: **2026-12-16**. Все изменяемые сведения о ветках, PR, CI и runtime необходимо перепроверять по live-источникам перед действием.
 
-## 1. Р‘С‹СЃС‚СЂС‹Р№ СЃС‚Р°СЂС‚ РґР»СЏ СЃР»РµРґСѓСЋС‰РµРіРѕ С‡Р°С‚Р°
+## 1. Быстрый старт для следующего часа
 
-РџРµСЂРµРґ Р»СЋР±РѕР№ РёРЅР¶РµРЅРµСЂРЅРѕР№ СЂР°Р±РѕС‚РѕР№ СЃРЅР°С‡Р°Р»Р° РІС‹РїРѕР»РЅРёС‚СЊ bootstrap РёР· [AGENTS.md](../../AGENTS.md): РїСЂРѕС‡РёС‚Р°С‚СЊ РєРѕСЂРЅРµРІРѕР№ README, С‚РµРєСѓС‰РёР№ handoff, [DOCUMENTATION_RULES.md](../DOCUMENTATION_RULES.md), РїСЂРѕРІРµСЂРёС‚СЊ live GitHub Рё СЂР°Р±РѕС‡РµРµ РґРµСЂРµРІРѕ, Р·Р°С‚РµРј РѕС‚РєСЂС‹С‚СЊ РґРѕРєСѓРјРµРЅС‚Р°С†РёСЋ РЅСѓР¶РЅРѕР№ РїРѕРґСЃРёСЃС‚РµРјС‹.
+Перед любой инженерной работой выполнить bootstrap из [AGENTS.md](../../AGENTS.md): прочитать корневой README, текущий handoff, [DOCUMENTATION_RULES.md](../DOCUMENTATION_RULES.md), проверить live GitHub и рабочее дерево, затем открыть документ нужной подсистемы.
 
-РџСЂРѕС‡РёС‚Р°С‚СЊ РІ СѓРєР°Р·Р°РЅРЅРѕРј РїРѕСЂСЏРґРєРµ:
+Прочитать в указанном порядке:
 
-1. [Project Context README](README.md) вЂ” Р°РєС‚СѓР°Р»СЊРЅС‹Р№ handoff, С‚РµРєСѓС‰Р°СЏ РєРѕРЅС‚СЂРѕР»СЊРЅР°СЏ С‚РѕС‡РєР°, Р·Р°РїСЂРµС‚С‹ Рё СЃРѕСЃС‚РѕСЏРЅРёРµ СЂР°Р±РѕС‚.
-2. **Р­С‚РѕС‚ РґРѕРєСѓРјРµРЅС‚** вЂ” РєР°СЂС‚Р° РґРѕРєСѓРјРµРЅС‚РѕРІ, РєРѕРјРїРѕРЅРµРЅС‚РѕРІ, release-РїРѕСЃР»РµРґРѕРІР°С‚РµР»СЊРЅРѕСЃС‚СЊ Рё С‡РµРє-Р»РёСЃС‚ РїСЂРѕРґРѕР»Р¶РµРЅРёСЏ.
-3. [GIT_STATE.md](GIT_STATE.md) вЂ” РІРµС‚РєРё, PR, ancestry, GitHub baseline Рё РїСЂР°РІРёР»Р° СЂР°Р±РѕС‚С‹ СЃ РєР»РѕРЅР°РјРё.
-4. [RISKS_AND_TODO.md](RISKS_AND_TODO.md) вЂ” РЅРµР·Р°РєСЂС‹С‚С‹Рµ СЂРёСЃРєРё, Р±Р»РѕРєРµСЂС‹ Рё РёСЃС‚РѕСЂРёСЏ РёС… СѓСЃС‚СЂР°РЅРµРЅРёСЏ.
-5. [ARCHITECTURE.md](ARCHITECTURE.md) вЂ” С‚РµРєСѓС‰Р°СЏ Р°СЂС…РёС‚РµРєС‚СѓСЂР°, runtime paths Рё РіСЂР°РЅРёС†С‹ РіР°СЂР°РЅС‚РёР№.
-6. РўРµРјР°С‚РёС‡РµСЃРєРёР№ РґРѕРєСѓРјРµРЅС‚ РїРѕРґ РєРѕРЅРєСЂРµС‚РЅС‹Р№ Р±Р»РѕРєРµСЂ (СЃРј. С‚Р°Р±Р»РёС†Сѓ РЅРёР¶Рµ).
-7. [CHANGELOG.md](CHANGELOG.md) вЂ” РёСЃС‚РѕСЂРёСЏ РёР·РјРµРЅРµРЅРёР№, РµСЃР»Рё РЅСѓР¶РЅРѕ РІС‹СЏСЃРЅРёС‚СЊ, РєРѕРіРґР° Рё РїРѕС‡РµРјСѓ РїРѕСЏРІРёР»РѕСЃСЊ РїРѕРІРµРґРµРЅРёРµ.
+1. [Project Context README](README.md) — актуальный handoff, текущая контрольная точка, запреты и состояние работы.
+2. **Этот документ** — карта документов, компонентов, release-последовательности и чек-лист продолжения.
+3. [GIT_STATE.md](GIT_STATE.md) — ветки, PR, ancestry, GitHub baseline и правила работы с клонами.
+4. [RISKS_AND_TODO.md](RISKS_AND_TODO.md) — открытые риски, блокеры и история их устранения.
+5. [ARCHITECTURE.md](ARCHITECTURE.md) — текущая архитектура, runtime paths и границы гарантий.
+6. Тематический документ под конкретный блокер (см. таблицу ниже).
+7. [CHANGELOG.md](CHANGELOG.md) — история изменений, если нужно выяснить, когда и почему появилось поведение.
 
-**РќРµ РїРµСЂРµС‡РёС‚С‹РІР°С‚СЊ РІРµСЃСЊ CHANGELOG Рё РІРµСЃСЊ README РїСЂРё РєР°Р¶РґРѕРј РїСЂРѕРґРѕР»Р¶РµРЅРёРё.** РЎРЅР°С‡Р°Р»Р° РѕРїСЂРµРґРµР»РёС‚СЊ Р±Р»РѕРєРµСЂ РїРѕ СЌС‚РѕРјСѓ РёРЅРґРµРєСЃСѓ, РѕС‚РєСЂС‹С‚СЊ С‚РѕР»СЊРєРѕ СЃРІСЏР·Р°РЅРЅС‹Рµ С‚РµРјР°С‚РёС‡РµСЃРєРёРµ РґРѕРєСѓРјРµРЅС‚С‹/РѕС‚С‡С‘С‚С‹, Р·Р°С‚РµРј СЃРІРµСЂРёС‚СЊ СЃРѕРѕС‚РІРµС‚СЃС‚РІСѓСЋС‰РёР№ РєРѕРґ Рё С‚РµСЃС‚С‹.
+**Не перечитывать весь CHANGELOG и весь README при каждом продолжении.** Сначала определить блокер по этому индексу, открыть только связанные тематические документы/отчёты, затем сверить соответствующий код и тесты.
 
-### РћР±СЏР·Р°С‚РµР»СЊРЅР°СЏ live-РїСЂРѕРІРµСЂРєР° РїРµСЂРµРґ РЅР°С‡Р°Р»РѕРј
+### Обязательная live-проверка перед началом
 
-- РћС‚РєСЂС‹С‚СЊ [PR #245](https://github.com/KiraFox777/vk-to-telegram/pull/245): state, Draft, base, head branch, С‚РѕС‡РЅС‹Р№ HEAD SHA, changed files, commits, checks.
-- РџСЂРѕРІРµСЂРёС‚СЊ, РЅРµ РёР·РјРµРЅРёР»РёСЃСЊ Р»Рё main HEAD Рё PR #245 HEAD; РЅРµ РїРѕР»Р°РіР°С‚СЊСЃСЏ РЅР° SHA, Р·Р°РїРёСЃР°РЅРЅС‹Рµ РІ СЃС‚Р°СЂС‹С… handoff.
-- РЈР±РµРґРёС‚СЊСЃСЏ, С‡С‚Рѕ PR #245 РІСЃС‘ РµС‰С‘ РµРґРёРЅСЃС‚РІРµРЅРЅС‹Р№ cumulative integration target; РїСЂРѕРІРµСЂРёС‚СЊ ancestry Рё РѕС‚РґРµР»СЊРЅРѕ РѕСЃС‚Р°РІС€РёРµСЃСЏ РІРµС‚РєРё #204, #205, #211.
-- РќРµ СЃС‡РёС‚Р°С‚СЊ Р·РµР»С‘РЅС‹Р№ CI РґРѕРєР°Р·Р°С‚РµР»СЊСЃС‚РІРѕРј staging/runtime/production readiness.
-- РџСЂРѕРІРµСЂСЏС‚СЊ С„Р°РєС‚РёС‡РµСЃРєРёРµ Render service IDs/URLs Рё DB identity С‚РѕР»СЊРєРѕ read-only, РЅРµ СЂР°СЃРєСЂС‹РІР°СЏ СЃРµРєСЂРµС‚С‹.
+- Открыть [PR #245](https://github.com/KiraFox777/vk-to-telegram/pull/245): state, Draft, base, head branch, точный HEAD SHA, changed files, commits, checks.
+- Проверить, не изменились ли main HEAD и PR #245 HEAD; не полагаться на SHA, записанные в старых handoff.
+- Убедиться, что PR #245 всё ещё единственный cumulative integration target; проверить ancestry и отдельно оставшиеся ветки #204, #205, #211.
+- Не считать зелёный CI доказательством staging/runtime/production readiness.
+- Проверить фактические Render service IDs/URLs и DB identity только read-only, не раскрывая секреты.
 
-## 2. РСЃС‚РѕС‡РЅРёРє РёСЃС‚РёРЅС‹ Рё Git-РєР°СЂС‚Р°
+## 2. Источник истины и Git-карта
 
-Р РµРїРѕР·РёС‚РѕСЂРёР№: [KiraFox777/vk-to-telegram](https://github.com/KiraFox777/vk-to-telegram).
+Репозиторий: [KiraFox777/vk-to-telegram](https://github.com/KiraFox777/vk-to-telegram).
 
-| РћР±СЉРµРєС‚ | РџРѕРґС‚РІРµСЂР¶РґС‘РЅРЅРѕРµ РЅР°Р·РЅР°С‡РµРЅРёРµ / СЃРѕСЃС‚РѕСЏРЅРёРµ | Р“РґРµ РїСЂРѕРІРµСЂСЏС‚СЊ |
+| Объект | Подтверждённое назначение / состояние | Где проверить |
 |---|---|---|
-| РРЅСЃС‚СЂСѓРєС†РёРё coding agents | РћР±СЏР·Р°С‚РµР»СЊРЅС‹Р№ bootstrap, preflight, Р±РµР·РѕРїР°СЃРЅРѕСЃС‚СЊ Рё С„РѕСЂРјР°С‚ РѕС‚С‡С‘С‚Р°. | [AGENTS.md](../../AGENTS.md) |
-| РџСЂР°РІРёР»Р° РґРѕРєСѓРјРµРЅС‚Р°С†РёРё | Р’Р»Р°РґРµР»СЊС†С‹ РёСЃС‚РѕС‡РЅРёРєРѕРІ РёСЃС‚РёРЅС‹, evidence/status labels Рё checklist. | [DOCUMENTATION_RULES.md](../DOCUMENTATION_RULES.md) |
-| `main` | РЎС‚Р°Р±РёР»СЊРЅР°СЏ Р±Р°Р·РѕРІР°СЏ РІРµС‚РєР°. РќР° 2026-12-12 live HEAD: `cbd8ecb586e3ad266553f7039b67e68b952e8997` (РїРѕСЃР»Рµ merge PR #246); РїРµСЂРµРґ РґРµР№СЃС‚РІРёРµРј РІСЃРµРіРґР° РїРµСЂРµРїСЂРѕРІРµСЂСЏС‚СЊ live. | [GitHub main](https://github.com/KiraFox777/vk-to-telegram/tree/main), [GIT_STATE](GIT_STATE.md) |
-| `fix/telegram-legacy-callback-idempotency` | РўРµРєСѓС‰Р°СЏ cumulative integration branch. | [Branch](https://github.com/KiraFox777/vk-to-telegram/tree/fix/telegram-legacy-callback-idempotency) |
-| [PR #246](https://github.com/KiraFox777/vk-to-telegram/pull/246) | Merged into `main` at `cbd8ecb586e3ad266553f7039b67e68b952e8997`; governance baseline (`AGENTS.md`, documentation rules, root README and navigation). | PR #246 |
-| [PR #247](https://github.com/KiraFox777/vk-to-telegram/pull/247) | Open / Draft / unmerged follow-up for current handoff, Git state and release risks; now based on `main` after #246. | PR #247 |
-| [PR #245](https://github.com/KiraFox777/vk-to-telegram/pull/245) | Open / Draft / unmerged; cumulative PostgreSQL, Worker, Cian, Catalog/VK Outbox and webhook/callback idempotency integration candidate. | Live PR for exact HEAD, diff and CI. |
-| `feature/postgres-foundation` | Р‘РѕР»РµРµ СЂР°РЅРЅСЏСЏ foundation/staging РІРµС‚РєР°; РЅРµ РїСѓС‚Р°С‚СЊ СЃ main Рё С‚РµРєСѓС‰РµР№ integration branch. | [GIT_STATE](GIT_STATE.md) |
-| [PR #204](https://github.com/KiraFox777/vk-to-telegram/pull/204) | РћС‚РґРµР»СЊРЅР°СЏ РІРµС‚РєР° retry limit/attempt accounting; РїСЂРѕРІРµСЂРёС‚СЊ СѓРЅРёРєР°Р»СЊРЅС‹Р№ diff, РЅРµ СЃС‡РёС‚Р°С‚СЊ Р°РІС‚РѕРјР°С‚РёС‡РµСЃРєРё РІРєР»СЋС‡С‘РЅРЅРѕР№. | PR #204 + compare СЃ #245 |
-| [PR #205](https://github.com/KiraFox777/vk-to-telegram/pull/205) | Add Object atomic enqueue/recovery; РєСЂРёС‚РёС‡РµСЃРєРёРµ С‡Р°СЃС‚Рё РїРѕСЂС‚РёСЂРѕРІР°РЅС‹, РЅРѕ РІРµС‚РєР° РЅРµ РІР»РёС‚Р° С†РµР»РёРєРѕРј. РЎРІРµСЂРёС‚СЊ РѕСЃС‚Р°С‚РѕС‡РЅС‹Р№ diff РѕС‚РґРµР»СЊРЅРѕ. | PR #205 + compare СЃ #245 |
-| [PR #211](https://github.com/KiraFox777/vk-to-telegram/pull/211) | РЎС‚Р°СЂС‹Р№ docs-only Draft PR РЅР° base SHA `271b4f3вЂ¦`, mergeable=false; README/RISKS diff РЅРµ СЏРІР»СЏРµС‚СЃСЏ Р°РєС‚СѓР°Р»СЊРЅС‹Рј РёСЃС‚РѕС‡РЅРёРєРѕРј СЃРѕСЃС‚РѕСЏРЅРёСЏ. | Rebase and reconcile before any merge consideration. |
+| Инструкции coding agents | Обязательный bootstrap, preflight, безопасность и формат отчёта. | [AGENTS.md](../../AGENTS.md) |
+| Правила документации | Владельцы источников истины, evidence/status labels и checklist. | [DOCUMENTATION_RULES.md](../DOCUMENTATION_RULES.md) |
+| `main` | Стабильная базовая ветка. На **2026-12-16** live HEAD: `cf7508847018916744ea89409cfa76b572419865` (merge commit PR #247); перед действием всегда перепроверять live. | [GitHub main](https://github.com/KiraFox777/vk-to-telegram/tree/main), [GIT_STATE](GIT_STATE.md) |
+| `fix/telegram-legacy-callback-idempotency` | Текущая cumulative integration branch. | [Branch](https://github.com/KiraFox777/vk-to-telegram/tree/fix/telegram-legacy-callback-idempotency) |
+| [PR #246](https://github.com/KiraFox777/vk-to-telegram/pull/246) | **Merged** into `main` at `cbd8ecb586e3ad266553f7039b67e68b952e8997`; governance baseline (`AGENTS.md`, documentation rules, root README and navigation). | PR #246 |
+| [PR #247](https://github.com/KiraFox777/vk-to-telegram/pull/247) | **Merged** — source HEAD `d268091b93122c91536d29602b6eb3a19a4fe80e`, merge commit `cf7508847018916744ea89409cfa76b572419865` (текущий `main` HEAD). | PR #247 |
+| [PR #245](https://github.com/KiraFox777/vk-to-telegram/pull/245) | Open / Draft / unmerged; cumulative PostgreSQL, Worker, Cian, Catalog/VK Outbox и webhook/callback idempotency integration candidate. HEAD `13ddfce06961b1f36a04ae8caf3ffdfc08fb6834`, base `main` (`cf750884...`), 909 ahead / 12 behind, 154 files, +38,552/–2,750, **mergeable=false**. | Live PR for exact HEAD, diff and CI. |
+| `feature/postgres-foundation` | Более ранняя foundation/staging ветка; не путать с main и текущей integration branch. | [GIT_STATE](GIT_STATE.md) |
+| [PR #204](https://github.com/KiraFox777/vk-to-telegram/pull/204) | Отдельная ветка retry limit/attempt accounting; проверить уникальный diff, не считать автоматически включённым. | PR #204 + compare с #245 |
+| [PR #205](https://github.com/KiraFox777/vk-to-telegram/pull/205) | Add Object atomic enqueue/recovery; критические части портированы, но ветка не влита целиком. Сверить остаточный diff отдельно. | PR #205 + compare с #245 |
+| [PR #211](https://github.com/KiraFox777/vk-to-telegram/pull/211) | Старый docs-only Draft PR на base SHA `271b4f3…`, mergeable=false; README/RISKS diff не является актуальным источником состояния. | Rebase and reconcile before any merge consideration. |
 
-РСЃС‚РѕСЂРёС‡РµСЃРєРёР№ СЃРЅРёРјРѕРє 2026-12-12: `main` HEAD `cbd8ecb586e3ad266553f7039b67e68b952e8997` after PR #246 merged. PR #245 РѕСЃС‚Р°РІР°Р»СЃСЏ Open / Draft / unmerged at `a062be4cf7db1d91e30d1b64a0fe33a82d720291` (904 commits, 154 changed files); GitHub РЅР° 2026-12-12 СЃРѕРѕР±С‰Р°Р» `mergeable=false` РїРѕСЃР»Рµ РїСЂРѕРґРІРёР¶РµРЅРёСЏ base. PR #247 Р±С‹Р» Open / Draft / unmerged, based on `main`, СЃ pre-refresh head `be4071b7caf6dccd756e949c3717d931bb37710c`; РµРіРѕ РґРІР° `tests` checks РїСЂРѕС€Р»Рё РЅР° С‚РѕРј HEAD, РЅРѕ РїРѕСЃР»Рµ РѕР±РЅРѕРІР»РµРЅРёСЏ РґРѕРєСѓРјРµРЅС‚Р°С†РёРё С‚СЂРµР±РѕРІР°Р»СЃСЏ РЅРѕРІС‹Р№ CI. PR #211 РѕСЃС‚Р°РІР°Р»СЃСЏ РЅР° СЃС‚Р°СЂРѕРј `271b4f3вЂ¦` main Рё Р±С‹Р» РЅРµ mergeable. Р­С‚Рѕ РґР°С‚РёСЂРѕРІР°РЅРЅС‹Рµ СЃРЅРёРјРєРё; РїРµСЂРµРїСЂРѕРІРµСЂСЏР№С‚Рµ live РїРµСЂРµРґ РґРµР№СЃС‚РІРёРµРј. CI РЅРµ СЏРІР»СЏРµС‚СЃСЏ staging acceptance.
+### Исторический снимок 2026-12-16
 
-## 3. РќР°РІРёРіР°С†РёСЏ: РєР°РєРѕР№ РґРѕРєСѓРјРµРЅС‚ РѕС‚РєСЂС‹С‚СЊ РїРѕРґ РєР°РєСѓСЋ Р·Р°РґР°С‡Сѓ
+`main` HEAD `cf7508847018916744ea89409cfa76b572419865` после merge PR #247. PR #245 остался Open / Draft / unmerged at `13ddfce06961b1f36a04ae8caf3ffdfc08fb6834` (909 commits, 154 changed files); GitHub на 2026-12-16 сообщает `mergeable=false`. PR #246 и #247 — оба merged. PR #211 остался на старом `271b4f3…` main и не mergeable. CI на точном PR #245 HEAD `13ddfce...`: Python **1034 passed, 11 skipped, 38 subtests**, `py_compile` success; PostgreSQL media integration **2 passed**. CI не является staging acceptance.
 
-| Р•СЃР»Рё Р·Р°РґР°С‡Р° РїСЂРѕвЂ¦ | РЎРЅР°С‡Р°Р»Р° РѕС‚РєСЂС‹С‚СЊ | Р—Р°С‚РµРј / РїРѕРґС‚РІРµСЂР¶РґРµРЅРёРµ |
+## 3. Навигация: какой документ открыть под какую задачу
+
+| Если задача про… | Сначала открыть | Затем / подтверждение |
 |---|---|---|
-| РћР±С‰РµРµ СЃРѕСЃС‚РѕСЏРЅРёРµ, С‡С‚Рѕ СЃРґРµР»Р°РЅРѕ Рё С‡С‚Рѕ РґР°Р»СЊС€Рµ | [README.md](README.md) | Р­С‚РѕС‚ РґРѕРєСѓРјРµРЅС‚, [RISKS_AND_TODO](RISKS_AND_TODO.md) |
-| Р’РµС‚РєРё, PR, ancestry, Р±РµР·РѕРїР°СЃРЅР°СЏ СЃРёРЅС…СЂРѕРЅРёР·Р°С†РёСЏ | [GIT_STATE.md](GIT_STATE.md) | PR #245, compare commits |
-| РђСЂС…РёС‚РµРєС‚СѓСЂР° Рё РїРѕР»РЅС‹Р№ РїСѓС‚СЊ РґР°РЅРЅС‹С… | [ARCHITECTURE.md](ARCHITECTURE.md) | РљРѕРґРѕРІС‹Рµ РјРѕРґСѓР»Рё РёР· СЂР°Р·РґРµР»Р° 4 |
-| Release blockers Рё РїСЂРёРѕСЂРёС‚РµС‚С‹ | [RISKS_AND_TODO.md](RISKS_AND_TODO.md) | РЎРІСЏР·Р°РЅРЅС‹Рµ task reports |
-| РСЃС‚РѕСЂРёСЏ РёСЃРїСЂР°РІР»РµРЅРёР№ | [CHANGELOG.md](CHANGELOG.md) | PR/commit/CI СЃСЃС‹Р»РєРё РІ Р·Р°РїРёСЃРё |
-| Legacy Worker, PostgreSQL team queue, lease, heartbeat, claim/retry | [QUEUE_WORKER.md](QUEUE_WORKER.md) | `avito_worker.py`, `team_worker_api.py`, `team_jobs.py`, `team_events.py`, С‚РµСЃС‚С‹ |
-| Avito/Cian, Chrome, Playwright, CDP, CAPTCHA, РїСЂРѕС„РёР»Рё | [AVITO_CIAN.md](AVITO_CIAN.md) | [Task 015](../agent-tasks/reports/015-cian-cdp-live-tests-and-cors-header-2026-12-10.md), [Task 017](../agent-tasks/reports/017-worker-lease-retry-and-cian-stability-2026-12-10.md) |
-| Telegram delivery outcomes, РЅРµРёР·РІРµСЃС‚РЅС‹Р№ СЂРµР·СѓР»СЊС‚Р°С‚, retry/fallback | [TELEGRAM_DELIVERY_RELIABILITY.md](TELEGRAM_DELIVERY_RELIABILITY.md) | [ARCHITECTURE](ARCHITECTURE.md), `app.py`, `team_worker_api.py`, `vk_database.py`, tests |
-| VK Catalog, outbox, lease fencing, duplicate/relink/repeat publication, owner notices | [CATALOG_VK_ROLLOUT_CHECKLIST.md](CATALOG_VK_ROLLOUT_CHECKLIST.md) | [RISKS_AND_TODO](RISKS_AND_TODO.md), `property_catalog.py`, migration 009/010, tests |
+| Общее состояние, что сделано и что дальше | [README.md](README.md) | Этот документ, [RISKS_AND_TODO](RISKS_AND_TODO.md) |
+| Ветки, PR, ancestry, безопасная синхронизация | [GIT_STATE.md](GIT_STATE.md) | PR #245, compare commits |
+| Архитектура и полный путь данных | [ARCHITECTURE.md](ARCHITECTURE.md) | Кодовые модули из раздела 4 |
+| Release blockers и приоритеты | [RISKS_AND_TODO.md](RISKS_AND_TODO.md) | Связанные task reports |
+| История изменений | [CHANGELOG.md](CHANGELOG.md) | PR/commit/CI ссылки в записях |
+| Legacy Worker, PostgreSQL team queue, lease, heartbeat, claim/retry | [QUEUE_WORKER.md](QUEUE_WORKER.md) | `avito_worker.py`, `team_worker_api.py`, `team_jobs.py`, `team_events.py`, тесты |
+| Avito/Cian, Chrome, Playwright, CDP, CAPTCHA, профили | [AVITO_CIAN.md](AVITO_CIAN.md) | [Task 015](../agent-tasks/reports/015-cian-cdp-live-tests-and-cors-header-2026-12-10.md), [Task 017](../agent-tasks/reports/017-worker-lease-retry-and-cian-stability-2026-12-10.md) |
+| Telegram delivery outcomes, неизвестный результат, retry/fallback | [TELEGRAM_DELIVERY_RELIABILITY.md](TELEGRAM_DELIVERY_RELIABILITY.md) | [ARCHITECTURE](ARCHITECTURE.md), `app.py`, `team_worker_api.py`, `vk_database.py`, тесты |
+| VK Catalog, outbox, lease fencing, duplicate/relink/repeat publication, owner notices | [CATALOG_VK_ROLLOUT_CHECKLIST.md](CATALOG_VK_ROLLOUT_CHECKLIST.md) | [RISKS_AND_TODO](RISKS_AND_TODO.md), `property_catalog.py`, migration 009/010, тесты |
 | PostgreSQL migration/preflight/schema/FK/checksum | [CATALOG_VK_ROLLOUT_CHECKLIST.md](CATALOG_VK_ROLLOUT_CHECKLIST.md) | `scripts/preflight_staging_migrations_readonly.py`, `scripts/check_staging_schema_readonly.py`, `migrations/` |
 | Render topology, staging service, DB ownership, timeouts | [Task 016](../agent-tasks/reports/016-render-staging-runtime-audit-2026-12-10.md) | [README current handoff](README.md), [RISKS_AND_TODO](RISKS_AND_TODO.md) |
-| Youla parser / district resolver / delivery | [ARCHITECTURE](ARCHITECTURE.md), [TELEGRAM_DELIVERY_RELIABILITY](TELEGRAM_DELIVERY_RELIABILITY.md) | `youla_parser.py`, shared resolver, incoming event path, tests |
-| Р›РѕРєР°Р»СЊРЅР°СЏ Windows-СЃСЂРµРґР°, Chrome profiles, РєРѕРјР°РЅРґС‹ Рё РїСѓС‚Рё | [LOCAL_SETUP.md](LOCAL_SETUP.md) | [AVITO_CIAN](AVITO_CIAN.md); РЅРµ РјРµРЅСЏС‚СЊ РїРѕР»СЊР·РѕРІР°С‚РµР»СЊСЃРєРёРµ worktrees/profiles Р±РµР· СЂР°Р·СЂРµС€РµРЅРёСЏ |
-| Р—Р°РґР°С‡Рё Рё РѕС‚С‡С‘С‚С‹ 10вЂ“11 РґРµРєР°Р±СЂСЏ | [Task 015](../agent-tasks/reports/015-cian-cdp-live-tests-and-cors-header-2026-12-10.md), [Task 016](../agent-tasks/reports/016-render-staging-runtime-audit-2026-12-10.md), [Task 017](../agent-tasks/reports/017-worker-lease-retry-and-cian-stability-2026-12-10.md) | [CHANGELOG](CHANGELOG.md), [RISKS_AND_TODO](RISKS_AND_TODO.md) |
+| Youla parser / district resolver / delivery | [ARCHITECTURE](ARCHITECTURE.md), [TELEGRAM_DELIVERY_RELIABILITY](TELEGRAM_DELIVERY_RELIABILITY.md) | `youla_parser.py`, shared resolver, incoming event path, тесты |
+| Локальная Windows-среда, Chrome profiles, команды и пути | [LOCAL_SETUP.md](LOCAL_SETUP.md) | [AVITO_CIAN](AVITO_CIAN.md); не менять пользовательские worktrees/profiles без разрешения |
+| Задачи и отчёты 10–11 декабря | [Task 015](../agent-tasks/reports/015-cian-cdp-live-tests-and-cors-header-2026-12-10.md), [Task 016](../agent-tasks/reports/016-render-staging-runtime-audit-2026-12-10.md), [Task 017](../agent-tasks/reports/017-worker-lease-retry-and-cian-stability-2026-12-10.md) | [CHANGELOG](CHANGELOG.md), [RISKS_AND_TODO](RISKS_AND_TODO.md) |
 
-## 4. РљР°СЂС‚Р° РєРѕРґР°: РіРґРµ РёСЃРєР°С‚СЊ СЂРµР°Р»РёР·Р°С†РёСЋ
+## 4. Карта кода: где искать реализацию
 
-РџСѓС‚Рё РЅРёР¶Рµ вЂ” РЅР°РІРёРіР°С†РёРѕРЅРЅС‹Рµ РѕСЂРёРµРЅС‚РёСЂС‹; РїРµСЂРµРґ РїСЂР°РІРєРѕР№ СЃРІРµСЂСЏС‚СЊ РЅР°Р»РёС‡РёРµ/РїРµСЂРµРёРјРµРЅРѕРІР°РЅРёРµ С„Р°Р№Р»РѕРІ РІ Р°РєС‚СѓР°Р»СЊРЅРѕРј PR HEAD.
+Пути ниже — навигационные ориентиры; перед правкой сверить наличие/переименование файлов в актуальном PR HEAD.
 
-| РџРѕРґСЃРёСЃС‚РµРјР° | РћСЃРЅРѕРІРЅС‹Рµ С„Р°Р№Р»С‹ / СЃРёРјРІРѕР»С‹ | Р§С‚Рѕ РїСЂРѕРІРµСЂСЏС‚СЊ |
+| Подсистема | Основные файлы / символы | Что проверять |
 |---|---|---|
 | Flask/webhook/API | `app.py` | Telegram/VK ingress, enqueue, delivery classification, webhook handlers, startup |
-| Legacy in-memory queue | `avito_queue.py` | РЎС‚Р°СЂС‹Р№ `/worker/*` РїСѓС‚СЊ; РЅРµ СЃРјРµС€РёРІР°С‚СЊ СЃ durable PostgreSQL queue |
-| Local parser Worker | `avito_worker.py`, `worker_config.py` | Р’С‹Р±РѕСЂ queue mode, polling, claim/heartbeat/complete/fail, catalog drainer, service identity |
+| Legacy in-memory queue | `avito_queue.py` | Старый `/worker/*` путь; не смешивать с durable PostgreSQL queue |
+| Local parser Worker | `avito_worker.py`, `worker_config.py` | Выбор queue mode, polling, claim/heartbeat/complete/fail, catalog drainer, service identity |
 | Durable team Worker API | `team_worker_api.py`, `team_jobs.py`, `team_events.py` | Claim/lease fencing, event idempotency, retryable pre-send errors, unknown outcome |
 | Avito | `avito_parser.py`, browser loader | Extraction, media, fixtures, parser regression |
 | Cian | `cian_parser.py`, Playwright/CDP loader | Main-document response, ServicePipe/blank page, manual challenge recovery, correct Chrome profile/port |
@@ -83,137 +85,137 @@
 | Telegram/VK delivery | `app.py`, `team_worker_api.py`, `vk_database.py`, `vk_workflow.py`, `telegram_listing_callbacks.py` | Redirect policy, explicit success/rejection/unknown, durable callback and notice state |
 | Youla | `youla_parser.py` and shared resolver/delivery modules | Pre-send retry vs post-send unknown quarantine |
 | DB/migrations | `database.py`, `migrations/*.sql`, `scripts/*preflight*`, `scripts/*schema*readonly*` | Migration ledger/checksum, prerequisites, FK/unique target, read-only gate |
-| Tests/CI | `tests/`, `.github/workflows/` | Regression tests and exact commit association of CI |
+| Tests/CI | `tests/`, `.github/workflows/` | Regression tests и exact commit association of CI |
 
-### Р’Р°Р¶РЅС‹Рµ runtime distinction
+### Важные runtime distinction
 
-- Legacy `/worker/*`: in-memory `avito_queue.py` Рё legacy path.
+- Legacy `/worker/*`: in-memory `avito_queue.py` и legacy path.
 - PostgreSQL `/team-worker/*`: durable queue, lease/claim/heartbeat/complete/fail.
-- `/catalog-vk/process-next`: РѕС‚РґРµР»СЊРЅС‹Р№ durable VK publication outbox processing path.
+- `/catalog-vk/process-next`: отдельный durable VK publication outbox processing path.
 - Telegram/VK webhooks: durable incoming-event claim/idempotency.
-- Youla: РѕС‚РґРµР»СЊРЅС‹Р№ server-side processing path.
-- Parser Worker РёСЃРїРѕР»СЊР·СѓРµС‚ Р»РѕРєР°Р»СЊРЅС‹Рµ Chrome/CDP profiles Рё СЂСѓС‡РЅРѕР№ CAPTCHA; СЌС‚Рѕ РЅРµ РѕР±С‹С‡РЅС‹Р№ stateless cloud worker.
+- Youla: отдельный server-side processing path.
+- Parser Worker использует локальные Chrome/CDP профили и ручной CAPTCHA; это не обычный stateless cloud worker.
 
-## 5. РњР°С‚СЂРёС†Р° РіРѕС‚РѕРІРЅРѕСЃС‚Рё: РЅРµ СЃРјРµС€РёРІР°С‚СЊ РєРѕРґ, CI Рё runtime
+## 5. Матрица готовности: не смешивать код, CI и runtime
 
-Р”Р»СЏ РєР°Р¶РґРѕР№ РїРѕРґСЃРёСЃС‚РµРјС‹ РІРµСЃС‚Рё С‡РµС‚С‹СЂРµ РѕС‚РґРµР»СЊРЅС‹С… СЃС‚Р°С‚СѓСЃР°:
+Для каждой подсистемы вести четыре отдельных статуса:
 
-1. **Implemented** вЂ” РёР·РјРµРЅРµРЅРёРµ РїСЂРёСЃСѓС‚СЃС‚РІСѓРµС‚ РІ РєРѕРґРµ.
-2. **Code-tested** вЂ” unit/contract/regression tests Рё CI СѓСЃРїРµС€РЅС‹ РЅР° РєРѕРЅРєСЂРµС‚РЅРѕРј SHA.
-3. **Staging-accepted** вЂ” РїРѕРґС‚РІРµСЂР¶РґРµРЅРѕ РЅР° staging СЃ Р±РµР·РѕРїР°СЃРЅС‹Рј С‚РµСЃС‚РѕРІС‹Рј СЃС†РµРЅР°СЂРёРµРј Рё Р·Р°С„РёРєСЃРёСЂРѕРІР°РЅРЅС‹РјРё Р»РѕРіР°РјРё.
-4. **Production-ready** вЂ” РµСЃС‚СЊ review, РјРёРіСЂР°С†РёРѕРЅРЅС‹Р№/rollback plan, acceptance evidence Рё СЂР°Р·СЂРµС€РµРЅРёРµ РЅР° РІС‹РїСѓСЃРє.
+1. **Implemented** — изменение присутствует в коде.
+2. **Code-tested** — unit/contract/regression тесты и CI успешны на конкретном SHA.
+3. **Staging-accepted** — подтверждено на staging с безопасным тестовым сценарием и зафиксированными логами.
+4. **Production-ready** — есть review, миграционный/rollback plan, acceptance evidence и разрешение на выпуск.
 
-Р—РµР»С‘РЅС‹Рµ С‚РµСЃС‚С‹ РЅРµ РїРµСЂРµРІРѕРґСЏС‚ Р°РІС‚РѕРјР°С‚РёС‡РµСЃРєРё Р·Р°РґР°С‡Сѓ РІ staging-accepted.
+Зелёные тесты не переводят задачу автоматически в staging-accepted.
 
-| Р‘Р»РѕРє | РљРѕРґ / CI (РїРѕ РґРѕРєСѓРјРµРЅС‚Р°Рј) | Р§С‚Рѕ РµС‰С‘ РґРѕРєР°Р·Р°С‚СЊ РґРѕ СЂРµР»РёР·Р° |
+| Блок | Код / CI (по документам) | Что ещё доказать до релиза |
 |---|---|---|
-| PostgreSQL foundation | Р‘РѕР»СЊС€Р°СЏ С‡Р°СЃС‚СЊ cumulative stack СЂРµР°Р»РёР·РѕРІР°РЅР° РІ PR #245; preflight РїРѕРґРіРѕС‚РѕРІР»РµРЅ | РЎРѕРІРїР°РґРµРЅРёРµ DB identity webhook owner Рё Worker API; Р°РєС‚СѓР°Р»СЊРЅС‹Р№ ledger/checksums; migration 010 preflight/apply approval; acceptance |
-| Worker / durable queue | Lease fencing, heartbeat bounds, retries, lost-claim recovery, NULL lease recovery СЂРµР°Р»РёР·РѕРІР°РЅС‹ Рё РїРѕРєСЂС‹С‚С‹ С‚РµСЃС‚Р°РјРё | Р‘РµР·РѕРїР°СЃРЅРѕРµ staging E2E; СЃРѕСЃС‚РѕСЏРЅРёРµ РїСЂРѕСЃСЂРѕС‡РµРЅРЅС‹С… jobs; РѕРґРёРЅ owner РЅР° queue; restart recovery |
-| Cian / CDP | РќР°РІРёРіР°С†РёСЏ, РґРёР°РіРЅРѕСЃС‚РёРєР°, manual challenge recovery Рё С‚РµСЃС‚С‹ СЂР°Р·РІРёРІР°СЋС‚СЃСЏ | Р РµР°Р»СЊРЅС‹Р№ mapping CDP port в†” Chrome profile; ServicePipe/blank-page РїРѕРІРµРґРµРЅРёРµ; isolated staging profile |
-| Avito | РџР°СЂСЃРµСЂ Рё worker paths РёРјРµСЋС‚ СЂРµРіСЂРµСЃСЃРёРѕРЅРЅСѓСЋ Р±Р°Р·Сѓ | РџРѕР»РЅС‹Р№ Р°РєС‚СѓР°Р»СЊРЅС‹Р№ staging parser в†’ queue в†’ delivery acceptance |
-| VK Catalog | Outbox, fencing, atomic finalization, duplicate/relink/repeat safeguards СЂРµР°Р»РёР·РѕРІР°РЅС‹ РІ PR #245 | DB migration readiness; Р±РµР·РѕРїР°СЃРЅС‹Р№ С‚РµСЃС‚ Р±РµР· РїСѓР±Р»РёРєР°С†РёРё РёР»Рё РѕС‚РґРµР»СЊРЅРѕРµ СЂР°Р·СЂРµС€РµРЅРёРµ РЅР° С‚РµСЃС‚РѕРІСѓСЋ РїСѓР±Р»РёРєР°С†РёСЋ; notification outcome |
-| Telegram | Idempotency, redirect hardening, delivery classifier, callback handling РїРѕРєСЂС‹С‚С‹ С‚РµСЃС‚Р°РјРё | РџСЂРѕРІРµСЂРёС‚СЊ staging bot/webhook/secret/DB wiring; С‚РµСЃС‚РѕРІР°СЏ РґРѕСЃС‚Р°РІРєР° С‚РѕР»СЊРєРѕ СЃ СЂР°Р·СЂРµС€РµРЅРёРµРј |
-| Youla | Pre-send retry / post-send unknown semantics СѓС‚РѕС‡РЅРµРЅС‹ | РЎРєРІРѕР·РЅРѕР№ staging СЃС†РµРЅР°СЂРёР№ Рё РїСЂРѕРІРµСЂРєР° reconciliation РЅРµРёР·РІРµСЃС‚РЅРѕРіРѕ РёСЃС…РѕРґР° |
-| Render | Р•СЃС‚СЊ audit Рё РєРѕРЅС„РёРіСѓСЂР°С†РёРѕРЅРЅР°СЏ РїРѕРґРґРµСЂР¶РєР° Frankfurt acceptance target | РџРѕРґС‚РІРµСЂРґРёС‚СЊ СЂРµР°Р»СЊРЅСѓСЋ С‚РѕРїРѕР»РѕРіРёСЋ, service identity, DB wiring, connection pool/timeout Рё deployment health |
+| PostgreSQL foundation | Большая часть cumulative stack реализована в PR #245; preflight подготовлен | Совпадение DB identity webhook owner и Worker API; актуальный ledger/checksums; migration 010 preflight/apply approval; acceptance |
+| Worker / durable queue | Lease fencing, heartbeat bounds, retries, lost-claim recovery, NULL lease recovery реализованы и покрыты тестами | Безопасное staging E2E; состояние простроченных jobs; один owner на queue; restart recovery |
+| Cian / CDP | Навигация, диагностика, manual challenge recovery и тесты развиваются | Реальный mapping CDP port → Chrome profile; ServicePipe/blank-page поведение; isolated staging profile |
+| Avito | Парсер и worker paths имеют региональную базу | Полный актуальный staging parser → queue → delivery acceptance |
+| VK Catalog | Outbox, fencing, atomic finalization, duplicate/relink/repeat safeguards реализованы в PR #245 | DB migration readiness; безопасный тест без публикации или отдельное разрешение на тестовую публикацию; notification outcome |
+| Telegram | Idempotency, redirect hardening, delivery classifier, callback handling покрыты тестами | Проверить staging bot/webhook/secret/DB wiring; тестовая доставка только с разрешением |
+| Youla | Pre-send retry / post-send unknown semantics уточнены | Сквозные staging сценарии и проверка reconciliation неизвестного источника |
+| Render | Есть audit и конфигурационная поддержка Frankfurt acceptance target | Подтвердить реальную топологию, service identity, DB wiring, connection pool/timeout и deployment health |
 
-## 6. РџСЂРёРѕСЂРёС‚РµС‚РЅС‹Р№ РїР»Р°РЅ Р·Р°РІРµСЂС€РµРЅРёСЏ РїСЂРѕРµРєС‚Р°
+## 6. Приоритетный план завершения проекта
 
-Р Р°Р±РѕС‚Р°С‚СЊ РїРѕ Р±Р»РѕРєРµСЂР°Рј Рё Р·Р°РІРёСЃРёРјРѕСЃС‚СЏРј, РЅРµ РїРѕ С…СЂРѕРЅРѕР»РѕРіРёРё PR.
+Работать по блокам и зависимостям, не по хронологии PR.
 
-### P0 вЂ” РїРѕРґС‚РІРµСЂРґРёС‚СЊ baseline Рё РёРЅС‚РµРіСЂР°С†РёРѕРЅРЅСѓСЋ С†РµР»РѕСЃС‚РЅРѕСЃС‚СЊ
+### P0 — Подтвердить baseline и интегральную цельность
 
-- [ ] РЎРЅСЏС‚СЊ live snapshot main Рё PR #245: HEAD, base, checks, changed files, commits.
-- [ ] РЎРІРµСЂРёС‚СЊ РІСЃРµ 123 (РёР»Рё Р°РєС‚СѓР°Р»СЊРЅРѕРµ С‡РёСЃР»Рѕ) РёР·РјРµРЅС‘РЅРЅС‹С… С„Р°Р№Р»РѕРІ Рё РІС‹РїРѕР»РЅРёС‚СЊ line-level review cumulative diff.
-- [ ] РџСЂРѕРІРµСЂРёС‚СЊ PR ancestry: РєР°РєРёРµ РІРµС‚РєРё СѓР¶Рµ РІРєР»СЋС‡РµРЅС‹, РєР°РєРёРµ superseded, РєР°РєРёРµ РёРјРµСЋС‚ СѓРЅРёРєР°Р»СЊРЅС‹Р№ РѕСЃС‚Р°С‚РѕС‡РЅС‹Р№ diff (#204/#205/#211).
-- [ ] Р’С‹СЏРІРёС‚СЊ С„Р°Р№Р»С‹, РґРѕР±Р°РІР»РµРЅРЅС‹Рµ С‚РѕР»СЊРєРѕ РІ PR, Рё main-only workflows/bootstrap/runtime differences.
-- [ ] РЈСЃС‚Р°РЅРѕРІРёС‚СЊ РїРѕСЃР»РµРґРЅРёР№ code-tested SHA, РѕС‚РґРµР»РёРІ РµРіРѕ РѕС‚ docs-only HEAD.
-- [ ] РЈР±РµРґРёС‚СЊСЃСЏ, С‡С‚Рѕ РґРѕРєСѓРјРµРЅС‚Р°С†РёСЏ РЅРµ СЃРѕРґРµСЂР¶РёС‚ РєРѕРЅС„Р»РёРєС‚СѓСЋС‰РёС… С‚РµРєСѓС‰РёС… РєРѕРЅС‚СЂРѕР»СЊРЅС‹С… С‚РѕС‡РµРє; СЃС‚Р°СЂС‹Рµ Р±Р»РѕРєРё СЏРІРЅРѕ РёСЃС‚РѕСЂРёС‡РµСЃРєРёРµ.
+- [ ] Снять live snapshot main и PR #245: HEAD, base, checks, changed files, commits.
+- [ ] Сверить все 154 (или актуальное число) изменённых файлов и выполнить line-level review cumulative diff.
+- [ ] Проверить PR ancestry: какие ветки уже включены, какие superseded, какие имеют уникальный остаточный diff (#204/#205/#211).
+- [ ] Выявить файлы, добавленные только в PR, и main-only workflows/bootstrap/runtime differences.
+- [ ] Установить последний code-tested SHA, отделив его от docs-only HEAD.
+- [ ] Убедиться, что документация не содержит конфликтующих текущих контрольных точек; старые блоки явно исторические.
 
-**Р’С‹С…РѕРґ P0:** РѕРґРёРЅ РїРѕРґС‚РІРµСЂР¶РґС‘РЅРЅС‹Р№ baseline, СЃРїРёСЃРѕРє СѓРЅРёРєР°Р»СЊРЅС‹С… СЂРёСЃРєРѕРІ Рё РѕС‚СЃСѓС‚СЃС‚РІРёРµ СЃР»СѓС‡Р°Р№РЅРѕРіРѕ РїСЂРѕРїСѓСЃРєР° РёР·РјРµРЅРµРЅРёР№.
+**Выход P0:** один подтверждённый baseline, список уникальных рисков и отсутствие случайного пропуска изменений.
 
-### P1 вЂ” PostgreSQL Рё staging identity (read-only)
+### P1 — PostgreSQL и staging identity (read-only)
 
-- [ ] РџРѕРґС‚РІРµСЂРґРёС‚СЊ, С‡С‚Рѕ Telegram webhook owner Рё Frankfurt Worker API СЃРјРѕС‚СЂСЏС‚ РІ РѕРґРёРЅ Рё С‚РѕС‚ Р¶Рµ staging Aiven DB identity.
-- [ ] РќРµ С‡РёС‚Р°С‚СЊ Рё РЅРµ РІС‹РІРѕРґРёС‚СЊ DATABASE_URL/РїР°СЂРѕР»Рё/С‚РѕРєРµРЅС‹; РёСЃРїРѕР»СЊР·РѕРІР°С‚СЊ С‚РѕР»СЊРєРѕ Р±РµР·РѕРїР°СЃРЅС‹Р№ fingerprint РІ read-only С‚СЂР°РЅР·Р°РєС†РёРё.
-- [ ] Р—Р°РїСѓСЃС‚РёС‚СЊ С‚РѕР»СЊРєРѕ СЂР°Р·СЂРµС€С‘РЅРЅС‹Рµ read-only preflight/schema checks РїРѕСЃР»Рµ РїРѕРґС‚РІРµСЂР¶РґРµРЅРёСЏ target.
-- [ ] РџСЂРѕРІРµСЂРёС‚СЊ migration ledger Рё checksums 001вЂ“009.
-- [ ] РџСЂРѕРІРµСЂРёС‚СЊ migration 010 SQL/checksum, prerequisites, FK/unique target Рё РѕС‚СЃСѓС‚СЃС‚РІРёРµ РєРѕРЅС„Р»РёРєС‚СѓСЋС‰РµР№ С‚Р°Р±Р»РёС†С‹.
-- [ ] РџСЂРѕРІРµСЂРёС‚СЊ РЅРµР·Р°РІРµСЂС€С‘РЅРЅС‹Рµ jobs/events Рё РЅРµРѕРґРЅРѕР·РЅР°С‡РЅС‹Рµ sending outcomes, РЅРёС‡РµРіРѕ РЅРµ СЃР±СЂР°СЃС‹РІР°СЏ Рё РЅРµ РјРµРЅСЏСЏ.
+- [ ] Подтвердить, что Telegram webhook owner и Frankfurt Worker API смотрят в одну и ту же staging Aiven DB identity.
+- [ ] Не читать и не выводить DATABASE_URL/пароли/токены; использовать только безопасный fingerprint в read-only транзакции.
+- [ ] Запустить только разрешённые read-only preflight/schema checks после подтверждения target.
+- [ ] Проверить migration ledger и checksums 001–009.
+- [ ] Проверить migration 010 SQL/checksum, prerequisites, FK/unique target и отсутствие конфликтующей таблицы.
+- [ ] Проверить неразрешённые jobs/events и неоднозначные sending outcomes, ничего не сбрасывая и не меняя.
 
-**Р’С‹С…РѕРґ P1:** staging DB РѕРґРЅРѕР·РЅР°С‡РЅРѕ РёРґРµРЅС‚РёС„РёС†РёСЂРѕРІР°РЅР°, preflight С‡РёСЃС‚С‹Р№, migration plan РіРѕС‚РѕРІ. Р­С‚Рѕ РµС‰С‘ РЅРµ СЂР°Р·СЂРµС€РµРЅРёРµ РїСЂРёРјРµРЅСЏС‚СЊ РјРёРіСЂР°С†РёСЋ.
+**Выход P1:** staging DB однозначно идентифицирована, preflight чистый, migration plan готов. Это ещё не разрешение применять миграцию.
 
-### P2 вЂ” Worker Рё РѕС‡РµСЂРµРґРё
+### P2 — Worker и очереди
 
-- [ ] РџСЂРѕРІРµСЂРёС‚СЊ claim/renew/complete/fail Рё СЃРѕРѕС‚РІРµС‚СЃС‚РІРёРµ heartbeat РјР°РєСЃРёРјР°Р»СЊРЅРѕРјСѓ sending lease.
-- [ ] РџСЂРѕРІРµСЂРёС‚СЊ РїРѕС‚РµСЂСЏРЅРЅС‹Р№ HTTP claim response Рё РїРѕРІС‚РѕСЂ claim С‚РµРј Р¶Рµ worker identity.
-- [ ] РџСЂРѕРІРµСЂРёС‚СЊ recovery РёСЃС‚С‘РєС€РµРіРѕ processing; sending Р±РµР· РґРѕСЃС‚РѕРІРµСЂРЅРѕРіРѕ СЂРµР·СѓР»СЊС‚Р°С‚Р° вЂ” С‚РѕР»СЊРєРѕ unknown/quarantine, РЅРµ Р°РІС‚РѕРјР°С‚РёС‡РµСЃРєРёР№ resend.
-- [ ] РџРѕРґС‚РІРµСЂРґРёС‚СЊ РѕРґРёРЅ РѕР¶РёРґР°РµРјС‹Р№ Worker owner Рё РѕС‚СЃСѓС‚СЃС‚РІРёРµ РєРѕРЅРєСѓСЂРёСЂСѓСЋС‰РёС… Р»РѕРєР°Р»СЊРЅС‹С… РїСЂРѕС†РµСЃСЃРѕРІ.
-- [ ] РџСЂРѕРІРµСЂРёС‚СЊ service identity Рё С‚РѕС‡РЅС‹Р№ Render URL/ID acceptance service.
-- [ ] РўРѕР»СЊРєРѕ РїРѕСЃР»Рµ DB/queue gate РїР»Р°РЅРёСЂРѕРІР°С‚СЊ РёР·РѕР»РёСЂРѕРІР°РЅРЅС‹Р№ staging Worker Р·Р°РїСѓСЃРє РѕС‚РґРµР»СЊРЅС‹Рј СЂР°Р·СЂРµС€С‘РЅРЅС‹Рј РѕРєРЅРѕРј.
+- [ ] Проверить claim/renew/complete/fail и соответствие heartbeat максимальному sending lease.
+- [ ] Проверить потерянный HTTP claim response и повтор claim тем же worker identity.
+- [ ] Проверить recovery истёкшего processing; sending без достоверного результата — только unknown/quarantine, не автоматический resend.
+- [ ] Подтвердить один ожидаемый Worker owner и отсутствие конкурирующих локальных процессов.
+- [ ] Подтвердить service identity и точный Render URL/ID acceptance service.
+- [ ] Только после DB/queue gate планировать изолированный staging Worker запуск отдельным разрешённым окном.
 
-**Р’С‹С…РѕРґ P2:** РїСЂРµРґСЃРєР°Р·СѓРµРјС‹Рµ lease/retry/recovery semantics Рё Р±РµР·РѕРїР°СЃРЅР°СЏ РіРѕС‚РѕРІРЅРѕСЃС‚СЊ staging Worker.
+**Выход P2:** предсказуемые lease/retry/recovery semantics и безопасная готовность staging Worker.
 
-### P3 вЂ” РёРЅС‚РµРіСЂР°С†РёРё Рё СЃРєРІРѕР·РЅС‹Рµ СЃС†РµРЅР°СЂРёРё
+### P3 — Интеграции и сквозные сценарии
 
-- [ ] Avito: РІС…РѕРґ в†’ queue в†’ parser в†’ result в†’ Telegram.
-- [ ] Cian: С‚Рѕ Р¶Рµ, РІРєР»СЋС‡Р°СЏ СЂСѓС‡РЅРѕР№ challenge; CAPTCHA РЅРµ РѕР±С…РѕРґРёС‚СЊ.
+- [ ] Avito: вход → queue → parser → result → Telegram.
+- [ ] Cian: то же, включая ручной challenge; CAPTCHA не обходить.
 - [ ] Youla: pre-send failure retry; post-send ambiguity quarantine.
 - [ ] Telegram: webhook idempotency, callback deduplication, explicit delivery outcome.
 - [ ] VK Catalog: outbox lifecycle, atomic finalization, owner notice, duplicate/relink/repeat policy.
-- [ ] РџСЂРѕРІРµСЂРёС‚СЊ restart recovery Рё РїРѕРІС‚РѕСЂРЅС‹Рµ webhook events.
-- [ ] РћС‚РґРµР»СЊРЅРѕ С„РёРєСЃРёСЂРѕРІР°С‚СЊ С‚РµСЃС‚РѕРІС‹Рµ РґР°РЅРЅС‹Рµ, Р»РѕРіРё, SHA Рё outcome. РќРёРєР°РєРёС… СЂРµР°Р»СЊРЅС‹С… РїСѓР±Р»РёРєР°С†РёР№/СЃРѕРѕР±С‰РµРЅРёР№ Р±РµР· СЂР°Р·СЂРµС€РµРЅРёСЏ.
+- [ ] Проверить restart recovery и повторные webhook events.
+- [ ] Отдельно зафиксировать тестовые данные, логи, SHA и outcome. Никаких реальных публикаций/сообщений без разрешения.
 
-**Р’С‹С…РѕРґ P3:** РґРѕРєР°Р·Р°РЅРЅС‹Рµ end-to-end СЃС†РµРЅР°СЂРёРё РїРѕ РєР°Р¶РґРѕРјСѓ РѕР±СЏР·Р°С‚РµР»СЊРЅРѕРјСѓ Р±РёР·РЅРµСЃ-РїСѓС‚Рё.
+**Выход P3:** доказанные end-to-end сценарии по каждому обязательному бизнес-пути.
 
-### P4 вЂ” Release Candidate Рё production
+### P4 — Release Candidate и production
 
-- [ ] Review cumulative diff Рё СЂР°Р·СЂРµС€РµРЅРёРµ РЅР° merge.
-- [ ] Р—Р°С„РёРєСЃРёСЂРѕРІР°С‚СЊ release candidate SHA Рё Р·РµР»С‘РЅС‹Р№ CI РЅР° РЅС‘Рј.
-- [ ] РЈС‚РІРµСЂРґРёС‚СЊ backup, migration sequence Рё rollback/reconciliation plan.
-- [ ] РћС‚РґРµР»СЊРЅРѕ РїРѕР»СѓС‡РёС‚СЊ СЂР°Р·СЂРµС€РµРЅРёРµ РЅР° production migration/deploy.
-- [ ] Р’С‹РїСѓСЃС‚РёС‚СЊ РєРѕРЅС‚СЂРѕР»РёСЂСѓРµРјРѕ, РїСЂРѕРІРµСЂРёС‚СЊ health/logs/queue/delivery, РёРјРµС‚СЊ РїР»Р°РЅ РѕС‚РєР°С‚Р°.
-- [ ] РџРѕСЃР»Рµ СЂРµР»РёР·Р° РѕР±РЅРѕРІРёС‚СЊ СЌС‚РѕС‚ РґРѕРєСѓРјРµРЅС‚ Рё РІСЃРµ С‚РµРјР°С‚РёС‡РµСЃРєРёРµ checkpoints.
+- [ ] Review cumulative diff и разрешение на merge.
+- [ ] Зафиксировать release candidate SHA и зелёный CI на нём.
+- [ ] Утвердить backup, migration sequence и rollback/reconciliation plan.
+- [ ] Отдельно получить разрешение на production migration/deploy.
+- [ ] Выпустить контролируемо, проверить health/logs/queue/delivery, иметь план отката.
+- [ ] После релиза обновить этот документ и все тематические checkpoint'ы.
 
-**Р’С‹С…РѕРґ P4:** РІРѕСЃРїСЂРѕРёР·РІРѕРґРёРјС‹Р№ release СЃ РґРѕРєР°Р·Р°С‚РµР»СЊСЃС‚РІР°РјРё, Р° РЅРµ С‚РѕР»СЊРєРѕ В«CI Р·РµР»С‘РЅС‹Р№В».
+**Выход P4:** воспроизводимый release с доказательствами, а не просто «CI зелёный».
 
-## 7. РЎС‚РѕРї-СѓСЃР»РѕРІРёСЏ Рё Р±РµР·РѕРїР°СЃРЅРѕСЃС‚СЊ
+## 7. Стоп-условия и безопасность
 
-Р”Рѕ РѕС‚РґРµР»СЊРЅРѕРіРѕ СЏРІРЅРѕРіРѕ СЂР°Р·СЂРµС€РµРЅРёСЏ РїРѕР»СЊР·РѕРІР°С‚РµР»СЏ Р·Р°РїСЂРµС‰РµРЅРѕ:
+До отдельного явного разрешения пользователя запрещено:
 
-- merge PR #245 РёР»Рё РґСЂСѓРіРёС… PR;
-- deploy/restart Render services, РјРµРЅСЏС‚СЊ env vars, webhook wiring РёР»Рё РёРЅС„СЂР°СЃС‚СЂСѓРєС‚СѓСЂСѓ;
-- РїСЂРёРјРµРЅСЏС‚СЊ Р»СЋР±СѓСЋ РјРёРіСЂР°С†РёСЋ, РІРєР»СЋС‡Р°СЏ 010;
-- РїРёСЃР°С‚СЊ РІ staging/production DB РёР»Рё queue, СЃР±СЂР°СЃС‹РІР°С‚СЊ/requeue jobs, РјРµРЅСЏС‚СЊ РёС… СЃС‚Р°С‚СѓСЃС‹;
-- Р·Р°РїСѓСЃРєР°С‚СЊ staging Worker РЅР° Р¶РёРІРѕР№ РѕС‡РµСЂРµРґРё;
-- РѕС‚РїСЂР°РІР»СЏС‚СЊ СЂРµР°Р»СЊРЅС‹Рµ Telegram СЃРѕРѕР±С‰РµРЅРёСЏ, РїСѓР±Р»РёРєРѕРІР°С‚СЊ VK РёР»Рё РІС‹РїРѕР»РЅСЏС‚СЊ listing actions;
-- Р°РІС‚РѕРјР°С‚РёР·РёСЂРѕРІР°С‚СЊ CAPTCHA/challenge bypass;
-- С‡РёС‚Р°С‚СЊ, РїРµС‡Р°С‚Р°С‚СЊ, РєРѕРїРёСЂРѕРІР°С‚СЊ РёР»Рё РїРѕРјРµС‰Р°С‚СЊ РІ РґРѕРєСѓРјРµРЅС‚Р°С†РёСЋ СЃРµРєСЂРµС‚С‹;
-- reset/clean/stash drop РёР»Рё РїРµСЂРµР·Р°РїРёСЃС‹РІР°С‚СЊ РїРѕР»СЊР·РѕРІР°С‚РµР»СЊСЃРєРёРµ Р»РѕРєР°Р»СЊРЅС‹Рµ worktrees Рё Chrome profiles.
+- merge PR #245 или других PR;
+- deploy/restart Render services, менять env vars, webhook wiring или инфраструктуру;
+- применять любую миграцию, включая 010;
+- писать в staging/production DB или queue, сбрасывать/requeue jobs, менять их статусы;
+- запускать staging Worker на живой очереди;
+- отправлять реальные Telegram сообщения, публиковать VK или выполнять listing actions;
+- автоматизировать CAPTCHA/challenge bypass;
+- читать, печатать, копировать или помещать в документацию секреты;
+- reset/clean/stash drop или переписывать пользовательские локальные worktrees и Chrome profiles.
 
-РћСЃРѕР±РµРЅРЅРѕ РІР°Р¶РЅРѕ: РёСЃС‚С‘РєС€РёР№ `sending` РѕР·РЅР°С‡Р°РµС‚ РїРѕС‚РµРЅС†РёР°Р»СЊРЅРѕ РЅРµРёР·РІРµСЃС‚РЅС‹Р№ РІРЅРµС€РЅРёР№ СЂРµР·СѓР»СЊС‚Р°С‚. РќРµ РґРµР»Р°С‚СЊ blind retry. `POST /team-worker/claim` вЂ” РјСѓС‚Р°С†РёСЏ, Р° РЅРµ health check.
+Особенно важно: истёкший `sending` обозначает потенциально неизвестный внешний результат. Не делать blind retry. `POST /team-worker/claim` — мутация, а не health check.
 
-## 8. РџСЂРѕС‚РѕРєРѕР» РѕР±РЅРѕРІР»РµРЅРёСЏ РґРѕРєСѓРјРµРЅС‚Р°С†РёРё РїРѕСЃР»Рµ РєР°Р¶РґРѕРіРѕ РёРЅР¶РµРЅРµСЂРЅРѕРіРѕ Р±Р»РѕРєР°
+## 8. Протокол обновления документации после каждого инженерного блока
 
-РџРѕСЃР»Рµ Р·Р°РІРµСЂС€РµРЅРёСЏ РєР°Р¶РґРѕРіРѕ Р»РѕРіРёС‡РµСЃРєРѕРіРѕ Р±Р»РѕРєР°:
+После завершения каждого логического блока:
 
-1. Р—Р°С„РёРєСЃРёСЂРѕРІР°С‚СЊ Р·Р°РґР°С‡Сѓ, РїСЂРёС‡РёРЅСѓ Рё РёР·РјРµРЅС‘РЅРЅС‹Рµ С„Р°Р№Р»С‹/СЃРёРјРІРѕР»С‹.
-2. Р—Р°РїРёСЃР°С‚СЊ С‚РµСЃС‚РѕРІСѓСЋ РєРѕРјР°РЅРґСѓ, СЂРµР·СѓР»СЊС‚Р°С‚, CI run Рё С‚РѕС‡РЅС‹Р№ tested SHA.
-3. РћС‚РґРµР»СЊРЅРѕ РѕС‚РјРµС‚РёС‚СЊ, С‡С‚Рѕ РќР• РїСЂРѕРІРµСЂСЏР»РѕСЃСЊ: staging, live API, migration, Render, production.
-4. РћР±РЅРѕРІРёС‚СЊ С‚РµРјР°С‚РёС‡РµСЃРєРёР№ РґРѕРєСѓРјРµРЅС‚ Рё RISKS_AND_TODO; CHANGELOG вЂ” С‚РѕР»СЊРєРѕ РґР»СЏ РїРѕРґС‚РІРµСЂР¶РґС‘РЅРЅС‹С… РёР·РјРµРЅРµРЅРёР№.
-5. РћР±РЅРѕРІРёС‚СЊ С‚РµРєСѓС‰РёР№ handoff РІ README, РµСЃР»Рё РёР·РјРµРЅРёР»РёСЃСЊ СЂР°Р±РѕС‡Р°СЏ РІРµС‚РєР°, PR, HEAD, Р±Р»РѕРєРµСЂС‹ РёР»Рё Р·Р°РїСЂРµС‚С‹.
-6. РћР±РЅРѕРІРёС‚СЊ СЌС‚РѕС‚ РёРЅРґРµРєСЃ С‚РѕР»СЊРєРѕ РїСЂРё РёР·РјРµРЅРµРЅРёРё СЃС‚СЂСѓРєС‚СѓСЂС‹ РґРѕРєСѓРјРµРЅС‚РѕРІ, РєР°СЂС‚С‹ РєРѕРґР°, release-РїРѕСЃР»РµРґРѕРІР°С‚РµР»СЊРЅРѕСЃС‚Рё РёР»Рё РєР»СЋС‡РµРІРѕРіРѕ СЃС‚Р°С‚СѓСЃР°.
-7. РќРµ РґСѓР±Р»РёСЂРѕРІР°С‚СЊ РїРѕР»РЅС‹Рµ РѕС‚С‡С‘С‚С‹ РІ РЅРµСЃРєРѕР»СЊРєРёС… РјРµСЃС‚Р°С…: РІ README вЂ” РєРѕСЂРѕС‚РєРёР№ handoff, РІ С‚РµРјР°С‚РёС‡РµСЃРєРѕРј РґРѕРєСѓРјРµРЅС‚Рµ вЂ” РёРЅР¶РµРЅРµСЂРЅС‹Рµ РґРµС‚Р°Р»Рё, РІ CHANGELOG вЂ” РёСЃС‚РѕСЂРёСЏ, Р·РґРµСЃСЊ вЂ” СЃСЃС‹Р»РєРё Рё РјР°СЂС€СЂСѓС‚.
+1. Зафиксировать задачу, причину и изменённые файлы/символы.
+2. Записать тестовую команду, результат, CI run и точный tested SHA.
+3. Отдельно отметить, что НЕ проверялось: staging, live API, migration, Render, production.
+4. Обновить тематический документ и RISKS_AND_TODO; CHANGELOG — только для подтверждённых изменений.
+5. Обновить текущий handoff в README, если изменились рабочая ветка, PR, HEAD, блокеры или запреты.
+6. Обновить этот индекс только при изменении структуры документов, карт кода, release-последовательности или ключевого статуса.
+7. Не дублировать полные отчёты в нескольких местах: в README — краткий handoff, в тематическом документе — инженерные детали, в CHANGELOG — история, здесь — ссылки и маршруты.
 
-## 9. РЁР°Р±Р»РѕРЅ СЃС‚Р°СЂС‚Р° СЃР»РµРґСѓСЋС‰РµР№ СЃРµСЃСЃРёРё
+## 9. Шаблон старта следующей сессии
 
-РЎР»РµРґСѓСЋС‰РёР№ РёРЅР¶РµРЅРµСЂРЅС‹Р№ С‡Р°С‚ РґРѕР»Р¶РµРЅ РІС‹РїРѕР»РЅРёС‚СЊ РїРѕСЃР»РµРґРѕРІР°С‚РµР»СЊРЅРѕ:
+Следующий инженерный час должен начаться последовательно:
 
-1. РџСЂРѕС‡РёС‚Р°С‚СЊ [README.md](README.md) Рё СЌС‚РѕС‚ РґРѕРєСѓРјРµРЅС‚.
-2. РџСЂРѕРІРµСЂРёС‚СЊ live PR #245 Рё main refs.
-3. РџСЂРѕС‡РёС‚Р°С‚СЊ С‚РѕР»СЊРєРѕ С‚РµРјР°С‚РёС‡РµСЃРєРёРµ РґРѕРєСѓРјРµРЅС‚С‹ РїРѕ СЃР°РјРѕРјСѓ РІС‹СЃРѕРєРѕРјСѓ РѕС‚РєСЂС‹С‚РѕРјСѓ Р±Р»РѕРєРµСЂСѓ.
-4. РЎРІРµСЂРёС‚СЊ СЌС‚РѕС‚ Р±Р»РѕРєРµСЂ СЃ РєРѕРґРѕРј, С‚РµСЃС‚Р°РјРё Рё CI РЅР° СЃРѕРѕС‚РІРµС‚СЃС‚РІСѓСЋС‰РµРј SHA.
-5. Р’С‹Р±СЂР°С‚СЊ СЃР»РµРґСѓСЋС‰СѓСЋ РєСЂСѓРїРЅСѓСЋ СЂР°Р±РѕС‚Сѓ, РєРѕС‚РѕСЂР°СЏ Р·Р°РєСЂС‹РІР°РµС‚ Р·Р°РІРёСЃРёРјРѕСЃС‚СЊ РґР»СЏ release, Р° РЅРµ РґРѕР±Р°РІР»СЏРµС‚ scope.
-6. Р’С‹РїРѕР»РЅРёС‚СЊ РјР°РєСЃРёРјР°Р»СЊРЅРѕ РІРѕР·РјРѕР¶РЅС‹Р№ Р±РµР·РѕРїР°СЃРЅС‹Р№ РѕР±СЉС‘Рј СЂР°Р±РѕС‚С‹ Р±РµР· live-РѕРїРµСЂР°С†РёР№, С‚СЂРµР±СѓСЋС‰РёС… СЂР°Р·СЂРµС€РµРЅРёСЏ.
-7. РћР±РЅРѕРІРёС‚СЊ handoff Рё С‚РµРјР°С‚РёС‡РµСЃРєСѓСЋ РґРѕРєСѓРјРµРЅС‚Р°С†РёСЋ, Р·Р°С‚РµРј РїРµСЂРµР№С‚Рё Рє СЃР»РµРґСѓСЋС‰РµРјСѓ Р±Р»РѕРєРµСЂСѓ.
+1. Прочитать [README.md](README.md) и этот документ.
+2. Проверить live PR #245 и main refs.
+3. Прочитать только тематические документы по самому высокому открытому блоку.
+4. Сверить этот блок с кодом, тестами и CI на соответствующем SHA.
+5. Выбрать следующую крупную работу, которая закрывает зависимость для release, а не добавляет scope.
+6. Выполнить максимально возможный объём безопасной работы без live-операций, требующих разрешения.
+7. Обновить handoff и тематическую документацию, затем перейти к следующему блоку.
 
-**РљСЂРёС‚РµСЂРёР№ СѓСЃРїРµС…Р°:** СЃР»РµРґСѓСЋС‰Р°СЏ СЃРµСЃСЃРёСЏ Р·Р° РЅРµСЃРєРѕР»СЊРєРѕ РјРёРЅСѓС‚ РїРѕРЅРёРјР°РµС‚ РіРґРµ СЂР°Р±РѕС‚Р°С‚СЊ, РіРґРµ РёСЃРєР°С‚СЊ РґРѕРєР°Р·Р°С‚РµР»СЊСЃС‚РІР°, С‡С‚Рѕ РЅРµР»СЊР·СЏ С‚СЂРѕРіР°С‚СЊ Рё РєР°РєРѕР№ СЃР»РµРґСѓСЋС‰РёР№ Р±Р»РѕРєРµСЂ Р·Р°РєСЂС‹РІР°С‚СЊ вЂ” Р±РµР· РїРѕРІС‚РѕСЂРЅРѕРіРѕ РёСЃСЃР»РµРґРѕРІР°РЅРёСЏ РІСЃРµРіРѕ СЂРµРїРѕР·РёС‚РѕСЂРёСЏ.
+**Критерий успеха:** следующая сессия за несколько минут понимает, где работать, где искать доказательства, что не трогать и какой следующий блокер закрыть — без повторного исследования всего репозитория.

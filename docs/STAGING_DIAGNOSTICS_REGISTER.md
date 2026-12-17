@@ -18,11 +18,11 @@
 
 | Контур | Render service ID | Назначение | Автодеплой |
 |---|---|---|---|
-| Oregon | `srv-dbv15mgm7kps739u5lh0` | основной staging | выключен |
-| Frankfurt | `srv-dc7loojm8hqs738499bg` | региональный эксперимент | выключен |
+| Frankfurt (test) | `srv-dc7loojm8hqs738499bg` | текущий тестовый staging | выключен |
+| Frankfurt (acceptance) | `srv-dcc5cr6q1p3s738efk3g` | acceptance staging | выключен |
 | Production | `srv-d90ja4btqb8s73ft58a0` | рабочий сервис | **не трогать** |
 
-Frankfurt использует staging PostgreSQL Aiven и общий Oregon Redis. Текущий тестовый контур — Frankfurt. Oregon в рамках текущего эксперимента не трогать. Production не трогать. Одновременно не запускать два poller/receiver с одним bot token.
+Oregon staging (`srv-dbv15mgm7kps739u5lh0`, `vk-to-telegram-test.onrender.com`) удалён из активной конфигурации (worker_config.py, тесты, документация). Исторические записи ниже сохранены для аудита. Текущий тестовый контур — Frankfurt test. Production не трогать. Одновременно не запускать два poller/receiver с одним bot token.
 
 ## Активные проверки и изменения
 
@@ -155,7 +155,7 @@ Frankfurt использует staging PostgreSQL Aiven и общий Oregon Red
 ### DEP-005 — webhook Frankfurt: статус обновлён
 
 - Целевой bot: `@KiraF_StagingBot`; целевой URL: `https://vk-to-telegram-test-fra.onrender.com/telegram`.
-- Render Frankfurt service: `srv-dc7loojm8hqs738499bg`; Oregon `srv-dbv15mgm7kps739u5lh0` и production `srv-d90ja4btqb8s73ft58a0` не трогать.
+- Render Frankfurt services: `srv-dc7loojm8hqs738499bg` (test), `srv-dcc5cr6q1p3s738efk3g` (acceptance); production `srv-d90ja4btqb8s73ft58a0` не трогать. Oregon staging (`srv-dbv15mgm7kps739u5lh0`) удалён из активной конфигурации.
 - Подтверждение фактического переключения: лог Frankfurt `STAGING_TELEGRAM_WEBHOOK_SETUP success` в 01:26:15 UTC; следующий `STAGING_TELEGRAM_WEBHOOK_INFO` показал host `vk-to-telegram-test-fra.onrender.com`, path `/telegram`, pending=0, last_error_message=[none].
 - Первый PR #130 deploy `dep-dc7mrtmi0phs73dk07qg` был отменён после зависания до app startup; это не был успешный rollout.
 - Recovery deploy PR #132 `dep-dc7n57m8bjmc7385eup0` на commit `15068928...` завершился Live, затем был deactivated более поздним deploy.
@@ -186,7 +186,7 @@ Frankfurt использует staging PostgreSQL Aiven и общий Oregon Red
 - **Назначение:** переносить только конкретные проверенные PR/commits из Frankfurt staging, а не всю тестовую ветку автоматически.
 - **Обязательные проверки:** staging E2E Telegram/editor/PostgreSQL/queue/worker/photos; migration/schema diff; отдельный production PostgreSQL и Redis/Valkey; Render env-name parity без чтения секретных значений; отдельные Telegram bot credentials/webhook; VK external side effects; локальный Worker/Chrome profile isolation; backup, rollback, single receiver.
 - **Production guard:** service `srv-d90ja4btqb8s73ft58a0` не трогать без отдельного явного подтверждения точного rollout scope. Не менять production env, deploy, schema, webhook, bot, VK публикации или worker.
-- **Staging guard:** Frankfurt `srv-dc7loojm8hqs738499bg` — текущий тестовый контур; Oregon `srv-dbv15mgm7kps739u5lh0` — отдельный staging, не менять в текущем эксперименте. Auto Deploy OFF на обоих; ручные deploy only.
+- **Staging guard:** Frankfurt `srv-dc7loojm8hqs738499bg` (test) и `srv-dcc5cr6q1p3s738efk3g` (acceptance) — текущие тестовые контуры; Oregon `srv-dbv15mgm7kps739u5lh0` удалён из активной конфигурации. Auto Deploy OFF на всех; ручные deploy only.
 - **Rollback:** до production rollout документировать previous commit/deploy, schema backward compatibility, backup/restore, webhook receiver ownership и external side effects.
 - **Критерий завершения:** каждый gate в разделе 49 отмечен, либо пользователь отдельно согласовал исключение; после каждого действия подтверждены deploy/runtime/E2E и оба документа обновлены.
 
@@ -207,7 +207,7 @@ Frankfurt использует staging PostgreSQL Aiven и общий Oregon Red
 - UI: повторно открытая карточка/редактор показала ранее сохранённые значения; это визуальная проверка. Отдельный свежий DB-read marker на момент reopen не выделен. Переходы «Назад» из редактора к меню и затем к карточке визуально подтверждены.
 - Ограничения: логи не содержат имён полей, поэтому 12 save не доказывают покрытие всех 11 полей. «Добавить объект» не подключён. Не нажимать VK «Опубликовать» без отдельного подтверждения.
 - Остаток E2E: повторные действия/idempotency, полный photo/album E2E на Frankfurt, очередь/Worker, migration/schema parity, production dependency/env parity, backup/rollback. См. PROJECT_CONTEXT_V1.md, разделы 49–50.
-- Среда: только Frankfurt srv-dc7loojm8hqs738499bg; Oregon srv-dbv15mgm7kps739u5lh0 и production srv-d90ja4btqb8s73ft58a0 не затрагивались. Auto Deploy OFF; в рамках пользовательской проверки deploy/env/webhook/database/Redis не менялись.
+- Среда: только Frankfurt srv-dc7loojm8hqs738499bg; production srv-d90ja4btqb8s73ft58a0 не затрагивались. Oregon staging (srv-dbv15mgm7kps739u5lh0) удалён из активной конфигурации. Auto Deploy OFF; в рамках пользовательской проверки deploy/env/webhook/database/Redis не менялись.
 - Следующий шаг: продолжать staging E2E по уже подключённым функциям, затем закрыть production promotion gates. До следующих code PR read-only проверить PR #124 head/base/diff. Не merge/force-push/reset.
 
 ### Очередность оставшихся проверок

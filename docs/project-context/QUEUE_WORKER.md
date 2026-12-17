@@ -138,7 +138,9 @@ VPN должен оставаться включённым при любых п�
 
 ---
 
-## Актуализация 2026-12-02 — Frankfurt и быстрые callbacks
+## Актуализация 2026-12-02 — Frankfurt и быстрые callbacks **[SUPERSEDED / устаревшее]**
+
+> **Примечание 2026-12-16:** нижеследующий раздел отражает понимание на 2026-12-02. Статический конфигурационный контракт PR #245 HEAD (`13ddfce...`) указывает на иную топологию — см. актуализацию 2026-12-16 ниже. Историческое свидетельство сохранено для аудита, но не используйте его как описание текущего контракта.
 
 Активный staging Worker должен опрашивать Frankfurt URL https://vk-to-telegram-test-fra.onrender.com — тот же Render service, которому принадлежит webhook и PostgreSQL team queue. Oregon URL https://vk-to-telegram-test.onrender.com — отдельный legacy staging service; не переключать Worker туда без явного изменения владельца webhook/queue.
 
@@ -147,6 +149,21 @@ VPN должен оставаться включённым при любых п�
 Наблюдавшиеся Frankfurt logs 2026-12-02: callback ACK часто 17–70 ms, atomic DB claim примерно 80–150 ms, Telegram control-message edit — десятки миллисекунд; встречаются более медленные выбросы. Это telemetry, не SLA.
 
 Редакторский итоговый порядок кнопок и field semantics: [EDITOR_COMPLETION_AND_FRANKFURT_CHECKPOINT_2026-12-02.md](EDITOR_COMPLETION_AND_FRANKFURT_CHECKPOINT_2026-12-02.md).
+
+
+## Актуализация 2026-12-16 — статический контракт PR #245 HEAD: acceptance service, не test-FRA
+
+По статическому коду PR #245 HEAD `13ddfce06961b1f36a04ae8caf3ffdfc08fb6834` (worker_config.py, tests):
+
+- `STAGING_RENDER_URL` указывает на `https://vk-to-telegram-test-fra.onrender.com`, service ID `srv-dc7loojm8hqs738499bg` (Frankfurt test-FRA).
+- `STAGING_ACCEPTANCE_RENDER_URL` указывает на `https://kiraf-add-object-acceptance-fra.onrender.com`, service ID `srv-dcc5cr6q1p3s738efk3g` (Frankfurt acceptance).
+- `FRANKFURT_STAGING_RENDER_URL_BY_SERVICE_ID` содержит **только acceptance service ID** (`srv-dcc5cr6q1p3s738efk3g`), а не test-FRA service ID.
+- При локальном team Worker с `TEAM_BOT_QUEUE_ENABLED` или `TEAM_BOT_AUTH_ENABLED` код требует явный `TEAM_BOT_WEBHOOK_OWNER_SERVICE_ID`; `RENDER_SERVICE_URL` должен совпадать с URL определённого Frankfurt webhook owner.
+- Следовательно, **статический конфигурационный контракт для локального staging team Worker указывает на Frankfurt acceptance service (`srv-dcc5cr6q1p3s738efk3g`), а не на `vk-to-telegram-test-fra`**.
+
+> **Важно:** Это вывод по статическому коду PR #245 HEAD. Он **НЕ доказывает**, что live Render webhook, service environment и Worker API фактически используют одну БД или правильно настроены. DB/queue identity должна быть подтверждена read-only отдельно (см. RISKS_AND_TODO.md).
+>
+> Oregon URL (`https://vk-to-telegram-test.onrender.com`, service ID `srv-dbv15mgm7kps739u5lh0`) всё ещё присутствует в remote PR #245 code allowlist. Пользовательский локальный diff в `worker_config.py` удаляет его, но это пока не часть remote PR HEAD; детали в [GIT_STATE.md](GIT_STATE.md).
 
 
 ## Runtime audit checkpoint — 2026-12-10
