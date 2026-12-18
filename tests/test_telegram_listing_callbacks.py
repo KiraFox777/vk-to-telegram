@@ -445,6 +445,9 @@ def test_photo_remove_callback_updates_editor_without_creating_legacy_draft(monk
 
     assert removed[0][1]["index"] == 1
     assert "Фотографии: 1" in calls[0][2]
+    back = _callback(action="back")
+    callbacks.handle_listing_callback(back, {"id": 7, "telegram_user_id": 123}, "bot-token")
+    assert calls[-1][3] == callbacks.listing_main_keyboard(back["data"].split("|")[2])
 
 
 def test_clear_photos_requires_separate_confirmation_callback(monkeypatch):
@@ -588,12 +591,14 @@ def test_duplicate_update_links_new_source_to_selected_existing_property(monkeyp
         },
     )
     monkeypatch.setattr(callbacks, "update_listing_draft", lambda *a, **k: True)
-    monkeypatch.setattr(callbacks, "_edit_control_message", lambda *a: None)
+    edits = []
+    monkeypatch.setattr(callbacks, "_edit_control_message", lambda *a: edits.append(a))
 
     callback = _callback(action="du")
     callback["data"] += f"|{candidate_id.replace('-', '')[:12]}"
     assert callbacks.handle_listing_callback(callback, {"id": 7, "telegram_user_id": 123}, "bot-token")["status"] == "pending"
     assert calls[0]["target_property_id"] == candidate_id
+    assert edits[-1][3] == callbacks.listing_main_keyboard(callback["data"].split("|")[2])
 
 
 
@@ -1065,12 +1070,34 @@ def test_editor_labels_use_intuitive_icons_for_every_field():
     assert all(label in button_texts for label in expected.values())
 
 
-def test_add_object_action_is_prominent_and_has_blue_marker():
-    keyboard = callbacks._main_keyboard("draft-id")
-    add_button = keyboard[-1][0]
-    assert add_button["text"] == "🔷 ➕ Добавить объект"
-    assert add_button["callback_data"] == "listing|add|draft-id"
-    assert len(keyboard[-1]) == 1
+@pytest.mark.parametrize("cached", [False, True])
+def test_back_restores_initial_two_rows_and_actions(monkeypatch, cached):
+    callback = _callback(action="back")
+    draft_id = callback["data"].split("|")[2]
+    draft = {
+        "duplicate": False, "status": "draft",
+        "payload": {"telegram_control": {"chat_id": "123", "message_id": "456"}},
+        "actor": {"id": 7, "role": "member", "display_name": "Test", "is_active": True},
+    }
+    edits = []
+    monkeypatch.setattr(callbacks, "claim_cached_navigation", lambda *a, **k: (
+        dict(draft, status="claimed") if cached else {"status": "miss"}
+    ))
+    monkeypatch.setattr(callbacks, "claim_listing_callback_for_telegram", lambda *a, **k: draft)
+    monkeypatch.setattr(callbacks, "_answer_callback", lambda *a, **k: None)
+    monkeypatch.setattr(callbacks, "_edit_control_message", lambda *a: edits.append(a))
+
+    assert callbacks.handle_listing_callback(
+        callback, {"id": 7, "telegram_user_id": 123}, "bot-token",
+    ) is True
+    keyboard = edits[0][3]
+    assert [[b["text"] for b in row] for row in keyboard] == [
+        ["📤 Опубликовать"], ["✏️ Редактировать", "➕ Добавить объект"],
+    ]
+    assert [[b["callback_data"] for b in row] for row in keyboard] == [
+        [f"listing|publish|{draft_id}"], [f"listing|edit|{draft_id}", f"listing|add|{draft_id}"],
+    ]
+    assert all(len(b["callback_data"].encode()) <= 64 for row in keyboard for b in row)
 
 
 @pytest.mark.parametrize(
