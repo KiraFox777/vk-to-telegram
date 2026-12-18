@@ -111,7 +111,7 @@ class RepeatDatabaseDraftTests(unittest.TestCase):
         vk._DB_DRAFTS.clear()
         self.prepare()
         args = vk._telegram_send.call_args.args
-        self.assertEqual(args[2], "Объявление обработано. Добавить его в базу VK?")
+        self.assertIn("Домики 3.0", args[2])
         self.assertEqual(args[3][0][0]["text"], "📥 Добавить в БД")
 
 

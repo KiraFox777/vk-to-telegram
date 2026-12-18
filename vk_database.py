@@ -178,8 +178,8 @@ def send_database_prepare_message(token, chat_id, result):
                 "⚠️ Это объявление уже отправлялось в базу VK. "
                 "Повторный черновик уже создан."
                 if repeat else
-                "Это объявление уже есть в черновиках базы. "
-                "Продолжаем работу с существующим черновиком."
+                "📥 Домики 3.0\n"
+                "Это объявление уже есть в черновиках. Продолжаем его редактировать."
             ),
             [
                 [
@@ -213,16 +213,18 @@ def send_database_prepare_message(token, chat_id, result):
         token,
         chat_id,
         (
-            "⚠️ Это объявление уже отправлялось в базу VK. "
-            "Отправить новую версию повторно? Старая запись останется в чате."
+            "📥 Домики 3.0 · база VK\n"
+            "⚠️ Это объявление уже отправлялось. Отправить обновлённую версию? "
+            "Старая запись останется в чате."
             if repeat else
-            "Объявление обработано. Добавить его в базу VK?"
+            "📥 Домики 3.0 · база VK\n"
+            "Сохрани объявление в рабочем чате или сначала проверь данные."
         ),
         [
             [
                 _button("📥 Отправить повторно" if repeat else "📥 Добавить в БД",
                         f"vkdb|send|{draft_id}"),
-                _button("✏️ Редактировать", f"vkdb|open|{draft_id}"),
+                _button("✏️ Проверить и изменить", f"vkdb|open|{draft_id}"),
             ],
             [_button("Отмена", f"vkdb|cancel|{draft_id}")],
         ],
@@ -233,75 +235,113 @@ def is_vkdb_callback(callback_query):
     return isinstance(data, str) and data.startswith("vkdb|")
 
 
+_DB_UI_LABELS = {
+    "title": "📝 Заголовок", "price": "💰 Цена", "address": "📍 Адрес",
+    "district": "🗺 Район", "rooms": "🏠 Комнаты", "area": "📐 Площадь",
+    "floor": "🏢 Этаж", "total_floors": "🏬 Этажность", "deposit": "💳 Залог",
+    "prepayment": "💵 Предоплата", "utilities": "🧾 КУ",
+    "description": "📝 Описание", "url": "🔗 Ссылка", "owner_phone": "📞 Телефон",
+}
+_DB_QUICK = {
+    "rooms": {"studio": "Студия", "1": "1", "2": "2", "3": "3", "4": "4"},
+    "utilities": {"yes": "Включены", "no": "Не включены"},
+}
+
+
+def _ui_value(value, limit=180):
+    value = str(value or "").strip()
+    return value if len(value) <= limit else value[:limit - 1] + "…"
+
+
 def _editor_keyboard(draft_id, draft):
-    keyboard = []
-    fields = list(_DB_FIELDS.items())
-
-    for index in range(0, len(fields), 2):
-        row = []
-        for key, label in fields[index:index + 2]:
-            row.append(_button(label, f"vkdb|edit|{draft_id}|{key}"))
-        keyboard.append(row)
-
+    field_rows = [
+        ("title", "utilities"), ("price", "address"), ("deposit", "rooms"),
+        ("area", "floor"), ("total_floors", "prepayment"),
+    ]
+    keyboard = [
+        [_button(_DB_UI_LABELS[key], f"vkdb|edit|{draft_id}|{key}") for key in row]
+        for row in field_rows
+    ]
+    keyboard.extend([
+        [_button("🗑 Очистить фото", f"vkdb|photo_clear|{draft_id}")],
+        [
+            _button("📷 Добавить фото", f"vkdb|photo_add|{draft_id}"),
+            _button("➖ Удалить фото", f"vkdb|photo_remove|{draft_id}"),
+        ],
+        [_button(_DB_UI_LABELS["district"], f"vkdb|edit|{draft_id}|district")],
+        [
+            _button(_DB_UI_LABELS["description"], f"vkdb|edit|{draft_id}|description"),
+            _button(_DB_UI_LABELS["owner_phone"], f"vkdb|edit|{draft_id}|owner_phone"),
+        ],
+        [_button(_DB_UI_LABELS["url"], f"vkdb|edit|{draft_id}|url")],
+    ])
     characteristics = filter_characteristics(draft.get("characteristics"))
     draft["characteristics"] = characteristics
     for index, item in enumerate(characteristics):
         if not isinstance(item, dict):
             continue
         label = str(item.get("title") or item.get("slug") or f"Характеристика {index + 1}")
-        label = label[:28]
-        keyboard.append([
-            _button(f"Характеристика: {label}", f"vkdb|char|{draft_id}|{index}")
-        ])
-
+        keyboard.append([_button(f"⚙️ {label[:28]}", f"vkdb|char|{draft_id}|{index}")])
+    label = "📥 Отправить повторно" if draft.get("repeat_of") else "📥 Добавить в БД"
     keyboard.extend([
-        [
-            _button("➕ Добавить фото URL", f"vkdb|photo_add|{draft_id}"),
-            _button("➖ Удалить фото", f"vkdb|photo_remove|{draft_id}"),
-        ],
-        [_button("🗑 Очистить все фото", f"vkdb|photo_clear|{draft_id}")],
-        [
-            _button("📥 Добавить в БД", f"vkdb|send|{draft_id}"),
-            _button("Отмена", f"vkdb|cancel|{draft_id}"),
-        ],
+        [_button(label, f"vkdb|send|{draft_id}")],
+        [_button("✖️ Отменить черновик", f"vkdb|cancel|{draft_id}")],
     ])
     return keyboard
 
 
 def _editor_text(draft):
-    lines = ["Редактор объявления для базы VK:"]
-    for key, label in _DB_FIELDS.items():
-        if key == "price":
-            value = _normalize_price(draft.get(key))
-            draft[key] = value
-        elif key == "owner_phone":
-            value = str(draft.get("owner_phone") or draft.get("phone") or "").strip()
-        else:
-            value = str(draft.get(key) or "").strip()
-        if key == "rooms":
-            value = format_rooms(value) or value
-        lines.append(f"{label}: {value or '—'}")
-
-    lines.append("")
-    lines.append("Характеристики:")
+    lines = ["✏️ Домики 3.0 · редактор объявления"]
+    if draft.get("repeat_of"):
+        lines.append("⚠️ Повторная отправка: старая запись останется в VK.")
+    sections = [
+        ("🏠 Объект", ("title", "address", "district", "rooms", "area", "floor", "total_floors")),
+        ("💰 Условия", ("price", "deposit", "prepayment", "utilities")),
+        ("📞 Контакты и описание", ("owner_phone", "url", "description")),
+    ]
+    for heading, fields in sections:
+        lines.extend(["", heading])
+        for key in fields:
+            if key == "price":
+                value = _normalize_price(draft.get(key))
+                draft[key] = value
+                if value.isascii() and value.isdigit() and len(value) <= 15:
+                    value = f"{int(value):,}".replace(",", " ") + " ₽"
+            elif key == "owner_phone":
+                value = str(draft.get("owner_phone") or draft.get("phone") or "").strip()
+            else:
+                value = str(draft.get(key) or "").strip()
+            if key == "rooms":
+                value = format_rooms(value) or value
+            limit = 600 if key == "description" else 120
+            lines.append(f"{_DB_FIELDS[key]}: {_ui_value(value, limit) or '—'}")
     characteristics = filter_characteristics(draft.get("characteristics"))
     draft["characteristics"] = characteristics
     if characteristics:
+        lines.extend(["", "⚙️ Характеристики"])
         for item in characteristics:
             label = item.get("title") or item.get("slug") or "Характеристика"
             value = item.get("display_value")
             if value in (None, ""):
                 value = item.get("value")
-            lines.append(f"{label}: {value if value not in (None, '') else '—'}")
-    else:
-        lines.append("—")
-
-    lines.extend([
-        "",
-        f"Фотографий: {len(draft.get('photos') or [])} из 10",
-        "Фотографии отправляются в исходном порядке.",
-    ])
+            lines.append(f"{_ui_value(label, 45)}: {_ui_value(value, 80) or '—'}")
+    lines.extend(["", f"📷 Фотографий: {len(draft.get('photos') or [])} из 10",
+                  "Нажми поле, чтобы изменить его. Длинные значения сокращены только на экране."])
     return "\n".join(lines)
+
+
+def _db_back_keyboard(draft_id):
+    return [[_button("⬅️ Назад к полям", f"vkdb|open|{draft_id}")]]
+
+
+def _db_edit_keyboard(draft_id, field):
+    pairs = list(_DB_QUICK.get(field, {}).items())
+    rows = [
+        [_button(label, f"vkdb|quick|{draft_id}|{field}|{key}") for key, label in pairs[i:i + 2]]
+        for i in range(0, len(pairs), 2)
+    ]
+    return rows + _db_back_keyboard(draft_id)
+
 
 def _render_database_listing(draft):
     lines = []
@@ -876,9 +916,10 @@ def handle_vkdb_callback(callback_query, tg_token):
         )
 
     if action == "open":
-        _DB_PENDING_EDITS.pop(chat_id, None)
         if draft["status"] != "editing":
             return _telegram_send(tg_token, chat_id, "Этот черновик уже отправляется или отправлен.")
+        _DB_PENDING_EDITS.pop(chat_id, None)
+        draft.pop("_clear_confirmation", None)
         return _telegram_send(
             tg_token, chat_id,
             _editor_text(draft),
@@ -894,9 +935,19 @@ def handle_vkdb_callback(callback_query, tg_token):
         _DB_PENDING_EDITS[chat_id] = (draft_id, field)
         return _telegram_send(
             tg_token, chat_id,
-            f"Отправь новое значение поля «{_DB_FIELDS[field]}» одним сообщением.\n"
-            "Чтобы очистить поле, отправь символ —.",
+            f"✏️ {_DB_UI_LABELS[field]}\nСейчас: {_ui_value(draft.get(field), 300) or '—'}\n\n"
+            + ("Отправь новое значение сообщением или выбери вариант ниже.\n"
+               if field in _DB_QUICK else "Отправь новое значение одним сообщением.\n")
+            + "Чтобы очистить поле, отправь символ —.",
+            _db_edit_keyboard(draft_id, field),
         )
+
+    if action == "quick" and len(parts) == 5:
+        field, choice = parts[3:5]
+        value = _DB_QUICK.get(field, {}).get(choice)
+        if draft["status"] != "editing" or value is None or _DB_PENDING_EDITS.get(chat_id) != (draft_id, field):
+            return _telegram_send(tg_token, chat_id, "Этот выбор устарел. Открой актуальный черновик.")
+        return handle_vkdb_message(chat_id, value, tg_token)
 
     if action == "char" and len(parts) == 4:
         try:
@@ -912,6 +963,7 @@ def handle_vkdb_callback(callback_query, tg_token):
             tg_token, chat_id,
             f"Отправь новое значение характеристики «{label}».\n"
             "Чтобы очистить значение, отправь символ —.",
+            _db_back_keyboard(draft_id),
         )
 
     if action == "photo_add":
@@ -920,7 +972,8 @@ def handle_vkdb_callback(callback_query, tg_token):
         _DB_PENDING_EDITS[chat_id] = (draft_id, "photo_add")
         return _telegram_send(
             tg_token, chat_id,
-            "Отправь прямую HTTP(S)-ссылку на фотографию. Максимум 10 фотографий.",
+            "📷 Отправь прямую HTTP(S)-ссылку на фотографию. Максимум 10 фото.",
+            _db_back_keyboard(draft_id),
         )
 
     if action == "photo_remove":
@@ -933,16 +986,41 @@ def handle_vkdb_callback(callback_query, tg_token):
             tg_token, chat_id,
             "Отправь номер фотографии, которую нужно удалить (начиная с 1).\n"
             f"Сейчас фотографий: {len(draft['photos'])}.",
+            _db_back_keyboard(draft_id),
         )
 
     if action == "photo_clear":
-        _DB_PENDING_EDITS.pop(chat_id, None)
         if draft["status"] != "editing":
             return _telegram_send(tg_token, chat_id, "Этот черновик сейчас нельзя редактировать.")
-        draft["photos"] = []
+        _DB_PENDING_EDITS.pop(chat_id, None)
+        photos = tuple(draft.get("photos") or [])
+        if not photos:
+            return _telegram_send(tg_token, chat_id, "В черновике нет фотографий.",
+                                  _editor_keyboard(draft_id, draft))
+        nonce = uuid.uuid4().hex[:8]
+        draft["_clear_confirmation"] = (nonce, photos)
         return _telegram_send(
             tg_token, chat_id,
-            "Все фотографии удалены из черновика.\n\n" + _editor_text(draft),
+            f"🗑 Удалить все {len(photos)} фото из этого черновика? Уже отправленные сообщения не изменятся.",
+            [
+                [_button("🗑 Да, очистить", f"vkdb|clear_ok|{draft_id}|{nonce}")],
+                [_button("⬅️ Назад, оставить фото", f"vkdb|open|{draft_id}")],
+            ],
+        )
+
+    if action == "clear_ok" and len(parts) == 4:
+        cleared = False
+        with _DB_SEND_LOCK:
+            confirmation = draft.get("_clear_confirmation")
+            if (draft["status"] == "editing" and confirmation
+                    and confirmation == (parts[3], tuple(draft.get("photos") or []))):
+                draft.pop("_clear_confirmation", None)
+                draft["photos"] = []
+                cleared = True
+        if not cleared:
+            return _telegram_send(tg_token, chat_id, "Подтверждение устарело. Открой актуальный черновик.")
+        return _telegram_send(
+            tg_token, chat_id, "Фото удалены из черновика.\n\n" + _editor_text(draft),
             _editor_keyboard(draft_id, draft),
         )
 

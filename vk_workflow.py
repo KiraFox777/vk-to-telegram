@@ -154,12 +154,13 @@ def send_prepare_message(token, chat_id, result):
     return _send_message(
         token,
         chat_id,
-        "Объявление обработано. Выбери действие для VK.",
+        "📣 Стена ВКонтакте\n"
+        "Подготовь пост или опубликуй его на стене. Это не добавление в Домики 3.0.",
         [
-            [
-                _button("✏️ Редактировать", f"vk|open|{draft_id}"),
-                _button("🚀 Опубликовать", f"vk|publish_now|{draft_id}"),
-            ]
+            [_button("✏️ Редактировать", f"vk|open|{draft_id}"),
+             _button("👁 Предпросмотр", f"vk|preview|{draft_id}")],
+            [_button("🚀 Опубликовать на стене", f"vk|publish_now|{draft_id}")],
+            [_button("✖️ Отменить черновик", f"vk|cancel|{draft_id}")],
         ],
     )
 
@@ -169,29 +170,48 @@ def is_vk_callback(callback_query):
     return isinstance(data, str) and data.startswith("vk|")
 
 
+_WALL_QUICK_ROOMS = {"studio": "Студия", "1": "1", "2": "2", "3": "3", "4": "4"}
+
+
+def _wall_ui_value(value, limit=240):
+    text = str(value or "").strip()
+    return text if len(text) <= limit else text[:limit - 1] + "…"
+
+
 def _editor_keyboard(draft_id):
     return [
         [
-            _button("Район", f"vk|edit|{draft_id}|district"),
-            _button("Улица", f"vk|edit|{draft_id}|street"),
+            _button("💰 Цена", f"vk|edit|{draft_id}|price"),
+            _button("🏠 Комнаты", f"vk|edit|{draft_id}|rooms"),
         ],
         [
-            _button("Комнаты", f"vk|edit|{draft_id}|rooms"),
-            _button("Цена", f"vk|edit|{draft_id}|price"),
+            _button("🗺 Район", f"vk|edit|{draft_id}|district"),
+            _button("📍 Улица", f"vk|edit|{draft_id}|street"),
         ],
-        [_button("Доп. текст", f"vk|edit|{draft_id}|extra")],
-        [
-            _button("Предпросмотр", f"vk|preview|{draft_id}"),
-            _button("Отмена", f"vk|cancel|{draft_id}"),
-        ],
+        [_button("📝 Дополнительный текст", f"vk|edit|{draft_id}|extra")],
+        [_button("👁 Предпросмотр поста", f"vk|preview|{draft_id}")],
+        [_button("✖️ Отменить черновик", f"vk|cancel|{draft_id}")],
     ]
 
 
 def _editor_text(draft):
-    lines = ["Черновик VK. Выбери поле для редактирования:"]
-    for key, label in _FIELDS.items():
-        lines.append(f"{label}: {draft.get(key) or '—'}")
+    lines = ["✏️ Стена VK · редактор поста", ""]
+    for key in ("price", "rooms", "district", "street", "extra"):
+        lines.append(f"{_FIELDS[key]}: {_wall_ui_value(draft.get(key)) or '—'}")
+    lines.extend(["", f"📷 Фотографий: {len(draft.get('photos') or [])} из 10",
+                  "Выбери поле или открой предпросмотр перед публикацией."])
     return "\n".join(lines)
+
+
+def _wall_edit_keyboard(draft_id, field):
+    rows = []
+    if field == "rooms":
+        pairs = list(_WALL_QUICK_ROOMS.items())
+        rows = [
+            [_button(label, f"vk|quick|{draft_id}|rooms|{key}") for key, label in pairs[i:i + 2]]
+            for i in range(0, len(pairs), 2)
+        ]
+    return rows + [[_button("⬅️ Назад к полям", f"vk|open|{draft_id}")]]
 
 
 def render_vk_post(draft):
@@ -252,9 +272,9 @@ def render_vk_post(draft):
 
 def _preview_keyboard(draft_id):
     return [
-        [_button("Назад к редактированию", f"vk|open|{draft_id}")],
-        [_button("Подтвердить и опубликовать", f"vk|publish|{draft_id}")],
-        [_button("Отмена", f"vk|cancel|{draft_id}")],
+        [_button("🚀 Подтвердить публикацию", f"vk|publish|{draft_id}")],
+        [_button("⬅️ Назад к редактированию", f"vk|open|{draft_id}")],
+        [_button("✖️ Отменить черновик", f"vk|cancel|{draft_id}")],
     ]
 
 
@@ -532,6 +552,7 @@ def handle_vk_callback(callback_query, tg_token):
         if draft["status"] not in ("editing", "preview_ready"):
             return _send_message(tg_token, chat_id, "Этот черновик уже нельзя редактировать.")
         draft["status"] = "editing"
+        _PENDING_EDITS.pop(chat_id, None)
         return _send_message(
             tg_token, chat_id, _editor_text(draft),
             _editor_keyboard(draft_id),
@@ -546,16 +567,26 @@ def handle_vk_callback(callback_query, tg_token):
         _PENDING_EDITS[chat_id] = (draft_id, field)
         return _send_message(
             tg_token, chat_id,
-            f"Отправь новое значение поля «{_FIELDS[field]}» одним сообщением.",
+            f"✏️ {_FIELDS[field]}\nСейчас: {_wall_ui_value(draft.get(field)) or '—'}\n\n"
+            "Отправь новое значение одним сообщением.",
+            _wall_edit_keyboard(draft_id, field),
         )
+
+    if action == "quick" and len(data) == 5:
+        field, choice = data[3:5]
+        value = _WALL_QUICK_ROOMS.get(choice) if field == "rooms" else None
+        if draft["status"] != "editing" or value is None or _PENDING_EDITS.get(chat_id) != (draft_id, field):
+            return _send_message(tg_token, chat_id, "Этот выбор устарел. Открой актуальный черновик.")
+        return handle_vk_message(chat_id, value, tg_token)
 
     if action == "preview":
         if draft["status"] not in ("editing", "preview_ready"):
             return _send_message(tg_token, chat_id, "Этот черновик уже обработан.")
         draft["status"] = "preview_ready"
+        _PENDING_EDITS.pop(chat_id, None)
         return _send_message(
             tg_token, chat_id,
-            "Предпросмотр поста VK:\n\n" + render_vk_post(draft),
+            "👁 Предпросмотр · стена VK\n\n" + render_vk_post(draft),
             _preview_keyboard(draft_id),
         )
 
@@ -578,6 +609,7 @@ def handle_vk_callback(callback_query, tg_token):
                 "Этот черновик уже обрабатывается или опубликован.",
             )
 
+        _PENDING_EDITS.pop(chat_id, None)
         return _publish_draft(tg_token, chat_id, draft_id, draft)
 
     if action == "cancel":
