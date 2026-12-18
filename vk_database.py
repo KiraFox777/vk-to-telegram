@@ -106,7 +106,7 @@ def _find_existing_database_draft(chat_id, result):
     if not source_url:
         return None
 
-    for draft_id, draft in _DB_DRAFTS.items():
+    for draft_id, draft in reversed(tuple(_DB_DRAFTS.items())):
         if str(draft.get("chat_id")) != str(chat_id):
             continue
 
@@ -152,60 +152,76 @@ def _create_database_draft(chat_id, result):
     return draft_id
 
 def send_database_prepare_message(token, chat_id, result):
-    existing = _find_existing_database_draft(chat_id, result)
+    # Reprocessing a sent listing is allowed only after an explicit new click.
+    # Serialize lookup and creation so repeated worker results reuse one draft.
+    with _DB_SEND_LOCK:
+        existing = _find_existing_database_draft(chat_id, result)
+        if existing:
+            draft_id, draft = existing
+            status = draft.get("status")
+            if status == "sent":
+                previous_id = draft_id
+                draft_id = _create_database_draft(chat_id, result)
+                _DB_DRAFTS[draft_id]["repeat_of"] = previous_id
+                status = "new_repeat"
+        else:
+            status = None
+        if status not in ("editing", "new_repeat", "sending", "send_unknown"):
+            draft_id = _create_database_draft(chat_id, result)
 
-    if existing:
-        draft_id, draft = existing
-        status = draft.get("status")
-
-        if status == "editing":
-            return _telegram_send(
-                token,
-                chat_id,
+    if status == "editing":
+        repeat = bool(draft.get("repeat_of"))
+        return _telegram_send(
+            token,
+            chat_id,
+            (
+                "⚠️ Это объявление уже отправлялось в базу VK. "
+                "Повторный черновик уже создан."
+                if repeat else
                 "Это объявление уже есть в черновиках базы. "
-                "Продолжаем работу с существующим черновиком.",
+                "Продолжаем работу с существующим черновиком."
+            ),
+            [
                 [
-                    [
-                        _button("✏️ Открыть черновик", f"vkdb|open|{draft_id}"),
-                        _button("📥 Добавить в БД", f"vkdb|send|{draft_id}"),
-                    ],
-                    [_button("Отмена", f"vkdb|cancel|{draft_id}")],
+                    _button("✏️ Открыть черновик", f"vkdb|open|{draft_id}"),
+                    _button("📥 Отправить повторно" if repeat else "📥 Добавить в БД",
+                            f"vkdb|send|{draft_id}"),
                 ],
-            )
+                [_button("Отмена", f"vkdb|cancel|{draft_id}")],
+            ],
+        )
 
-        if status == "sent":
-            return _telegram_send(
-                token,
-                chat_id,
-                "Это объявление уже отправлено в базу VK. "
-                "Повторный черновик не создан.",
-            )
+    if status == "sending":
+        return _telegram_send(
+            token,
+            chat_id,
+            "Это объявление уже отправляется в базу VK. "
+            "Новый черновик не создан.",
+        )
 
-        if status == "sending":
-            return _telegram_send(
-                token,
-                chat_id,
-                "Это объявление уже отправляется в базу VK. "
-                "Новый черновик не создан.",
-            )
+    if status == "send_unknown":
+        return _telegram_send(
+            token,
+            chat_id,
+            "Результат отправки этого объявления в VK требует ручной проверки. "
+            "Новый черновик не создан, повторная отправка не запускается. "
+            "Проверь чат «Домики 3.0».",
+        )
 
-        if status == "send_unknown":
-            return _telegram_send(
-                token,
-                chat_id,
-                "Результат отправки этого объявления в VK требует ручной проверки. "
-                "Новый черновик не создан, повторная отправка не запускается. "
-                "Проверь чат «Домики 3.0».",
-            )
-
-    draft_id = _create_database_draft(chat_id, result)
+    repeat = status == "new_repeat"
     return _telegram_send(
         token,
         chat_id,
-        "Объявление обработано. Добавить его в базу VK?",
+        (
+            "⚠️ Это объявление уже отправлялось в базу VK. "
+            "Отправить новую версию повторно? Старая запись останется в чате."
+            if repeat else
+            "Объявление обработано. Добавить его в базу VK?"
+        ),
         [
             [
-                _button("📥 Добавить в БД", f"vkdb|send|{draft_id}"),
+                _button("📥 Отправить повторно" if repeat else "📥 Добавить в БД",
+                        f"vkdb|send|{draft_id}"),
                 _button("✏️ Редактировать", f"vkdb|open|{draft_id}"),
             ],
             [_button("Отмена", f"vkdb|cancel|{draft_id}")],
