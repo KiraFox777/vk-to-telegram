@@ -20,6 +20,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
 import database
+from scripts.check_staging_schema_readonly import EXPECTED_COLUMNS
 
 
 DATA_CHANGING_MIGRATIONS = {
@@ -167,6 +168,54 @@ def check_conflicting_tables_exist(cursor, tables: frozenset[str]) -> list[str]:
     return [row[0] for row in cursor.fetchall()]
 
 
+def recorded_target_problems(cursor, recorded: dict[str, str], present: dict[str, bool]) -> list[str]:
+    """Check the existing 010/011 tables before allowing any further migration."""
+    problems = []
+    targets = set()
+    for migration, tables in (
+        ("010_catalog_vk_notification_outbox.sql", CONFLICTING_TABLES_010),
+        ("011_media_ingestion.sql", CONFLICTING_TABLES_011),
+    ):
+        if migration not in recorded:
+            continue
+        for table in sorted(tables):
+            if not present[table]:
+                problems.append(f"migration {migration[:3]} recorded but public.{table} is absent")
+            else:
+                targets.add(table)
+
+    if not targets:
+        return problems
+
+    # A name alone can also resolve to a view. Require visible base tables
+    # and reuse the strict audit's types and nullability for their columns.
+    cursor.execute(
+        """
+        SELECT c.table_name, c.column_name, c.data_type, c.is_nullable
+        FROM information_schema.columns AS c
+        JOIN information_schema.tables AS t
+          ON t.table_schema = c.table_schema AND t.table_name = c.table_name
+        WHERE c.table_schema = 'public' AND t.table_type = 'BASE TABLE'
+          AND c.table_name = ANY(%s)
+        """,
+        (sorted(targets),),
+    )
+    actual = {name: {} for name in targets}
+    for table, column, kind, nullable in cursor.fetchall():
+        actual[table][column] = (kind, nullable)
+    for table in sorted(targets):
+        if not actual[table]:
+            problems.append(f"no visible base table public.{table} for recorded migration")
+            continue
+        contract = EXPECTED_COLUMNS[table]
+        for column, expected in contract.items():
+            if actual[table].get(column) != expected:
+                problems.append(f"recorded migration column missing or incompatible: {table}.{column}")
+        if set(actual[table]) - set(contract):
+            problems.append(f"unexpected columns in recorded migration table {table}")
+    return problems
+
+
 def run_apply_readiness_preflight(
     connection, expected: dict[str, str], recorded: dict[str, str]
 ) -> tuple[bool, list[str], list[str]]:
@@ -233,6 +282,7 @@ def run_apply_readiness_preflight(
             "media_assets": media_assets,
             "media_sync_jobs": media_sync_jobs,
         }
+        problems.extend(recorded_target_problems(cursor, recorded, prerequisites))
 
         # Check required columns for pending migrations
         required_tables = set()
