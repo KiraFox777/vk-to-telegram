@@ -743,6 +743,35 @@ def _telegram_post_state(endpoint, **kwargs):
         return None, response
 
 
+def _enqueue_telegram_listing(user, data, message, chat_id, url) -> str | None:
+    """Return a new job ID, or None when this event was already queued."""
+    event_key = _telegram_queue_event_key(data, message)
+    # Snapshot history before a fast worker can finish this very listing.
+    try:
+        notice = format_previous_notice(get_previous_success(url))
+    except Exception as exc:
+        app.logger.warning("Telegram listing history unavailable error_type=%s", type(exc).__name__)
+        notice = None
+
+    job_id, created = enqueue_for_user(
+        user=user, platform="telegram", sender_id=(message.get("from") or {}).get("id"),
+        peer_id=chat_id, source_url=url, event_key=event_key,
+        message_id=message.get("message_id"), return_created=True,
+    )
+    # Only the committed INSERT winner may attempt either notice. Never
+    # repeat an ambiguous Telegram send on redelivery of the same update.
+    if not created:
+        return None
+    if notice:
+        state, _ = _telegram_post_state(
+            f"https://api.telegram.org/bot{TG_BOT_TOKEN}/sendMessage",
+            json={"chat_id": chat_id, "text": notice}, timeout=30,
+        )
+        if state is not True:
+            app.logger.warning("Telegram listing history notice unconfirmed")
+    return job_id
+
+
 def _send_youla_acceptance_ack(chat_id):
     """Tell the user Youla was accepted before starting its server-side parse."""
     state, response = _telegram_post_state(
@@ -2276,41 +2305,11 @@ def telegram_webhook():
 
                 try:
                     if queue_enabled():
-                        try:
-                            previous = get_previous_success(resolved_url)
-                        except Exception:
-                            previous = None
-                            app.logger.exception("Could not read previous Telegram Cian history")
-                        notice = format_previous_notice(previous)
-                        if notice:
-                            try:
-                                requests.post(
-                                    f"https://api.telegram.org/bot{TG_BOT_TOKEN}/sendMessage",
-                                    json={"chat_id": chat_id, "text": notice},
-                                    timeout=30,
-                                allow_redirects=False,
-                                )
-                            except Exception as exc:
-                                app.logger.warning(
-                                    "Could not send previous Cian notice error_type=%s",
-                                    type(exc).__name__,
-                                )
-                        sender_id = (message.get("from") or {}).get("id")
-                        event_key = _telegram_queue_event_key(data, message)
-                        try:
-                            job_id = enqueue_for_user(
-                                user=team_user, platform="telegram", sender_id=sender_id,
-                                peer_id=chat_id, source_url=resolved_url,
-                                event_key=event_key, message_id=message.get("message_id"),
-                            )
-                        except Exception as exc:
-                            # Ask Telegram to retry. If the commit actually landed,
-                            # enqueue_job's unique event key returns the existing job.
-                            app.logger.error(
-                                "Telegram Cian job enqueue failed error_type=%s",
-                                type(exc).__name__,
-                            )
-                            return jsonify({"ok": False, "error": "queue_unavailable"}), 503
+                        job_id = _enqueue_telegram_listing(
+                            team_user, data, message, chat_id, resolved_url,
+                        )
+                        if job_id is None:
+                            return jsonify({"ok": True})
                     else:
                         job_id = enqueue(resolved_url, chat_id)
                     ack_state, ack_response = _telegram_post_state(
@@ -2370,41 +2369,11 @@ def telegram_webhook():
 
                 try:
                     if queue_enabled():
-                        try:
-                            previous = get_previous_success(resolved_url)
-                        except Exception:
-                            previous = None
-                            app.logger.exception("Could not read previous Telegram Avito history")
-                        notice = format_previous_notice(previous)
-                        if notice:
-                            try:
-                                requests.post(
-                                    f"https://api.telegram.org/bot{TG_BOT_TOKEN}/sendMessage",
-                                    json={"chat_id": chat_id, "text": notice},
-                                    timeout=30,
-                                allow_redirects=False,
-                                )
-                            except Exception as exc:
-                                app.logger.warning(
-                                    "Could not send previous Avito notice error_type=%s",
-                                    type(exc).__name__,
-                                )
-                        sender_id = (message.get("from") or {}).get("id")
-                        event_key = _telegram_queue_event_key(data, message)
-                        try:
-                            job_id = enqueue_for_user(
-                                user=team_user, platform="telegram", sender_id=sender_id,
-                                peer_id=chat_id, source_url=resolved_url,
-                                event_key=event_key, message_id=message.get("message_id"),
-                            )
-                        except Exception as exc:
-                            # Ask Telegram to retry. If the commit actually landed,
-                            # enqueue_job's unique event key returns the existing job.
-                            app.logger.error(
-                                "Telegram Avito job enqueue failed error_type=%s",
-                                type(exc).__name__,
-                            )
-                            return jsonify({"ok": False, "error": "queue_unavailable"}), 503
+                        job_id = _enqueue_telegram_listing(
+                            team_user, data, message, chat_id, resolved_url,
+                        )
+                        if job_id is None:
+                            return jsonify({"ok": True})
                     else:
                         job_id = enqueue(resolved_url, chat_id)
                     ack_state, ack_response = _telegram_post_state(

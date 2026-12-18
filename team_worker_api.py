@@ -1273,7 +1273,8 @@ def team_worker_fail(job_id):
 def enqueue_for_user(
     *, user: dict, platform: str, sender_id: str | int, peer_id: str | int,
     source_url: str, event_key: str, message_id: str | int | None = None,
-) -> str:
+    return_created: bool = False,
+) -> str | tuple[str, bool]:
     """Queue an authorized user's listing and route its result to that same DM."""
     from team_jobs import enqueue_job
 
@@ -1286,6 +1287,7 @@ def enqueue_for_user(
         sender_platform_user_id=sender_id, destination_platform=platform,
         destination_peer_id=peer_id, source_url=source_url,
         external_event_key=event_key, original_message_id=message_id,
+        return_created=return_created,
     )
 
 

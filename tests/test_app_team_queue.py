@@ -39,7 +39,7 @@ def test_listing_queue_ack_unknown_does_not_claim_enqueue_failed(
     queued = []
     monkeypatch.setattr(
         app_module, "enqueue_for_user",
-        lambda **kwargs: queued.append(kwargs) or f"job-{source}-123",
+        lambda **kwargs: queued.append(kwargs) or (f"job-{source}-123", True),
     )
     monkeypatch.setattr(app_module, "_telegram_post_state", lambda *a, **k: (None, None))
     monkeypatch.setattr(
@@ -195,7 +195,7 @@ def test_telegram_listing_uses_persistent_queue_when_enabled(monkeypatch):
     queued = {}
     monkeypatch.setattr(
         app_module, "enqueue_for_user",
-        lambda **kwargs: queued.update(kwargs) or "job-telegram-1",
+        lambda **kwargs: queued.update(kwargs) or ("job-telegram-1", True),
     )
 
     class Response:
