@@ -1,0 +1,248 @@
+diff --git a/avito_parser_playwright.py b/avito_parser_playwright.py
+index 768b145..6da13d4 100644
+--- a/avito_parser_playwright.py
++++ b/avito_parser_playwright.py
+@@ -512,6 +512,127 @@ class CianPageNotReadyError(RuntimeError):
+ CIAN_BLANK_LOADER_SECONDS = 30
+ 
+ 
++CIAN_GALLERY_MIN_SECONDS = 7.0
++CIAN_GALLERY_MAX_SECONDS = 15.0
++CIAN_GALLERY_STABLE_SECONDS = 2.0
++CIAN_GALLERY_MAX_PHOTOS = 10
++
++
++def _cian_gallery_progress(html, url):
++    """Count only listing-owned images and explicit carousel totals."""
++    import json
++    from cian_parser import _offer_gallery_images, _collect_jsonld_images
++
++    soup = BeautifulSoup(html or "", "html.parser")
++    gallery_urls = _offer_gallery_images(soup, url)
++    structured_urls = []
++    for script in soup.find_all("script", attrs={"type": "application/ld+json"}):
++        try:
++            document = json.loads(script.string or script.get_text() or "")
++        except (TypeError, ValueError):
++            continue
++        _collect_jsonld_images(document, url, structured_urls)
++    urls = gallery_urls if len(gallery_urls) > len(structured_urls) else structured_urls
++
++    expected = 0
++    gallery = soup.select_one('[data-name="OfferGallery"]')
++    if gallery is not None:
++        # Trust an explicit photo counter, not a count of carousel clones.
++        labels = [gallery.get_text(" ", strip=True)]
++        labels.extend(str(node.get("aria-label") or "") for node in gallery.select("[aria-label]"))
++        for label in labels:
++            for current, total in re.findall(r"(?<!\d)(\d{1,2})\s*(?:/|из)\s*(\d{1,2})(?!\d)", label, re.I):
++                current, total = int(current), int(total)
++                if 1 <= current <= total <= 99:
++                    expected = max(expected, min(total, CIAN_GALLERY_MAX_PHOTOS))
++        for node in gallery.select("[aria-setsize]"):
++            value = str(node.get("aria-setsize") or "")
++            if value.isdigit() and 1 <= int(value) <= 99:
++                expected = max(expected, min(int(value), CIAN_GALLERY_MAX_PHOTOS))
++    return tuple(urls[:CIAN_GALLERY_MAX_PHOTOS]), expected
++
++
++def _wait_for_cian_gallery(page, html, title, url, deadline):
++    """Allow late gallery hydration without treating a CAPTCHA as content."""
++    started = time.monotonic()
++    stop = min(deadline, started + CIAN_GALLERY_MAX_SECONDS)
++    best = (html, title, url)
++    signature, expected = _cian_gallery_progress(html, url)
++    best_count = len(signature)
++    changed_at = started
++    last_ready = True
++
++    # Ordinary in-page scrolling only, after the listing is already verified.
++    # This can bring lazy-loaded carousel images into view.
++    try:
++        gallery = page.locator('[data-name="OfferGallery"]')
++        if gallery.count():
++            gallery.first.scroll_into_view_if_needed(timeout=1500)
++    except Exception:
++        pass
++
++    while time.monotonic() < stop:
++        remaining_ms = int(max(0, stop - time.monotonic()) * 1000)
++        if remaining_ms <= 0:
++            break
++        page.wait_for_timeout(min(500, remaining_ms))
++        try:
++            new_html = page.content()
++            new_title = page.title() or ""
++            new_url = page.url
++        except Exception:
++            last_ready = False
++            continue
++        ready, markers, _ = _cian_page_ready(page, new_html, new_title, new_url)
++        if not ready:
++            last_ready = False
++            if markers:
++                raise CianPageNotReadyError(
++                    access="challenge",
++                    reason="ЦИАН снова запросил ручную проверку во время загрузки галереи.",
++                    url=new_url or url,
++                    title=new_title,
++                )
++            continue
++        if new_url != url:
++            raise CianPageNotReadyError(
++                access="unavailable",
++                reason="ЦИАН изменил адрес объявления во время загрузки галереи.",
++                url=new_url or url,
++                title=new_title,
++            )
++        last_ready = True
++        now = time.monotonic()
++        current, current_expected = _cian_gallery_progress(new_html, new_url)
++        expected = max(expected, current_expected)
++        if current != signature:
++            changed_at = now
++            signature = current
++        if len(current) >= best_count:
++            best_count = len(current)
++            best = (new_html, new_title, new_url)
++
++        complete = best_count >= CIAN_GALLERY_MAX_PHOTOS or (
++            expected > 0 and best_count >= expected
++        )
++        min_wait = 2.0 if complete else CIAN_GALLERY_MIN_SECONDS
++        if (complete or not expected) and now - started >= min_wait and now - changed_at >= CIAN_GALLERY_STABLE_SECONDS:
++            break
++
++    if not last_ready or (expected and best_count < expected):
++        raise CianPageNotReadyError(
++            access="unavailable",
++            reason=(
++                f"Галерея ЦИАН не успела загрузиться полностью: "
++                f"найдено {best_count}, ожидается {expected or 'неизвестно'}."
++            ),
++            url=url,
++            title=title,
++        )
++    logger.info("CIAN_GALLERY_READY photos=%s expected=%s", best_count, expected or "unknown")
++    return best
++
++
+ def fetch_cian_page(url, timeout_seconds=300):
+     """Open and read a Cian listing in the shared Chrome CDP session."""
+     print("=" * 60)
+@@ -651,6 +772,14 @@ def fetch_cian_page(url, timeout_seconds=300):
+                     title=final_title,
+                 )
+ 
++            try:
++                html, final_title, final_url = _wait_for_cian_gallery(
++                    page, html, final_title, final_url, deadline
++                )
++            except CianPageNotReadyError:
++                keep_page = True
++                raise
++
+             # A manual verification can navigate the tab to a new document.
+             effective_response = document_response or response
+             status_code = effective_response.status if effective_response is not None else 0
+diff --git a/tests/test_cian_page_ready.py b/tests/test_cian_page_ready.py
+index e798266..047290c 100644
+--- a/tests/test_cian_page_ready.py
++++ b/tests/test_cian_page_ready.py
+@@ -259,6 +259,7 @@ def test_manual_verification_can_take_longer_than_blank_loader():
+     with (
+         patch.object(cian_loader, "sync_playwright", return_value=_fake_cdp_manager(page)),
+         patch.object(cian_loader.time, "monotonic", side_effect=[0, 1, 1, 45, 80]),
++        patch.object(cian_loader, "_wait_for_cian_gallery", side_effect=lambda page, html, title, url, deadline: (html, title, url)),
+     ):
+         result = cian_loader.fetch_cian_page(page.url)
+ 
+@@ -266,3 +267,88 @@ def test_manual_verification_can_take_longer_than_blank_loader():
+     page.set_extra_http_headers.assert_not_called()
+     assert "referer" not in page.goto.call_args.kwargs
+     page.close.assert_called_once()
++
++
++def _gallery_html(count, expected=None):
++    urls = [
++        f"https://images.cdn-cian.ru/images/room-{i + 101}-1.jpg"
++        for i in range(count)
++    ]
++    label = f"<span>1 из {expected}</span>" if expected else ""
++    images = "".join(f'<li><img src="{url}"></li>' for url in urls)
++    return (
++        '<html><head><meta property="og:title" content="Квартира"></head>'
++        '<body><h1>Квартира</h1><div data-name="OfferGallery">'
++        f'{label}<div data-name="Scroller"><ul>{images}</ul></div>'
++        '</div></body></html>'
++    )
++
++
++def _gallery_test_page(snapshots):
++    clock = [0.0]
++    page = FakePage(body_text="Квартира", page_title="Квартира")
++    page.wait_for_timeout = lambda ms: clock.__setitem__(0, clock[0] + ms / 1000)
++    page.content = lambda: snapshots(clock[0])
++    return page, clock
++
++
++def test_gallery_waits_for_expected_eight_photos():
++    page, clock = _gallery_test_page(
++        lambda now: _gallery_html(3 if now < 4 else 8, 8)
++    )
++    with patch.object(cian_loader.time, "monotonic", side_effect=lambda: clock[0]):
++        result = cian_loader._wait_for_cian_gallery(
++            page, _gallery_html(3, 8), "Квартира", page.url, 60
++        )
++    urls, expected = cian_loader._cian_gallery_progress(result[0], page.url)
++    assert len(urls) == expected == 8
++    assert clock[0] >= 6
++
++
++def test_gallery_unknown_total_keeps_longer_hydration_window():
++    page, clock = _gallery_test_page(
++        lambda now: _gallery_html(3 if now < 5 else 8)
++    )
++    with patch.object(cian_loader.time, "monotonic", side_effect=lambda: clock[0]):
++        result = cian_loader._wait_for_cian_gallery(
++            page, _gallery_html(3), "Квартира", page.url, 60
++        )
++    assert len(cian_loader._cian_gallery_progress(result[0], page.url)[0]) == 8
++    assert clock[0] >= 7
++
++
++def test_gallery_explicit_incomplete_total_returns_diagnostic():
++    page, clock = _gallery_test_page(lambda now: _gallery_html(3, 8))
++    with (
++        patch.object(cian_loader.time, "monotonic", side_effect=lambda: clock[0]),
++        pytest.raises(cian_loader.CianPageNotReadyError) as error,
++    ):
++        cian_loader._wait_for_cian_gallery(
++            page, _gallery_html(3, 8), "Квартира", page.url, 60
++        )
++    assert error.value.access == "unavailable"
++    assert "ожидается 8" in error.value.reason
++    assert clock[0] <= 15
++
++
++def test_gallery_wait_does_not_ignore_a_new_challenge():
++    page, clock = _gallery_test_page(lambda now: _gallery_html(3, 8))
++    page.body_text = "Подтвердите, что вы не робот"
++    with (
++        patch.object(cian_loader.time, "monotonic", side_effect=lambda: clock[0]),
++        pytest.raises(cian_loader.CianPageNotReadyError) as error,
++    ):
++        cian_loader._wait_for_cian_gallery(
++            page, _gallery_html(3, 8), "Квартира", page.url, 60
++        )
++    assert error.value.access == "challenge"
++
++
++def test_gallery_one_photo_without_counter_is_not_rejected():
++    page, clock = _gallery_test_page(lambda now: _gallery_html(1))
++    with patch.object(cian_loader.time, "monotonic", side_effect=lambda: clock[0]):
++        result = cian_loader._wait_for_cian_gallery(
++            page, _gallery_html(1), "Квартира", page.url, 60
++        )
++    assert len(cian_loader._cian_gallery_progress(result[0], page.url)[0]) == 1
++    assert clock[0] >= 7
