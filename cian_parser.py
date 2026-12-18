@@ -594,6 +594,16 @@ def _parse_cian_response(url: str, response) -> dict[str, Any]:
         result["access"] = "blocked"
         result["reason"] = f"\u0421\u0430\u0439\u0442 \u043e\u0442\u0432\u0435\u0442\u0438\u043b HTTP {response.status_code}"
     elif response.status_code == 200:
+        # A site title, SEO blurb or social preview image can also belong
+        # to a loading page. Keep sparse listings with concrete details.
+        has_details = any(result[key] for key in (
+            "price", "address", "area", "floor", "phone", "deposit", "prepayment",
+        ))
+        has_description = description_node is not None and bool(result["description"])
+        if not (has_details or has_description):
+            result["access"] = "invalid_page"
+            result["reason"] = "В полученной странице нет данных объявления ЦИАН"
+            return result
         result["access"] = "ok"
         result["reason"] = "HTTP 200: HTML-\u0441\u0442\u0440\u0430\u043d\u0438\u0446\u0430 \u043f\u043e\u043b\u0443\u0447\u0435\u043d\u0430"
     else:
