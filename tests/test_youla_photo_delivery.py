@@ -139,3 +139,14 @@ def test_youla_ambiguous_telegram_result_does_not_send_text_fallback():
 
     assert len(session.posts) == 1
     assert session.posts[0][0].endswith("/sendPhoto")
+
+
+def test_telegram_listing_link_removes_only_share_tracking():
+    from youla_parser import format_youla_text
+    original = "https://youla.ru/penza/flat/abc?utm_source=youla&keep=a%2Bb&mt_click_id=xyz&ref=owner"
+    data = {"url": original, "title": "Квартира"}
+    result = format_youla_text(data)
+    assert "https://youla.ru/penza/flat/abc?keep=a%2Bb&amp;ref=owner" in result
+    assert "utm_source" not in result
+    assert "mt_click_id" not in result
+    assert data["url"] == original

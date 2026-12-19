@@ -48,7 +48,7 @@ class RepeatDatabaseDraftTests(unittest.TestCase):
         self.assertEqual(new["repeat_of"], self.old_id)
         args = vk._telegram_send.call_args.args
         self.assertIn("Старая запись останется", args[2])
-        self.assertIn("Отправить повторно", args[3][0][0]["text"])
+        self.assertIn("Повторно в БД", args[3][0][0]["text"])
         self.assertEqual(args[3][0][0]["callback_data"], f"vkdb|send|{new_id}")
 
     def test_repeated_results_reuse_one_fresh_draft(self):
@@ -112,7 +112,7 @@ class RepeatDatabaseDraftTests(unittest.TestCase):
         self.prepare()
         args = vk._telegram_send.call_args.args
         self.assertIn("Домики 3.0", args[2])
-        self.assertEqual(args[3][0][0]["text"], "📥 Добавить в БД")
+        self.assertEqual(args[3][0][0]["text"], "💾 Добавить в БД")
 
 
 if __name__ == "__main__":

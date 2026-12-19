@@ -51,7 +51,16 @@ class LegacyTelegramUITests(unittest.TestCase):
         wall.send_prepare_message("test", "42", self.result)
         self.assertIn("Домики 3.0", db._telegram_send.call_args.args[2])
         self.assertIn("Стена ВКонтакте", wall._send_message.call_args.args[2])
-        self.assertTrue(any("|publish_now|" in x["callback_data"] for x in self.buttons(wall._send_message.call_args.args[3])))
+        wall_keyboard = wall._send_message.call_args.args[3]
+        db_keyboard = db._telegram_send.call_args.args[3]
+        self.assertEqual(len(wall_keyboard), 1)
+        self.assertEqual([x["callback_data"].split("|")[1] for x in wall_keyboard[0]],
+                         ["publish_now", "open"])
+        self.assertEqual(len(db_keyboard[0]), 1)
+        self.assertEqual(db_keyboard[0][0]["text"], "💾 Добавить в БД")
+        self.assertIn("|send|", db_keyboard[0][0]["callback_data"])
+        self.assertEqual([x["callback_data"].split("|")[1] for x in db_keyboard[1]],
+                         ["open", "cancel"])
 
     def test_db_quick_rooms_and_utilities_are_bound_to_current_edit(self):
         self.cb(db, f"vkdb|quick|{self.dbid}|rooms|3")

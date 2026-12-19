@@ -9,6 +9,7 @@ import time
 from urllib.parse import urljoin, urlsplit
 
 import requests
+from telegram_control import show_control, return_to_main, complete_destination
 from listing_format import extract_rooms, filter_characteristics, format_rooms
 
 
@@ -151,7 +152,18 @@ def _create_database_draft(chat_id, result):
     _DB_DRAFTS[draft_id] = draft
     return draft_id
 
-def send_database_prepare_message(token, chat_id, result):
+def _database_main_keyboard(draft_id, repeat):
+    return [
+        [_button("🔁 Повторно в БД" if repeat else "💾 Добавить в БД",
+                 f"vkdb|send|{draft_id}")],
+        [
+            _button("✏️ Редактировать", f"vkdb|open|{draft_id}"),
+            _button("Отмена", f"vkdb|cancel|{draft_id}"),
+        ],
+    ]
+
+
+def prepare_database_actions(chat_id, result):
     # Reprocessing a sent listing is allowed only after an explicit new click.
     # Serialize lookup and creation so repeated worker results reuse one draft.
     with _DB_SEND_LOCK:
@@ -171,64 +183,76 @@ def send_database_prepare_message(token, chat_id, result):
 
     if status == "editing":
         repeat = bool(draft.get("repeat_of"))
-        return _telegram_send(
-            token,
-            chat_id,
+        return (
             (
                 "⚠️ Это объявление уже отправлялось в базу VK. "
                 "Повторный черновик уже создан."
                 if repeat else
-                "📥 Домики 3.0\n"
-                "Это объявление уже есть в черновиках. Продолжаем его редактировать."
+                "📥 Домики 3.0\nЧерновик уже существует."
             ),
-            [
-                [
-                    _button("✏️ Открыть черновик", f"vkdb|open|{draft_id}"),
-                    _button("📥 Отправить повторно" if repeat else "📥 Добавить в БД",
-                            f"vkdb|send|{draft_id}"),
-                ],
-                [_button("Отмена", f"vkdb|cancel|{draft_id}")],
-            ],
+            _database_main_keyboard(draft_id, repeat),
+            draft_id,
         )
 
     if status == "sending":
-        return _telegram_send(
-            token,
-            chat_id,
+        return (
             "Это объявление уже отправляется в базу VK. "
             "Новый черновик не создан.",
+            None,
+            None,
         )
 
     if status == "send_unknown":
-        return _telegram_send(
-            token,
-            chat_id,
+        return (
             "Результат отправки этого объявления в VK требует ручной проверки. "
             "Новый черновик не создан, повторная отправка не запускается. "
             "Проверь чат «Домики 3.0».",
+            None,
+            None,
         )
 
     repeat = status == "new_repeat"
-    return _telegram_send(
-        token,
-        chat_id,
+    return (
         (
             "📥 Домики 3.0 · база VK\n"
             "⚠️ Это объявление уже отправлялось. Отправить обновлённую версию? "
             "Старая запись останется в чате."
             if repeat else
-            "📥 Домики 3.0 · база VK\n"
-            "Сохрани объявление в рабочем чате или сначала проверь данные."
+            "📥 Домики 3.0 · база VK"
         ),
-        [
-            [
-                _button("📥 Отправить повторно" if repeat else "📥 Добавить в БД",
-                        f"vkdb|send|{draft_id}"),
-                _button("✏️ Проверить и изменить", f"vkdb|open|{draft_id}"),
-            ],
-            [_button("Отмена", f"vkdb|cancel|{draft_id}")],
-        ],
+        _database_main_keyboard(draft_id, repeat),
+        draft_id,
     )
+
+
+def send_database_prepare_message(token, chat_id, result):
+    message, keyboard, _ = prepare_database_actions(chat_id, result)
+    if keyboard is None:
+        return _telegram_send(token, chat_id, message)
+    return _telegram_send(token, chat_id, message, keyboard)
+
+
+def bind_database_control(draft_id, chat_id, control):
+    draft = _DB_DRAFTS.get(draft_id)
+    if draft and draft["chat_id"] == str(chat_id):
+        draft["_telegram_control"] = control
+
+
+def _show_database_editor(token, chat_id, draft, text, keyboard):
+    return show_control(token, chat_id, draft, text, keyboard, _telegram_send)
+
+
+def snapshot_database_draft(draft_id, chat_id):
+    """Read the current listing for an explicitly requested wall post."""
+    with _DB_SEND_LOCK:
+        draft = _DB_DRAFTS.get(draft_id)
+        if not draft or str(draft.get("chat_id")) != str(chat_id):
+            return None
+        result = dict(draft)
+        result["photos"] = list(draft.get("photos") or [])
+        result["source"] = draft.get("source_type") or ""
+        return result
+
 
 def is_vkdb_callback(callback_query):
     data = callback_query.get("data", "")
@@ -285,7 +309,9 @@ def _editor_keyboard(draft_id, draft):
     label = "📥 Отправить повторно" if draft.get("repeat_of") else "📥 Добавить в БД"
     keyboard.extend([
         [_button(label, f"vkdb|send|{draft_id}")],
-        [_button("✖️ Отменить черновик", f"vkdb|cancel|{draft_id}")],
+        ([_button("⬅️ Назад", f"vkdb|menu|{draft_id}"),
+          _button("Отмена", f"vkdb|cancel|{draft_id}")] if draft.get("_telegram_control") else
+         [_button("✖️ Отменить черновик", f"vkdb|cancel|{draft_id}")]),
     ])
     return keyboard
 
@@ -884,7 +910,7 @@ def _send_database_draft(tg_token, chat_id, draft_id, draft):
     )
     if failed_photos:
         message += f"\nНе удалось загрузить фотографий: {failed_photos}."
-    return _telegram_send(tg_token, chat_id, message)
+    return complete_destination(tg_token, chat_id, draft, message, "vkdb|", _telegram_send)
 
 
 def handle_vkdb_callback(callback_query, tg_token):
@@ -915,13 +941,23 @@ def handle_vkdb_callback(callback_query, tg_token):
             "Черновик базы не найден. Возможно, бот был перезапущен.",
         )
 
+    control = draft.get("_telegram_control")
+    clicked_id = message.get("message_id")
+    if control and isinstance(clicked_id, int) and clicked_id != control.get("message_id"):
+        return _telegram_send(tg_token, chat_id, "Это меню устарело. Открой последнее объявление.")
+
+    if action == "menu" and draft.get("_telegram_control"):
+        _DB_PENDING_EDITS.pop(chat_id, None)
+        draft.pop("_clear_confirmation", None)
+        return return_to_main(tg_token, chat_id, draft, _telegram_send)
+
     if action == "open":
         if draft["status"] != "editing":
             return _telegram_send(tg_token, chat_id, "Этот черновик уже отправляется или отправлен.")
         _DB_PENDING_EDITS.pop(chat_id, None)
         draft.pop("_clear_confirmation", None)
-        return _telegram_send(
-            tg_token, chat_id,
+        return _show_database_editor(
+            tg_token, chat_id, draft,
             _editor_text(draft),
             _editor_keyboard(draft_id, draft),
         )
@@ -933,8 +969,8 @@ def handle_vkdb_callback(callback_query, tg_token):
         if draft["status"] != "editing":
             return _telegram_send(tg_token, chat_id, "Этот черновик сейчас нельзя редактировать.")
         _DB_PENDING_EDITS[chat_id] = (draft_id, field)
-        return _telegram_send(
-            tg_token, chat_id,
+        return _show_database_editor(
+            tg_token, chat_id, draft,
             f"✏️ {_DB_UI_LABELS[field]}\nСейчас: {_ui_value(draft.get(field), 300) or '—'}\n\n"
             + ("Отправь новое значение сообщением или выбери вариант ниже.\n"
                if field in _DB_QUICK else "Отправь новое значение одним сообщением.\n")
@@ -959,8 +995,8 @@ def handle_vkdb_callback(callback_query, tg_token):
             return _telegram_send(tg_token, chat_id, "Этот черновик сейчас нельзя редактировать.")
         label = item.get("title") or item.get("slug") or f"Характеристика {index + 1}"
         _DB_PENDING_EDITS[chat_id] = (draft_id, f"char:{index}")
-        return _telegram_send(
-            tg_token, chat_id,
+        return _show_database_editor(
+            tg_token, chat_id, draft,
             f"Отправь новое значение характеристики «{label}».\n"
             "Чтобы очистить значение, отправь символ —.",
             _db_back_keyboard(draft_id),
@@ -970,8 +1006,8 @@ def handle_vkdb_callback(callback_query, tg_token):
         if draft["status"] != "editing":
             return _telegram_send(tg_token, chat_id, "Этот черновик сейчас нельзя редактировать.")
         _DB_PENDING_EDITS[chat_id] = (draft_id, "photo_add")
-        return _telegram_send(
-            tg_token, chat_id,
+        return _show_database_editor(
+            tg_token, chat_id, draft,
             "📷 Отправь прямую HTTP(S)-ссылку на фотографию. Максимум 10 фото.",
             _db_back_keyboard(draft_id),
         )
@@ -982,8 +1018,8 @@ def handle_vkdb_callback(callback_query, tg_token):
         if not draft.get("photos"):
             return _telegram_send(tg_token, chat_id, "В черновике нет фотографий.")
         _DB_PENDING_EDITS[chat_id] = (draft_id, "photo_remove")
-        return _telegram_send(
-            tg_token, chat_id,
+        return _show_database_editor(
+            tg_token, chat_id, draft,
             "Отправь номер фотографии, которую нужно удалить (начиная с 1).\n"
             f"Сейчас фотографий: {len(draft['photos'])}.",
             _db_back_keyboard(draft_id),
@@ -995,12 +1031,12 @@ def handle_vkdb_callback(callback_query, tg_token):
         _DB_PENDING_EDITS.pop(chat_id, None)
         photos = tuple(draft.get("photos") or [])
         if not photos:
-            return _telegram_send(tg_token, chat_id, "В черновике нет фотографий.",
+            return _show_database_editor(tg_token, chat_id, draft, "В черновике нет фотографий.",
                                   _editor_keyboard(draft_id, draft))
         nonce = uuid.uuid4().hex[:8]
         draft["_clear_confirmation"] = (nonce, photos)
-        return _telegram_send(
-            tg_token, chat_id,
+        return _show_database_editor(
+            tg_token, chat_id, draft,
             f"🗑 Удалить все {len(photos)} фото из этого черновика? Уже отправленные сообщения не изменятся.",
             [
                 [_button("🗑 Да, очистить", f"vkdb|clear_ok|{draft_id}|{nonce}")],
@@ -1019,8 +1055,8 @@ def handle_vkdb_callback(callback_query, tg_token):
                 cleared = True
         if not cleared:
             return _telegram_send(tg_token, chat_id, "Подтверждение устарело. Открой актуальный черновик.")
-        return _telegram_send(
-            tg_token, chat_id, "Фото удалены из черновика.\n\n" + _editor_text(draft),
+        return _show_database_editor(
+            tg_token, chat_id, draft, "Фото удалены из черновика.\n\n" + _editor_text(draft),
             _editor_keyboard(draft_id, draft),
         )
 
@@ -1038,7 +1074,7 @@ def handle_vkdb_callback(callback_query, tg_token):
             return _telegram_send(tg_token, chat_id, "Отменить этот черновик уже нельзя.")
         _DB_DRAFTS.pop(draft_id, None)
         _DB_PENDING_EDITS.pop(chat_id, None)
-        return _telegram_send(tg_token, chat_id, "Черновик базы отменён.")
+        return complete_destination(tg_token, chat_id, draft, "Черновик базы отменён.", "vkdb|", _telegram_send)
 
     return _telegram_send(tg_token, chat_id, "Неизвестная команда базы VK.")
 
@@ -1074,8 +1110,8 @@ def handle_vkdb_message(chat_id, text, tg_token):
             _DB_PENDING_EDITS[chat_id] = (draft_id, field)
             return _telegram_send(tg_token, chat_id, "Нужна прямая HTTP(S)-ссылка на фотографию.")
         if len(draft["photos"]) >= 10:
-            return _telegram_send(
-                tg_token, chat_id,
+            return _show_database_editor(
+                tg_token, chat_id, draft,
                 "Уже добавлено 10 фотографий — это максимальное количество.\n\n"
                 + _editor_text(draft),
                 _editor_keyboard(draft_id, draft),
@@ -1112,8 +1148,8 @@ def handle_vkdb_message(chat_id, text, tg_token):
     else:
         return _telegram_send(tg_token, chat_id, "Неизвестное поле редактора.")
 
-    return _telegram_send(
-        tg_token, chat_id,
+    return _show_database_editor(
+        tg_token, chat_id, draft,
         "Изменение сохранено в черновике.\n\n" + _editor_text(draft),
         _editor_keyboard(draft_id, draft),
     )

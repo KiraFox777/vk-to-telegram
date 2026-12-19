@@ -13,11 +13,61 @@ from urllib.parse import urljoin, urlparse
 from youla_parser import parse_youla, format_youla_text
 from youla_photo_delivery import send_youla_photos
 from address_utils import normalize_street_name
-from vk_workflow import send_prepare_message, is_vk_callback, handle_vk_callback, handle_vk_message
-from vk_database import send_database_prepare_message, is_vkdb_callback, handle_vkdb_callback, handle_vkdb_message
+from telegram_control import message_id_from_response
+from vk_workflow import prepare_combined_wall_action, bind_wall_control, is_vk_callback, handle_vk_callback, handle_vk_message
+from vk_database import prepare_database_actions, bind_database_control, is_vkdb_callback, handle_vkdb_callback, handle_vkdb_message
 
 
 app = Flask(__name__)
+
+def send_listing_actions(token, chat_id, result):
+    """One Telegram message; each destination keeps its own draft and guards."""
+    lines = ["✅ Объявление готово"]
+    db_buttons = []
+    notices = {}
+    database_draft_id = None
+    wall_button = None
+    try:
+        db_text, keyboard, database_draft_id = prepare_database_actions(chat_id, result)
+        if db_text != "📥 Домики 3.0 · база VK":
+            notices["vkdb|"] = db_text.removeprefix("📥 Домики 3.0 · база VK\n")
+            lines.append(notices["vkdb|"])
+        if keyboard:
+            # Show only the existing edit and database actions on the main menu.
+            db_buttons = [keyboard[1][0], keyboard[0][0]]
+    except Exception as exc:
+        app.logger.error("VK database draft preparation failed: %s", type(exc).__name__)
+        notices["vkdb|"] = "⚠️ Не удалось подготовить черновик для базы."
+        lines.append(notices["vkdb|"])
+    try:
+        wall_button = prepare_combined_wall_action(chat_id, result, database_draft_id)
+    except Exception as exc:
+        app.logger.error("VK wall draft preparation failed: %s", type(exc).__name__)
+        notices["vk|"] = "⚠️ Не удалось подготовить пост на стену VK."
+        lines.append(notices["vk|"])
+    keyboard = []
+    if wall_button:
+        keyboard.append([wall_button])
+    if db_buttons:
+        keyboard.append(db_buttons)
+    payload = {"chat_id": chat_id, "text": "\n".join(lines)}
+    if keyboard:
+        payload["reply_markup"] = {"inline_keyboard": keyboard}
+    response = requests.post(
+        f"https://api.telegram.org/bot{token}/sendMessage",
+        json=payload,
+        timeout=30,
+    )
+    message_id = message_id_from_response(response)
+    if message_id is not None:
+        control = {"message_id": message_id, "text": payload["text"], "keyboard": keyboard,
+                   "notices": notices}
+        if database_draft_id:
+            bind_database_control(database_draft_id, chat_id, control)
+        if wall_button:
+            bind_wall_control(wall_button["callback_data"].split("|")[2], chat_id, control)
+    return response
+
 
 WORKER_SECRET = os.getenv("LOCAL_SERVER_SECRET", "").strip()
 WORKER_VK_ACTIONS_ENABLED = os.getenv(
@@ -942,30 +992,13 @@ def telegram_webhook():
 
                     if r.ok and telegram_result.get("ok"):
                         try:
-                            prepare_response = send_prepare_message(
+                            action_response = send_listing_actions(
                                 TG_BOT_TOKEN, chat_id, youla_data
                             )
-                            if not prepare_response.ok:
-                                print(
-                                    "YOULA VK PREPARE FAILED:",
-                                    prepare_response.status_code,
-                                    prepare_response.text[:500],
-                                )
-                        except Exception as prepare_error:
-                            print("YOULA VK PREPARE ERROR:", repr(prepare_error))
-
-                        try:
-                            database_response = send_database_prepare_message(
-                                TG_BOT_TOKEN, chat_id, youla_data
-                            )
-                            if not database_response.ok:
-                                print(
-                                    "YOULA DATABASE PREPARE FAILED:",
-                                    database_response.status_code,
-                                    database_response.text[:500],
-                                )
-                        except Exception as database_error:
-                            print("YOULA DATABASE PREPARE ERROR:", repr(database_error))
+                            if not action_response.ok:
+                                print("YOULA VK ACTION MENU FAILED:", action_response.status_code)
+                        except Exception as action_error:
+                            print("YOULA VK ACTION MENU ERROR:", type(action_error).__name__)
 
                     else:
                         print(
@@ -1356,30 +1389,13 @@ def worker_complete(job_id):
         complete(job_id, {"sent": True})
         if WORKER_VK_ACTIONS_ENABLED:
             try:
-                prepare_response = send_prepare_message(
+                action_response = send_listing_actions(
                     TG_BOT_TOKEN, job["chat_id"], result
                 )
-                if not prepare_response.ok:
-                    app.logger.error(
-                        "VK preparation message failed: HTTP %s; response=%s",
-                        prepare_response.status_code,
-                        prepare_response.text[:500],
-                    )
-            except Exception:
-                app.logger.exception("VK preparation message failed")
-
-            try:
-                database_response = send_database_prepare_message(
-                    TG_BOT_TOKEN, job["chat_id"], result
-                )
-                if not database_response.ok:
-                    app.logger.error(
-                        "VK database preparation failed: HTTP %s; response=%s",
-                        database_response.status_code,
-                        database_response.text[:500],
-                    )
-            except Exception:
-                app.logger.exception("VK database preparation failed")
+                if not action_response.ok:
+                    app.logger.error("VK action menu failed: HTTP %s", action_response.status_code)
+            except Exception as exc:
+                app.logger.error("VK action menu failed: %s", type(exc).__name__)
         else:
             app.logger.info(
                 "Worker VK actions are disabled by WORKER_VK_ACTIONS_ENABLED"

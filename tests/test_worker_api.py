@@ -3,6 +3,8 @@ import unittest
 from unittest.mock import Mock, patch
 
 import app as server
+import vk_database as database
+import vk_workflow as wall
 
 
 class WorkerApiTests(unittest.TestCase):
@@ -13,6 +15,109 @@ class WorkerApiTests(unittest.TestCase):
 
     def tearDown(self):
         server.WORKER_SECRET = self.previous_secret
+
+    def test_one_action_menu_keeps_independent_drafts(self):
+        result = {"url": "https://example.test/1", "title": "Квартира"}
+        with (
+            patch.object(database, "_DB_DRAFTS", {}),
+            patch.object(wall, "_DRAFTS", {}),
+            patch.object(server.requests, "post") as send,
+        ):
+            server.send_listing_actions("test", "42", result)
+            send.assert_called_once()
+            payload = send.call_args.kwargs["json"]
+            self.assertEqual(payload["text"], "✅ Объявление готово")
+            keyboard = payload["reply_markup"]["inline_keyboard"]
+            self.assertEqual([len(row) for row in keyboard], [1, 2])
+            self.assertEqual(keyboard[0][0]["text"], "📤 Опубликовать")
+            self.assertEqual(keyboard[1][1]["text"], "💾 Добавить в БД")
+            dbid = next(iter(database._DB_DRAFTS))
+            wallid = next(iter(wall._DRAFTS))
+            self.assertEqual(
+                [button["callback_data"] for row in keyboard for button in row],
+                [f"vk|preview|{wallid}", f"vkdb|open|{dbid}", f"vkdb|send|{dbid}"],
+            )
+
+    def test_combined_menu_keeps_wall_available_when_db_send_unknown(self):
+        result = {"url": "https://example.test/1", "title": "Квартира"}
+        with (
+            patch.object(database, "_DB_DRAFTS", {}),
+            patch.object(wall, "_DRAFTS", {}),
+            patch.object(server.requests, "post") as send,
+        ):
+            dbid = database._create_database_draft("42", result)
+            database._DB_DRAFTS[dbid]["status"] = "send_unknown"
+            server.send_listing_actions("test", "42", result)
+            send.assert_called_once()
+            payload = send.call_args.kwargs["json"]
+            self.assertIn("ручной проверки", payload["text"])
+            self.assertEqual(set(database._DB_DRAFTS), {dbid})
+            keyboard = payload["reply_markup"]["inline_keyboard"]
+            self.assertTrue(all(b["callback_data"].startswith("vk|") for row in keyboard for b in row))
+
+    def test_combined_menu_still_offers_db_when_wall_preparation_fails(self):
+        result = {"url": "https://example.test/1", "title": "Квартира"}
+        with (
+            patch.object(database, "_DB_DRAFTS", {}),
+            patch.object(server, "prepare_combined_wall_action", side_effect=ValueError("test")),
+            patch.object(server.requests, "post") as send,
+        ):
+            server.send_listing_actions("test", "42", result)
+            send.assert_called_once()
+            payload = send.call_args.kwargs["json"]
+            self.assertIn("Не удалось подготовить пост", payload["text"])
+            keyboard = payload["reply_markup"]["inline_keyboard"]
+            self.assertTrue(all(b["callback_data"].startswith("vkdb|") for row in keyboard for b in row))
+
+    def test_main_editor_updates_same_control_message_and_wall_uses_latest_values(self):
+        result = {"url": "https://example.test/1", "title": "Квартира",
+                  "price": "15000", "photos": ["old"]}
+        reply = Mock(ok=True, status_code=200)
+        reply.json.return_value = {"ok": True, "result": {"message_id": 321}}
+        with (
+            patch.object(database, "_DB_DRAFTS", {}),
+            patch.object(database, "_DB_PENDING_EDITS", {}),
+            patch.object(wall, "_DRAFTS", {}),
+            patch.object(wall, "_PENDING_EDITS", {}),
+            patch.object(server.requests, "post", return_value=reply) as send,
+            patch.object(wall, "_publish_draft") as publish,
+        ):
+            server.send_listing_actions("test", "42", result)
+            dbid = next(iter(database._DB_DRAFTS))
+            wallid = next(iter(wall._DRAFTS))
+            message = {"chat": {"id": "42"}, "message_id": 321}
+            database.handle_vkdb_callback({"data": f"vkdb|open|{dbid}", "message": message}, "test")
+            database.handle_vkdb_callback({"data": f"vkdb|edit|{dbid}|price", "message": message}, "test")
+            database.handle_vkdb_message("42", "18000", "test")
+            database._DB_DRAFTS[dbid]["photos"] = ["new"]
+            database.handle_vkdb_callback({"data": f"vkdb|menu|{dbid}", "message": message}, "test")
+            wall.handle_vk_callback({"data": f"vk|preview|{wallid}", "message": message}, "test")
+            self.assertEqual(wall._DRAFTS[wallid]["price"], "18000")
+            self.assertEqual(wall._DRAFTS[wallid]["photos"], ["new"])
+            publish.assert_not_called()
+            self.assertTrue(send.call_args_list[0].args[0].endswith("/sendMessage"))
+            self.assertTrue(all(call.args[0].endswith("/editMessageText")
+                                for call in send.call_args_list[1:]))
+            self.assertTrue(all(call.kwargs["json"]["message_id"] == 321
+                                for call in send.call_args_list[1:]))
+
+    def test_combined_menu_repeat_keeps_warning_and_direct_db_callback(self):
+        result = {"url": "https://example.test/1", "title": "Квартира"}
+        with (
+            patch.object(database, "_DB_DRAFTS", {}),
+            patch.object(wall, "_DRAFTS", {}),
+            patch.object(server.requests, "post") as send,
+        ):
+            old_id = database._create_database_draft("42", result)
+            database._DB_DRAFTS[old_id]["status"] = "sent"
+            server.send_listing_actions("test", "42", result)
+            payload = send.call_args.kwargs["json"]
+            self.assertIn("Старая запись останется", payload["text"])
+            db_button = payload["reply_markup"]["inline_keyboard"][1][1]
+            self.assertEqual(db_button["text"], "🔁 Повторно в БД")
+            fresh_id = db_button["callback_data"].split("|")[2]
+            self.assertNotEqual(fresh_id, old_id)
+            self.assertEqual(database._DB_DRAFTS[fresh_id]["repeat_of"], old_id)
 
     def test_all_worker_routes_reject_invalid_secret(self):
         routes = [
@@ -190,8 +295,7 @@ class WorkerApiTests(unittest.TestCase):
             patch.object(server, "begin_send", return_value=True),
             patch.object(server, "complete") as complete_mock,
             patch.object(server.requests, "post", return_value=telegram_response),
-            patch.object(server, "send_prepare_message", return_value=vk_response) as prepare_mock,
-            patch.object(server, "send_database_prepare_message", return_value=vk_response) as database_mock,
+            patch.object(server, "send_listing_actions", return_value=vk_response) as prepare_mock,
             patch.object(server, "WORKER_VK_ACTIONS_ENABLED", True),
         ):
             response = self.client.post(
@@ -203,7 +307,6 @@ class WorkerApiTests(unittest.TestCase):
         self.assertEqual(response.status_code, 200)
         complete_mock.assert_called_once_with("test-job", {"sent": True})
         prepare_mock.assert_called_once()
-        database_mock.assert_called_once()
 
     def test_diagnostic_complete_does_not_trigger_vk_actions(self):
         job = {
@@ -224,8 +327,7 @@ class WorkerApiTests(unittest.TestCase):
             patch.object(server, "begin_send", return_value=True),
             patch.object(server, "complete") as complete_mock,
             patch.object(server.requests, "post", return_value=telegram_response),
-            patch.object(server, "send_prepare_message") as prepare_mock,
-            patch.object(server, "send_database_prepare_message") as database_mock,
+            patch.object(server, "send_listing_actions") as prepare_mock,
         ):
             response = self.client.post(
                 "/worker/complete/test-job",
@@ -245,7 +347,6 @@ class WorkerApiTests(unittest.TestCase):
             {"sent": True, "diagnostic": True},
         )
         prepare_mock.assert_not_called()
-        database_mock.assert_not_called()
 
     def test_complete_telegram_failure_does_not_mark_job_done(self):
         job = {
@@ -267,8 +368,7 @@ class WorkerApiTests(unittest.TestCase):
             patch.object(server, "complete") as complete_mock,
             patch.object(server, "release_send") as release_send_mock,
             patch.object(server.requests, "post", return_value=telegram_response),
-            patch.object(server, "send_prepare_message") as prepare_mock,
-            patch.object(server, "send_database_prepare_message") as database_mock,
+            patch.object(server, "send_listing_actions") as prepare_mock,
         ):
             response = self.client.post(
                 "/worker/complete/test-job",
@@ -280,7 +380,6 @@ class WorkerApiTests(unittest.TestCase):
         release_send_mock.assert_called_once_with("test-job")
         complete_mock.assert_not_called()
         prepare_mock.assert_not_called()
-        database_mock.assert_not_called()
 
     def test_diagnostic_telegram_rejection_releases_send_reservation(self):
         job = {
@@ -355,8 +454,7 @@ class WorkerApiTests(unittest.TestCase):
             patch.object(server, "begin_send", return_value=True),
             patch.object(server, "complete") as complete_mock,
             patch.object(server.requests, "post", return_value=telegram_response),
-            patch.object(server, "send_prepare_message") as prepare_mock,
-            patch.object(server, "send_database_prepare_message") as database_mock,
+            patch.object(server, "send_listing_actions") as prepare_mock,
             patch.object(server, "WORKER_VK_ACTIONS_ENABLED", False),
         ):
             response = self.client.post(
@@ -367,7 +465,6 @@ class WorkerApiTests(unittest.TestCase):
         self.assertEqual(response.status_code, 200)
         complete_mock.assert_called_once_with("test-job", {"sent": True})
         prepare_mock.assert_not_called()
-        database_mock.assert_not_called()
 
     def test_complete_rejects_duplicate_before_telegram_send(self):
         job = {

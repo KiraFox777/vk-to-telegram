@@ -1418,7 +1418,23 @@ def format_youla_text(data: dict[str, Any]) -> str:
         lines.extend(["", f"📝 {description}"])
 
     if url:
-        lines.extend(["", "🔗 <b>Ссылка:</b>", str(url)])
+        # Keep the original URL in data for VK/queue identity; shorten only its
+        # visible Telegram representation by removing known share analytics.
+        from urllib.parse import urlsplit, urlunsplit, unquote_plus
+        display_url = str(url)
+        try:
+            parsed = urlsplit(display_url)
+            host = (parsed.hostname or "").lower()
+            if host == "youla.ru" or host.endswith(".youla.ru"):
+                keep = []
+                for item in parsed.query.split("&"):
+                    key = unquote_plus(item.partition("=")[0]).lower()
+                    if not (key.startswith("utm_") or key == "mt_click_id"):
+                        keep.append(item)
+                display_url = urlunsplit(parsed._replace(query="&".join(keep)))
+        except ValueError:
+            pass
+        lines.extend(["", "🔗 <b>Ссылка:</b>", escape(display_url)])
 
     return "\n".join(lines)
 

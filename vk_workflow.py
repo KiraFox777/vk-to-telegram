@@ -3,6 +3,7 @@ import os
 import re
 import uuid
 import requests
+from telegram_control import show_control, return_to_main, complete_destination
 from listing_format import extract_rooms
 
 logger = logging.getLogger(__name__)
@@ -90,8 +91,7 @@ def _button(text, data):
     return {"text": text, "callback_data": data}
 
 
-def create_draft(chat_id, result):
-    draft_id = uuid.uuid4().hex
+def _make_wall_draft(chat_id, result):
     price = str(result.get("price") or "").strip()
     price = re.sub(r"\s*(?:₽|руб\.?)\s*$", "", price, flags=re.IGNORECASE)
 
@@ -126,7 +126,7 @@ def create_draft(chat_id, result):
         flags=re.IGNORECASE,
     ).strip(" ,")
 
-    _DRAFTS[draft_id] = {
+    return {
         "chat_id": str(chat_id),
         "district": str(result.get("district") or "").strip(),
         "street": street,
@@ -146,23 +146,67 @@ def create_draft(chat_id, result):
         "photos": list(result.get("photos") or [])[:10]
         if isinstance(result.get("photos") or [], (list, tuple)) else [],
     }
+
+
+def create_draft(chat_id, result):
+    draft_id = uuid.uuid4().hex
+    _DRAFTS[draft_id] = _make_wall_draft(chat_id, result)
     return draft_id
 
 
-def send_prepare_message(token, chat_id, result):
+def prepare_wall_actions(chat_id, result):
     draft_id = create_draft(chat_id, result)
-    return _send_message(
-        token,
-        chat_id,
-        "📣 Стена ВКонтакте\n"
-        "Подготовь пост или опубликуй его на стене. Это не добавление в Домики 3.0.",
-        [
-            [_button("✏️ Редактировать", f"vk|open|{draft_id}"),
-             _button("👁 Предпросмотр", f"vk|preview|{draft_id}")],
-            [_button("🚀 Опубликовать на стене", f"vk|publish_now|{draft_id}")],
-            [_button("✖️ Отменить черновик", f"vk|cancel|{draft_id}")],
-        ],
+    return (
+        "📣 Стена ВКонтакте",
+        [[
+            _button("🚀 На стену VK", f"vk|publish_now|{draft_id}"),
+            _button("✏️ Изменить пост", f"vk|open|{draft_id}"),
+        ]],
     )
+
+
+def send_prepare_message(token, chat_id, result):
+    message, keyboard = prepare_wall_actions(chat_id, result)
+    return _send_message(token, chat_id, message, keyboard)
+
+
+def prepare_combined_wall_action(chat_id, result, database_draft_id=None):
+    draft_id = create_draft(chat_id, result)
+    if database_draft_id:
+        _DRAFTS[draft_id]["database_source_id"] = database_draft_id
+    return _button("📤 Опубликовать", f"vk|preview|{draft_id}")
+
+
+def bind_wall_control(draft_id, chat_id, control):
+    draft = _DRAFTS.get(draft_id)
+    if draft and draft["chat_id"] == str(chat_id):
+        draft["_telegram_control"] = control
+
+
+def _show_wall_editor(token, chat_id, draft, text, keyboard):
+    return show_control(token, chat_id, draft, text, keyboard, _send_message)
+
+
+def _with_main_back(draft_id, draft, keyboard):
+    if draft.get("_telegram_control"):
+        keyboard.append([_button("⬅️ Назад", f"vk|menu|{draft_id}")])
+    return keyboard
+
+
+def _sync_wall_source(draft):
+    # The first explicit wall preview reflects edits made in the main editor.
+    # After that the wall-specific editor remains independent, as in legacy v1.
+    source_id = draft.get("database_source_id")
+    if not source_id or draft.get("database_source_loaded"):
+        return
+    from vk_database import snapshot_database_draft
+    current = snapshot_database_draft(source_id, draft["chat_id"])
+    if current is not None:
+        if not current.get("source"):
+            current["source"] = draft.get("source") or ""
+        updated = _make_wall_draft(draft["chat_id"], current)
+        draft.update(updated)
+    draft["database_source_loaded"] = True
 
 
 def is_vk_callback(callback_query):
@@ -517,7 +561,7 @@ def _publish_draft(tg_token, chat_id, draft_id, draft):
             f" Не удалось загрузить: {failed}."
         )
 
-    return _send_message(tg_token, chat_id, message)
+    return complete_destination(tg_token, chat_id, draft, message, "vk|", _send_message)
 
 
 def handle_vk_callback(callback_query, tg_token):
@@ -548,14 +592,25 @@ def handle_vk_callback(callback_query, tg_token):
             "Черновик не найден. Возможно, бот был перезапущен.",
         )
 
+    control = draft.get("_telegram_control")
+    clicked_id = message.get("message_id")
+    if control and isinstance(clicked_id, int) and clicked_id != control.get("message_id"):
+        return _send_message(tg_token, chat_id, "Это меню устарело. Открой последнее объявление.")
+
+    if action == "menu" and draft.get("_telegram_control"):
+        _PENDING_EDITS.pop(chat_id, None)
+        if draft["status"] == "preview_ready":
+            draft["status"] = "editing"
+        return return_to_main(tg_token, chat_id, draft, _send_message)
+
     if action == "open":
         if draft["status"] not in ("editing", "preview_ready"):
             return _send_message(tg_token, chat_id, "Этот черновик уже нельзя редактировать.")
         draft["status"] = "editing"
         _PENDING_EDITS.pop(chat_id, None)
-        return _send_message(
-            tg_token, chat_id, _editor_text(draft),
-            _editor_keyboard(draft_id),
+        return _show_wall_editor(
+            tg_token, chat_id, draft, _editor_text(draft),
+            _with_main_back(draft_id, draft, _editor_keyboard(draft_id)),
         )
 
     if action == "edit" and len(data) == 4:
@@ -565,8 +620,8 @@ def handle_vk_callback(callback_query, tg_token):
         if field not in _FIELDS:
             return _send_message(tg_token, chat_id, "Неизвестное поле.")
         _PENDING_EDITS[chat_id] = (draft_id, field)
-        return _send_message(
-            tg_token, chat_id,
+        return _show_wall_editor(
+            tg_token, chat_id, draft,
             f"✏️ {_FIELDS[field]}\nСейчас: {_wall_ui_value(draft.get(field)) or '—'}\n\n"
             "Отправь новое значение одним сообщением.",
             _wall_edit_keyboard(draft_id, field),
@@ -582,12 +637,13 @@ def handle_vk_callback(callback_query, tg_token):
     if action == "preview":
         if draft["status"] not in ("editing", "preview_ready"):
             return _send_message(tg_token, chat_id, "Этот черновик уже обработан.")
+        _sync_wall_source(draft)
         draft["status"] = "preview_ready"
         _PENDING_EDITS.pop(chat_id, None)
-        return _send_message(
-            tg_token, chat_id,
-            "👁 Предпросмотр · стена VK\n\n" + render_vk_post(draft),
-            _preview_keyboard(draft_id),
+        return _show_wall_editor(
+            tg_token, chat_id, draft,
+            "Публикация на стене VK\n\n" + render_vk_post(draft),
+            _with_main_back(draft_id, draft, _preview_keyboard(draft_id)),
         )
 
     if action in ("publish", "publish_now"):
@@ -620,7 +676,7 @@ def handle_vk_callback(callback_query, tg_token):
             )
         _DRAFTS.pop(draft_id, None)
         _PENDING_EDITS.pop(chat_id, None)
-        return _send_message(tg_token, chat_id, "Черновик VK отменён.")
+        return complete_destination(tg_token, chat_id, draft, "Черновик VK отменён.", "vk|", _send_message)
 
     return _send_message(tg_token, chat_id, "Неизвестная команда VK.")
 
@@ -651,7 +707,7 @@ def handle_vk_message(chat_id, text, tg_token):
     draft["status"] = "editing"
     _PENDING_EDITS.pop(chat_id, None)
 
-    return _send_message(
-        tg_token, chat_id, "Поле обновлено.\n\n" + _editor_text(draft),
-        _editor_keyboard(draft_id),
+    return _show_wall_editor(
+        tg_token, chat_id, draft, "Поле обновлено.\n\n" + _editor_text(draft),
+        _with_main_back(draft_id, draft, _editor_keyboard(draft_id)),
     )
