@@ -336,6 +336,27 @@ EXPECTED_INDEX_FRAGMENTS = {
 def normalized_definition(value: str) -> str:
     return " ".join(value.lower().replace('"', '').split())
 
+
+def canonical_constraint_rows(rows):
+    """Map PostgreSQL 18's generated media CHECK names to the earlier names."""
+    modern_media_names = any(
+        row[0] == "media_assets_checksum_sha256_check"
+        and row[1] == "c" and row[8] == "media_assets"
+        for row in rows
+    )
+    if not modern_media_names:
+        return rows
+    result = []
+    aliases = {
+        "media_assets_checksum_sha256_check": "media_assets_check",
+        "media_assets_check": "media_assets_check1",
+    }
+    for row in rows:
+        if row[1] == "c" and row[8] == "media_assets" and row[0] in aliases:
+            row = (aliases[row[0]], *row[1:])
+        result.append(row)
+    return result
+
 def fail(message: str) -> None:
     print(f"FAIL: {message}")
     raise SystemExit(1)
@@ -438,13 +459,14 @@ def main() -> int:
                             JOIN pg_attribute a ON a.attrelid = c.confrelid AND a.attnum = k.attnum
                             ORDER BY k.ord
                         ) END AS foreign_columns,
-                        c.confdeltype
+                        c.confdeltype,
+                        t.relname
                     FROM pg_constraint c
                     JOIN pg_class t ON t.oid = c.conrelid
                     JOIN pg_namespace n ON n.oid = t.relnamespace
                     WHERE n.nspname = 'public'
                 """)
-                constraint_rows = cursor.fetchall()
+                constraint_rows = canonical_constraint_rows(cursor.fetchall())
                 actual_constraints = {row[0] for row in constraint_rows}
                 invalid_constraints = sorted(row[0] for row in constraint_rows if not row[2])
                 constraint_definitions = {row[0]: normalized_definition(row[3]) for row in constraint_rows}

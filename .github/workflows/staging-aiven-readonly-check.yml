@@ -7,6 +7,11 @@ on:
         description: "Type CHECK_STAGING_AIVEN_READONLY to authorize a read-only database check"
         required: true
         type: string
+      strict_schema:
+        description: "Also audit the full schema after all migrations are applied"
+        required: false
+        default: false
+        type: boolean
 
 permissions:
   contents: read
@@ -69,7 +74,7 @@ jobs:
         run: python scripts/preflight_staging_migrations_readonly.py --mode apply-readiness
 
       - name: Run strict PostgreSQL schema contract audit (read-only)
-        if: github.ref != 'refs/heads/fix/telegram-legacy-callback-idempotency'
+        if: github.ref != 'refs/heads/fix/telegram-legacy-callback-idempotency' || inputs.strict_schema
         env:
           DATABASE_URL: ${{ secrets.STAGING_DATABASE_URL }}
           DATABASE_CONNECT_TIMEOUT: "10"

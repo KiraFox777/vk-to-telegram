@@ -1215,3 +1215,5 @@ Read-only integration preflight 50477467007 успешно подтвердил 
 ## 2026-12-19 — согласованный backup и миграции 010/011
 
 По поручению владельца правила AGENTS.md учитывают разрешения предыдущих ходов и самостоятельное выполнение согласованных задач. Migration workflow для integration дополнен зашифрованной копией, проверкой восстановления и повторным preflight перед записью. Применение БД проверяется отдельно по результату workflow.
+
+Staging 010/011 применены после проверенного encrypted backup, повтор миграций идемпотентен. Исправлена совместимость schema audit с generated CHECK names PostgreSQL 18. Read-only workflow поддерживает полный strict audit на integration.
