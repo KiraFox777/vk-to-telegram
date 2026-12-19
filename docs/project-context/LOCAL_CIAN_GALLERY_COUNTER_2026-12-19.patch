@@ -1,0 +1,126 @@
+diff --git a/avito_parser_playwright.py b/avito_parser_playwright.py
+index 6da13d4..8048cb2 100644
+--- a/avito_parser_playwright.py
++++ b/avito_parser_playwright.py
+@@ -549,6 +549,43 @@ def _cian_gallery_progress(html, url):
+             value = str(node.get("aria-setsize") or "")
+             if value.isdigit() and 1 <= int(value) <= 99:
+                 expected = max(expected, min(int(value), CIAN_GALLERY_MAX_PHOTOS))
++    # The gallery also exposes a photo-count button, while its page-navigation
++    # link (outside the carousel) can report the total before images hydrate.
++    # Limit the external label to a #photos link for this exact listing.
++    from urllib.parse import urljoin, urlsplit
++
++    def count_label(label):
++        text = " ".join(str(label or "").split()).casefold()
++        for pattern in (
++            r"(?:фото|фотографии)\s*\(\s*(\d{1,2})\s*\)",
++            r"(\d{1,2})\s*(?:фото|фотография|фотографии|фотографий)",
++        ):
++            match = re.fullmatch(pattern, text)
++            if match:
++                total = int(match.group(1))
++                if 1 <= total <= 99:
++                    return min(total, CIAN_GALLERY_MAX_PHOTOS)
++        return 0
++
++    if gallery is not None:
++        for node in gallery.select("button, [role='button'], [aria-label]"):
++            expected = max(expected, count_label(node.get_text(" ", strip=True)))
++            expected = max(expected, count_label(node.get("aria-label")))
++
++    current = urlsplit(url)
++    for link in soup.select("a[href]"):
++        try:
++            target = urlsplit(urljoin(url, link["href"]))
++        except ValueError:
++            continue
++        if (
++            target.fragment.casefold() == "photos"
++            and target.netloc.casefold() == current.netloc.casefold()
++            and target.path.rstrip("/") == current.path.rstrip("/")
++        ):
++            expected = max(expected, count_label(link.get_text(" ", strip=True)))
++            expected = max(expected, count_label(link.get("aria-label")))
++
+     return tuple(urls[:CIAN_GALLERY_MAX_PHOTOS]), expected
+ 
+ 
+diff --git a/tests/test_cian_page_ready.py b/tests/test_cian_page_ready.py
+index 047290c..e771e12 100644
+--- a/tests/test_cian_page_ready.py
++++ b/tests/test_cian_page_ready.py
+@@ -352,3 +352,73 @@ def test_gallery_one_photo_without_counter_is_not_rejected():
+         )
+     assert len(cian_loader._cian_gallery_progress(result[0], page.url)[0]) == 1
+     assert clock[0] >= 7
++
++def _gallery_with_label(count, label):
++    return _gallery_html(count).replace(
++        '<div data-name="OfferGallery">',
++        label + '<div data-name="OfferGallery">',
++    )
++
++
++@pytest.mark.parametrize("label", [
++    '<a href="#photos">Фотографии (8)</a>',
++    '<a href="#photos" aria-label="Фото (8)">Галерея</a>',
++    '<a href="https://www.cian.ru/rent/flat/123456/#photos">Фотографии (8)</a>',
++])
++def test_gallery_count_from_listing_navigation(label):
++    url = "https://www.cian.ru/rent/flat/123456/"
++    urls, expected = cian_loader._cian_gallery_progress(_gallery_with_label(3, label), url)
++    assert len(urls) == 3
++    assert expected == 8
++
++
++def test_gallery_button_count():
++    html = _gallery_html(3).replace(
++        '<div data-name="OfferGallery">',
++        '<div data-name="OfferGallery"><button>8 фото</button>',
++    )
++    urls, expected = cian_loader._cian_gallery_progress(html, "https://www.cian.ru/rent/flat/123456/")
++    assert len(urls) == 3
++    assert expected == 8
++
++
++def test_gallery_excludes_unrelated_counter():
++    html = _gallery_with_label(
++        3, '<a href="/rent/flat/999999/#photos">Фотографии (99)</a><button>99 фото</button>',
++    )
++    urls, expected = cian_loader._cian_gallery_progress(html, "https://www.cian.ru/rent/flat/123456/")
++    assert len(urls) == 3
++    assert expected == 0
++
++
++def test_gallery_navigation_counter_waits_for_late_images():
++    label = '<a href="#photos">Фотографии (8)</a>'
++    page, clock = _gallery_test_page(lambda now: _gallery_with_label(3 if now < 9 else 8, label))
++    with patch.object(cian_loader.time, "monotonic", side_effect=lambda: clock[0]):
++        result = cian_loader._wait_for_cian_gallery(
++            page, _gallery_with_label(3, label), "Квартира", page.url, 60
++        )
++    urls, expected = cian_loader._cian_gallery_progress(result[0], page.url)
++    assert len(urls) == expected == 8
++    assert clock[0] >= 11
++
++
++def test_gallery_navigation_counter_never_silently_returns_three_of_eight():
++    label = '<a href="#photos">Фотографии (8)</a>'
++    page, clock = _gallery_test_page(lambda now: _gallery_with_label(3, label))
++    with (
++        patch.object(cian_loader.time, "monotonic", side_effect=lambda: clock[0]),
++        pytest.raises(cian_loader.CianPageNotReadyError) as error,
++    ):
++        cian_loader._wait_for_cian_gallery(
++            page, _gallery_with_label(3, label), "Квартира", page.url, 60
++        )
++    assert error.value.access == "unavailable"
++    assert "ожидается 8" in error.value.reason
++
++
++def test_gallery_navigation_counter_respects_delivery_limit():
++    html = _gallery_with_label(10, '<a href="#photos">Фотографии (14)</a>')
++    urls, expected = cian_loader._cian_gallery_progress(html, "https://www.cian.ru/rent/flat/123456/")
++    assert len(urls) == expected == 10
++
