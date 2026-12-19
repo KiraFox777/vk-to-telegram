@@ -4,6 +4,13 @@ import team_ingress
 from team_access import NotAuthorized
 
 
+@pytest.fixture(autouse=True)
+def clear_authorization_cache():
+    team_ingress.invalidate_authorization_cache()
+    yield
+    team_ingress.invalidate_authorization_cache()
+
+
 def test_team_auth_is_disabled_by_default(monkeypatch):
     monkeypatch.delenv("TEAM_BOT_AUTH_ENABLED", raising=False)
     assert team_ingress.team_auth_enabled() is False
@@ -68,6 +75,25 @@ def test_authorization_rejects_unknown_identity(monkeypatch):
                 "chat": {"id": 123456, "type": "private"},
             }
         })
+
+
+def test_authorization_cache_reuses_recent_identity_lookup_and_can_be_invalidated(monkeypatch):
+    expected = {"id": 7, "role": "user", "display_name": "Staff", "is_active": True}
+    calls = []
+    monkeypatch.setattr(team_ingress, "is_database_configured", lambda: True)
+    monkeypatch.setattr(
+        team_ingress, "resolve_user",
+        lambda platform, user_id: calls.append((platform, user_id)) or expected,
+    )
+    team_ingress.invalidate_authorization_cache()
+    first = team_ingress.authorize_platform_user("telegram", "123456")
+    second = team_ingress.authorize_platform_user("telegram", "123456")
+    assert first == second == expected
+    assert calls == [("telegram", "123456")]
+
+    team_ingress.invalidate_authorization_cache()
+    team_ingress.authorize_platform_user("telegram", "123456")
+    assert calls == [("telegram", "123456"), ("telegram", "123456")]
 
 
 def test_authorization_returns_active_user(monkeypatch):

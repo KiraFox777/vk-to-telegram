@@ -64,9 +64,10 @@ Compare the fingerprint from both services. If they do not match, or the databas
 
 - Confirm the exact target is the intended staging Aiven `defaultdb`, not production and not the unused Render PostgreSQL resource.
 - Confirm webhook owner and Worker API share the same database identity.
-- Run `scripts/preflight_staging_migrations_readonly.py` and `scripts/check_staging_schema_readonly.py` against the approved staging target before migration. The preflight must report no unknown/pending migrations or checksum mismatches; the schema checker must report no missing columns, constraints, or indexes. The preflight also checks the columns used by migration 008/009 impact queries, verifies the single-column unique/primary-key target for migration 010, and blocks if the notification table already exists while 010 is unrecorded. Both tools are read-only and neither authorizes migration.
+- Run `scripts/preflight_staging_migrations_readonly.py --mode apply-readiness` against the approved staging target before migration. The apply-readiness mode allows ONLY migrations 010 and 011 as pending, requires the existing ledger, blocks unknown versions and checksum mismatches, validates prerequisites (catalog_vk_outbox for 010; source_listings and properties for 011), verifies FK target columns have single-column PK/UK constraints, and blocks conflicting tables (notification_outbox for 010; media_assets/media_sync_jobs for 011). Both tools are read-only and neither authorizes migration.
+- Run `scripts/check_staging_schema_readonly.py` after migration for full schema contract audit.
 - Confirm migrations 001–009 are present in the ledger with matching checksums and the `catalog_vk_outbox` table is valid.
-- Review migration 010 checksum and SQL against the PR head.
+- Review migration 010/011 checksum and SQL against the PR head.
 - Confirm staging-only bot token and service credentials are present in their intended services without reading or displaying values.
 - Keep `WORKER_VK_ACTIONS_ENABLED=false` for non-publishing staging validation until VK publication is separately approved.
 

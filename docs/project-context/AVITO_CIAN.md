@@ -1,6 +1,14 @@
 # Avito и Cian: парсинг, Chrome, Playwright, фотографии
 
-Дата актуализации: **2026-11-19**. Описан код GitHub main после PR #30.
+Дата актуализации: **2026-12-11**. Текущий кодовый источник — интеграционная ветка `fix/telegram-legacy-callback-idempotency`, PR #245 (Draft/Open/unmerged); исторические runtime checkpoints ниже не означают, что браузер или Worker сейчас запущены.
+
+
+## Актуальное состояние Cian/Worker — 2026-12-11
+
+- Cian loader по-прежнему подключается к уже запущенному Chrome через CDP и не запускает браузер самостоятельно. В code config staging CDP URL остаётся `http://127.0.0.1:9224`.
+- Добавлено восстановление после ручного challenge в другой вкладке того же CDP browser context: loader должен сначала увидеть challenge marker в соседней Cian-вкладке, дождаться, пока эта вкладка станет ready, и один раз перезагрузить исходный URL с `wait_until=commit`. CAPTCHA не решается и не обходится автоматически.
+- Важный runtime blocker: текущая конфигурация ожидает staging CDP port 9224, но фактическое соответствие активного Chrome process → user-data profile → port не подтверждено повторно. Не запускать staging Worker, пока read-only проверкой не подтверждено, что 9224 принадлежит именно staging Cian profile. Не закрывать и не перенаправлять Chrome profiles без отдельного согласия.
+- Результаты CI не являются browser E2E: в этой сессии Chrome profiles не открывались, CAPTCHA не проходилась, Cian объявления не загружались, Worker не запускался.
 
 ## Общий путь
 
@@ -20,6 +28,16 @@ Parser result включает:
 - final URL и photos.
 
 Worker кодирует не более 10 фото в Base64 при передаче на Render. Не переносить лимит 10 внутрь парсера без отдельного решения.
+
+### Synthetic HTML regression fixtures — 2026-12-04
+
+- Фактический слой извлечения полей находится в `avito_parser.py`: `extract_price()`, `extract_description()`, `extract_address()`, `extract_coordinates()`, `extract_avito_characteristics()` и `extract_avito_photos()`.
+- Добавлены только синтетические HTML fixtures в `tests/fixtures/avito/`; в них нет реальных объявлений, контактов или пользовательских данных.
+- `tests/test_avito_parser_fixtures.py` фиксирует приоритет DOM/meta источников, JSON fallback для цены и адреса, отсутствие координат, фильтрацию характеристик, дедупликацию фото и сохранение порядка URL.
+- В PR #185 исправлено декодирование JSON fallback-строк: обычная кириллица больше не проходит через `unicode_escape` и не превращается в mojibake; экранированные `\\uXXXX` остаются поддержаны. Добавлен отдельный regression test.
+- В PR #187 извлечение `product:price:amount` переведено с regex на BeautifulSoup, поэтому порядок атрибутов `property` и `content` больше не влияет на результат; добавлен regression test.
+- Production parser changes ограничены этими двумя локальными extraction helpers; browser/Worker/navigation flow не менялся. Загрузка изображений, Chrome/Playwright, сеть, Worker и внешние API тестами не вызываются.
+- Fixtures покрывают текущие helper functions, но не гарантируют, что будущая реальная разметка Avito будет идентична синтетическим примерам.
 
 ## Cian
 
@@ -43,8 +61,8 @@ Worker нормализует source=cian, total_floors из floors, финан�
 ## Chrome / Playwright
 
 Текущая конфигурация Avito browser loader:
-- Chrome executable: C:\Program Files\Google\Chrome\Application\chrome.exe;
-- Avito persistent profile: D:\БОТ\AvitoParserProfile;
+- Playwright использует установленный Google Chrome через `channel="chrome"` по умолчанию; необязательные overrides: `AVITO_CHROME_EXECUTABLE_PATH` или `AVITO_CHROME_CHANNEL`;
+- Avito persistent profile в production: `D:\БОТ\AvitoParserProfile`;
 - headless=False, видимое окно Chrome;
 - locale ru-RU;
 - navigation wait_until=domcontentloaded;
@@ -52,18 +70,37 @@ Worker нормализует source=cian, total_floors из floors, финан�
 - ожидание страницы/CAPTCHA до 300 секунд;
 - Для Cian отдельный Chrome должен быть подготовлен отдельно; `fetch_cian_page()` не запускает Chrome и не выбирает его профиль.
 
-Cian использует `fetch_cian_page(url, timeout_seconds=300)` и подключается к уже запущенному Chrome через CDP `http://127.0.0.1:9223`. Launcher добавлен в `feature/postgres-foundation` через интеграцию PR #95. Loader проверяет содержимое карточки и признаки CAPTCHA/challenge; HTTP 200 сам по себе не доказывает, что загружена карточка объявления. Если challenge не разрешён до timeout, вкладка остаётся открытой для ручного вмешательства.
+Cian использует `fetch_cian_page(url, timeout_seconds=300)` и подключается к уже запущенному Chrome через CDP. В production endpoint по умолчанию — `http://127.0.0.1:9223`; staging задаёт `CIAN_CDP_URL=http://127.0.0.1:9224`. Loader проверяет содержимое карточки и признаки CAPTCHA/challenge; HTTP 200 сам по себе не доказывает, что загружена карточка объявления. Если challenge не разрешён до timeout, вкладка остаётся открытой для ручного вмешательства.
 
 Challenge handling — **только ручной**: пользователь проходит проверку в видимом Chrome. Loader не использует solver, автоматически не получает и не внедряет challenge cookies, не подменяет fingerprint и не маскирует автоматизацию.
 
-Avito loader ожидает заголовок страницы объявления и признаки готовности. HTML и screenshot сохраняются для диагностики.
+Avito loader ожидает заголовок страницы объявления и признаки готовности. HTML и screenshot по умолчанию не сохраняются. Для разовой диагностики нужно одновременно задать `AVITO_SAVE_PAGE_DIAGNOSTICS=1` и непустой `AVITO_DIAGNOSTICS_DIR`; файлы `avito_page.html` и `avito_page.png` создаются только внутри указанной директории. Одной переменной с директорией недостаточно — требуется явный opt-in.
 
-Для запуска отдельного видимого Cian Chrome используйте `start_cian_chrome.bat`. Он задаёт профиль `D:\БОТ\CianParserProfile` и CDP `127.0.0.1:9223`; Avito продолжает использовать `D:\БОТ\AvitoParserProfile`. Перед запуском нужно штатно закрыть Chrome, если он уже использует Cian profile. Наличие launcher в репозитории не подтверждает, что браузер запущен или endpoint доступен.
+### Изолированные staging Chrome profiles — 2026-12-07
+
+- Staging Avito profile: `D:\KiraF-Staging\AvitoChromeProfile`.
+- Staging Cian profile: `D:\KiraF-Staging\CianChromeProfile`.
+- Staging Cian CDP: `http://127.0.0.1:9224`, loopback only.
+- Один установленный Chrome используется с двумя отдельными постоянными user-data directories. Avito и Cian не должны одновременно использовать одну папку профиля.
+- Локальный `.env.staging` должен содержать `AVITO_CHROME_USER_DATA_DIR=D:\KiraF-Staging\AvitoChromeProfile`, `CIAN_CHROME_USER_DATA_DIR=D:\KiraF-Staging\CianChromeProfile` и `CIAN_CDP_URL=http://127.0.0.1:9224`. Не выводить и не коммитить содержимое `.env.staging`; в Git хранится только безопасный шаблон `.env.staging.example`.
+- Staging Cian launcher: `start_cian_chrome_staging.bat`. Он запускает видимый Chrome с Cian profile и портом 9224. `fetch_cian_page()` только подключается к уже запущенному Chrome по `CIAN_CDP_URL`; сам профиль выбирает launcher, не Playwright loader.
+- Production остаётся отдельно: Avito profile `D:\БОТ\AvitoParserProfile`, Cian profile `D:\БОТ\CianParserProfile`, Cian CDP `127.0.0.1:9223`. Не копировать staging-изменения поверх production и не использовать production-профили для staging.
+- 2026-12-07: staging Cian profile создан как отдельная копия действующего staging Avito profile после ручной авторизации пользователя на Cian в исходном профиле. Chrome был штатно закрыт перед копированием. Robocopy сообщил: 358 каталогов, 6 638 файлов, 0 ошибок; размер копии после создания — около 0,719 GB.
+- Проверены `Local State`, `Default\Preferences`, `Default\Network\Cookies`, `Default\Login Data` и `Default\Local Storage\leveldb`. Старый путь `Default\Cookies` отсутствует — это нормально для используемой структуры Chrome, актуальная база находится в `Default\Network\Cookies`.
+- Новая Cian-копия запущена с `--remote-debugging-port=9224`; `/json/version` вернул Chrome 157.0.8103.39 / Protocol 1.3. Пользователь подтвердил, что главная страница Cian открылась и авторизация сохранилась.
+- Удалена только старая staging Avito backup-папка `D:\KiraF-Staging\AvitoChromeProfile.backup-20261207-135715` (около 85 MB) после проверки, что она не используется Chrome и новая Cian-копия существует. Текущий Avito staging profile, новый Cian staging profile и оба production profiles не удалялись и не изменялись.
+- Этот checkpoint подтверждает создание профиля, сохранение Cian-сессии и доступность CDP endpoint. Он **не** подтверждает прохождение Cian объявления через Worker, `fetch_cian_page()`, парсер, загрузку фотографий или Telegram/VK delivery.
+- В дальнейшем запускать Cian только с профилем `CianChromeProfile` и CDP 9224. Перед копированием/удалением/переносом профиля закрывать Chrome, который его использует. Не копировать один профиль, пока Chrome работает с ним.
+
+Для production запуска отдельного видимого Cian Chrome используйте `start_cian_chrome.bat`. Он задаёт профиль `D:\БОТ\CianParserProfile` и CDP `127.0.0.1:9223`; Avito продолжает использовать `D:\БОТ\AvitoParserProfile`. Перед запуском нужно штатно закрыть Chrome, если он уже использует Cian profile. Наличие launcher в репозитории не подтверждает, что браузер запущен или endpoint доступен.
 
 ## CAPTCHA и профиль
 
 - CAPTCHA не обходить автоматически.
 - Допустимо только ручное прохождение в видимом Chrome.
+- Пользовательский эксперимент 2026-12-07 подтвердил, что Cian challenge в конкретной сессии отображался как Yandex SmartCaptcha на маршруте `/cian-captcha/`; после ручного нажатия «Я не робот» сайт вернул пользователя к объявлению. Не делать из одного прохождения вывод, что CAPTCHA больше не появится.
+- Раздельные профили нужны для независимых cookies/session storage и исключения конфликтов Chrome/Playwright. Нет подтверждения, что история Avito повышает доверие Cian или что копирование общего профиля устраняет CAPTCHA.
+- Стабильный отдельный Cian profile, сохранённая сессия, постоянный сетевой маршрут и умеренная частота запросов — разумные условия для дальнейшего наблюдения, но не гарантия отсутствия CAPTCHA.
 - Не запускать два worker одновременно: они могут конфликтовать за один persistent Chrome profile.
 - Если Chrome занят другим процессом, сначала разобраться, какой процесс использует профиль; не удалять lock/profile-файлы наугад.
 
@@ -78,9 +115,9 @@ Avito loader ожидает заголовок страницы объявлен
 
 - logs/render_transfer.log — worker job events, parsing, ошибки фото, связь с Render.
 - logs/avito_diagnostics.log — browser loader диагностика.
-- avito_page.html / avito_page.png — диагностические артефакты Avito в рабочей директории.
+- `avito_page.html` / `avito_page.png` — создаются только при явном opt-in через `AVITO_SAVE_PAGE_DIAGNOSTICS=1` и заданный `AVITO_DIAGNOSTICS_DIR`; автоматического сохранения в рабочую директорию нет.
 
-Логи/HTML могут содержать URL, телефоны и другие данные объявлений; перед публикацией очищать их.
+Логи/HTML могут содержать URL, телефоны и другие данные объявлений; перед публикацией очищать их. Диагностическую директорию хранить локально и не добавлять в Git.
 
 ## Production test checkpoint — 2026-11-12
 
@@ -171,3 +208,44 @@ PR #104 CI passed (Python tests and compile). Mock tests cover challenge classif
 - Новый start_cian_chrome_staging.bat использует D:\KiraF-Staging\CianChromeProfile и loopback port 9224; staging Avito profile: D:\KiraF-Staging\AvitoChromeProfile.
 - Для Avito/Cian staging запускать только при включённом VPN. CAPTCHA/anti-bot challenge остаётся ручным действием в видимом Chrome; solver/fingerprint spoofing не добавлять.
 - Реальные Chrome/Worker/parser E2E этим кодовым PR не запускаются.
+
+
+## Avito characteristics section boundary — 2026-12-06
+
+- Исправлена граница извлечения характеристик: заголовок раздела больше не забирает первый `ul`, относящийся к следующему заголовку, если в текущем разделе списка нет.
+- Добавлен regression test в `tests/test_avito_parser_fixtures.py`, проверяющий, что характеристика остаётся привязана к фактическому разделу («О доме»), а не ошибочно записывается в предыдущий («О квартире»).
+- Изменение ограничено HTML extraction helper; навигация, Chrome/Playwright, загрузка фотографий, Worker, сеть, Render, БД и внешние API не затрагиваются.
+- Проверка реальной разметки Avito и browser E2E этим изменением не заявляются; CI должен подтвердить unit/regression suite перед merge.
+
+
+## Avito JSON description fallback — 2026-12-06
+
+- Запасное извлечение поля `description` теперь допускает пробелы и переносы между именем JSON-поля и двоеточием, как разрешает JSON.
+- Добавлен regression test для HTML без основного description-блока и meta description, где JSON содержит перенос строки перед двоеточием.
+- Изменение ограничено regex fallback и fixture test; browser/Worker/network/Render/DB не затрагиваются. Реальная разметка Avito и browser E2E не проверялись.
+
+
+## Cian CDP live diagnostics — 2026-12-10
+
+- В PR #208/#209 Cian loader использует bounded `wait_until="commit"` navigation и отдельный polling готовности; `commit` не считается признаком готовности объявления.
+- В тестах Chrome 157 / Playwright 1.62 после ручного прохождения challenge получен полный HTML объявления (примерно 395–470 KB, 1.2–3.4 секунды). Первичная загрузка в отдельных профилях оставалась пустой до ручного refresh/challenge; это поведение пока не объяснено полностью.
+- Из глобальных page headers удалён `Upgrade-Insecure-Requests: 1`, поскольку Cian telemetry preflight явно отклонял этот заголовок через `Access-Control-Allow-Headers`. Добавлен regression assertion в `tests/test_cian_page_ready.py`.
+- Это устраняет подтверждённую ошибку одного telemetry preflight, но не является доказательством полного исправления ServicePipe challenge. Chromium feature flag не доказан как root cause/fix.
+- CAPTCHA остаётся ручной. Нет solver, cookie injection, fingerprint spoofing, Worker E2E, production changes или deploy.
+- Полная матрица профилей и следующий план: [Task 015 — Cian live diagnostics and CORS header](../agent-tasks/reports/015-cian-cdp-live-tests-and-cors-header-2026-12-10.md).
+
+
+## Cian navigation status accuracy — 2026-12-10
+
+- `fetch_cian_page()` no longer substitutes HTTP `200` when `page.goto()` timed out and returned no main-document response. It returns status `0` as an explicit unknown sentinel; `parse_cian_html()` classifies this as `http_error` rather than a confirmed successful listing.
+- A focused regression assertion covers this timeout path. This prevents a false success classification; it does not resolve the initial ServicePipe challenge.
+- The latest validation must be read from the GitHub Actions run attached to the current PR head, not inferred from earlier green runs.
+
+
+## Cian manual-refresh response capture — 2026-12-10
+
+- The loader now records the latest HTTP response for the main frame's document.
+- If the initial `page.goto(wait_until="commit")` times out and the user manually refreshes Chrome, the response event can provide the actual HTTP status for the ready listing.
+- If no main-document response was observed, status remains 0 (unknown); it is never fabricated as HTTP 200.
+- Regression test: `test_cian_fetch_uses_main_document_response_after_manual_refresh`.
+- This fixes status classification after manual recovery; it does not resolve the initial ServicePipe challenge.

@@ -132,14 +132,57 @@ def enqueue_job(
     return _with_connection(connection, operation)
 
 
-def claim_next_job(*, worker_id: str, lease_seconds: int = 180, connection=None):
-    """Atomically claim pending or expired-processing work using SKIP LOCKED."""
+def claim_next_job(
+    *,
+    worker_id: str,
+    lease_seconds: int = 180,
+    max_attempts: int = 3,
+    connection=None,
+):
+    """Atomically claim eligible work and terminate exhausted lease recoveries."""
     worker = _worker_id(worker_id)
     lease = max(30, min(int(lease_seconds), 3600))
+    attempts_limit = max(1, min(int(max_attempts), 10))
 
     def operation(db):
         with db.transaction():
             with db.cursor() as cursor:
+                # A claim request can commit in PostgreSQL while its HTTP response
+                # is lost. Serialize claims per worker, then return its active job
+                # before selecting another one so the client retry is idempotent.
+                cursor.execute(
+                    "SELECT pg_advisory_xact_lock(193710, hashtext(%s))",
+                    (worker,),
+                )
+                cursor.execute(
+                    """
+                    SELECT
+                        id, user_id, source_platform, sender_platform_user_id,
+                        destination_platform, destination_peer_id, original_message_id,
+                        external_event_key, source_url, source, status, attempts,
+                        result, lease_owner
+                    FROM jobs
+                    WHERE status = 'processing'
+                      AND lease_owner = %s
+                      AND lease_until > clock_timestamp()
+                    ORDER BY updated_at DESC, id
+                    LIMIT 1
+                    FOR UPDATE
+                    """,
+                    (worker,),
+                )
+                row = cursor.fetchone()
+                if row is not None:
+                    keys = (
+                        "id", "user_id", "source_platform", "sender_platform_user_id",
+                        "destination_platform", "destination_peer_id", "original_message_id",
+                        "external_event_key", "source_url", "source", "status", "attempts",
+                        "result", "lease_owner",
+                    )
+                    result = dict(zip(keys, row))
+                    result["id"] = str(result["id"])
+                    return result
+
                 cursor.execute(
                     """
                     UPDATE jobs
@@ -147,16 +190,42 @@ def claim_next_job(*, worker_id: str, lease_seconds: int = 180, connection=None)
                         error = COALESCE(error, 'Delivery result unknown after worker lease expired'),
                         lease_until = NULL, lease_owner = NULL,
                         completed_at = NOW(), updated_at = NOW()
-                    WHERE status = 'sending' AND lease_until <= NOW()
+                    WHERE status = 'sending' AND (lease_until IS NULL OR lease_until <= clock_timestamp())
                     """
+                )
+                cursor.execute(
+                    """
+                    UPDATE jobs
+                    SET status = 'error',
+                        error = LEFT(
+                            CONCAT_WS(
+                                '; ',
+                                NULLIF(error, ''),
+                                'Maximum attempts reached (' || %s::text
+                                    || '); moved to terminal error'
+                            ),
+                            1000
+                        ),
+                        lease_until = NULL, lease_owner = NULL,
+                        completed_at = NOW(), updated_at = NOW()
+                    WHERE attempts >= %s
+                      AND (
+                          status = 'pending'
+                          OR (status = 'processing' AND (lease_until IS NULL OR lease_until <= clock_timestamp()))
+                      )
+                    """,
+                    (attempts_limit, attempts_limit),
                 )
                 cursor.execute(
                     """
                     WITH candidate AS (
                         SELECT id
                         FROM jobs
-                        WHERE status = 'pending'
-                           OR (status = 'processing' AND lease_until <= NOW())
+                        WHERE attempts < %s
+                          AND (
+                              status = 'pending'
+                              OR (status = 'processing' AND (lease_until IS NULL OR lease_until <= clock_timestamp()))
+                          )
                         ORDER BY created_at, id
                         FOR UPDATE SKIP LOCKED
                         LIMIT 1
@@ -164,7 +233,7 @@ def claim_next_job(*, worker_id: str, lease_seconds: int = 180, connection=None)
                     UPDATE jobs AS job
                     SET status = 'processing',
                         attempts = job.attempts + 1,
-                        lease_until = NOW() + (%s * INTERVAL '1 second'),
+                        lease_until = clock_timestamp() + (%s * INTERVAL '1 second'),
                         lease_owner = %s,
                         updated_at = NOW()
                     FROM candidate
@@ -176,7 +245,7 @@ def claim_next_job(*, worker_id: str, lease_seconds: int = 180, connection=None)
                         job.external_event_key, job.source_url, job.source,
                         job.status, job.attempts, job.result, job.lease_owner
                     """,
-                    (lease, worker),
+                    (attempts_limit, lease, worker),
                 )
                 row = cursor.fetchone()
                 if row is None:
@@ -206,10 +275,10 @@ def renew_job_lease(
                 cursor.execute(
                     """
                     UPDATE jobs
-                    SET lease_until = NOW() + (%s * INTERVAL '1 second'),
+                    SET lease_until = clock_timestamp() + (%s * INTERVAL '1 second'),
                         updated_at = NOW()
                     WHERE id = %s AND status IN ('processing', 'sending') AND lease_owner = %s
-                      AND lease_until > NOW()
+                      AND lease_until > clock_timestamp()
                     RETURNING id
                     """,
                     (lease, job_id, worker),
@@ -238,10 +307,10 @@ def mark_job_sending(
                     """
                     UPDATE jobs
                     SET status = 'sending', result = %s::jsonb,
-                        lease_until = NOW() + (%s * INTERVAL '1 second'),
+                        lease_until = clock_timestamp() + (%s * INTERVAL '1 second'),
                         updated_at = NOW()
                     WHERE id = %s AND status = 'processing'
-                      AND lease_owner = %s AND lease_until > NOW()
+                      AND lease_owner = %s AND lease_until > clock_timestamp()
                     RETURNING id
                     """,
                     (encoded, lease, job_id, worker),
@@ -263,7 +332,7 @@ def complete_job(job_id: str, *, worker_id: str, connection=None) -> bool:
                     SET status = 'done', lease_until = NULL, lease_owner = NULL,
                         completed_at = NOW(), updated_at = NOW(), error = NULL
                     WHERE id = %s AND status = 'sending' AND lease_owner = %s
-                      AND lease_until > NOW()
+                      AND lease_until > clock_timestamp()
                     RETURNING id
                     """,
                     (job_id, worker),
@@ -295,7 +364,7 @@ def fail_job(
                         lease_until = NULL, lease_owner = NULL,
                         updated_at = NOW(), completed_at = NOW()
                     WHERE id = %s AND status IN {allowed_statuses} AND lease_owner = %s
-                      AND lease_until > NOW()
+                      AND lease_until > clock_timestamp()
                     RETURNING id
                     """,
                     (str(error or "Unknown error")[:1000], job_id, worker),
@@ -325,7 +394,7 @@ def retry_job(
                         completed_at = CASE WHEN attempts >= %s THEN NOW() ELSE NULL END
                     WHERE id = %s
                       AND status = %s AND lease_owner = %s
-                      AND lease_until > NOW()
+                      AND lease_until > clock_timestamp()
                     RETURNING status
                     """,
                     (
@@ -376,7 +445,7 @@ def mark_expired_sending_unknown(*, connection=None) -> int:
                         error = COALESCE(error, 'Delivery result unknown after worker lease expired'),
                         lease_until = NULL, lease_owner = NULL,
                         completed_at = NOW(), updated_at = NOW()
-                    WHERE status = 'sending' AND lease_until <= NOW()
+                    WHERE status = 'sending' AND (lease_until IS NULL OR lease_until <= clock_timestamp())
                     """
                 )
                 return cursor.rowcount

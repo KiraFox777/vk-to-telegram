@@ -1,8 +1,14 @@
+import hashlib
+import json
 import logging
 import os
 import re
+import secrets
+import threading
 import uuid
 import requests
+
+from vk_action_policy import vk_actions_enabled
 from listing_format import extract_rooms
 
 logger = logging.getLogger(__name__)
@@ -13,6 +19,7 @@ VK_PHONE = "89631004508"
 
 _DRAFTS = {}
 _PENDING_EDITS = {}
+_DRAFT_LOCK = threading.RLock()
 
 _FIELDS = {
     "district": "Район",
@@ -83,6 +90,7 @@ def _send_message(token, chat_id, text, keyboard=None):
         f"https://api.telegram.org/bot{token}/sendMessage",
         json=payload,
         timeout=30,
+        allow_redirects=False,
     )
 
 
@@ -126,26 +134,27 @@ def create_draft(chat_id, result):
         flags=re.IGNORECASE,
     ).strip(" ,")
 
-    _DRAFTS[draft_id] = {
-        "chat_id": str(chat_id),
-        "district": str(result.get("district") or "").strip(),
-        "street": street,
-        "rooms": rooms,
-        "price": price,
-        "area": str(result.get("area") or "").strip(),
-        "floor": str(result.get("floor") or "").strip(),
-        "total_floors": str(result.get("total_floors") or "").strip(),
-        "deposit": str(result.get("deposit") or "").strip(),
-        "prepayment": str(result.get("prepayment") or "").strip(),
-        "utilities": str(result.get("utilities") or "").strip(),
-        "owner_phone": str(result.get("owner_phone") or result.get("phone") or "").strip(),
-        "source": str(result.get("source") or "").lower(),
-        "extra": "",
-        "status": "editing",
-        "post_id": None,
-        "photos": list(result.get("photos") or [])[:10]
-        if isinstance(result.get("photos") or [], (list, tuple)) else [],
-    }
+    with _DRAFT_LOCK:
+        _DRAFTS[draft_id] = {
+            "chat_id": str(chat_id),
+            "district": str(result.get("district") or "").strip(),
+            "street": street,
+            "rooms": rooms,
+            "price": price,
+            "area": str(result.get("area") or "").strip(),
+            "floor": str(result.get("floor") or "").strip(),
+            "total_floors": str(result.get("total_floors") or "").strip(),
+            "deposit": str(result.get("deposit") or "").strip(),
+            "prepayment": str(result.get("prepayment") or "").strip(),
+            "utilities": str(result.get("utilities") or "").strip(),
+            "owner_phone": str(result.get("owner_phone") or result.get("phone") or "").strip(),
+            "source": str(result.get("source") or "").lower(),
+            "extra": "",
+            "status": "editing",
+            "post_id": None,
+            "photos": list(result.get("photos") or [])[:10]
+            if isinstance(result.get("photos") or [], (list, tuple)) else [],
+        }
     return draft_id
 
 
@@ -158,7 +167,7 @@ def send_prepare_message(token, chat_id, result):
         [
             [
                 _button("✏️ Редактировать", f"vk|open|{draft_id}"),
-                _button("🚀 Опубликовать", f"vk|publish_now|{draft_id}"),
+                _button("👁 Предпросмотр", f"vk|preview|{draft_id}"),
             ]
         ],
     )
@@ -219,7 +228,13 @@ def render_vk_post(draft):
     )
     price = re.sub(r"(?<=\d)[\s\u00a0\u202f]+(?=\d)", "", price)
     if price:
-        lines.append(f"💎 {price} ₽")
+        price_line = f"💎 {price} ₽"
+        price_type = str(draft.get("price_type") or "").strip()
+        if price_type == "За всё":
+            price_line += " (за всё)"
+        elif price_type == "+КУ":
+            price_line += " + КУ"
+        lines.append(price_line)
 
     details = [
         ("area", "📐 Общая площадь"),
@@ -250,12 +265,76 @@ def render_vk_post(draft):
     return "\n".join(lines)
 
 
-def _preview_keyboard(draft_id):
+def _preview_keyboard(draft_id, confirmation_token):
     return [
         [_button("Назад к редактированию", f"vk|open|{draft_id}")],
-        [_button("Подтвердить и опубликовать", f"vk|publish|{draft_id}")],
+        [
+            _button(
+                "Подтвердить и опубликовать",
+                f"vk|publish|{draft_id}|{confirmation_token}",
+            )
+        ],
         [_button("Отмена", f"vk|cancel|{draft_id}")],
     ]
+
+
+def _clear_preview(draft):
+    draft.pop("preview_token", None)
+    draft.pop("preview_fingerprint", None)
+
+
+def _draft_fingerprint(draft):
+    content = {
+        key: value
+        for key, value in draft.items()
+        if key not in {"status", "post_id", "preview_token", "preview_fingerprint"}
+    }
+    encoded = json.dumps(
+        content, sort_keys=True, ensure_ascii=False, separators=(",", ":")
+    ).encode("utf-8")
+    return hashlib.sha256(encoded).hexdigest()
+
+
+def _show_preview(tg_token, chat_id, draft_id, draft):
+    with _DRAFT_LOCK:
+        if _DRAFTS.get(draft_id) is not draft or draft["status"] not in (
+            "editing", "preview_ready",
+        ):
+            preview_state_invalid = True
+        else:
+            preview_state_invalid = False
+            confirmation_token = secrets.token_hex(8)
+            fingerprint = _draft_fingerprint(draft)
+            preview_text = "Предпросмотр поста VK:\n\n" + render_vk_post(draft)
+            draft["status"] = "preview_ready"
+            draft["preview_token"] = confirmation_token
+            draft["preview_fingerprint"] = fingerprint
+    if preview_state_invalid:
+        return _send_message(tg_token, chat_id, "Этот черновик уже обработан.")
+    try:
+        response = _send_message(
+            tg_token,
+            chat_id,
+            preview_text,
+            _preview_keyboard(draft_id, confirmation_token),
+        )
+    except Exception:
+        with _DRAFT_LOCK:
+            if draft.get("preview_token") == confirmation_token:
+                _clear_preview(draft)
+                draft["status"] = "editing"
+        raise
+
+    try:
+        accepted = response.ok and response.json().get("ok") is True
+    except (AttributeError, TypeError, ValueError):
+        accepted = False
+    if not accepted:
+        with _DRAFT_LOCK:
+            if draft.get("preview_token") == confirmation_token:
+                _clear_preview(draft)
+                draft["status"] = "editing"
+    return response
 
 
 def _upload_photo_to_vk(token, group_id, photo, index):
@@ -434,17 +513,26 @@ def _publish_to_vk(draft):
     response.raise_for_status()
     logger.debug("VK WALL: HTTP %s", response.status_code)
     payload = response.json()
+    if not isinstance(payload, dict):
+        raise requests.RequestException("VK wall.post returned an invalid response shape")
 
     if "error" in payload:
         error = payload["error"]
+        if not isinstance(error, dict) or not error.get("error_msg"):
+            raise requests.RequestException("VK wall.post returned an incomplete error response")
         code = error.get("error_code", "unknown")
-        message = error.get("error_msg", "Неизвестная ошибка VK API")
+        message = error["error_msg"]
         print(f"VK WALL: VK ERROR code={code} message={message}")
         return None, f"VK API ({code}): {message}"
 
-    post_id = payload.get("response", {}).get("post_id")
+    response_data = payload.get("response")
+    if not isinstance(response_data, dict):
+        raise requests.RequestException("VK wall.post response did not confirm publication")
+    post_id = response_data.get("post_id")
     if not post_id:
-        return None, "VK API не вернул ID опубликованного поста."
+        # VK may have accepted the post even when its response is incomplete.
+        # Treat this as ambiguous so the editor cannot publish a duplicate.
+        raise requests.RequestException("VK wall.post did not return a post ID.")
 
     return (
         f"https://vk.ru/wall-{int(group_id)}_{post_id}",
@@ -456,6 +544,15 @@ def _publish_to_vk(draft):
 
 
 def _publish_draft(tg_token, chat_id, draft_id, draft):
+    if not vk_actions_enabled():
+        draft["status"] = "editing"
+        return _send_message(
+            tg_token, chat_id,
+            "Публикация в VK сейчас отключена настройкой безопасности. "
+            "Черновик сохранён, публикация не выполнялась.",
+            _editor_keyboard(draft_id),
+        )
+    _clear_preview(draft)
     draft["status"] = "publishing"
 
     try:
@@ -469,21 +566,22 @@ def _publish_draft(tg_token, chat_id, draft_id, draft):
             f"Техническая ошибка: {type(exc).__name__}",
         )
     except (ValueError, TypeError) as exc:
-        draft["status"] = "preview_ready"
+        draft["status"] = "editing"
         return _send_message(
             tg_token, chat_id,
-            f"Не удалось обработать ответ VK: {type(exc).__name__}. Можно повторить попытку.",
+            f"Не удалось обработать ответ VK: {type(exc).__name__}. Проверь черновик и создай новый предпросмотр.",
+            _editor_keyboard(draft_id),
         )
 
     if len(result) == 2:
         post_url, error = result
         if error:
-            draft["status"] = "preview_ready"
+            draft["status"] = "editing"
             return _send_message(
                 tg_token, chat_id,
                 f"VK не опубликовал пост.\n{error}\n\n"
-                "Исправь настройки доступа или попробуй ещё раз.",
-                _preview_keyboard(draft_id),
+                "Исправь настройки доступа, проверь черновик и создай новый предпросмотр.",
+                _editor_keyboard(draft_id),
             )
 
     post_url, _, post_id, uploaded, failed = result
@@ -517,77 +615,119 @@ def handle_vk_callback(callback_query, tg_token):
                 f"https://api.telegram.org/bot{tg_token}/answerCallbackQuery",
                 json={"callback_query_id": callback_id},
                 timeout=15,
+                allow_redirects=False,
             )
         except requests.RequestException:
             pass
 
-    draft = _DRAFTS.get(draft_id)
-    if not draft or draft["chat_id"] != chat_id:
+    with _DRAFT_LOCK:
+        draft = _DRAFTS.get(draft_id)
+        if not draft or draft["chat_id"] != chat_id:
+            draft = None
+    if draft is None:
         return _send_message(
             tg_token, chat_id,
             "Черновик не найден. Возможно, бот был перезапущен.",
         )
 
     if action == "open":
-        if draft["status"] not in ("editing", "preview_ready"):
+        with _DRAFT_LOCK:
+            if (
+                _DRAFTS.get(draft_id) is not draft
+                or draft["status"] not in ("editing", "preview_ready")
+            ):
+                editor_text = None
+            else:
+                _clear_preview(draft)
+                draft["status"] = "editing"
+                editor_text = _editor_text(draft)
+        if editor_text is None:
             return _send_message(tg_token, chat_id, "Этот черновик уже нельзя редактировать.")
-        draft["status"] = "editing"
         return _send_message(
-            tg_token, chat_id, _editor_text(draft),
+            tg_token, chat_id, editor_text,
             _editor_keyboard(draft_id),
         )
 
     if action == "edit" and len(data) == 4:
-        if draft["status"] != "editing":
-            return _send_message(tg_token, chat_id, "Сначала вернись к редактированию.")
         field = data[3]
         if field not in _FIELDS:
             return _send_message(tg_token, chat_id, "Неизвестное поле.")
-        _PENDING_EDITS[chat_id] = (draft_id, field)
+        with _DRAFT_LOCK:
+            if (
+                _DRAFTS.get(draft_id) is not draft
+                or draft["status"] != "editing"
+            ):
+                pending_edit = False
+            else:
+                _PENDING_EDITS[chat_id] = (draft_id, field)
+                pending_edit = True
+        if not pending_edit:
+            return _send_message(tg_token, chat_id, "Сначала вернись к редактированию.")
         return _send_message(
             tg_token, chat_id,
             f"Отправь новое значение поля «{_FIELDS[field]}» одним сообщением.",
         )
 
     if action == "preview":
-        if draft["status"] not in ("editing", "preview_ready"):
-            return _send_message(tg_token, chat_id, "Этот черновик уже обработан.")
-        draft["status"] = "preview_ready"
-        return _send_message(
-            tg_token, chat_id,
-            "Предпросмотр поста VK:\n\n" + render_vk_post(draft),
-            _preview_keyboard(draft_id),
-        )
+        return _show_preview(tg_token, chat_id, draft_id, draft)
 
-    if action in ("publish", "publish_now"):
-        if action == "publish" and draft["status"] != "preview_ready":
+    if action == "publish":
+        confirmation_token = data[3] if len(data) == 4 else ""
+        with _DRAFT_LOCK:
+            if (
+                _DRAFTS.get(draft_id) is not draft
+                or draft["status"] != "preview_ready"
+                or not confirmation_token
+                or confirmation_token != draft.get("preview_token")
+            ):
+                publish_error = (
+                    "Предпросмотр устарел или отсутствует. "
+                    "Открой черновик и создай новый предпросмотр."
+                )
+                editor_text = None
+            else:
+                try:
+                    fingerprint_matches = (
+                        _draft_fingerprint(draft)
+                        == draft.get("preview_fingerprint")
+                    )
+                except (TypeError, ValueError):
+                    fingerprint_matches = False
+                if not fingerprint_matches:
+                    _clear_preview(draft)
+                    draft["status"] = "editing"
+                    publish_error = (
+                        "Черновик изменился после предпросмотра. "
+                        "Проверь его и создай новый предпросмотр."
+                    )
+                    editor_text = _editor_text(draft)
+                else:
+                    _clear_preview(draft)
+                    draft["status"] = "publishing"
+                    publish_error = None
+                    editor_text = None
+        if publish_error:
             return _send_message(
-                tg_token, chat_id,
-                "Публикация доступна только после предпросмотра. Открой черновик и проверь текст.",
+                tg_token, chat_id, publish_error,
+                *([_editor_keyboard(draft_id)] if editor_text is not None else []),
             )
-
-        if action == "publish_now" and draft["status"] not in ("editing", "preview_ready"):
-            return _send_message(
-                tg_token, chat_id,
-                "Этот черновик уже обрабатывается или опубликован.",
-            )
-
-        if draft["status"] not in ("editing", "preview_ready"):
-            return _send_message(
-                tg_token, chat_id,
-                "Этот черновик уже обрабатывается или опубликован.",
-            )
-
         return _publish_draft(tg_token, chat_id, draft_id, draft)
 
     if action == "cancel":
-        if draft["status"] in ("publishing", "published", "publish_unknown"):
+        with _DRAFT_LOCK:
+            if _DRAFTS.get(draft_id) is not draft:
+                cancel_blocked = True
+            elif draft["status"] in ("publishing", "published", "publish_unknown"):
+                cancel_blocked = True
+            else:
+                _DRAFTS.pop(draft_id, None)
+                _PENDING_EDITS.pop(chat_id, None)
+                cancel_blocked = False
+        if cancel_blocked:
             return _send_message(
                 tg_token, chat_id,
                 "Этот черновик уже отправлен на публикацию или опубликован; отменить действие здесь нельзя.",
             )
-        _DRAFTS.pop(draft_id, None)
-        _PENDING_EDITS.pop(chat_id, None)
         return _send_message(tg_token, chat_id, "Черновик VK отменён.")
 
     return _send_message(tg_token, chat_id, "Неизвестная команда VK.")
@@ -595,15 +735,25 @@ def handle_vk_callback(callback_query, tg_token):
 
 def handle_vk_message(chat_id, text, tg_token):
     chat_id = str(chat_id)
-    pending = _PENDING_EDITS.get(chat_id)
+    with _DRAFT_LOCK:
+        pending = _PENDING_EDITS.get(chat_id)
+        if pending:
+            draft_id, field = pending
+            draft = _DRAFTS.get(draft_id)
+        else:
+            draft = None
+
+        if pending and not draft:
+            if _PENDING_EDITS.get(chat_id) == pending and draft_id not in _DRAFTS:
+                _PENDING_EDITS.pop(chat_id, None)
+            missing_draft = True
+        else:
+            missing_draft = False
+
     if not pending:
         return None
 
-    draft_id, field = pending
-    draft = _DRAFTS.get(draft_id)
-
-    if not draft:
-        _PENDING_EDITS.pop(chat_id, None)
+    if missing_draft:
         return _send_message(tg_token, chat_id, "Черновик не найден. Начни подготовку заново.")
 
     value = text.strip()
@@ -615,11 +765,27 @@ def handle_vk_message(chat_id, text, tg_token):
     if field == "price" and not re.search(r"\d", value):
         return _send_message(tg_token, chat_id, "В цене должны быть цифры.")
 
-    draft[field] = _normalize_street(value[:1000]) if field == "street" else value[:1000]
-    draft["status"] = "editing"
-    _PENDING_EDITS.pop(chat_id, None)
+    stale_edit = False
+    with _DRAFT_LOCK:
+        if (
+            _PENDING_EDITS.get(chat_id) != pending
+            or _DRAFTS.get(draft_id) is not draft
+            or draft["status"] != "editing"
+        ):
+            stale_edit = True
+        else:
+            draft[field] = _normalize_street(value[:1000]) if field == "street" else value[:1000]
+            _clear_preview(draft)
+            draft["status"] = "editing"
+            _PENDING_EDITS.pop(chat_id, None)
+            editor_text = _editor_text(draft)
+
+    if stale_edit:
+        return _send_message(
+            tg_token, chat_id, "Сначала вернись к редактированию."
+        )
 
     return _send_message(
-        tg_token, chat_id, "Поле обновлено.\n\n" + _editor_text(draft),
+        tg_token, chat_id, "Поле обновлено.\n\n" + editor_text,
         _editor_keyboard(draft_id),
     )

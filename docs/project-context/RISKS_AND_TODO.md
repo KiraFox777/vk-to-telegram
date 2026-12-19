@@ -1,23 +1,157 @@
-# Current release risks and next steps — 2026-12-12
+# Риски и следующие задачи
 
-Каноническая краткая контрольная точка: [project-context README](README.md#актуальная-контрольная-точка-kiraf--2026-12-12-единый-handoff-для-следующей-сессии). Git branch/PR snapshots: [GIT_STATE.md](GIT_STATE.md). Этот блок — актуальный risk register; датированные записи ниже сохранены как история и evidence, а не как автоматически действующие runtime facts.
+> Здесь перечислены действующие блокеры и безопасный порядок их закрытия. Старые аудиты и записи об устранённых дефектах сохранены в истории и тематических отчётах; они не должны выглядеть как новые задачи.
 
-## Active release blockers
+> **Последняя актуализация:** **2026-12-17** — создан тег `kiraf-development-baseline-2026-12-17` на историческом `main` (57dbc60). Актуальный `main` HEAD: `cf7508847018916744ea89409cfa76b572419865`. PR #245 Open/Draft/unmerged/mergeable=true (HEAD 575a9b6, 912 ahead / 0 behind, 156 files, +39,741/−1,807). PR #248 Open/Draft/unmerged, base `main`. PR #248 остаётся отдельным открытым Draft PR (#248), не слитым в main. Его отношение к интеграции PR #245 отдельно не определено; не считать его superseded без отдельного решения владельца. Apply-readiness preflight mode added; workflow updated; regression tests added. Release blockers remain unchanged (see Critical staging blockers below).
 
-1. **Cumulative integration review:** PR [#245](https://github.com/KiraFox777/vk-to-telegram/pull/245) remains Draft/unmerged with 154 changed files at live HEAD `a062be4cf7db1d91e30d1b64a0fe33a82d720291`. After PR #246 advanced `main`, GitHub reports `mergeable=false`; recheck ancestry/conflicts and complete line-level plus unique-diff review (#204/#205) before any integration. CI checks on the recorded head succeeded except one skipped `media-postgres` job; this is not staging acceptance. No blind merge.
-2. **Staging database identity:** It is not proven that the staging Telegram webhook owner and Frankfurt Worker API use the same Aiven database identity. Never read or expose DATABASE_URL/secret values; use only approved read-only identity evidence.
-3. **Migration 010:** `010_catalog_vk_notification_outbox.sql` remains unapplied according to the current project evidence. Run a fresh read-only preflight and obtain separate explicit authorization before any migration apply.
-4. **Worker isolation and queue ownership:** Render workspace has no confirmed separate background Worker/Workflow. The parser Worker is local because it requires Chrome/CDP and manual CAPTCHA. Do not start it against a live/staging queue until DB identity, queue ownership/state, and isolated Worker configuration are confirmed.
-5. **Cian CDP profile mapping:** Config expects port 9224, while a prior audit associated 9224 with a primary profile and 9231 with a test profile. Current port ↔ user-data-dir mapping remains unverified. Do not launch or attach to a protected profile as a diagnostic shortcut.
-6. **Aiven connectivity:** PostgreSQL pool/connectivity timeouts and HTTP 503 were observed; root cause remains unresolved. Do not start a Worker against an unverified queue or change pool/service settings without approval.
-7. **Staging Telegram wiring:** A second staging bot exists, but current webhook, secret, DB wiring and full E2E readiness are not confirmed. Do not alter production bot/webhook.
-8. **End-to-end acceptance:** Avito/Cian/Youla → Telegram, catalog/draft/notification and restart recovery still require a separately controlled staging window. CAPTCHA remains manual; no bypass.
-9. **Documentation PR ordering:** PR #246 is merged into `main` at `cbd8ecb586e3ad266553f7039b67e68b952e8997`. PR #247 is the follow-up documentation PR, now based directly on `main`; refresh its handoff snapshots and rerun CI before merge. PR #211 is based on old main SHA `271b4f3…`, is not mergeable, and its README/RISKS diff is stale. Do not merge it independently or copy its risk replacement over the current register.
-10. **Local Windows preservation:** The user-reported `safety/cian-local-preservation` worktree contains modified Cian parser/tests plus an untracked backup and two BAT launchers. No local branch switch, pull, reset, clean, stash, or overwrite until a fresh preflight and explicit approval.
+## Критические staging blockers
 
-## Stop conditions
+### 1. Ротация staging Aiven credential
+- В PR #205 ранее засветился staging `DATABASE_URL` в pytest output.
+- Считать credential скомпрометированным, пока ротация не подтверждена.
+- Не использовать старое значение, не выводить его и не копировать в issue/logs/docs.
+- Обновление зависимых secret stores — только в согласованном безопасном процессе и с отдельным разрешением.
 
-Without separate explicit authorization, do not merge/close PRs; deploy/restart; mutate Render services, env, webhooks or secrets; apply migrations; write to staging/production databases or queues; start Workers/parsers/browser automation against live resources; perform Cloud.ru writes/deletes; send real Telegram/VK messages or publish; or change protected local Chrome profiles/worktrees. Never print or store secret values.
+### 2. Доказательство DB/queue identity
+- Read-only подтвердить, что Frankfurt webhook-owner и Worker API используют одну ожидаемую staging PostgreSQL database/queue.
+- Не путать Aiven staging PostgreSQL и отдельный Render Free PostgreSQL resource.
+- Не читать и не раскрывать значения секретов.
+- Пока identity не доказана, не запускать staging Worker и не выполнять queue/DB writes.
+
+### 3. Staging migrations 010 и 011
+- Последняя документированная информация говорит, что migration 010 не применена; актуальное состояние БД в этом проходе не проверялось.
+- Migration 011 (media) также не подтверждена применённой.
+- Не применять миграции без отдельного согласования и подтверждения целевой БД.
+- **Added:** `apply-readiness` mode in `scripts/preflight_staging_migrations_readonly.py` validates prerequisites for 010/011 (ledger exists, no unknown/checksum mismatches, required tables/columns present, FK targets have single-column PK/UK, no conflicting tables). Workflow `.github/workflows/staging-postgres-migrate.yml` now runs this preflight before `database.py migrate`. All tests are mock-only. Migration application still requires separate explicit authorization.
+
+### 4. PR #245 — крупный cumulative diff, mergeable=true
+- 912 commits ahead / 0 behind, 156 files, +39,741/−1,807 над main; merge base is current `main` HEAD `cf7508847018916744ea89409cfa76b572419865` (PR #245 contains all `main` commits).
+- Требуется ancestry/conflict и line-level review перед любым merge.
+- PR #245 остаётся Draft; **не выполнять merge без явного разрешения владельца** (AGENTS.md).
+
+### 5. Уникальный остаточный diff PR #204 / #205
+- Оба PR основаны на `feature/postgres-foundation`, не на `main`.
+- Их уникальный остаточный diff ещё требует отдельной проверки.
+- Не считать их автоматически включёнными целиком в #245 и не менять их.
+
+### 6. PR #211 — старый Open/Draft/unmergeable docs PR
+- Не переносить его содержимое как актуальное.
+
+### 7. Staging webhook/secret/DB wiring и полный E2E не подтверждены
+- Telegram webhook, secret, DB wiring — нет read-only доказательства что всё сконфигурировано как ожидается.
+- Полный end-to-end staging прогон не выполнялся.
+
+### 8. Chrome/CDP profile mapping не подтверждён
+- Отдельные профили Avito/Cian и CDP endpoint 9224 заявлены в документации, но live-проверка не выполнялась.
+
+### 9. Ранее обнаруженные pool/connectivity timeouts требуют диагностики
+- Read-only Render logs (Task 016, 2026-12-10) показывали PostgreSQL pool checkout timeouts на `vk-to-telegram-test-fra` и webhook/Gunicorn timeout + callback DB-claim errors на `kiraf-add-object-acceptance-fra`.
+- Это исторические наблюдения 2026-12-10, не сегодняшние live runtime проверки.
+
+### 10. Local Worker не запускать до gatев
+- DB/queue identity, queue inspection (stale pending/processing jobs), Chrome/CDP isolation должны быть подтверждены.
+- CAPTCHA только вручную.
+
+---
+
+## Stop conditions (не смягчать без явного разрешения)
+
+- PR #245 остаётся Draft/unmerged — **нет merge, deploy, restart, Render mutation, secrets/config change, webhook mutation, migration apply, staging/production DB/queue write, Worker start, Cloud.ru write/delete, real Telegram/VK send/publication** без отдельного явного разрешения (AGENTS.md).
+- Render workspace "Алексей's workspace" — read-only.
+- Не создавать Render Background Worker.
+- Ранее засвеченный staging Aiven credential считать скомпрометированным до подтверждения ротации.
+- Не обходить fail-closed gates чтобы заставить тест/воркфлоу пройти.
+- Сохранить все staged/unstaged/untracked изменения. Деструктивные Git команды (reset, clean, stash drop, checkout, switch, force push) запрещены без явного одобрения пользователя.
+
+### 4. Chrome/CDP ownership isolation
+- Не подтверждена фактическая связка staging CDP port ↔ Chrome user-data-dir/profile.
+- Локальный staging Worker на ПК пользователя выключен.
+- Не запускать его до read-only подтверждения изоляции staging-профиля от production browser и доказательства DB/queue identity.
+- Не останавливать, не перенастраивать и не использовать production Worker/profile.
+
+### 5. Worker isolation and queue ownership
+- Render workspace has no confirmed separate background Worker/Workflow. The parser Worker is local because it requires Chrome/CDP and manual CAPTCHA. Do not start it against a live/staging queue until DB identity, queue ownership/state, and isolated Worker configuration are confirmed.
+
+### 6. Cian CDP profile mapping
+- Config expects port 9224, while a prior audit associated 9224 with a primary profile and 9231 with a test profile. Current port ↔ user-data-dir mapping remains unverified. Do not launch or attach to a protected profile as a diagnostic shortcut.
+
+### 7. Aiven connectivity
+- PostgreSQL pool/connectivity timeouts and HTTP 503 were observed; root cause remains unresolved. Do not start a Worker against an unverified queue or change pool/service settings without approval.
+
+### 8. Staging Telegram wiring
+- A second staging bot exists, but current webhook, secret, DB wiring and full E2E readiness are not confirmed. Do not alter production bot/webhook.
+
+## Cloud.ru Stage 3
+
+- Код media ingestion, PostgreSQL models/queue, Cloud.ru adapter, Telegram server-side ingest и orphan planner присутствуют в PR #245.
+- Orphan planner read-only: fail-closed валидация S3 listing metadata, object size и pagination tokens; delete operations отсутствуют.
+- `media_sync_executor.py` имеет standalone CLI и guarded opt-in entry внутри существующего Frankfurt Acceptance Web Service. `MEDIA_SYNC_EXECUTOR_ENABLED` по умолчанию OFF.
+- Embedded thread не является гарантированно постоянно работающим consumer: Frankfurt Free Web Service может засыпать.
+- Private Cloud.ru bucket/credentials и live PUT/HEAD acceptance не подтверждены.
+- Не создавать Render Background Worker и не запускать executor. Сначала отдельный согласованный design/runtime plan после закрытия credential и DB identity blockers.
+- Возможные orphan objects после неуспешной фиксации job требуют отдельного безопасного lifecycle design. Planner сам ничего не удаляет; удаление запрещено без отдельного разрешения.
+
+## Второй Telegram bot
+
+- Процесс приложения использует один `TG_BOT_TOKEN` и один `TELEGRAM_WEBHOOK_SECRET`; боты должны быть изолированы по service environment.
+- В коде есть строгая identity/routing проверка для Frankfurt acceptance target.
+- Полный актуальный webhook/secret/DB wiring, права/роли, duplicate handling и restart recovery E2E не подтверждены.
+- Не менять webhook/secrets и не отправлять реальные сообщения без отдельного разрешения.
+
+## Прочие staging acceptance
+
+После закрытия предыдущих зависимостей потребуются контролируемые проверки:
+- Avito/Cian/Youla → PostgreSQL queue → Worker → Telegram.
+- VK Catalog/outbox и уведомления без реальной публикации либо по отдельному согласованию.
+- Поведение после рестарта, истечения lease и восстановления неизвестного внешнего исхода.
+- PostgreSQL pool/connectivity и webhook/callback timeouts на точной staging identity.
+
+## Приоритетный порядок
+
+1. Подтвердить ротацию скомпрометированного Aiven credential.
+2. Read-only доказать DB/queue identity webhook owner и Worker API.
+3. Выполнить read-only preflight migrations 010/011; запросить отдельное разрешение до apply.
+4. Подтвердить Chrome/CDP profile isolation.
+5. Согласовать Cloud.ru bucket, credentials и безопасный consumer execution plan.
+6. Отдельно согласовать и выполнить staging E2E для media, второго бота и основных listing flows.
+7. Подготовить rollout/rollback checklist с точными SHA, migration state и approval gates.
+
+## Стоп-условия
+
+Без отдельного разрешения запрещены:
+- merge PR #245 или снятие Draft;
+- Render changes, deploy/restart, secrets/env/webhook mutation;
+- staging/production migrations и DB/queue writes;
+- запуск local Worker или media executor;
+- Cloud.ru PUT/DELETE и любые реальные Telegram/VK sends или публикации;
+- изменение production runtime, Chrome profiles и пользовательских файлов.
+
+Если blocker нельзя безопасно доказать read-only, зафиксировать неизвестность и перейти к другой независимой безопасной задаче. Не пытаться обходить runtime gates.
+
+---
+
+# Исторический снимок реестра рисков — 2026-12-12
+
+> **Этот блок отражает состояние реестра рисков на 2026-12-12. Действующий реестр — в начале документа (раздел «Критические staging blockers»).**
+
+Каноническая краткая контрольная точка на 2026-12-12: [project-context README](README.md#актуальная-контрольная-точка-kiraf--2026-12-12-единый-handoff-для-следующей-сессии). Git branch/PR snapshots: [GIT_STATE.md](GIT_STATE.md). Датированные записи ниже сохранены как история и evidence.
+
+## Блокеры релиза на 2026-12-12 (исторический снимок)
+
+1. **Cumulative integration review:** PR [#245](https://github.com/KiraFox777/vk-to-telegram/pull/245) оставался Draft/unmerged с 154 changed files на live HEAD `a062be4cf7db1d91e30d1b64a0fe33a82d720291`. После продвижения `main` через PR #246 GitHub сообщал `mergeable=false`; требовался recheck ancestry/conflicts и line-level review (#204/#205). CI checks на том HEAD прошли кроме одного skipped `media-postgres`; это не staging acceptance. No blind merge.
+2. **Staging database identity:** Не доказано, что staging Telegram webhook owner и Frankfurt Worker API используют один и тот же Aiven database identity. Не читать и не выводить DATABASE_URL/secret values; использовать только approved read-only identity evidence.
+3. **Migration 010:** `010_catalog_vk_notification_outbox.sql` оставалась unapplied согласно доказательствам проекта. Требуется fresh read-only preflight и отдельное явное разрешение перед apply.
+4. **Worker isolation and queue ownership:** Render workspace не имел подтверждённого отдельного background Worker/Workflow. Parser Worker локальный (требует Chrome/CDP и manual CAPTCHA). Не запускать против live/staging queue до подтверждения DB identity, queue ownership/state, isolated Worker configuration.
+5. **Cian CDP profile mapping:** Config ожидает port 9224, тогда как prior audit ассоциировал 9224 с primary profile и 9231 с test profile. Текущий port ↔ user-data-dir mapping оставался unverified. Не запускать и не присоединяться к защищённому профилю как diagnostic shortcut.
+6. **Aiven connectivity:** PostgreSQL pool/connectivity timeouts и HTTP 503 наблюдались; root cause оставался unresolved. Не запускать Worker против unverified queue или менять pool/service settings без approval.
+7. **Staging Telegram wiring:** Второй staging bot существовал, но текущий webhook, secret, DB wiring и full E2E readiness не были confirmed. Не менять production bot/webhook.
+8. **End-to-end acceptance:** Avito/Cian/Youla → Telegram, catalog/draft/notification и restart recovery всё ещё требовали separately controlled staging window. CAPTCHA оставалась manual; no bypass.
+9. **Documentation PR ordering:** PR #246 merged в `main` at `cbd8ecb586e3ad266553f7039b67e68b952e8997`. PR #247 был follow-up documentation PR, now based directly on `main`; требовалось refresh handoff snapshots и rerun CI перед merge. PR #211 based on old main SHA `271b4f3…`, not mergeable, README/RISKS diff stale. Не merge independently и не копировать его risk replacement over current register.
+10. **Local Windows preservation:** User-reported `safety/cian-local-preservation` worktree содержал modified Cian parser/tests плюс untracked backup и два BAT launchers. No local branch switch, pull, reset, clean, stash, или overwrite до fresh preflight и explicit approval.
+
+## Stop conditions (исторический снимок)
+
+Without separate explicit authorization: do not merge/close PRs; deploy/restart; mutate Render services, env, webhooks or secrets; apply migrations; write to staging/production databases or queues; start Workers/parsers/browser automation against live resources; perform Cloud.ru writes/deletes; send real Telegram/VK messages or publish; или change protected local Chrome profiles/worktrees. Never print or store secret values.
 
 ---
 
@@ -104,6 +238,8 @@ The dated entries below preserve prior investigations and decisions. Their state
 - The PR #205 branch is not merged wholesale. Its remaining branch-only changes still require targeted reconciliation; this follow-up ports the relevant atomic transition and acceptance coverage, not the entire branch.
 - CI on the current integration head must pass before these code changes can be treated as validated. No staging/production migration, DB write, Worker start, VK/Telegram send, deployment, or Render mutation was performed.
 
+---
+
 ## 2026-12-10 — Durable Telegram owner-notification outbox
 
 - New migration `010_catalog_vk_notification_outbox.sql` creates a separate notification queue linked one-to-one with each VK outbox delivery. It is an explicit migration; do not deploy the code until migration 010 has been applied to the intended production PostgreSQL database through the approved migration procedure.
@@ -120,6 +256,8 @@ The dated entries below preserve prior investigations and decisions. Their state
 ---
 
 - Stacked-branch integration blocker (2026-12-10): PR #227 (`fix/staging-driver-warmup-stacked-227`) is based on an older PR #225 parent commit `b87ac707`; comparing current PR #225 head `6a961bc6` with #227 reports `diverged` (11 commits ahead, 22 behind) and GitHub reports #227 `mergeable=false`. PR #228 is stacked on #227 and must be treated as transitively stale. Do not merge either child PR until their changes are deliberately rebased/reapplied onto the current parent and both CI workflows pass. No force-push or branch rewrite was performed.
+
+---
 
 ## 2026-12-10 — актуальные rollout blockers
 
@@ -186,8 +324,7 @@ VPN всегда должен оставаться включённым при �
 
 ---
 
-
-# Актуальное состояние после staging Aiven integration — 2026-11-20
+## Актуальное состояние после staging Aiven integration — 2026-11-20
 
 - `main` HEAD: `63e9e8bff509c853ed9226d4dda9875295dea40b` (PR #110 merged).
 - Staging integration workflow [#44645933286](https://github.com/KiraFox777/vk-to-telegram/actions/runs/44645933286): оба jobs success; target guard и PostgreSQL connectivity прошли.
@@ -199,9 +336,10 @@ VPN всегда должен оставаться включённым при �
 - Следующий приоритет: разобрать staging результаты и проверить схему/миграции read-only; затем отдельно согласовать дальнейшую staging rollout-последовательность. Flags не включать автоматически.
 - VPN для Avito/Cian всегда оставлять включённым.
 - Полный отчёт: [STAGING_AIVEN_INTEGRATION_2026-11-20.md](STAGING_AIVEN_INTEGRATION_2026-11-20.md).
+
 ---
 
-# Актуальное дополнение — 2026-11-20: интеграционная ветка PR #108
+## Актуальное дополнение — 2026-11-20: интеграционная ветка PR #108
 
 - Integration branch HEAD на момент проверки: ce0e591f694564a381ff046298a39da9da41a9da; base main SHA 980e07fceb0a522202394a6719e122a40a41d4d5.
 - Draft PR #108: mergeable=true; 265 commits, 66 files, +9,405 / -283.
@@ -215,190 +353,7 @@ VPN всегда должен оставаться включённым при �
 
 ---
 
-# Актуальное дополнение — 2026-11-20: интеграционная ветка PR #108
-
-- Integration branch HEAD: f00ec4922d3fdb48086ce6e0aaa321701a94cd1d; base main SHA 980e07fceb0a522202394a6719e122a40a41d4d5.
-- Draft PR #108: mergeable=true; 260 commits, 66 files, +9,389 / -283.
-- CI #978 success: pytest + py_compile на текущем HEAD. Privacy regression test также прошёл в CI #961.
-- Относительно feature изменены только 9 путей; уникальный main-only staging initial-admin bootstrap workflow сохранён.
-- Удалено логирование полного Telegram webhook payload; regression test проверяет отсутствие message text, update_id и sender ID в логах.
-- Следующий этап — завершить review PR #108. Не сливать в main без отдельного подтверждения.
-- Миграции, staging workflow dispatch, Render deploy, live parsers/Chrome/Worker loop и реальные Telegram/VK API не запускались. TEAM_BOT_AUTH_ENABLED и TEAM_BOT_QUEUE_ENABLED выключены.
-- VPN для Avito/Cian должен оставаться включённым.
-- Подробный отчёт: [MAIN_INTEGRATION_READINESS_2026-11-20.md](MAIN_INTEGRATION_READINESS_2026-11-20.md).
-
----
-
-# Актуальное дополнение — 2026-11-20: интеграционная ветка PR #108
-
-- Integration branch HEAD: 06af29346fa42784e88303b6379f5445d274a32d; base main SHA 980e07fceb0a522202394a6719e122a40a41d4d5.
-- Draft PR #108: mergeable=true; 255 commits, 66 files, +9,378 / -283.
-- CI #970 success: pytest + py_compile на текущем HEAD. Privacy regression test также прошёл в CI #961.
-- Уникальный main-only staging initial-admin bootstrap workflow сохранён; PR #35 остаётся Draft/mergeable=false.
-- Удалено логирование полного Telegram webhook payload; regression test проверяет отсутствие message text, update_id и sender ID в логах.
-- Следующий этап — завершить review PR #108. Не сливать в main без отдельного подтверждения.
-- Миграции, staging workflow dispatch, Render deploy, live parsers/Chrome/Worker loop и реальные Telegram/VK API не запускались. TEAM_BOT_AUTH_ENABLED и TEAM_BOT_QUEUE_ENABLED выключены.
-- VPN для Avito/Cian должен оставаться включённым.
-- Подробный отчёт: [MAIN_INTEGRATION_READINESS_2026-11-20.md](MAIN_INTEGRATION_READINESS_2026-11-20.md).
-
----
-
-# Актуальное дополнение — 2026-11-20: интеграционная ветка PR #108
-
-- Подготовлена integration/main-preserving-20261120 от main SHA 980e07fceb0a522202394a6719e122a40a41d4d5.
-- Merge commit имеет двух родителей: main и feature/postgres-foundation. Уникальный main-only staging bootstrap workflow сохранён.
-- Draft PR #108: mergeable=true; CI #952 success (pytest + py_compile). Это не live staging, DB, API или production verification.
-- PR #35 остаётся Draft/mergeable=false и не является кандидатом на merge.
-- В app.py удалено логирование полного Telegram webhook JSON и устранён дублирующий helper _is_youla_host.
-- Следующий этап — review PR #108; main не менять и не сливать без отдельного подтверждения.
-- Миграции, staging workflow dispatch, Render deploy, live parsers/Chrome/Worker loop и реальные Telegram/VK API не запускались. TEAM_BOT_AUTH_ENABLED и TEAM_BOT_QUEUE_ENABLED выключены.
-- VPN для Avito/Cian должен оставаться включённым.
-- Подробный отчёт: [MAIN_INTEGRATION_READINESS_2026-11-20.md](MAIN_INTEGRATION_READINESS_2026-11-20.md).
-
----
-
-# Исторические контрольные точки подготовки PR #108 (устарели; текущий статус указан выше)
-
-> Разделы ниже сохранены для истории промежуточной работы. При расхождении использовать актуальный верхний блок и PR #108.
-
-# Актуальное дополнение — 2026-11-20: интеграция feature → main
-
-- PR #107 слит в feature/postgres-foundation; merge commit 9218c8f54baf09e0e340a3ceffc23072b0a61488; актуальный feature HEAD после документационных обновлений e536066f4d4b791707fe3c2fe0cb7079b6c5569e.
-- Сравнение main и feature: 235 commits ahead / 52 behind, 77 changed files, merge base fe2cdb9b8991ed04965bd6ccac73cd6db5ff27e2.
-- PR #35 остаётся Draft, mergeable=false. Это блокер для слияния: требуется конкретный conflict report и ручное разрешение конфликтов с сохранением поведения обеих веток.
-- Следующий приоритет — безопасный GitHub-only integration review и mock CI. Не менять main и не сливать PR #35 до отдельного подтверждения.
-- Не запускать staging workflows, миграции, Render deploy, live parsers/Chrome/Worker loop, реальные Telegram/VK API. TEAM_BOT_AUTH_ENABLED и TEAM_BOT_QUEUE_ENABLED выключены.
-- VPN для Avito/Cian должен оставаться включённым.
-- Подробный план: [MAIN_INTEGRATION_READINESS_2026-11-20.md](MAIN_INTEGRATION_READINESS_2026-11-20.md).
-
----
-
-# Актуальное дополнение — 19.11.2026
-
-**Главная текущая задача — heartbeat/fencing входящих Telegram/VK событий**, а не E2E Avito/Cian. Перед следующей работой обязательно открыть [PROJECT_STATUS_2026-11-19.md](PROJECT_STATUS_2026-11-19.md): там указаны актуальные ветки, PR, staging schema и последовательность rollout.
-
-- PR #35 остаётся OPEN/DRAFT и не слит в main.
-- PR #39 и #40 слиты только в `feature/postgres-foundation`; это не означает, что PostgreSQL app code находится в main.
-- PR #37, #38 и #41 слиты в main; они касаются тестовых ожиданий и guarded GitHub Actions workflows.
-- Staging Aiven содержит миграцию 001; миграция 002 для incoming event claim tokens ещё не применялась.
-- Ветка `fix/incoming-event-heartbeat` содержит код heartbeat/token fencing, migration 002, unit/static tests и документацию. CI для PR #42 успешно завершился: 204 passed, 20 subtests passed; py_compile прошёл. Live staging tests для incoming_events ещё не выполнялись.
-- Не запускать migration 002, не включать feature flags, не деплоить и не запускать реальные парсеры до отдельных согласований.
-- До применения migration 002 новый `team_events.py` нельзя включать на окружении, где нет `incoming_events.claim_token`.
-
----
-
-# Риски, известные ограничения и следующие шаги
-
-Дата актуализации: **2026-11-17**.
-
-## Текущая точка
-
-- После миграции локальная папка и GitHub `main` были синхронизированы на `7482585ecebcf901d05e243ee283d887b2756bcd`. Затем документация обновлена напрямую в GitHub отдельными commits, поэтому локальный clone нужно fast-forward обновить до следующей разработки.
-- Новая локальная папка: `D:\БОТ\GITgabClone\vk-to-telegram-main`; ветка `main`, последнее подтверждённое рабочее дерево чистое.
-- Старый каталог `D:\БОТ\GITgabClone\vk-to-telegram` оставлен резервной копией.
-- В GitHub опубликованы desktop panel, local server, Throne CLI files/specs, start/stop BAT-файлы, обновлённый .gitignore и fallback телефона собственника в VK database editor.
-- EXE `dist_migration\VKTelegramPanel\VKTelegramPanel.exe` собран и проверен; GUI запускает локальный сервер и Worker.
-- Новое Python-окружение: Python 3.14.6; `pip check` без ошибок; тесты: **56 passed, 20 subtests passed**.
-- Render после commit 7482585 отдельно не развёртывался. Последний документально подтверждённый deploy — commit 59df5d5; перед будущим deploy проверить auto-deploy и согласовать действие с пользователем.
-- Avito Chrome startup: один неудачный запуск с `about:blank`, затем две успешные проверки; парсер и профиль не менялись. Пока считать единичным transient startup/navigation issue.
-
-## Актуальное наблюдение Cian / ServicePipe (2026-11-14—2026-11-17)
-
-- В отдельных попытках Cian выдавал challenge ServicePipe; в Chrome наблюдались ошибки CORS preflight/`net::ERR_FAILED` для challenge-ресурсов, а Playwright получал пустую страницу.
-- Отдельно Worker завершился с `ECONNREFUSED 127.0.0.1:9223`. Это означает, что CDP listener не был доступен на localhost; ошибка возникает до загрузки Cian и не должна трактоваться как блокировка сайта.
-- В обычном Chrome главная страница Cian открылась, а одна конкретная карточка после challenge показала 404. Общая недоступность Cian не доказана.
-- `servicepipe-solver` 0.1.0 обнаружен в локальном venv, но лог приложения одновременно сообщал `servicepipe_solver_not_installed`; причина расхождения не установлена. Solver не запускать и не использовать для обхода антибот-защиты.
-- Пользователь подтвердил, что Avito в итоге работает; прежняя тревога была ложной. Не считать Avito сломанным без новых воспроизводимых данных.
-- Полная хронология, ограничения выводов и безопасные read-only шаги: [CIAN_SERVICEPIPE_DIAGNOSTICS_2026-11-17.md](CIAN_SERVICEPIPE_DIAGNOSTICS_2026-11-17.md).
-
-## Приоритетные следующие шаги
-
-1. Проверить полный сценарий Avito через новую desktop-инфраструктуру: ссылка → worker → Chrome → поля объявления → фотографии → Telegram → VK actions. Перед реальным Avito/Cian тестом VPN должен оставаться включённым; запускать проверку только в отдельно согласованное тестовое окно.
-2. Проверить полный сценарий Cian в той же инфраструктуре, включая фото и корректное определение студии.
-3. Проверить Youla, убедившись, что миграция и запуск панели не затронули существующий Youla handler/parser.
-4. Отдельно проверить обе VK-панели: подготовка/редактирование поста на стену и добавление объявления в VK database. Не публиковать пост на стене без отдельного явного подтверждения.
-5. Проверить порядок и количество фото, особенно различие между найденными URL, загруженными файлами и фактически отправленными фото.
-6. Если Chrome снова не откроет карточку, сохранить полный лог конкретной попытки и проверить startup/navigation/profile; не менять парсер по одному случайному сбою.
-7. Не тратить время на Qt stop warning (ProcessError.Crashed / 62097), пока остановка реально работает и не мешает процессу.
-8. После дальнейших изменений обновлять CHANGELOG и session handoff; README/GIT_STATE/LOCAL_SETUP обновлять при изменении контрольной точки или локальной архитектуры.
-
-## Архитектурные риски
-
-### In-memory queue
-- Queue хранится в памяти Render процесса; рестарт Render может очистить незавершённые jobs.
-- Worker crash после claim может оставить job в processing.
-- Не внедрять Redis/DB/retry без отдельного проекта и решения пользователя.
-
-### Неоднозначная внешняя доставка
-- При timeout неизвестно, принял ли Telegram запрос.
-- Не снимать sending reservation автоматически при неоднозначном timeout: это может привести к дублю.
-- Диагностировать конкретный job и внешний результат до ручного повтора.
-
-### Chrome profile / CAPTCHA
-- Для Avito используется `D:\БОТ\AvitoParserProfile`; отдельный профиль Cian `D:\БОТ\CianParserProfile` уже добавлен в `main` через PR #33. Постоянный CDP lifecycle Cian ещё требует отдельной реализации и проверки.
-- Не запускать второй worker с тем же профилем.
-- CAPTCHA решать только вручную; автоматический обход запрещён.
-- VPN должен оставаться включённым при любых проверках Avito и Cian; старое указание отключать VPN устарело и не применяется.
-
-### Парсинг
-- Сайт может менять HTML/JSON-LD и названия полей.
-- Наличие HTTP 200 не гарантирует карточку объявления.
-- Найденные image URLs и успешно скачанные/отправленные фото — разные счётчики.
-- Cian studio/room normalization пока требует проверки.
-
-### VK workflows
-- Две панели независимы; ошибка одной не должна скрывать другую.
-- Отправка данных в VK database workflow не означает публикацию поста на стене.
-- Не включать автоматическую публикацию.
-
-## Безопасность
-
-- Не выводить .env, токены, LOCAL_SERVER_SECRET, VK/TG credentials.
-- Не делать массовый staging, reset/clean, force push или удаление backups.
-- Не запускать два worker на одном Chrome profile.
-- Не менять Youla в рамках Avito/Cian задач.
-- Не делать production deploy без явного разрешения пользователя.
-
-## Актуальное дополнение — 19.11.2026, после PR #43
-
-- PR #43 слит в `feature/postgres-foundation` (commit `57c917173417a464c7edc0082c1246da743671af`).
-- Staging run #44417202569: 6/6 tests passed. Два incoming-event fencing теста проверяют SQL-предикаты на реальной staging schema с rollback; это не проверка Python thread timing.
-- Миграции 001 и 002 применены только к staging Aiven. Production DB, Render и production code не менялись.
-- Unit tests Python heartbeat loop и thread startup слиты через PR #47 в `feature/postgres-foundation` (commit `690d72cbd71dba3b1b54313e1f7d404d9d1dda5e`); CI run #44417830149: 208 passed, 20 subtests passed, py_compile success.
-- Тесты используют fake Thread и не проверяют реальное 60-секундное wall-clock timing. Следующий шаг — дополнительный review race conditions и проектирование интеграционной проверки длительного claim. Не запускать live handlers, парсеры, внешнюю доставку или deploy в рамках этих тестов.
-- Актуальная контрольная точка: [PROJECT_STATUS_2026-11-19_CURRENT.md](PROJECT_STATUS_2026-11-19_CURRENT.md).
-
-## Дополнение — 19.11.2026: heartbeat cleanup
-
-- Локальное состояние claim теперь очищается сразу, если renew подтверждает потерю владения или finish обновил 0 строк; ошибка старта daemon thread также очищает local state.
-- CI run #44418266239 успешен: 212 passed, 20 subtests passed; включает тест настоящего Python thread с mocked renew и ускоренным интервалом.
-- Ограничение: это не проверка PostgreSQL under load и не измерение реального 60-second cadence. Следующий этап — изолированный staging-only test длительной обработки/renew без реальных парсеров и внешней доставки.
-
-## Актуальное дополнение — staging Python heartbeat
-
-- PR #49 и #50 слиты в `feature/postgres-foundation`; CI feature branch после PR #50 успешен: 212 passed, 20 subtests passed, py_compile success.
-- Подготовлен `tests/staging_incoming_event_heartbeat.py`, который использует реальные Python event claim/heartbeat functions и staging PostgreSQL. Он создаёт уникальную строку и удаляет её в `finally`; если workflow будет принудительно прерван до cleanup, одна строка с UUID может остаться.
-- Staging test ещё не запускался. Следующий шаг: вручную dispatch `Staging PostgreSQL integration tests` на `test/staging-python-heartbeat` с точным confirmation `RUN_STAGING_POSTGRES_INTEGRATION_TESTS`, затем проверить jobs/logs и убедиться, что test завершился с 1 passed.
-- Production, Render, parsers и external messaging не включать.
-
-## Обновление — 19.11.2026: staging Python heartbeat подтверждён
-
-- Workflow #44418962564 успешно завершён: staging Aiven target guard и DB connection OK; базовые PostgreSQL tests 4/4, fencing SQL tests 2/2, реальный Python heartbeat PostgreSQL test 1/1 (6.71s).
-- Подтверждено обновление claim heartbeat реальным Python daemon thread против staging PostgreSQL, защита от stale takeover и успешное завершение.
-- Ограничение остаётся: короткий тестовый интервал, без длительного нагрузочного теста и без проверки live application rollout/60-second cadence под нагрузкой.
-- Следующий шаг: спланировать отдельный staging app integration test без парсеров и внешней доставки; production/Render/live messaging не включать.
-
-
-## Дополнение — staging Render preflight (19.11.2026)
-
-- Staging service `vk-to-telegram-test` read-only проверен: branch `feature/postgres-foundation`, Auto Deploy OFF, Free Oregon, Start Command прежний `gunicorn app:app --timeout 240`; live deploy пока на старом commit `8a7f9a7c734a31d4955f9a4907691acca8656430`.
-- Error logs на момент проверки пусты. HTTP readiness не подтверждена; health check path не настроен. Наличие/значение `DATABASE_URL` не проверялось, секреты не читались.
-- До staging deploy обязательно подтвердить, что `DATABASE_URL` в test service указывает только на Aiven staging `defaultdb`, что схема 001/002 актуальна, и что test service не содержит production credentials. Не запускать миграции из приложения: `database.py` явно не мигрирует автоматически.
-- Auto Deploy выключен, поэтому Git push сам по себе не обновляет сервис. Следующий deploy должен быть отдельным ручным deploy точного feature commit после review diff и отдельного подтверждения пользователя. Production service не трогать.
-- Не включать реальные webhook deliveries, парсеры или Telegram/VK отправку в smoke test; использовать только read-only readiness check либо отдельный безопасный тестовый путь с заглушенными внешними эффектами.
-
-
-## 2026-11-30 — подготовка изоляции второго бота
+## Контрольная точка 2026-11-30 — подготовка изоляции второго бота
 
 - PR #117 слит в main (merge SHA 257fe128673ebaf2630f15360bd476cf0886ef56); CI #46419425803 завершился PASS: 307 tests + 22 subtests, compile passed. Кодовый staging Worker launcher и fail-closed env selection теперь присутствуют в main. Инфраструктурные настройки не менялись.
 - На момент записи эта строка описывала старое состояние до PR #119; актуальный статус branch sync см. в контрольной точке 2026-11-30 ниже.
@@ -412,7 +367,7 @@ VPN всегда должен оставаться включённым при �
 
 - PR #119 успешно слит в feature/postgres-foundation; merge commit 2f83177f9328c0c35cf3aa9a585e15a11ce4f434.
 - GitHub compare: main c59103320f330ba09644adf0095a30b4a0d571b0 vs feature/postgres-foundation: ahead 1 / behind 0, changed files 0. Единственный дополнительный commit — merge commit PR #119; дерево исходников совпадает с main.
-- Render vk-to-telegram-test уже отслеживает feature/postgres-foundation; Auto Deploy OFF. Поэтому push/merge ветки не вызвал deploy.
+- Render vk-to-telegram-test уже отслеживает feature/postgres-foundation, Auto Deploy OFF. Поэтому push/merge ветки не вызвал deploy.
 - Последний live deploy остаётся d06ef5e822c1b8a4b915c64fde4c42b93812cd17 от 2026-11-19. Сервис не перезапускался и всё ещё работает на прежнем артефакте.
 - Открытые PR #98, #64, #63, #62, #60, #59 и #58, использующие feature/postgres-foundation как base, сохранены; часть теперь имеет mergeable=false. Их head branches и commits не удалялись. PR #98 не сливать вслепую: в нём устаревшие утверждения о Cian launcher; полезные Task 014 runtime findings уже отражены в main docs.
 - Следующий gate: безопасно подтвердить Render DATABASE_URL target (Aiven staging defaultdb) и отсутствие production Telegram credentials на test service; настроить только staging flags/secrets, затем создать/подключить второй Telegram-бот. До этого не запускать deploy, webhook mutation, migrations, Worker или реальные парсеры.
@@ -438,12 +393,15 @@ VPN всегда должен оставаться включённым при �
 - Oregon test service, Oregon Key Value and Oregon Render Postgres are not approved for deletion yet. Verify webhook/Worker/env dependencies and export any needed data first. No resources were deleted.
 - Next priority: staging acceptance of the unified PostgreSQL catalog + VK «Домики 3.0» Add Object action; then Cloud.ru Evolution Object Storage/local media sync. Keep production untouched.
 
+---
 
 ## 2026-12-10 — Cian response status must not be inferred
 
 - Fixed `fetch_cian_page()`: a ready DOM after a timed-out `page.goto()` is not proof that the main-document HTTP response was captured. Missing response is represented as status `0`, which becomes `access=http_error` in `parse_cian_html()`.
 - Regression assertion added to the navigation-commit-timeout test. Await current-head CI before treating the hardening as validated.
 - This does not fix or explain the initial blank page / ServicePipe challenge.
+
+---
 
 ## 2026-12-10 — VK catalog outbox lease and retry hardening
 
@@ -469,3 +427,61 @@ VPN всегда должен оставаться включённым при �
 - Normal-completion Telegram draft durability: the final outbox transaction now also writes `listing_drafts.payload.vk_status` (including `partial`) after the lease-fenced outbox update, alongside the source-listing status. The worker's subsequent Telegram draft persistence is therefore only a best-effort refresh; a transient failure there no longer leaves the durable draft stale. If the lease fence fails, neither source listing nor draft is changed. Regression coverage asserts the third transactional write and the stale-owner early return.
 
 - Lock-order follow-up: the legacy `claim_source_listing_vk_delivery()` path now reads the property key without a row lock, acquires the per-property advisory lock, then locks/revalidates the source row. This matches the main outbox claimer's advisory-before-source-row order and removes the prior source-row → advisory versus advisory → source-row deadlock cycle. If the property was relinked between the initial read and row lock, the legacy claimant fails closed and returns no claim; caller may retry.
+
+---
+
+## 2026-12-03 — Stage 3 Phase 0 local Worker API contract
+
+- Draft PR #173 now includes a guarded server-side HTTP API for future local Avito/Cian Worker uploads: register intent, issue checksum-bound short-lived presigned PUT, verify object HEAD and atomically complete, expose safe status, and issue verified short-lived restore GET URL.
+- Added dedicated direct-upload PostgreSQL completion transaction; it does not invent a background queue lease. It marks the upload job succeeded and asset READY only after server-side object verification, and preserves photo sort order when linking to `property_media`.
+- Registration idempotency key is derived server-side from source platform, Worker job ID, photo index and media version. Conflicting metadata is rejected rather than silently reusing an asset.
+- API is protected by existing local Worker authentication and `MEDIA_LOCAL_UPLOAD_API_ENABLED`, default false. It is code-only and not deployed.
+- Added route tests and disposable PostgreSQL integration coverage for direct completion, READY state, property linkage/order and idempotent repeats.
+- Latest fully validated code HEAD recorded in PR #173: `3148eb4bfff191364068a03d9b22c5df2313651b`; Python 683 passed / 1 skipped / 38 subtests, PostgreSQL 16 integration 2 passed, UI/cache success. Documentation updates after this code HEAD do not imply that later code changes were tested.
+- Still deferred: Windows Worker manifest/spool, atomic restore-to-file, local retry/restart handling, VPN-on benchmark and live Cloud.ru test. Migration 009 not applied; no bucket/credentials provisioned; no Render config/deploy or Worker run; no production/Oregon/Frankfurt service changes.
+- Canonical handoff: [ADD_OBJECT_STAGE_3_PRE_LOCAL_AUDIT_2026-12-03.md](ADD_OBJECT_STAGE_3_PRE_LOCAL_AUDIT_2026-12-03.md).
+
+---
+
+## 2026-12-03 — Local media spool Phase 1 foundation
+
+> Historical checkpoint: this describes the initial spool-only slice. The later Phase 1–2 uploader, restore, fallback, and follow-up review are documented in the newer entries at the top of this changelog.
+
+
+- Added `local_media_spool.py` with atomic photo writes, atomic manifest persistence, relative-only manifest paths, SHA-256/size/MIME validation, restart discovery, upload-state metadata and checksum-verified atomic restore.
+- Added tests for idempotent persistence, changed-payload/version conflicts, restart discovery, path traversal/other-job path rejection, restore integrity and failure preservation.
+- Wired into `avito_worker.py` behind `LOCAL_MEDIA_SPOOL_ENABLED` (default false): when explicitly enabled, local photo copies and manifest are persisted before the existing Base64 result is sent to Render. No Cloud.ru uploader/retry loop yet; the current user-visible delivery payload remains unchanged. No feature flag was enabled; no local Windows files or Worker processes were touched.
+- GitHub Actions on the new commits failed before runner allocation (runner ID 0, zero steps). This is not counted as a test failure or a pass; validation remains pending a functioning runner.
+- Next: wire local spool into the existing Worker with a default-off flag, preserve current user-visible delivery, then add a separate bounded background uploader and restart recovery.
+
+---
+
+## 2026-12-03 — Follow-up audit and test correction
+
+- Re-audited the current local spool/uploader implementation and the latest GitHub Actions attempts.
+- Found and corrected a deterministic test-fixture mismatch in `tests/test_local_media_spool.py`: the test persisted a UUID asset ID but asserted the unrelated literal `asset-123`.
+- Fix commit: `1378ff0e73ff14aa2a0b602e6443e002558d54b9`.
+- GitHub Actions reran for that exact commit, but Python, PostgreSQL integration, and UI/cache jobs again terminated before runner execution (jobs expose no steps/logs). No pass or test-level failure is claimed; local spool/uploader code remains unvalidated by CI.
+- No runtime flags enabled, no local Worker run, no Cloud.ru calls, no migration, no Render changes, and no merge.
+
+---
+
+## 2026-12-03 — Worker flag-routing integration coverage
+
+- Added an integration-level parametrized test for all eight combinations of LOCAL_MEDIA_SPOOL_ENABLED, LOCAL_MEDIA_UPLOAD_ENABLED, and TEAM_BOT_QUEUE_ENABLED.
+- The test exercises process_job() with parser and HTTP boundaries stubbed; it verifies the actual legacy vs team-queue completion endpoint, manifest attachment, and whether spool persistence is called.
+- The invariant is explicit: spool-only remains valid; a Cloud upload manifest is sent only when all three flags are enabled.
+- Test commit: 9d0ff5a50d4872859696f1857662eb645daceb7f. Lifecycle audit updated in the same PR branch.
+- Current CI remains inconclusive: Python, UI/cache and PostgreSQL jobs on the follow-up head again report failure with steps=null. No test execution or assertion failure is evidenced; root cause remains undetermined. Do not treat the new tests or current spool/uploader code as CI-validated.
+- All local-media flags remain default-off. No local Worker, Windows files, Cloud.ru resource, database/migration, Render service/configuration, Telegram/VK API, or secret was touched. PR #173 remains Draft and unmerged.
+
+---
+
+## 2026-12-03 — GitHub Actions startup investigation
+
+- Compared a known-good Python run (46995781370; 9 recorded steps and downloadable runner logs) with the latest failing PR jobs.
+- Python (47171451035), UI/cache (47171451036), and PostgreSQL (47171451037) failed in about 3–4 seconds with `steps: null`. A manual retry of only the failed Python job (attempt 2, job 144487277463) reproduced the same behavior.
+- Job log downloads for both Python attempts return `BlobNotFound`. Check metadata has one annotation per failed job, but the available response exposes no annotation text.
+- Reviewed all three workflow definitions: they use standard `ubuntu-latest` jobs and ordinary checkout/setup/pip/test steps. No self-hosted runner or special gate is configured.
+- Current conclusion: failure occurs before any workflow step executes, consistent with GitHub Actions scheduling/hosted-runner provisioning or job initialization. Exact GitHub-side cause is not established. This is not a test failure and not evidence of a defect in the new code.
+- No workflow YAML changes, application changes, deployment, migration, Cloud.ru, local Worker, or external API writes were performed during this investigation. Retry did not touch application environments.

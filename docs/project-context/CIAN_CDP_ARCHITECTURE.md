@@ -128,7 +128,7 @@ context = browser.contexts[0]
 
 1. Подключиться к CDP Chrome.
 2. Получить существующий context и создать новую вкладку.
-3. Открыть URL с сохранением текущего поведения навигации: `wait_until="domcontentloaded"`, начальный timeout — 100000 мс.
+3. Открыть URL с ограниченным ожиданием `wait_until="commit"` (до 15 секунд или меньше, если общий timeout короче), затем продолжить readiness polling с интервалом 500 мс. `commit` означает начало загрузки документа после получения ответа, а не готовность карточки.
 4. Сохранить HTTP status и content-type, если ответ доступен.
 5. Проверить, что загружена настоящая карточка объявления, а не пустая страница, заглушка или challenge.
 6. Если появилась CAPTCHA, оставить видимую вкладку доступной пользователю и ждать ручного прохождения до текущего лимита (по умолчанию 300 секунд).
@@ -380,3 +380,14 @@ This is mock-tested only. It does not yet prove a live Cian challenge timeout or
 Подробный первичный отчёт: [014-cian-cdp-detach-runtime-verification.md](../agent-tasks/reports/014-cian-cdp-detach-runtime-verification.md).
 > Актуализация 2026-11-30: утверждение в исторических разделах этого документа о том, что Cian CDP ещё не интегрирован в main, устарело. Текущий main (729f5bde) содержит fetch_cian_page() в avito_parser_playwright.py, который подключается к уже запущенному Chrome через connect_over_cdp("http://127.0.0.1:9223"); start_cian_chrome.bat также присутствует в main. Production profile: D:\БОТ\CianParserProfile. Staging PR добавляет отдельные D:\KiraF-Staging\CianChromeProfile и 127.0.0.1:9224; production launcher и порт не меняются. См. AVITO_CIAN.md и TEAM_BOT_EXPANSION_PLAN.md.
 
+
+
+## 15. Cian live diagnostics — 2026-12-10
+
+В PR #208/#209 текущая реализация использует ограниченный `wait_until="commit"` и отдельный polling готовности документа; прежнее описание `DOMContentLoaded` в разделе 3.4 устарело. Polling проверяет содержимое объявления и активные challenge-маркеры, пишет ограниченные sanitized snapshots и сохраняет вкладку при диагностическом timeout.
+
+В тестах Chrome 157 / Playwright 1.62 подтверждено, что после ручного прохождения challenge Cian отдаёт полноценный HTML объявления (примерно 395–470 KB) за 1.2–3.4 секунды. До ручного разрешения challenge наблюдались пустые документы и ошибки загрузки ServicePipe. Поведение зависело от состояния профиля/сессии; флаг `AvoidCorsURLLoaderRestartOnRedirect` не показал стабильного эффекта и не считается доказанным исправлением. У upstream Playwright есть отдельные regression reports для Chromium cross-origin redirects при включённом DevTools Fetch interception (#43242, #43332, #44117); текущий loader не регистрирует `page.route()`/`context.route()`, поэтому это только фоновые сведения, а не установленная причина.
+
+Отдельно подтверждена ошибка page-wide заголовка `Upgrade-Insecure-Requests: 1`: Cian telemetry preflight явно сообщал, что заголовок не разрешён сервером. Заголовок удалён из `page.set_extra_http_headers()`, а тест защищает это поведение. Это устраняет конкретную header-related CORS причину, но не доказывает устранение исходного challenge/blank-page сценария.
+
+Подробная матрица профилей, выводы, документационные ссылки и следующие проверки: [Task 015 — Cian live diagnostics and CORS header](../agent-tasks/reports/015-cian-cdp-live-tests-and-cors-header-2026-12-10.md).

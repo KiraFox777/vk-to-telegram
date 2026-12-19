@@ -1,5 +1,4 @@
 import importlib
-import os
 from unittest.mock import Mock, patch
 
 import pytest
@@ -7,9 +6,7 @@ import pytest
 
 @pytest.fixture(scope="module")
 def worker():
-    # The worker deliberately refuses to default to production.
-    with patch.dict(os.environ, {"RENDER_SERVICE_URL": "http://127.0.0.1:5000"}):
-        return importlib.import_module("avito_worker")
+    return importlib.import_module("avito_worker")
 
 
 def test_post_preserves_unknown_delivery_state(worker):
@@ -19,7 +16,17 @@ def test_post_preserves_unknown_delivery_state(worker):
         "delivery_state": "unknown",
     }
 
-    with patch.object(worker.requests, "post", return_value=response):
+    # Exercise the HTTP response contract without running initialize_worker()
+    # or contacting Render. The values are deliberately local and test-only.
+    with (
+        patch.multiple(
+            worker,
+            _WORKER_INITIALIZED=True,
+            RENDER_URL="http://127.0.0.1:5000",
+            WORKER_SECRET="test-only-secret",
+        ),
+        patch.object(worker.requests, "post", return_value=response),
+    ):
         result = worker.post(
             "/worker/complete/job-1",
             {"result": {"title": "Listing"}},

@@ -1,20 +1,31 @@
+import atexit
+
 from flask import Flask, request, jsonify
 
 from avito_queue import enqueue, claim, complete, fail, get_job, begin_send, release_send
 
 import requests
+import logging
 import time
+import threading
 import os
 import json
 import re
 import html
+import hmac
 from urllib.parse import urljoin, urlparse
 
-from youla_parser import parse_youla, format_youla_text
+from youla_parser import parse_youla, format_youla_text, set_learned_district_rules
+from district_learning import get_learned_district_rules
 from address_utils import normalize_street_name
 from vk_workflow import send_prepare_message, is_vk_callback, handle_vk_callback, handle_vk_message
 from vk_database import send_database_prepare_message, is_vkdb_callback, handle_vkdb_callback, handle_vkdb_message
 from team_access import NotAuthorized
+from database import (
+    connect,
+    check_connection as check_database_connection,
+    warm_database_drivers,
+)
 from team_commands import is_team_command, execute_team_command
 from team_events import (
     claim_incoming_event, begin_incoming_event_sending,
@@ -24,8 +35,13 @@ from listing_history import get_previous_success, record_successful_processing, 
 from team_ingress import (
     team_auth_enabled, authorize_telegram_update, authorize_vk_update,
     telegram_webhook_secret_configured, verify_telegram_webhook_secret,
+    telegram_actor,
 )
-from team_worker_api import team_worker_api, queue_enabled, enqueue_for_user
+from team_worker_api import team_worker_api, queue_enabled, enqueue_for_user, send_listing_control_card
+from telegram_listing_callbacks import (
+    handle_listing_callback, handle_pending_listing_message,
+    listing_callback_feedback, schedule_listing_callback_ack,
+)
 from team_vk_adapter import (
     send_message as send_vk_message, callback_button as vk_callback_button,
     build_keyboard as build_vk_keyboard, answer_message_event as answer_vk_message_event,
@@ -34,7 +50,27 @@ from team_vk_adapter import (
 
 
 app = Flask(__name__)
+# Ensure diagnostic and operational INFO records reach Render logs.
+app.logger.setLevel(logging.INFO)
 app.register_blueprint(team_worker_api)
+
+# Warm PostgreSQL drivers on the single-threaded import path before Gunicorn
+# dispatches requests. This imports libraries only; it does not open a DB connection.
+warm_database_drivers()
+
+def _telegram_queue_event_key(update: dict, message: dict) -> str:
+    """Return a stable Telegram event key, scoped safely when update_id is absent."""
+    update_id = update.get("update_id")
+    if update_id is not None and str(update_id).strip():
+        return str(update_id).strip()
+
+    message_id = message.get("message_id")
+    chat = message.get("chat") or {}
+    chat_id = chat.get("id") if isinstance(chat, dict) else None
+    if message_id is None or chat_id is None:
+        raise ValueError("Telegram update does not contain a stable update/message ID")
+    return f"message:{chat_id}:{message_id}"
+
 
 def _team_vk_keyboard(user):
     rows = [
@@ -57,26 +93,389 @@ def _send_team_vk_menu(peer_id, user, *, intro="Внутренний бот ко
 
 
 WORKER_SECRET = os.getenv("LOCAL_SERVER_SECRET", "").strip()
-WORKER_VK_ACTIONS_ENABLED = os.getenv(
-    "WORKER_VK_ACTIONS_ENABLED", "true"
-).strip().lower() in {"1", "true", "yes", "on"}
+
+
+def _worker_vk_actions_enabled(team_queue_is_enabled, configured_value):
+    if configured_value is None:
+        configured_value = "false" if team_queue_is_enabled else "true"
+    return str(configured_value).strip().lower() in {"1", "true", "yes", "on"}
+
+
+WORKER_VK_ACTIONS_ENABLED = _worker_vk_actions_enabled(
+    queue_enabled(), os.getenv("WORKER_VK_ACTIONS_ENABLED")
+)
 
 TG_BOT_TOKEN = os.getenv("TG_BOT_TOKEN")
 TG_CHANNEL_ID = os.getenv("TG_CHANNEL_ID")
 PINNED_MESSAGE_ID = os.getenv("PINNED_MESSAGE_ID")
 
+def _configure_frankfurt_staging_telegram_webhook():
+    """One-shot, explicitly enabled setup for the dedicated Frankfurt staging bot."""
+    enabled = os.getenv("STAGING_TELEGRAM_WEBHOOK_SET_ON_START", "").strip().lower() in {
+        "1", "true", "yes", "on",
+    }
+    if not enabled:
+        return False
+
+    diagnostics_only = os.getenv(
+        "STAGING_TELEGRAM_WEBHOOK_DIAGNOSTICS_ONLY", ""
+    ).strip().lower() in {"1", "true", "yes", "on"}
+    if diagnostics_only:
+        print("STAGING_TELEGRAM_WEBHOOK_SETUP skipped reason=diagnostics_only", flush=True)
+        return False
+
+    # Hard guard: this operation must never run outside the observed acceptance owner.
+    if os.getenv("RENDER_SERVICE_ID", "").strip() != "srv-dcc5cr6q1p3s738efk3g":
+        print("STAGING_TELEGRAM_WEBHOOK_SETUP skipped reason=wrong_render_service", flush=True)
+        return False
+
+    queue_flag = os.getenv("TEAM_BOT_QUEUE_ENABLED", "").strip().lower() in {"1", "true", "yes", "on"}
+    auth_flag = os.getenv("TEAM_BOT_AUTH_ENABLED", "").strip().lower() in {"1", "true", "yes", "on"}
+    webhook_secret = os.getenv("TELEGRAM_WEBHOOK_SECRET", "").strip()
+    if not (queue_flag and auth_flag and TG_BOT_TOKEN and re.fullmatch(r"[A-Za-z0-9_-]{1,256}", webhook_secret)):
+        print("STAGING_TELEGRAM_WEBHOOK_SETUP skipped reason=configuration_incomplete", flush=True)
+        return False
+
+    target_url = "https://kiraf-add-object-acceptance-fra.onrender.com/telegram"
+    api_base = f"https://api.telegram.org/bot{TG_BOT_TOKEN}"
+
+    try:
+        identity_response = requests.get(
+            f"{api_base}/getMe", timeout=(5, 10), allow_redirects=False,
+        )
+        identity_body = (
+            identity_response.json()
+            if 200 <= identity_response.status_code < 300 else {}
+        )
+        identity = identity_body.get("result") if isinstance(identity_body, dict) else None
+        if not (
+            isinstance(identity_body, dict)
+            and identity_body.get("ok") is True
+            and isinstance(identity, dict)
+            and identity.get("is_bot") is True
+            and identity.get("username") == "KiraF_StagingBot"
+        ):
+            print("STAGING_TELEGRAM_WEBHOOK_SETUP skipped reason=bot_identity_mismatch", flush=True)
+            return False
+
+        set_response = requests.post(
+            f"{api_base}/setWebhook",
+            data={
+                "url": target_url,
+                "secret_token": webhook_secret,
+                "drop_pending_updates": "false",
+            },
+            timeout=(5, 10),
+            allow_redirects=False,
+        )
+        set_body = (
+            set_response.json()
+            if 200 <= set_response.status_code < 300 else {}
+        )
+        if not (isinstance(set_body, dict) and set_body.get("ok") is True):
+            print(
+                f"STAGING_TELEGRAM_WEBHOOK_SETUP failed stage=set_webhook http_status={set_response.status_code}",
+                flush=True,
+            )
+            return False
+
+        verify_response = requests.get(
+            f"{api_base}/getWebhookInfo", timeout=(5, 10), allow_redirects=False,
+        )
+        verify_body = (
+            verify_response.json()
+            if 200 <= verify_response.status_code < 300 else {}
+        )
+        info = verify_body.get("result") if isinstance(verify_body, dict) else None
+        if not (
+            isinstance(verify_body, dict)
+            and verify_body.get("ok") is True
+            and isinstance(info, dict)
+            and info.get("url") == target_url
+        ):
+            print(
+                f"STAGING_TELEGRAM_WEBHOOK_SETUP failed stage=verify http_status={verify_response.status_code}",
+                flush=True,
+            )
+            return False
+
+        print(
+            "STAGING_TELEGRAM_WEBHOOK_SETUP success "
+            "bot=@KiraF_StagingBot host=kiraf-add-object-acceptance-fra.onrender.com path=/telegram",
+            flush=True,
+        )
+        return True
+    except Exception as exc:
+        print(
+            f"STAGING_TELEGRAM_WEBHOOK_SETUP failed error={type(exc).__name__}",
+            flush=True,
+        )
+        return False
+
+
+
+
+def _sanitize_telegram_webhook_error(value) -> str:
+    """Redact Bot API URLs/tokens and normalize untrusted Telegram error text."""
+    safe = re.sub(r"https?://\S+", "[url]", str(value or ""))
+    safe = re.sub(r"\bbot\d+:[A-Za-z0-9_-]+", "[bot-token]", safe, flags=re.IGNORECASE)
+    return re.sub(r"[\r\n\t]+", " ", safe).strip()[:240] or "[none]"
+
+
+_MEDIA_SYNC_EXECUTOR_HANDLE = None
+_MEDIA_SYNC_EXECUTOR_LOCK = threading.Lock()
+
+
+def _start_staging_media_executor():
+    """Start an opt-in Telegram media consumer inside the existing acceptance Web Service."""
+    global _MEDIA_SYNC_EXECUTOR_HANDLE
+    if os.getenv("MEDIA_SYNC_EXECUTOR_ENABLED", "").strip().lower() not in {
+        "1", "true", "yes", "on",
+    }:
+        return None
+
+    # The observed second-bot webhook owner is the only permitted embedded
+    # consumer. This does not create a Render service or start the local Worker.
+    if os.getenv("RENDER_SERVICE_ID", "").strip() != "srv-dcc5cr6q1p3s738efk3g":
+        print("MEDIA_SYNC_EXECUTOR skipped reason=wrong_render_service", flush=True)
+        return None
+    if not (
+        queue_enabled()
+        and team_auth_enabled()
+        and telegram_webhook_secret_configured()
+        and TG_BOT_TOKEN
+    ):
+        print("MEDIA_SYNC_EXECUTOR skipped reason=configuration_incomplete", flush=True)
+        return None
+
+    try:
+        from worker_config import resolve_database_environment, validate_staging_database_url
+        if resolve_database_environment() != "staging":
+            raise ValueError("service is not staging")
+        validate_staging_database_url(os.getenv("DATABASE_URL"))
+
+        # Validate Cloud.ru settings locally without making a network request.
+        from media_storage import create_cloudru_s3_client, cloudru_bucket_name
+        create_cloudru_s3_client()
+        cloudru_bucket_name()
+
+        from media_sync_executor import start_background_thread
+        with _MEDIA_SYNC_EXECUTOR_LOCK:
+            if _MEDIA_SYNC_EXECUTOR_HANDLE is not None and _MEDIA_SYNC_EXECUTOR_HANDLE.is_alive():
+                print("MEDIA_SYNC_EXECUTOR already_running", flush=True)
+                return _MEDIA_SYNC_EXECUTOR_HANDLE
+            _MEDIA_SYNC_EXECUTOR_HANDLE = start_background_thread(
+                worker_id_prefix="frankfurt-media-sync",
+                limit=10,
+                poll_interval=2.0,
+            )
+        print("MEDIA_SYNC_EXECUTOR started service=acceptance-fra", flush=True)
+        return _MEDIA_SYNC_EXECUTOR_HANDLE
+    except Exception as exc:
+        # Configuration errors must never expose DSNs, credentials or signed URLs.
+        print(
+            f"MEDIA_SYNC_EXECUTOR skipped error_type={type(exc).__name__}",
+            flush=True,
+        )
+        return None
+
+
+def _stop_staging_media_executor(timeout: float = 10.0) -> bool:
+    """Ask the optional embedded media consumer to stop before process exit."""
+    global _MEDIA_SYNC_EXECUTOR_HANDLE
+    with _MEDIA_SYNC_EXECUTOR_LOCK:
+        handle = _MEDIA_SYNC_EXECUTOR_HANDLE
+    if handle is None:
+        return True
+
+    try:
+        handle.stop()
+        stopped = handle.join(timeout=timeout)
+    except Exception as exc:
+        print(
+            f"MEDIA_SYNC_EXECUTOR shutdown_error={type(exc).__name__}",
+            flush=True,
+        )
+        return False
+
+    if stopped:
+        with _MEDIA_SYNC_EXECUTOR_LOCK:
+            if _MEDIA_SYNC_EXECUTOR_HANDLE is handle:
+                _MEDIA_SYNC_EXECUTOR_HANDLE = None
+        print("MEDIA_SYNC_EXECUTOR stopped", flush=True)
+        return True
+
+    print("MEDIA_SYNC_EXECUTOR shutdown_timeout", flush=True)
+    return False
+
+
+# Gunicorn worker shutdown normally exits the Python process; register a bounded
+# stop/join so the executor can release its lease heartbeat before process exit.
+atexit.register(_stop_staging_media_executor)
+
+
+def _start_staging_telegram_webhook_probe():
+    # One-shot, read-only diagnostic. Never log the Bot API URL/token or webhook secret.
+    queue_flag = os.getenv("TEAM_BOT_QUEUE_ENABLED", "").strip().lower() in {"1", "true", "yes", "on"}
+    auth_flag = os.getenv("TEAM_BOT_AUTH_ENABLED", "").strip().lower() in {"1", "true", "yes", "on"}
+    token_present = bool(TG_BOT_TOKEN)
+    print(
+        f"STAGING_TELEGRAM_WEBHOOK_PROBE startup queue_enabled={queue_flag} "
+        f"auth_enabled={auth_flag} token_present={token_present}",
+        flush=True,
+    )
+    if not (queue_flag and auth_flag and token_present):
+        return
+
+    def probe():
+        try:
+            service_id = os.getenv("RENDER_SERVICE_ID", "").strip()
+            staging_identity_verified = False
+            # The Frankfurt service has a dedicated second bot. Never apply
+            # that identity expectation to production or the legacy Oregon service.
+            if service_id in {
+                "srv-dc7loojm8hqs738499bg",  # vk-to-telegram-test-fra
+                "srv-dcc5cr6q1p3s738efk3g",  # kiraf-add-object-acceptance-fra
+            }:
+                identity_response = requests.get(
+                    f"https://api.telegram.org/bot{TG_BOT_TOKEN}/getMe",
+                    timeout=(5, 10), allow_redirects=False,
+                )
+                identity_body = (
+                    identity_response.json()
+                    if 200 <= identity_response.status_code < 300 else {}
+                )
+                identity = identity_body.get("result") if isinstance(identity_body, dict) else None
+                if not (
+                    isinstance(identity_body, dict)
+                    and identity_body.get("ok") is True
+                    and isinstance(identity, dict)
+                    and identity.get("is_bot") is True
+                    and identity.get("username") == "KiraF_StagingBot"
+                ):
+                    print(
+                        "STAGING_TELEGRAM_WEBHOOK_PROBE bot_identity=mismatch expected=@KiraF_StagingBot",
+                        flush=True,
+                    )
+                    return
+                staging_identity_verified = True
+                print("STAGING_TELEGRAM_WEBHOOK_PROBE bot_identity=verified username=@KiraF_StagingBot", flush=True)
+            _configure_frankfurt_staging_telegram_webhook()
+            response = requests.get(
+                f"https://api.telegram.org/bot{TG_BOT_TOKEN}/getWebhookInfo",
+                timeout=(5, 10), allow_redirects=False,
+            )
+            body = (
+                response.json()
+                if 200 <= response.status_code < 300 else {}
+            )
+            info = body.get("result") if isinstance(body, dict) else None
+            if not (
+                isinstance(body, dict)
+                and body.get("ok") is True
+                and isinstance(info, dict)
+            ):
+                print(
+                    f"STAGING_TELEGRAM_WEBHOOK_PROBE invalid_response http_status={response.status_code}",
+                    flush=True,
+                )
+                return
+            webhook_url = str(info.get("url") or "")
+            if staging_identity_verified and service_id == "srv-dcc5cr6q1p3s738efk3g":
+                expected_owner_url = "https://kiraf-add-object-acceptance-fra.onrender.com/telegram"
+                if webhook_url == expected_owner_url:
+                    _start_staging_media_executor()
+                else:
+                    print("MEDIA_SYNC_EXECUTOR skipped reason=webhook_owner_mismatch", flush=True)
+            parsed = urlparse(webhook_url)
+            safe_path = parsed.path if parsed.path == "/telegram" else ("[other-path]" if parsed.path else "")
+            safe_last_error = _sanitize_telegram_webhook_error(
+                info.get("last_error_message")
+            )
+            print(
+                "STAGING_TELEGRAM_WEBHOOK_INFO "
+                f"configured={bool(webhook_url)} host={parsed.hostname or ''} path={safe_path} "
+                f"pending={info.get('pending_update_count', 0)} ip={info.get('ip_address') or ''} "
+                f"max_connections={info.get('max_connections') or '[not-reported]'} "
+                f"has_custom_certificate={bool(info.get('has_custom_certificate', False))} "
+                f"allowed_updates={info.get('allowed_updates') if isinstance(info.get('allowed_updates'), list) else '[not-reported]'} "
+                f"last_error_date={info.get('last_error_date') or ''} "
+                f"last_error_message={safe_last_error}",
+                flush=True,
+            )
+        except Exception as exc:
+            print(
+                f"STAGING_TELEGRAM_WEBHOOK_PROBE failed error={type(exc).__name__}",
+                flush=True,
+            )
+
+    thread = threading.Thread(
+        target=probe,
+        name="staging-telegram-webhook-probe",
+        daemon=False,
+    )
+    thread.start()
+
+
+_start_staging_telegram_webhook_probe()
+
+def _start_staging_dependency_probe():
+    # One-shot, read-only dependency check. Never logs connection strings or credentials.
+    try:
+        from worker_config import resolve_database_environment
+        if resolve_database_environment() != "staging":
+            return
+    except Exception:
+        return
+
+    def probe():
+        started = time.perf_counter()
+        try:
+            ok = check_database_connection()
+            elapsed = (time.perf_counter() - started) * 1000
+            print(
+                f"STAGING_DEPENDENCY_PROBE postgres={'ok' if ok else 'failed'} "
+                f"duration_ms={elapsed:.1f}",
+                flush=True,
+            )
+        except Exception as exc:
+            elapsed = (time.perf_counter() - started) * 1000
+            print(
+                f"STAGING_DEPENDENCY_PROBE postgres=error "
+                f"error_type={type(exc).__name__} duration_ms={elapsed:.1f}",
+                flush=True,
+            )
+
+        started = time.perf_counter()
+        try:
+            from listing_ui_state import enabled as redis_enabled, _redis_client
+            if not redis_enabled():
+                print("STAGING_DEPENDENCY_PROBE redis=disabled", flush=True)
+                return
+            client = _redis_client()
+            ok = bool(client and client.ping())
+            elapsed = (time.perf_counter() - started) * 1000
+            print(
+                f"STAGING_DEPENDENCY_PROBE redis={'ok' if ok else 'failed'} "
+                f"duration_ms={elapsed:.1f}",
+                flush=True,
+            )
+        except Exception as exc:
+            elapsed = (time.perf_counter() - started) * 1000
+            print(
+                f"STAGING_DEPENDENCY_PROBE redis=error "
+                f"error_type={type(exc).__name__} duration_ms={elapsed:.1f}",
+                flush=True,
+            )
+
+    thread = threading.Thread(target=probe, name="staging-dependency-probe", daemon=True)
+    thread.start()
+
+
+_start_staging_dependency_probe()
+
 VK_CONFIRMATION_TOKEN = os.getenv("VK_CONFIRMATION_TOKEN")
 VK_SECRET = os.getenv("VK_SECRET")
-
-
-# ============================================================
-# Защита от дублей
-# ============================================================
-
-PROCESSED_POSTS = set()
-# Media requests with a lost/ambiguous response must not be sent again when
-# VK retries the callback during this process lifetime.
-UNCERTAIN_POSTS = set()
 
 
 # ============================================================
@@ -299,6 +698,9 @@ def _telegram_send_succeeded(response):
 
 def _telegram_delivery_state(response):
     """Classify a Telegram API response as True, False, or None (uncertain)."""
+    status_code = getattr(response, "status_code", None)
+    if isinstance(status_code, int) and 300 <= status_code < 400:
+        return None
     try:
         payload = response.json()
     except (ValueError, AttributeError):
@@ -318,6 +720,7 @@ def _telegram_delivery_state(response):
 
 def _telegram_post_state(endpoint, **kwargs):
     """Send once and classify confirmed rejection vs uncertain transport outcome."""
+    kwargs.setdefault("allow_redirects", False)
     try:
         response = requests.post(endpoint, **kwargs)
     except requests.exceptions.ConnectTimeout:
@@ -338,6 +741,25 @@ def _telegram_post_state(endpoint, **kwargs):
             type(error).__name__,
         )
         return None, response
+
+
+def _send_youla_acceptance_ack(chat_id):
+    """Tell the user Youla was accepted before starting its server-side parse."""
+    state, response = _telegram_post_state(
+        f"https://api.telegram.org/bot{TG_BOT_TOKEN}/sendMessage",
+        json={
+            "chat_id": chat_id,
+            "text": "Ссылку Youla принял. Готовлю объявление…",
+        },
+        timeout=20,
+    )
+    if state is True:
+        app.logger.info("YOULA_ACCEPTANCE_ACK_SENT")
+    elif state is False:
+        app.logger.warning("YOULA_ACCEPTANCE_ACK_REJECTED")
+    else:
+        app.logger.warning("YOULA_ACCEPTANCE_ACK_OUTCOME_UNKNOWN")
+    return state
 
 
 def resolve_url(url):
@@ -442,6 +864,7 @@ def find_all_strings(obj):
 
 def _prepare_youla_listing(url):
     """Shared Render-side Youla parser and normalization for Telegram and VK."""
+    set_learned_district_rules(get_learned_district_rules())
     youla_data = parse_youla(url)
     youla_data = normalize_street_data(youla_data)
     owner_phone = find_phone_number(youla_data.get("state", {}))
@@ -620,7 +1043,7 @@ def find_phone_number(obj):
 # Отправка поста VK в Telegram
 # ============================================================
 
-def send_to_tg(post):
+def send_to_tg(post, claim_check=None):
     raw_text = post.get("text", "")
     text = html.escape(clean_text(raw_text)) + FOOTER
     photos = []
@@ -629,13 +1052,29 @@ def send_to_tg(post):
         if not isinstance(attachment, dict) or attachment.get("type") != "photo":
             continue
         sizes = (attachment.get("photo") or {}).get("sizes") or []
-        if sizes and isinstance(sizes[-1], dict) and sizes[-1].get("url"):
-            photos.append(sizes[-1]["url"])
+        valid_sizes = [
+            size for size in sizes
+            if isinstance(size, dict)
+            and isinstance(size.get("url"), str)
+            and size["url"].strip()
+        ]
+        best = max(
+            valid_sizes,
+            key=lambda size: (
+                (size.get("width") if type(size.get("width")) is int else 0)
+                * (size.get("height") if type(size.get("height")) is int else 0)
+            ),
+            default=None,
+        )
+        if best is not None:
+            photos.append(best["url"].strip())
 
     print("VK PHOTOS:", len(photos))
 
     def send_text():
         try:
+            if claim_check:
+                claim_check()
             response = requests.post(
                 f"https://api.telegram.org/bot{TG_BOT_TOKEN}/sendMessage",
                 data={
@@ -646,8 +1085,11 @@ def send_to_tg(post):
                     "allow_sending_without_reply": True,
                 },
                 timeout=60,
+            allow_redirects=False,
             )
             return _telegram_delivery_state(response)
+        except _IncomingEventClaimLost:
+            raise
         except requests.exceptions.ConnectTimeout:
             print("VK TEXT DELIVERY NOT SENT: connection was not established")
             return False
@@ -705,6 +1147,8 @@ def send_to_tg(post):
             delivery = send_text()
         else:
             try:
+                if claim_check:
+                    claim_check()
                 if len(media) == 1:
                     response = requests.post(
                         f"https://api.telegram.org/bot{TG_BOT_TOKEN}/sendPhoto",
@@ -717,6 +1161,7 @@ def send_to_tg(post):
                         },
                         files={"photo": files[0][1]},
                         timeout=120,
+                    allow_redirects=False,
                     )
                 else:
                     response = requests.post(
@@ -729,8 +1174,11 @@ def send_to_tg(post):
                         },
                         files=files,
                         timeout=120,
+                    allow_redirects=False,
                     )
                 delivery = _telegram_delivery_state(response)
+            except _IncomingEventClaimLost:
+                raise
             except requests.exceptions.ConnectTimeout:
                 # No connection was established, so Telegram could not have
                 # accepted the media request. A text fallback is safe.
@@ -751,6 +1199,8 @@ def send_to_tg(post):
         if delivery is False:
             print("VK TELEGRAM DELIVERY REJECTED")
         return delivery
+    except _IncomingEventClaimLost:
+        raise
     except Exception as error:
         print("VK TELEGRAM DELIVERY ERROR:", type(error).__name__)
         return False
@@ -829,42 +1279,104 @@ def vk_callback():
             return "ok"
         try:
             actor = authorize_vk_update(data)
-            obj = data.get("object") or {}
-            payload = obj.get("payload") or {}
-            if isinstance(payload, str):
-                try:
-                    payload = json.loads(payload)
-                except ValueError:
-                    payload = {}
-            action = payload.get("action") if isinstance(payload, dict) else None
-            peer_id = obj.get("peer_id")
-            user_id = obj.get("user_id")
-            event_id = obj.get("event_id") or data.get("event_id")
-            if action == "users":
-                answer_vk_message_event(event_id, user_id, peer_id, "Команда")
-                send_vk_message(
-                    peer_id,
-                    execute_team_command(actor, "users"),
-                    keyboard=_team_vk_keyboard(actor),
-                )
-            elif action == "profile":
-                answer_vk_message_event(event_id, user_id, peer_id, "Профиль")
-                role_labels = {"admin": "Администратор", "moderator": "Модератор", "user": "Пользователь"}
-                send_vk_message(
-                    peer_id,
-                    f"Ваш профиль\nID VK: {user_id}\nВнутренний ID: {actor['id']}\nРоль: {role_labels.get(actor['role'], actor['role'])}",
-                    keyboard=_team_vk_keyboard(actor),
-                )
-            elif action == "help":
-                answer_vk_message_event(event_id, user_id, peer_id, "Помощь")
-                _send_team_vk_menu(peer_id, actor, intro="Чтобы разобрать объявление, отправьте ссылку Avito, Циан или Youla.")
-            else:
-                answer_vk_message_event(event_id, user_id, peer_id, "Действие не поддерживается")
-                _send_team_vk_menu(peer_id, actor)
         except NotAuthorized:
             app.logger.warning("TEAM_AUTH_DENIED: VK callback ignored")
+            return "ok"
         except Exception:
-            app.logger.exception("VK team callback failed")
+            app.logger.exception("VK team callback authorization unavailable")
+            return "retry", 503
+
+        obj = data.get("object") or {}
+        payload = obj.get("payload") or {}
+        if isinstance(payload, str):
+            try:
+                payload = json.loads(payload)
+            except ValueError:
+                payload = {}
+        action = payload.get("action") if isinstance(payload, dict) else None
+        peer_id = obj.get("peer_id")
+        user_id = obj.get("user_id")
+        event_id = obj.get("event_id") or data.get("event_id")
+        if (
+            not event_id
+            or user_id is None
+            or not str(user_id).isdigit()
+            or int(user_id) <= 0
+            or peer_id is None
+            or str(peer_id) != str(user_id)
+        ):
+            app.logger.warning("VK team callback missing stable private event identity")
+            return "retry", 503
+
+        event_key = str(event_id).strip()
+        try:
+            claimed = claim_incoming_event("vk", event_key, user_id)
+        except Exception:
+            app.logger.exception("VK team callback durable claim unavailable")
+            return "retry", 503
+        if claimed is None:
+            return "retry", 503
+        if not claimed:
+            return "ok"
+
+        # Prepare all local/read-only content before entering the irreversible
+        # sending state. Once either VK API call begins, failures are ambiguous
+        # and the event must never be automatically replayed.
+        try:
+            keyboard = _team_vk_keyboard(actor)
+            if action == "users":
+                snackbar = "Команда"
+                response_text = execute_team_command(actor, "users")
+            elif action == "profile":
+                snackbar = "Профиль"
+                role_labels = {"admin": "Администратор", "moderator": "Модератор", "user": "Пользователь"}
+                response_text = (
+                    f"Ваш профиль\nID VK: {user_id}\nВнутренний ID: {actor['id']}\n"
+                    f"Роль: {role_labels.get(actor['role'], actor['role'])}"
+                )
+            elif action == "help":
+                snackbar = "Помощь"
+                response_text = "Чтобы разобрать объявление, отправьте ссылку Avito, Циан или Youla."
+            else:
+                snackbar = "Действие не поддерживается"
+                response_text = "Внутренний бот команды.\nОтправьте ссылку Avito, Циан или Youla отдельным сообщением."
+        except Exception:
+            try:
+                finish_incoming_event("vk", event_key, "error")
+            except Exception:
+                app.logger.exception("Could not release VK callback after preparation failure")
+            app.logger.exception("VK team callback preparation failed")
+            return "retry", 503
+
+        try:
+            if not ensure_incoming_event_claim("vk", event_key):
+                return "retry", 503
+            if not begin_incoming_event_sending("vk", event_key):
+                return "retry", 503
+        except Exception:
+            try:
+                finish_incoming_event("vk", event_key, "error")
+            except Exception:
+                app.logger.exception("Could not release VK callback after sending-transition failure")
+            app.logger.exception("VK team callback sending transition failed")
+            return "retry", 503
+
+        try:
+            answer_vk_message_event(event_id, user_id, peer_id, snackbar)
+            send_vk_message(peer_id, response_text, keyboard=keyboard)
+        except Exception:
+            try:
+                finish_incoming_event("vk", event_key, "unknown")
+            except Exception:
+                app.logger.exception("Could not quarantine uncertain VK callback delivery")
+            app.logger.exception("VK team callback delivery outcome is unknown")
+            return "ok"
+
+        try:
+            if not finish_incoming_event("vk", event_key, "done"):
+                app.logger.error("VK team callback delivery confirmed but durable completion was not recorded")
+        except Exception:
+            app.logger.exception("VK team callback completion acknowledgement failed")
         return "ok"
 
     if data.get("type") == "message_new" and (queue_enabled() or team_auth_enabled()):
@@ -872,7 +1384,19 @@ def vk_callback():
             app.logger.error("TEAM_QUEUE_BLOCKED: VK queue requires TEAM_BOT_AUTH_ENABLED")
             return "ok"
         try:
-            actor = authorize_vk_update(data)
+            try:
+                actor = authorize_vk_update(data)
+            except NotAuthorized:
+                app.logger.warning("TEAM_AUTH_DENIED: VK private message ignored")
+                return "ok"
+            except Exception as exc:
+                # A temporary access-control/database failure must not acknowledge
+                # and lose a VK message before its durable job has been enqueued.
+                app.logger.error(
+                    "VK private message authorization unavailable error_type=%s",
+                    type(exc).__name__,
+                )
+                return "retry", 503
             obj = data.get("object") or {}
             message = obj.get("message") or obj
             text_value = str(message.get("text") or "").strip()
@@ -900,23 +1424,51 @@ def vk_callback():
                     str(vk_event_id) if vk_event_id
                     else f"message:{message.get('from_id')}:{vk_message_id}"
                 )
-                event_claimed = claim_incoming_event(
-                    "vk", event_key, message.get("from_id")
-                )
+                try:
+                    event_claimed = claim_incoming_event(
+                        "vk", event_key, message.get("from_id")
+                    )
+                except Exception as exc:
+                    app.logger.error(
+                        "VK Youla event claim failed error_type=%s", type(exc).__name__
+                    )
+                    return "retry", 503
+                if event_claimed is None:
+                    app.logger.info("VK Youla event is still processing; requesting retry: %s", event_key)
+                    return "retry", 503
                 if not event_claimed:
                     app.logger.info("Duplicate VK Youla event ignored: %s", event_key)
                     return "ok"
                 try:
                     youla_data, youla_answer, _owner_phone = _prepare_youla_listing(resolved_url)
-                except Exception:
-                    finish_incoming_event("vk", event_key, "error")
-                    raise
-                if not ensure_incoming_event_claim("vk", event_key):
-                    app.logger.warning("VK Youla event claim lost before delivery: %s", event_key)
-                    return "ok"
-                if not begin_incoming_event_sending("vk", event_key):
-                    app.logger.warning("VK Youla event could not enter sending: %s", event_key)
-                    return "ok"
+                except Exception as exc:
+                    try:
+                        finish_incoming_event("vk", event_key, "error")
+                    except Exception:
+                        app.logger.exception("Could not persist pre-delivery VK Youla parse failure")
+                    app.logger.error(
+                        "VK Youla parse failed before delivery error_type=%s", type(exc).__name__
+                    )
+                    return "retry", 503
+                try:
+                    if not ensure_incoming_event_claim("vk", event_key):
+                        app.logger.warning("VK Youla event claim lost before delivery: %s", event_key)
+                        return "ok"
+                    if not begin_incoming_event_sending("vk", event_key):
+                        app.logger.warning("VK Youla event could not enter sending: %s", event_key)
+                        return "ok"
+                except Exception as exc:
+                    try:
+                        # No VK delivery has started yet, so even an uncertain
+                        # sending-state commit can be safely returned to retryable error.
+                        finish_incoming_event("vk", event_key, "error")
+                    except Exception:
+                        app.logger.exception("Could not persist pre-delivery VK Youla claim failure")
+                    app.logger.error(
+                        "VK Youla pre-delivery claim check failed error_type=%s",
+                        type(exc).__name__,
+                    )
+                    return "retry", 503
                 def require_vk_claim():
                     # This narrows the race; VK does not accept our DB claim token,
                     # so ownership can still change after this check and before HTTP.
@@ -947,7 +1499,9 @@ def vk_callback():
                         finish_incoming_event("vk", event_key, "unknown")
                     except Exception:
                         app.logger.exception("Could not persist unknown VK Youla outcome")
-                    raise
+                    # The durable event is already in the irreversible sending
+                    # phase. A retry could duplicate a partially accepted VK send.
+                    return "ok"
                 try:
                     record_successful_processing(resolved_url)
                 except Exception:
@@ -983,21 +1537,36 @@ def vk_callback():
                     send_vk_message(peer_id, notice)
                 except Exception:
                     app.logger.exception("Could not send previous listing notice to VK")
-            job_id = enqueue_for_user(
-                user=actor,
-                platform="vk",
-                sender_id=message.get("from_id"),
-                peer_id=message.get("peer_id"),
-                source_url=resolved_url,
-                event_key=event_key,
-                message_id=message.get("id"),
-            )
+            try:
+                job_id = enqueue_for_user(
+                    user=actor,
+                    platform="vk",
+                    sender_id=message.get("from_id"),
+                    peer_id=message.get("peer_id"),
+                    source_url=resolved_url,
+                    event_key=event_key,
+                    message_id=message.get("id"),
+                )
+            except Exception as exc:
+                # The DB commit may have succeeded even if its response was lost.
+                # VK can retry this callback; the unique event index returns the
+                # same job ID instead of creating another job.
+                app.logger.error(
+                    "VK team job enqueue failed error_type=%s", type(exc).__name__
+                )
+                return "retry", 503
             send_vk_message(message.get("peer_id"), f"Объявление принято в обработку. Номер задачи: {job_id[:8]}")
             app.logger.info("VK team job queued: %s", job_id)
         except NotAuthorized:
             app.logger.warning("TEAM_AUTH_DENIED: VK private message ignored")
-        except Exception:
-            app.logger.exception("VK team queue failed")
+        except Exception as exc:
+            # Until enqueue commits, acknowledging this callback can lose the
+            # listing. Once it has committed, the event-key unique constraint
+            # makes a VK retry idempotent and returns the same job.
+            app.logger.error(
+                "VK team queue failed error_type=%s", type(exc).__name__
+            )
+            return "retry", 503
         return "ok"
 
     # --------------------------------------------------------
@@ -1026,48 +1595,92 @@ def vk_callback():
 
             return "ok"
 
-        post_id = post.get(
-            "id"
-        )
-
-        # Защита от дублей
-        if post_id in PROCESSED_POSTS:
-
-            print(
-                f"⚠️ Дубликат записи "
-                f"{post_id}, пропускаем"
-            )
-
-            return "ok"
-
-        if post_id in UNCERTAIN_POSTS:
-            app.logger.error(
-                "VK post %s has an uncertain Telegram delivery result; "
-                "suppressing automatic resend",
-                post_id,
-            )
-            return "ok"
-
-        print(
-            f"✅ Передаём опубликованную "
-            f"запись {post_id} в Telegram"
-        )
-
-        delivery = send_to_tg(post)
-        if delivery is None:
-            UNCERTAIN_POSTS.add(post_id)
-            app.logger.error(
-                "VK post %s has an uncertain Telegram delivery result; "
-                "suppressing automatic retries",
-                post_id,
-            )
-            return "ok"
-        if delivery is False:
-            app.logger.error("VK post %s was not accepted by Telegram; allowing retry", post_id)
+        post_id = post.get("id")
+        group_id = data.get("group_id")
+        if post_id is None or not str(post_id).strip() or group_id is None or not str(group_id).strip():
+            app.logger.error("VK wall post lacks a stable group/post identity; requesting retry")
             return "retry", 503
 
-        PROCESSED_POSTS.add(post_id)
+        event_key = f"wall_post_new:{group_id}:{post_id}"
+        try:
+            claimed = claim_incoming_event("vk", event_key, group_id)
+        except Exception as exc:
+            app.logger.error(
+                "VK wall post durable claim failed error_type=%s", type(exc).__name__
+            )
+            return "retry", 503
 
+        if claimed is None:
+            app.logger.info("VK wall post is still processing; requesting retry: %s", event_key)
+            return "retry", 503
+        if not claimed:
+            app.logger.info("VK wall post duplicate suppressed by PostgreSQL: %s", event_key)
+            return "ok"
+
+        try:
+            if not ensure_incoming_event_claim("vk", event_key):
+                app.logger.warning("VK wall post claim lost before delivery: %s", event_key)
+                return "ok"
+            if not begin_incoming_event_sending("vk", event_key):
+                app.logger.warning("VK wall post could not enter sending: %s", event_key)
+                return "ok"
+        except Exception as exc:
+            try:
+                finish_incoming_event("vk", event_key, "error")
+            except Exception:
+                app.logger.exception("Could not persist pre-delivery VK wall post failure")
+            app.logger.error(
+                "VK wall post pre-delivery claim failed error_type=%s", type(exc).__name__
+            )
+            return "retry", 503
+
+        def require_wall_post_claim():
+            if not ensure_incoming_event_claim("vk", event_key):
+                raise _IncomingEventClaimLost(event_key)
+
+        print(f"Передаём опубликованную запись {post_id} в Telegram")
+        try:
+            delivery = send_to_tg(post, claim_check=require_wall_post_claim)
+        except _IncomingEventClaimLost:
+            app.logger.warning("VK wall post delivery stopped after claim loss: %s", event_key)
+            return "ok"
+        except Exception as exc:
+            try:
+                finish_incoming_event("vk", event_key, "unknown")
+            except Exception:
+                app.logger.exception("Could not persist unknown VK wall post outcome")
+            app.logger.error(
+                "VK wall post delivery raised error_type=%s; outcome treated as unknown",
+                type(exc).__name__,
+            )
+            return "ok"
+
+        if delivery is True:
+            try:
+                if not finish_incoming_event("vk", event_key, "done"):
+                    app.logger.warning("VK wall post claim was lost after confirmed delivery: %s", event_key)
+            except Exception:
+                # Telegram already accepted the post. Never ask VK to retry a
+                # potentially successful external send; lease recovery marks it unknown.
+                app.logger.exception("Could not persist confirmed VK wall post delivery")
+            return "ok"
+
+        if delivery is False:
+            try:
+                finish_incoming_event("vk", event_key, "error")
+            except Exception:
+                app.logger.exception("Could not persist rejected VK wall post delivery")
+            app.logger.error("VK wall post %s was explicitly rejected by Telegram", post_id)
+            return "retry", 503
+
+        try:
+            finish_incoming_event("vk", event_key, "unknown")
+        except Exception:
+            app.logger.exception("Could not persist unknown VK wall post delivery")
+        app.logger.error(
+            "VK wall post %s has an uncertain Telegram delivery result; suppressing automatic resend",
+            post_id,
+        )
         return "ok"
 
     return "ok"
@@ -1076,6 +1689,26 @@ def vk_callback():
 # ============================================================
 # Telegram Webhook
 # ============================================================
+
+def _telegram_update_type(data: dict) -> str:
+    """Return the Telegram Update variant without logging message contents."""
+    if not isinstance(data, dict):
+        return "invalid"
+    update_types = (
+        "message", "edited_message", "channel_post", "edited_channel_post",
+        "business_connection", "business_message", "edited_business_message",
+        "deleted_business_messages", "message_reaction", "message_reaction_count",
+        "inline_query", "chosen_inline_result", "callback_query",
+        "shipping_query", "pre_checkout_query", "purchased_paid_media",
+        "poll", "poll_answer", "my_chat_member", "chat_member",
+        "chat_join_request", "chat_boost", "removed_chat_boost",
+    )
+    for update_type in update_types:
+        if isinstance(data.get(update_type), dict):
+            return update_type
+    supplied_type = data.get("type")
+    return supplied_type[:40] if isinstance(supplied_type, str) and supplied_type else "unknown"
+
 
 @app.route(
     "/telegram",
@@ -1087,7 +1720,7 @@ def telegram_webhook():
         silent=True
     )
 
-    update_type = str(data.get("type") or "unknown") if isinstance(data, dict) else "invalid"
+    update_type = _telegram_update_type(data)
     message_present = isinstance(data, dict) and isinstance(data.get("message"), dict)
     callback_present = isinstance(data, dict) and isinstance(data.get("callback_query"), dict)
     app.logger.info(
@@ -1120,25 +1753,124 @@ def telegram_webhook():
         app.logger.error("TEAM_QUEUE_BLOCKED: queue requires TEAM_BOT_AUTH_ENABLED")
         return jsonify({"ok": False, "error": "team_queue_requires_authorization"}), 503
 
+    callback_query = data.get("callback_query")
+    if (
+        callback_query
+        and isinstance(callback_query.get("data"), str)
+        and callback_query["data"].startswith("listing|")
+    ):
+        if not team_auth_enabled():
+            return jsonify({"ok": True})
+        callback_started = time.perf_counter()
+        # Telegram's webhook secret authenticates the update origin. The
+        # sender ID is then resolved and authorized atomically with the
+        # owner-bound draft claim inside PostgreSQL.
+        actor = telegram_actor(data)
+        if actor is None:
+            app.logger.warning("TEAM_AUTH_DENIED: invalid Telegram callback actor")
+            return jsonify({"ok": True})
+        ack_future = schedule_listing_callback_ack(
+            TG_BOT_TOKEN or "", str(callback_query.get("id") or ""),
+            listing_callback_feedback(callback_query.get("data") or ""),
+        )
+        callback_timing = getattr(ack_future, "callback_timing", None)
+        try:
+            handle_listing_callback(
+                callback_query, {"telegram_user_id": actor[0]}, TG_BOT_TOKEN or "",
+                callback_acknowledged=True,
+                callback_timing=callback_timing,
+            )
+            app.logger.info(
+                "LISTING_CALLBACK_TOTAL duration_ms=%d",
+                round((time.perf_counter() - callback_started) * 1000),
+            )
+        except NotAuthorized:
+            app.logger.warning("TEAM_AUTH_DENIED: Telegram listing callback ignored")
+        except Exception as exc:
+            # Do not log request tracebacks here: they can contain Telegram URLs.
+            safe_detail = str(exc)[:360] if isinstance(exc, RuntimeError) else type(exc).__name__
+            app.logger.error(
+                "Telegram unified listing callback failed: %s",
+                safe_detail.replace(TG_BOT_TOKEN or "", "[REDACTED]"),
+            )
+        return jsonify({"ok": True})
+
     # When explicitly enabled, authorize every Telegram message and callback
     # before any existing command, workflow handler, URL resolver or parser runs.
     if team_auth_enabled():
+        auth_started = time.perf_counter()
+        app.logger.info("TELEGRAM_AUTH_START")
         try:
             team_user = authorize_telegram_update(data)
+            app.logger.info(
+                "TELEGRAM_AUTH_DONE duration_ms=%d",
+                round((time.perf_counter() - auth_started) * 1000),
+            )
         except NotAuthorized:
             app.logger.warning("TEAM_AUTH_DENIED: Telegram update ignored")
             return jsonify({"ok": True})
-        except Exception:
-            app.logger.exception("TEAM_AUTH_UNAVAILABLE: Telegram update blocked")
+        except Exception as exc:
+            app.logger.exception(
+                "TEAM_AUTH_UNAVAILABLE: Telegram update blocked error_type=%s",
+                type(exc).__name__,
+            )
             return jsonify({"ok": False, "error": "authorization_unavailable"}), 503
 
-    callback_query = data.get("callback_query")
-    if callback_query and is_vkdb_callback(callback_query):
-        handle_vkdb_callback(callback_query, TG_BOT_TOKEN)
-        return jsonify({"ok": True})
+    if callback_query and (is_vkdb_callback(callback_query) or is_vk_callback(callback_query)):
+        callback_id = callback_query.get("id")
+        callback_actor = callback_query.get("from") or {}
+        callback_user_id = callback_actor.get("id")
+        if (
+            not isinstance(callback_id, str) or not callback_id.strip()
+            or callback_user_id is None
+            or not str(callback_user_id).isdigit()
+            or int(callback_user_id) <= 0
+        ):
+            app.logger.warning("TELEGRAM_LEGACY_CALLBACK_IDENTITY_MISSING")
+            return jsonify({"ok": False, "error": "callback_identity_missing"}), 503
 
-    if callback_query and is_vk_callback(callback_query):
-        handle_vk_callback(callback_query, TG_BOT_TOKEN)
+        callback_event_key = f"callback:{callback_id.strip()}"
+        try:
+            claimed = claim_incoming_event("telegram", callback_event_key, int(callback_user_id))
+        except Exception:
+            app.logger.exception("TELEGRAM_LEGACY_CALLBACK_CLAIM_UNAVAILABLE")
+            return jsonify({"ok": False, "error": "callback_claim_unavailable"}), 503
+        if claimed is None:
+            return jsonify({"ok": False, "error": "callback_processing"}), 503
+        if not claimed:
+            return jsonify({"ok": True})
+
+        try:
+            if not ensure_incoming_event_claim("telegram", callback_event_key):
+                return jsonify({"ok": False, "error": "callback_claim_lost"}), 503
+            if not begin_incoming_event_sending("telegram", callback_event_key):
+                return jsonify({"ok": False, "error": "callback_send_transition_failed"}), 503
+        except Exception:
+            try:
+                finish_incoming_event("telegram", callback_event_key, "error")
+            except Exception:
+                app.logger.exception("TELEGRAM_LEGACY_CALLBACK_CLAIM_RELEASE_FAILED")
+            app.logger.exception("TELEGRAM_LEGACY_CALLBACK_SEND_TRANSITION_FAILED")
+            return jsonify({"ok": False, "error": "callback_send_transition_failed"}), 503
+
+        try:
+            if is_vkdb_callback(callback_query):
+                handle_vkdb_callback(callback_query, TG_BOT_TOKEN)
+            else:
+                handle_vk_callback(callback_query, TG_BOT_TOKEN)
+        except Exception:
+            try:
+                finish_incoming_event("telegram", callback_event_key, "unknown")
+            except Exception:
+                app.logger.exception("TELEGRAM_LEGACY_CALLBACK_QUARANTINE_FAILED")
+            app.logger.exception("TELEGRAM_LEGACY_CALLBACK_OUTCOME_UNKNOWN")
+            return jsonify({"ok": True})
+
+        try:
+            if not finish_incoming_event("telegram", callback_event_key, "done"):
+                app.logger.error("TELEGRAM_LEGACY_CALLBACK_COMPLETION_NOT_RECORDED")
+        except Exception:
+            app.logger.exception("TELEGRAM_LEGACY_CALLBACK_COMPLETION_ACK_FAILED")
         return jsonify({"ok": True})
 
     if callback_query:
@@ -1157,12 +1889,21 @@ def telegram_webhook():
             ""
         ).strip()
 
+        if team_auth_enabled() and team_user and not is_team_command(text) and not extract_listing_url(message):
+            try:
+                if handle_pending_listing_message(message, team_user, TG_BOT_TOKEN or ""):
+                    return jsonify({"ok": True})
+            except Exception:
+                app.logger.exception("Telegram persistent listing edit failed")
+                return jsonify({"ok": True})
+
         if team_auth_enabled() and is_team_command(text):
             command_result = execute_team_command(team_user, text)
             requests.post(
                 f"https://api.telegram.org/bot{TG_BOT_TOKEN}/sendMessage",
                 json={"chat_id": chat_id, "text": command_result},
                 timeout=30,
+            allow_redirects=False,
             )
             return jsonify({"ok": True})
 
@@ -1192,7 +1933,8 @@ def telegram_webhook():
                     "chat_id": chat_id,
                     "text": answer
                 },
-                timeout=60
+                timeout=60,
+            allow_redirects=False,
             )
 
         else:
@@ -1232,30 +1974,41 @@ def telegram_webhook():
                 event_claimed = False
                 youla_stage = "parse"
                 if team_auth_enabled():
-                    update_id = data.get("update_id")
-                    message_id = message.get("message_id")
-                    if update_id is None and message_id is None:
-                        raise ValueError("Telegram Youla update does not contain a stable update/message ID")
-                    event_key = str(
-                        update_id if update_id is not None
-                        else f"message:{message_id}"
-                    )
+                    event_key = _telegram_queue_event_key(data, message)
                     sender_id = (message.get("from") or {}).get("id")
                     event_claimed = claim_incoming_event(
                         "telegram", event_key, sender_id
                     )
+                    if event_claimed is None:
+                        app.logger.info(
+                            "Telegram Youla event is still processing; requesting retry: %s",
+                            event_key,
+                        )
+                        return jsonify({"ok": False, "error": "event_processing"}), 503
                     if not event_claimed:
                         app.logger.info("Duplicate Telegram Youla event ignored: %s", event_key)
                         return jsonify({"ok": True})
 
-                previous = None
-                if team_auth_enabled():
-                    try:
-                        previous = get_previous_success(resolved_url)
-                    except Exception:
-                        app.logger.exception("Could not read previous Telegram Youla history")
                 delivery_attempted = False
                 try:
+                    # Validate ownership before the receipt message is sent.
+                    if event_claimed and not ensure_incoming_event_claim("telegram", event_key):
+                        app.logger.warning(
+                            "Telegram Youla event claim lost before acknowledgement: %s", event_key
+                        )
+                        finish_incoming_event("telegram", event_key, "unknown")
+                        return jsonify({"ok": True})
+
+                    # Unlike Avito/Cian, Youla is parsed synchronously on Render.
+                    # Confirm receipt before parsing without claiming delivery is complete.
+                    _send_youla_acceptance_ack(chat_id)
+
+                    previous = None
+                    if team_auth_enabled():
+                        try:
+                            previous = get_previous_success(resolved_url)
+                        except Exception:
+                            app.logger.exception("Could not read previous Telegram Youla history")
 
                     # -------------------------------------------------
                     # Парсим Youla
@@ -1301,18 +2054,24 @@ def telegram_webhook():
                         []
                     )
 
-                    if event_claimed and not ensure_incoming_event_claim("telegram", event_key):
-                        app.logger.warning(
-                            "Telegram Youla event claim lost before delivery: %s", event_key
-                        )
-                        return jsonify({"ok": True})
-                    if event_claimed and not begin_incoming_event_sending(
-                        "telegram", event_key
-                    ):
-                        app.logger.warning(
-                            "Telegram Youla event could not enter sending: %s", event_key
-                        )
-                        return jsonify({"ok": True})
+                    try:
+                        if event_claimed and not ensure_incoming_event_claim("telegram", event_key):
+                            app.logger.warning(
+                                "Telegram Youla event claim lost before delivery: %s", event_key
+                            )
+                            finish_incoming_event("telegram", event_key, "unknown")
+                            return jsonify({"ok": True})
+                        if event_claimed and not begin_incoming_event_sending(
+                            "telegram", event_key
+                        ):
+                            app.logger.warning(
+                                "Telegram Youla event could not enter sending: %s", event_key
+                            )
+                            return jsonify({"ok": True})
+                    except Exception:
+                        # This is still pre-delivery. The event can safely return
+                        # to error and Telegram must retry rather than acknowledge loss.
+                        raise
                     if event_claimed:
                         youla_stage = "delivery"
 
@@ -1330,6 +2089,7 @@ def telegram_webhook():
                                 f"https://api.telegram.org/bot{TG_BOT_TOKEN}/sendMessage",
                                 json={"chat_id": chat_id, "text": notice},
                                 timeout=30,
+                            allow_redirects=False,
                             )
                         except _IncomingEventClaimLost:
                             raise
@@ -1409,38 +2169,32 @@ def telegram_webhook():
                     if delivery_state is True:
                         try:
                             require_telegram_claim()
-                            prepare_response = send_prepare_message(
-                                TG_BOT_TOKEN, chat_id, youla_data
-                            )
-                            if not prepare_response.ok:
-                                app.logger.error(
-                                    "YOULA VK PREPARE FAILED: HTTP %s; response=%s",
-                                    prepare_response.status_code,
-                                    prepare_response.text[:500],
+                            if team_auth_enabled() and team_user:
+                                send_listing_control_card(
+                                    {
+                                        "id": None,
+                                        "user_id": team_user["id"],
+                                        "source_url": resolved_url,
+                                        "destination_platform": "telegram",
+                                        "destination_peer_id": chat_id,
+                                    },
+                                    {**youla_data, "source_url": resolved_url},
+                                    response,
                                 )
+                            else:
+                                # Compatibility path for deployments not yet
+                                # using team auth; the queue-enabled staging
+                                # path always uses the persistent unified card.
+                                send_prepare_message(TG_BOT_TOKEN, chat_id, youla_data)
+                                send_database_prepare_message(TG_BOT_TOKEN, chat_id, youla_data)
                         except _IncomingEventClaimLost:
                             raise
                         except Exception:
-                            # Listing delivery is already confirmed. A failed
-                            # VK preparation notice must not suppress the
-                            # independent database preparation action.
-                            app.logger.exception("YOULA VK PREPARE ERROR")
-
-                        try:
-                            require_telegram_claim()
-                            database_response = send_database_prepare_message(
-                                TG_BOT_TOKEN, chat_id, youla_data
-                            )
-                            if not database_response.ok:
-                                app.logger.error(
-                                    "YOULA DATABASE PREPARE FAILED: HTTP %s; response=%s",
-                                    database_response.status_code,
-                                    database_response.text[:500],
-                                )
-                        except _IncomingEventClaimLost:
+                            # The source listing has already been delivered.
+                            # The outer handler quarantines this event as
+                            # unknown; it must never resend the album blindly.
+                            app.logger.exception("YOULA unified control-card delivery failed")
                             raise
-                        except Exception:
-                            app.logger.exception("YOULA DATABASE PREPARE ERROR")
 
                         if event_claimed and not finish_incoming_event("telegram", event_key, "done"):
                             return jsonify({"ok": True})
@@ -1461,6 +2215,9 @@ def telegram_webhook():
                         app.logger.error(
                             "YOULA Telegram delivery was rejected; no VK preparation actions were sent"
                         )
+                        # Telegram explicitly rejected the send, so the event is
+                        # retryable; finish(error) releases the sending claim.
+                        return jsonify({"ok": False, "error": "delivery_rejected"}), 503
 
                 except Exception as e:
                     if event_claimed:
@@ -1493,12 +2250,18 @@ def telegram_webhook():
                                     "объявление Youla."
                                 )
                             },
-                            timeout=60
+                            timeout=60,
+                        allow_redirects=False,
                         )
 
                 # Youla manages its own delivery response; do not fall through
                 # to the generic Telegram `r.status_code` logger, because no
                 # response object exists after a handled delivery exception.
+                if event_claimed and youla_stage == "parse":
+                    # The parser/claim stage has no listing-delivery side effect.
+                    # Returning 503 is essential: HTTP 200 would permanently ack
+                    # the webhook even though the event is explicitly retryable.
+                    return jsonify({"ok": False, "error": "youla_pre_delivery_failed"}), 503
                 return jsonify({"ok": True})
 
             # ==================================================
@@ -1525,51 +2288,60 @@ def telegram_webhook():
                                     f"https://api.telegram.org/bot{TG_BOT_TOKEN}/sendMessage",
                                     json={"chat_id": chat_id, "text": notice},
                                     timeout=30,
+                                allow_redirects=False,
                                 )
-                            except Exception:
-                                app.logger.exception("Could not send previous Cian notice to Telegram")
+                            except Exception as exc:
+                                app.logger.warning(
+                                    "Could not send previous Cian notice error_type=%s",
+                                    type(exc).__name__,
+                                )
                         sender_id = (message.get("from") or {}).get("id")
-                        event_key = str(data.get("update_id") or f"message:{message.get('message_id')}")
-                        job_id = enqueue_for_user(
-                            user=team_user, platform="telegram", sender_id=sender_id,
-                            peer_id=chat_id, source_url=resolved_url,
-                            event_key=event_key, message_id=message.get("message_id"),
-                        )
+                        event_key = _telegram_queue_event_key(data, message)
+                        try:
+                            job_id = enqueue_for_user(
+                                user=team_user, platform="telegram", sender_id=sender_id,
+                                peer_id=chat_id, source_url=resolved_url,
+                                event_key=event_key, message_id=message.get("message_id"),
+                            )
+                        except Exception as exc:
+                            # Ask Telegram to retry. If the commit actually landed,
+                            # enqueue_job's unique event key returns the existing job.
+                            app.logger.error(
+                                "Telegram Cian job enqueue failed error_type=%s",
+                                type(exc).__name__,
+                            )
+                            return jsonify({"ok": False, "error": "queue_unavailable"}), 503
                     else:
                         job_id = enqueue(resolved_url, chat_id)
-                    ack = requests.post(
+                    ack_state, ack_response = _telegram_post_state(
                         f"https://api.telegram.org/bot{TG_BOT_TOKEN}/sendMessage",
                         json={
                             "chat_id": chat_id,
                             "text": "Объявление Циан принято в обработку."
                         },
-                        timeout=30
+                        timeout=30,
                     )
-                    try:
-                        ack_data = ack.json()
-                    except ValueError:
-                        ack_data = {}
-                    if not ack.ok or not ack_data.get("ok"):
-                        app.logger.error(
-                            "CIAN QUEUE ACK FAILED: HTTP %s; response=%s",
-                            ack.status_code,
-                            ack.text[:500],
+                    if ack_state is True:
+                        print("CIAN QUEUED:", job_id, "TELEGRAM_ACK: confirmed")
+                    elif ack_state is False:
+                        app.logger.warning(
+                            "CIAN_ACCEPTANCE_ACK_REJECTED http_status=%s",
+                            getattr(ack_response, "status_code", None),
+                        )
+                    else:
+                        app.logger.warning(
+                            "CIAN_ACCEPTANCE_ACK_OUTCOME_UNKNOWN http_status=%s",
+                            getattr(ack_response, "status_code", None),
                         )
                     print("CIAN QUEUED:", job_id)
 
-                except Exception:
-                    app.logger.exception("CIAN QUEUE ERROR")
-                    try:
-                        requests.post(
-                            f"https://api.telegram.org/bot{TG_BOT_TOKEN}/sendMessage",
-                            json={
-                                "chat_id": chat_id,
-                                "text": "Не удалось поставить объявление Циан в очередь."
-                            },
-                            timeout=30
-                        )
-                    except Exception:
-                        app.logger.exception("Failed to notify about Cian enqueue error")
+                except Exception as exc:
+                    # Do not acknowledge a callback whose enqueue/URL preparation
+                    # failed. A retry is idempotent when the durable insert committed.
+                    app.logger.error(
+                        "CIAN QUEUE ERROR error_type=%s", type(exc).__name__
+                    )
+                    return jsonify({"ok": False, "error": "queue_unavailable"}), 503
 
                 return jsonify({"ok": True})
 
@@ -1610,38 +2382,70 @@ def telegram_webhook():
                                     f"https://api.telegram.org/bot{TG_BOT_TOKEN}/sendMessage",
                                     json={"chat_id": chat_id, "text": notice},
                                     timeout=30,
+                                allow_redirects=False,
                                 )
-                            except Exception:
-                                app.logger.exception("Could not send previous Avito notice to Telegram")
+                            except Exception as exc:
+                                app.logger.warning(
+                                    "Could not send previous Avito notice error_type=%s",
+                                    type(exc).__name__,
+                                )
                         sender_id = (message.get("from") or {}).get("id")
-                        event_key = str(data.get("update_id") or f"message:{message.get('message_id')}")
-                        job_id = enqueue_for_user(
-                            user=team_user, platform="telegram", sender_id=sender_id,
-                            peer_id=chat_id, source_url=resolved_url,
-                            event_key=event_key, message_id=message.get("message_id"),
-                        )
+                        event_key = _telegram_queue_event_key(data, message)
+                        try:
+                            job_id = enqueue_for_user(
+                                user=team_user, platform="telegram", sender_id=sender_id,
+                                peer_id=chat_id, source_url=resolved_url,
+                                event_key=event_key, message_id=message.get("message_id"),
+                            )
+                        except Exception as exc:
+                            # Ask Telegram to retry. If the commit actually landed,
+                            # enqueue_job's unique event key returns the existing job.
+                            app.logger.error(
+                                "Telegram Avito job enqueue failed error_type=%s",
+                                type(exc).__name__,
+                            )
+                            return jsonify({"ok": False, "error": "queue_unavailable"}), 503
                     else:
                         job_id = enqueue(resolved_url, chat_id)
-                    r = requests.post(
+                    ack_state, ack_response = _telegram_post_state(
                         f"https://api.telegram.org/bot{TG_BOT_TOKEN}/sendMessage",
                         json={
                             "chat_id": chat_id,
                             "text": "Объявление Avito принято в обработку."
                         },
-                        timeout=30
+                        timeout=30,
                     )
-                    print("AVITO QUEUED:", job_id, "TELEGRAM:", r.status_code)
+                    if ack_state is True:
+                        print("AVITO QUEUED:", job_id, "TELEGRAM_ACK: confirmed")
+                    elif ack_state is False:
+                        payload = {}
+                        try:
+                            payload = ack_response.json() if ack_response is not None else {}
+                        except (ValueError, AttributeError):
+                            pass
+                        description = str(payload.get("description") or "")[:240]
+                        description = description.replace(TG_BOT_TOKEN or "", "[REDACTED]")
+                        app.logger.warning(
+                            "AVITO_ACCEPTANCE_ACK_REJECTED http_status=%s telegram_error_code=%s description=%s",
+                            getattr(ack_response, "status_code", None),
+                            payload.get("error_code"),
+                            description,
+                        )
+                        print("AVITO QUEUED:", job_id, "TELEGRAM_ACK: rejected")
+                    else:
+                        app.logger.warning(
+                            "AVITO_ACCEPTANCE_ACK_OUTCOME_UNKNOWN http_status=%s",
+                            getattr(ack_response, "status_code", None),
+                        )
+                        print("AVITO QUEUED:", job_id, "TELEGRAM_ACK: unknown")
 
-                except Exception as e:
-                    print("AVITO QUEUE ERROR:", repr(e))
-                    requests.post(
-                        f"https://api.telegram.org/bot{TG_BOT_TOKEN}/sendMessage",
-                        json={
-                            "chat_id": chat_id,
-                            "text": "Не удалось поставить объявление Avito в очередь."
-                        },
-                        timeout=30
+                except Exception as exc:
+                    # Never expose request exception text (it may contain a
+                    # token-bearing Bot API URL); ask Telegram to retry safely.
+                    app.logger.error(
+                        "AVITO QUEUE ERROR error_type=%s", type(exc).__name__
                     )
+                    return jsonify({"ok": False, "error": "queue_unavailable"}), 503
 
 
             # ==================================================
@@ -1660,7 +2464,8 @@ def telegram_webhook():
                         "chat_id": chat_id,
                         "text": answer
                     },
-                    timeout=60
+                    timeout=60,
+                allow_redirects=False,
                 )
 
     return jsonify({
@@ -1680,7 +2485,15 @@ def health():
 
 def worker_authorized():
     supplied = request.headers.get("X-Local-Secret", "")
-    return bool(WORKER_SECRET) and supplied == WORKER_SECRET
+    return bool(WORKER_SECRET and supplied) and hmac.compare_digest(
+        WORKER_SECRET.encode("utf-8"), supplied.encode("utf-8")
+    )
+
+@app.get("/worker/district-rules")
+def worker_district_rules():
+    if not worker_authorized():
+        return jsonify({"status": "error", "message": "Unauthorized"}), 401
+    return jsonify({"status": "ok", "rules": get_learned_district_rules()})
 
 @app.post("/worker/claim")
 def worker_claim():

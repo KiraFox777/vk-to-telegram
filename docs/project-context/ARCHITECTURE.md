@@ -139,3 +139,15 @@ The staging/integration code must preserve this delivery policy:
 - only after confirmed Telegram delivery may downstream VK controls be sent.
 
 Regression coverage lives in `tests/test_listing_pipeline.py`, including the concrete `WEBPAGE_CURL_FAILED: failed to send message #2` response. This is mock-only coverage, not live API verification. See [YOULA_TELEGRAM_PHOTO_DELIVERY_2026-12-05.md](YOULA_TELEGRAM_PHOTO_DELIVERY_2026-12-05.md). Production was deliberately left unchanged after a single incident; do not infer that this staging-branch behavior is deployed.
+
+
+## Cloud.ru Telegram media sync execution — 2026-12-11
+
+Telegram editor media references are durably queued in PostgreSQL. `media_sync_executor.py` processes only Telegram-originated `ingest_source` jobs, downloads verified media using the staging bot token, uploads to the private Cloud.ru bucket and commits READY state after HEAD/checksum verification. The local Avito/Cian parser Worker and its spool/uploader remain a separate path.
+
+The executor remains usable as a standalone CLI, and #245 now adds an **opt-in daemon-thread entry inside the existing acceptance Frankfurt Web Service**. `app.py` considers startup only after the read-only bot identity probe verifies `@KiraF_StagingBot`; it then requires read-only `getWebhookInfo` to confirm the exact acceptance webhook URL, exact acceptance service ID, and `MEDIA_SYNC_EXECUTOR_ENABLED=true`, queue/auth/webhook-secret configuration, staging DB environment and URL validation, and Cloud.ru client/bucket preflight. The worker owner ID is unique per process; the thread is daemonized and stoppable. The flag defaults OFF; this code was not deployed or started.
+
+This does not create a Render Background Worker and does not start the local staging Worker. The existing Frankfurt service is Free and may sleep, so an embedded thread is opportunistic rather than continuously available. Runtime acceptance remains blocked on Aiven credential rotation, proof that webhook owner and Worker API share the intended staging DB/queue, live migration ledger 010/011, private Cloud.ru bucket/credentials, and explicit owner approval to enable/deploy. Do not enable the flag or perform live acceptance as part of code-only work.
+
+
+The local parser Worker has a separate fail-closed routing guard: when team queue/auth mode is enabled, `TEAM_BOT_WEBHOOK_OWNER_SERVICE_ID` must identify the current acceptance-only webhook owner and `RENDER_SERVICE_URL` must match that exact URL. Test-FRA, Oregon, missing owner ID and mismatched URL are rejected. The repository `.env.staging.example` contains an explicit placeholder; no user-local file was changed. This does not start the Worker, and owner confirmation is still required before the placeholder is replaced.

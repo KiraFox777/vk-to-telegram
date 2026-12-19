@@ -1,13 +1,15 @@
+import json
 import re
 import requests
 from PIL import Image
 from io import BytesIO
+from concurrent.futures import ThreadPoolExecutor
 from html import unescape
 
 from bs4 import BeautifulSoup
 
 from avito_parser_playwright import fetch_avito_page
-from youla_parser import get_district_by_address
+from district_resolver import get_district_by_address
 from address_utils import normalize_street_name
 from listing_format import filter_characteristics
 
@@ -43,14 +45,12 @@ def decode_avito_string(text):
         return ""
 
     try:
-        text = bytes(
-            text,
-            "utf-8"
-        ).decode(
-            "unicode_escape",
-            errors="ignore"
-        )
-    except Exception:
+        # JSON strings may contain either literal Unicode characters or
+        # escaped sequences (for example, Cyrillic as \\u0422...). json.loads
+        # handles both without corrupting already-decoded UTF-8 text.
+        text = json.loads(f'"{text}"')
+    except (json.JSONDecodeError, TypeError):
+        # Keep the original value if the captured text is not valid JSON.
         pass
 
     return clean_text(text)
@@ -93,11 +93,11 @@ def extract_price(html):
     Цена из meta product:price:amount.
     """
 
-    price = extract_first(
-        r'<meta[^>]+property="product:price:amount"[^>]+content="([^"]+)"',
-        html,
-        re.IGNORECASE
+    meta = BeautifulSoup(html, "html.parser").find(
+        "meta",
+        attrs={"property": "product:price:amount"},
     )
+    price = meta.get("content", "") if meta else ""
 
     if not price:
         price = extract_first(
@@ -181,7 +181,7 @@ def extract_description(html):
     # --------------------------------------------------------
 
     description = extract_first(
-        r'"description":"((?:\\.|[^"\\])*)"',
+        r'"description"\s*:\s*"((?:\\.|[^"\\])*)"',
         html
     )
 
@@ -215,9 +215,12 @@ def extract_avito_characteristics(html):
         if section not in allowed_sections:
             continue
 
-        ul = heading.find_next("ul")
-        if not ul:
+        # Do not let a section consume the first list belonging to a
+        # later section when its own markup has no list.
+        next_block = heading.find_next(["ul", "h2", "h3", "h4"])
+        if not next_block or next_block.name != "ul":
             continue
+        ul = next_block
 
         for li in ul.find_all("li", recursive=False):
             parts = li.get_text(" ", strip=True).split(":", 1)
@@ -406,6 +409,36 @@ def crop_avito_photo(image_bytes):
     return output
 
 
+def _download_and_crop_avito_photo(index, photo_url, total):
+    """Download and crop one image; safe to run in a bounded thread pool."""
+    try:
+        response = requests.get(
+            photo_url,
+            headers={"User-Agent": "Mozilla/5.0"},
+            timeout=30,
+        )
+        if response.status_code != 200:
+            print(
+                f"Фото {index + 1}/{total}: STATUS {response.status_code}",
+                flush=True,
+            )
+            return None
+        cropped = crop_avito_photo(response.content)
+        print(
+            f"[Avito Parser] Фото {index + 1}/{total}: OK "
+            f"({len(response.content)} байт исходного файла)",
+            flush=True,
+        )
+        return cropped
+    except Exception as exc:
+        # Do not log request URLs: they may contain private listing data.
+        print(
+            f"[Avito Parser] Фото {index + 1}/{total}: ОШИБКА {type(exc).__name__}",
+            flush=True,
+        )
+        return None
+
+
 # ============================================================
 # ОСНОВНОЙ ПАРСЕР
 # ============================================================
@@ -490,49 +523,20 @@ def parse_avito(url):
     # --------------------------------------------------------
 
     photos = []
-    print(f"[Avito Parser] НАЧАЛО ЗАГРУЗКИ ФОТО: {len(photo_urls)} шт.", flush=True)
-
-    for index, photo_url in enumerate(
-        photo_urls
-    ):
-
-        try:
-            print(f"[Avito Parser] Фото {index + 1}/{len(photo_urls)}: загрузка...", flush=True)
-            response = requests.get(
-                photo_url,
-                headers={
-                    "User-Agent": "Mozilla/5.0"
-                },
-                timeout=30
-            )
-
-            if response.status_code != 200:
-
-                print(
-                    f"Фото {index + 1}: "
-                    f"STATUS {response.status_code}"
-                )
-
-                continue
-
-            cropped = crop_avito_photo(
-                response.content
-            )
-
-            photos.append(
-                cropped
-            )
-            print(
-                f"[Avito Parser] Фото {index + 1}/{len(photo_urls)}: OK "
-                f"({len(response.content)} байт исходного файла)",
-                flush=True,
-            )
-
-        except Exception as e:
-            print(
-                f"[Avito Parser] Фото {index + 1}/{len(photo_urls)}: ОШИБКА {type(e).__name__}: {e}",
-                flush=True,
-            )
+    print(
+        f"[Avito Parser] НАЧАЛО ПАРАЛЛЕЛЬНОЙ ЗАГРУЗКИ ФОТО: {len(photo_urls)} шт.",
+        flush=True,
+    )
+    if photo_urls:
+        # Keep concurrency bounded to avoid overwhelming Avito or local bandwidth.
+        worker_count = min(6, len(photo_urls))
+        with ThreadPoolExecutor(max_workers=worker_count) as executor:
+            downloaded = list(executor.map(
+                lambda item: _download_and_crop_avito_photo(item[0], item[1], len(photo_urls)),
+                enumerate(photo_urls),
+            ))
+        # executor.map preserves input order even when downloads finish out of order.
+        photos = [photo for photo in downloaded if photo is not None]
 
     # --------------------------------------------------------
     # Результат

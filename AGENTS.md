@@ -16,7 +16,7 @@ Before engineering work:
 
 If a required source is unavailable, state the blocker and stop before dependent changes. Never claim bootstrap completion when a step was skipped.
 
-## Execution rules
+## Task execution rules
 
 - Work only on the requested scope; prefer one bounded, reviewable change.
 - Before editing, list intended files and why each must change. Search for an existing canonical document before creating one.
@@ -35,9 +35,22 @@ Follow [docs/DOCUMENTATION_RULES.md](docs/DOCUMENTATION_RULES.md). Keep one cano
 
 ## Project safety
 
-The current handoff and risk register are authoritative for project-specific gates. Without separate explicit authorization for the particular action, do not merge/close PRs; deploy/restart or mutate infrastructure; change secrets, env, webhooks, or service configuration; apply migrations or write staging/production DB/queues; start workers/parsers/browser automation against live resources; perform Cloud.ru writes/deletes; or send real Telegram/VK messages or publish content.
+The user's current task and explicit permissions from earlier turns define authorized scope. Continue reversible engineering work, checks, commits, pushes, and task-required operational steps within that scope without asking for the same permission again. A broad authorization remains valid across turns and model changes.
 
-Never print or commit credentials, tokens, private keys, full DSNs, or secret values. Never bypass fail-closed checks.
+Ask only when the proposed action materially expands the agreed scope, creates an unapproved recurring cost, risks irreversible data loss without a verified recovery path, or requires a confirmation imposed by the execution platform. Describe the concrete action and consequence. These instructions do not override platform safeguards.
+
+Preserve unrelated work and verify target identity before operational actions. For database migrations, review exact SQL and pending versions, verify an appropriate backup and restoration path, and use the agreed database. For deploys, verify the exact tested revision and recovery version. Routine prerequisites within an authorized task do not require new permission.
+
+Never print or commit credentials, tokens, private keys, full DSNs, or secret values. Never bypass fail-closed checks. Treat the previously exposed staging Aiven credential as compromised until rotation is confirmed.
+
+### KiraF execution boundaries
+
+- Preserve staged, unstaged, and untracked changes owned by others.
+- Keep production, Frankfurt acceptance, and the local Worker distinct. Before starting a staging Worker, verify database/queue identity and Chrome/CDP isolation.
+- PR #245 remains Draft and unmerged until merging is part of the owner's authorized task.
+- Changes to Render, webhooks, migrations, secrets, or workers are permitted when covered by the owner's task or earlier explicit authorization. Do not reinterpret a historical read-only audit as a permanent ban on later authorized work.
+- External Telegram/VK messages and publications must be covered by the owner's intended recipients and action. Testing code does not itself authorize a public publication.
+- Creating paid resources, changing architecture, or enabling recurring costs requires agreement on scope and budget.
 
 ## Required completion report
 

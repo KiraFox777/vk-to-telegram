@@ -1,12 +1,28 @@
-import os
+import socket
 
-os.environ.setdefault("RENDER_SERVICE_URL", "http://127.0.0.1:5050")
-os.environ.setdefault("LOCAL_SERVER_SECRET", "test-local-secret")
+import pytest
+import requests
 
 from flask import Flask
 
 import avito_worker as worker
 import team_worker_api as api
+
+
+@pytest.fixture(autouse=True)
+def isolate_worker_io(monkeypatch):
+    def blocked_network(*_args, **_kwargs):
+        raise AssertionError("Network access is disabled in Avito Worker tests")
+
+    monkeypatch.setattr(
+        requests.sessions.Session, "request", blocked_network
+    )
+    monkeypatch.setattr(socket.socket, "connect", blocked_network)
+    monkeypatch.setattr(socket.socket, "connect_ex", blocked_network)
+    monkeypatch.setattr(
+        worker, "get", lambda _path: {"status": "ok", "rules": []}
+    )
+    monkeypatch.setattr(worker, "post", blocked_network)
 
 
 def test_cian_diagnostic_job_flows_through_team_completion_without_listing_history(

@@ -1,32 +1,111 @@
 import re
 import logging
 import time
-import random
 import os
 from pathlib import Path
 from bs4 import BeautifulSoup
-from playwright.sync_api import sync_playwright
+from playwright.sync_api import TimeoutError as PlaywrightTimeoutError, sync_playwright
+from worker_config import resolve_avito_chrome_profile
 
 
 LOG_DIR = Path("logs")
-LOG_DIR.mkdir(parents=True, exist_ok=True)
-
 logger = logging.getLogger("avito_diagnostics")
-logger.setLevel(logging.INFO)
-logger.propagate = False
 
-if not logger.handlers:
-    handler = logging.FileHandler(
-        LOG_DIR / "avito_diagnostics.log",
-        encoding="utf-8",
-    )
-    handler.setFormatter(
-        logging.Formatter(
-            "%(asctime)s | %(levelname)s | %(message)s",
-            datefmt="%Y-%m-%d %H:%M:%S",
+
+def setup_logging():
+    original_handlers = tuple(logger.handlers)
+    original_level = logger.level
+    original_propagate = logger.propagate
+    pending_handler = None
+
+    try:
+        logger.setLevel(logging.INFO)
+        logger.propagate = False
+        if not logger.handlers:
+            logger.addHandler(logging.NullHandler())
+
+        LOG_DIR.mkdir(parents=True, exist_ok=True)
+        expected_log_path = os.path.normcase(
+            os.path.abspath(os.fspath(LOG_DIR / "avito_diagnostics.log"))
         )
-    )
-    logger.addHandler(handler)
+        file_handlers_for_path = tuple(
+            handler
+            for handler in logger.handlers
+            if isinstance(handler, logging.FileHandler)
+            and os.path.normcase(os.path.abspath(handler.baseFilename))
+            == expected_log_path
+        )
+        has_parser_file_handler = any(
+            getattr(handler, "_avito_parser_file_handler", False)
+            for handler in file_handlers_for_path
+        )
+        has_file_handler_for_path = bool(file_handlers_for_path)
+        if not has_parser_file_handler and not has_file_handler_for_path:
+            pending_handler = logging.FileHandler(
+                LOG_DIR / "avito_diagnostics.log",
+                encoding="utf-8",
+            )
+            pending_handler.setFormatter(
+                logging.Formatter(
+                    "%(asctime)s | %(levelname)s | %(message)s",
+                    datefmt="%Y-%m-%d %H:%M:%S",
+                )
+            )
+            pending_handler._avito_parser_file_handler = True
+            logger.addHandler(pending_handler)
+            pending_handler = None
+    except BaseException:
+        try:
+            if pending_handler is not None and pending_handler not in logger.handlers:
+                _discard_pending_file_handler(logger, pending_handler)
+            _restore_logging_state(
+                logger, original_handlers, original_level, original_propagate
+            )
+        except BaseException:
+            pass
+        raise
+
+
+def _discard_pending_file_handler(target_logger, handler):
+    try:
+        target_logger.removeHandler(handler)
+    except BaseException:
+        pass
+    try:
+        handler.close()
+    except BaseException:
+        pass
+
+
+def _restore_logging_state(target_logger, handlers, level, propagate):
+    original_handler_ids = {id(handler) for handler in handlers}
+    for handler in tuple(target_logger.handlers):
+        if id(handler) in original_handler_ids:
+            continue
+        try:
+            target_logger.removeHandler(handler)
+        except BaseException:
+            pass
+        try:
+            handler.close()
+        except BaseException:
+            pass
+
+    lock_acquired = False
+    try:
+        logging._acquireLock()
+        lock_acquired = True
+        target_logger.handlers[:] = handlers
+        target_logger.setLevel(level)
+        target_logger.propagate = propagate
+    except BaseException:
+        pass
+    finally:
+        if lock_acquired:
+            try:
+                logging._releaseLock()
+            except BaseException:
+                pass
 
 
 def detect_captcha(page):
@@ -61,6 +140,55 @@ def detect_captcha(page):
     ]
 
 
+def _avito_chrome_launch_options(environ=None):
+    """Build portable Playwright launch options for the installed Chrome browser."""
+    env = os.environ if environ is None else environ
+    executable_path = str(env.get("AVITO_CHROME_EXECUTABLE_PATH", "")).strip()
+    if executable_path:
+        return {"executable_path": executable_path}
+
+    channel = str(env.get("AVITO_CHROME_CHANNEL", "chrome")).strip()
+    return {"channel": channel or "chrome"}
+
+
+def _avito_page_diagnostics_dir(environ=None):
+    """Return the explicitly configured directory for private page dumps."""
+    env = os.environ if environ is None else environ
+    enabled = str(env.get("AVITO_SAVE_PAGE_DIAGNOSTICS", "")).strip().lower()
+    if enabled not in {"1", "true", "yes", "on"}:
+        return None
+
+    configured_dir = str(env.get("AVITO_DIAGNOSTICS_DIR", "")).strip()
+    if not configured_dir:
+        logger.warning(
+            "PAGE_DIAGNOSTICS_SKIPPED reason=missing_diagnostics_directory"
+        )
+        return None
+
+    return Path(configured_dir).expanduser()
+
+
+def _save_avito_page_diagnostics(page, html, environ=None):
+    """Save HTML and screenshot only when explicitly enabled with a target dir."""
+    output_dir = _avito_page_diagnostics_dir(environ)
+    if output_dir is None:
+        return None
+
+    html_path = output_dir / "avito_page.html"
+    screenshot_path = output_dir / "avito_page.png"
+
+    try:
+        output_dir.mkdir(parents=True, exist_ok=True)
+        html_path.write_text(html, encoding="utf-8")
+        page.screenshot(path=str(screenshot_path), full_page=True)
+    except Exception:
+        logger.exception("PAGE_DIAGNOSTICS_SAVE_FAILED directory=%s", output_dir)
+        return None
+
+    logger.info("PAGE_DIAGNOSTICS_SAVED directory=%s", output_dir)
+    return html_path, screenshot_path
+
+
 def fetch_avito_page(url):
     print("=" * 60)
     print("AVITO PLAYWRIGHT")
@@ -71,8 +199,8 @@ def fetch_avito_page(url):
 
     with sync_playwright() as p:
         context = p.chromium.launch_persistent_context(
-            user_data_dir=os.getenv("AVITO_CHROME_USER_DATA_DIR", r"D:\БОТ\AvitoParserProfile").strip() or r"D:\БОТ\AvitoParserProfile",
-            executable_path=r"C:\Program Files\Google\Chrome\Application\chrome.exe",
+            user_data_dir=resolve_avito_chrome_profile(),
+            **_avito_chrome_launch_options(),
             headless=False,
             locale="ru-RU",
         )
@@ -184,10 +312,7 @@ def fetch_avito_page(url):
             print("TITLE:", final_title)
             print("HTML:", len(html))
 
-            with open("avito_page.html", "w", encoding="utf-8") as f:
-                f.write(html)
-
-            page.screenshot(path="avito_page.png", full_page=True)
+            _save_avito_page_diagnostics(page, html)
             return html, final_title, final_url
 
         except Exception:
@@ -358,6 +483,7 @@ def extract_data(html, page_title):
 
 
 def main():
+    setup_logging()
     print()
     print("=" * 60)
     print("AVITO PARSER")
@@ -492,6 +618,48 @@ def _cian_page_ready(page, html: str, title: str, url: str):
     return ready, markers, debug
 
 
+def _cian_page_diagnostic_snapshot(page, html: str, title: str, url: str):
+    """Capture a bounded, sanitized snapshot of a stalled Cian document."""
+    from urllib.parse import urlsplit, urlunsplit
+
+    def safe_url(raw_url):
+        try:
+            parts = urlsplit(str(raw_url or ""))
+            return urlunsplit((parts.scheme, parts.netloc, parts.path, "", ""))[:500]
+        except Exception:
+            return ""
+
+    snapshot = {
+        "url": safe_url(url),
+        "title": (title or "")[:200],
+        "html_length": len(html or ""),
+    }
+    try:
+        state = page.evaluate(
+            """() => {
+                const body = document.body;
+                const relevant = (value) => /captcha|challenge|servicepipe|qrator|ddos/i.test(value || "");
+                return {
+                    ready_state: document.readyState,
+                    body_text_length: body ? (body.innerText || "").length : 0,
+                    body_html_length: body ? (body.innerHTML || "").length : 0,
+                    h1_count: document.querySelectorAll("h1").length,
+                    script_sources: Array.from(document.scripts).map((item) => item.src).filter(relevant).slice(0, 20),
+                    iframe_sources: Array.from(document.querySelectorAll("iframe")).map((item) => item.src).filter(relevant).slice(0, 20)
+                };
+            }"""
+        )
+        if isinstance(state, dict):
+            for key, value in state.items():
+                if key in {"script_sources", "iframe_sources"} and isinstance(value, list):
+                    snapshot[key] = [safe_url(item) for item in value[:20]]
+                elif key in {"ready_state", "body_text_length", "body_html_length", "h1_count"}:
+                    snapshot[key] = value
+    except Exception as exc:
+        snapshot["snapshot_error"] = repr(exc)[:300]
+    return snapshot
+
+
 class CianPageNotReadyError(RuntimeError):
     """Cian page stayed behind a challenge or never exposed listing content."""
 
@@ -511,6 +679,7 @@ def fetch_cian_page(url, timeout_seconds=300):
     print("URL:", url)
 
     started_at = time.time()
+    deadline = time.monotonic() + timeout_seconds
     page = None
     keep_page = False
 
@@ -533,49 +702,187 @@ def fetch_cian_page(url, timeout_seconds=300):
             page = context.new_page()
 
             # Диагностика: записывать ответы servicepipe.tech
+            # Cian page diagnostics: never collect cookies or authorization headers.
+            from urllib.parse import urlsplit, urlunsplit
+
             servicepipe_log = []
+            network_errors = []
+            js_errors = []
+            console_errors = []
+            main_document_response = {"response": None}
+
+            def _safe_url(raw_url):
+                parts = urlsplit(raw_url)
+                return urlunsplit((parts.scheme, parts.netloc, parts.path, "", ""))[:500]
+
+            def _safe_message(value):
+                return re.sub(
+                    r"https?://[^\s]+",
+                    lambda match: _safe_url(match.group(0)),
+                    str(value),
+                )[:1000]
+
+            def _selected_headers(headers, allowed_names):
+                try:
+                    return {
+                        name: str(headers.get(name, ""))[:300]
+                        for name in allowed_names
+                        if headers.get(name)
+                    }
+                except Exception:
+                    return {}
+
+            def _on_request(request):
+                try:
+                    if "servicepipe.tech" not in request.url:
+                        return
+                    item = {
+                        "method": getattr(request, "method", ""),
+                        "url": _safe_url(request.url),
+                        "resource_type": request.resource_type,
+                        "headers": _selected_headers(
+                            getattr(request, "headers", {}),
+                            (
+                                "origin",
+                                "access-control-request-method",
+                                "access-control-request-headers",
+                                "content-type",
+                            ),
+                        ),
+                    }
+                    logger.info("CIAN_SERVICEPIPE_REQUEST %s", item)
+                except Exception as exc:
+                    logger.debug("CIAN_SERVICEPIPE_REQUEST_HOOK_ERROR err=%r", exc)
 
             def _on_response(resp):
-                if "servicepipe.tech" in resp.url:
-                    servicepipe_log.append({
-                        "url": resp.url,
-                        "status": resp.status,
-                    })
+                try:
+                    resource_type = resp.request.resource_type
+                    is_document = resource_type == "document"
+                    is_servicepipe = "servicepipe.tech" in resp.url
+                    if is_document:
+                        try:
+                            if resp.request.frame == page.main_frame:
+                                # Keep the latest main-frame response. This also captures
+                                # a manual Chrome refresh after the initial goto timed out.
+                                main_document_response["response"] = resp
+                        except Exception:
+                            pass
+                    if is_document or is_servicepipe or resp.status >= 400:
+                        item = {
+                            "method": getattr(resp.request, "method", ""),
+                            "url": _safe_url(resp.url),
+                            "status": resp.status,
+                            "resource_type": resource_type,
+                        }
+                        if is_servicepipe:
+                            item["cors_headers"] = _selected_headers(
+                                resp.headers,
+                                (
+                                    "access-control-allow-origin",
+                                    "access-control-allow-methods",
+                                    "access-control-allow-headers",
+                                    "access-control-allow-credentials",
+                                    "vary",
+                                ),
+                            )
+                        if is_servicepipe:
+                            servicepipe_log.append(item)
+                            del servicepipe_log[:-50]
+                        logger.info("CIAN_RESPONSE %s", item)
+                except Exception as exc:
+                    logger.debug("CIAN_RESPONSE_DIAGNOSTIC_ERROR err=%r", exc)
 
-            try:
-                page.on("response", _on_response)
-            except Exception as exc:
-                logger.warning("CIAN_RESPONSE_HOOK_ERROR err=%r", exc)
+            def _on_request_failed(request):
+                try:
+                    item = {
+                        "method": getattr(request, "method", ""),
+                        "url": _safe_url(request.url),
+                        "resource_type": request.resource_type,
+                        "headers": _selected_headers(
+                            getattr(request, "headers", {}),
+                            (
+                                "origin",
+                                "access-control-request-method",
+                                "access-control-request-headers",
+                                "content-type",
+                            ),
+                        ) if "servicepipe.tech" in request.url else {},
+                        "failure": _safe_message(request.failure or "")[:300],
+                    }
+                    network_errors.append(item)
+                    del network_errors[:-50]
+                    logger.warning("CIAN_REQUEST_FAILED %s", item)
+                except Exception as exc:
+                    logger.debug("CIAN_REQUEST_FAILED_HOOK_ERROR err=%r", exc)
 
-            # Нормальные языковые и содержательные заголовки без fingerprint-маскировки.
+            def _on_page_error(error):
+                try:
+                    message = _safe_message(error)
+                    js_errors.append(message)
+                    del js_errors[:-50]
+                    logger.warning("CIAN_PAGE_ERROR_JS %s", message)
+                except Exception as exc:
+                    logger.debug("CIAN_PAGE_ERROR_HOOK_ERROR err=%r", exc)
+
+            def _on_console(message):
+                try:
+                    if message.type == "error":
+                        value = _safe_message(message.text)
+                        console_errors.append(value)
+                        del console_errors[:-50]
+                        logger.warning("CIAN_CONSOLE_ERROR %s", value)
+                except Exception as exc:
+                    logger.debug("CIAN_CONSOLE_HOOK_ERROR err=%r", exc)
+
+            page.on("request", _on_request)
+            page.on("response", _on_response)
+            page.on("requestfailed", _on_request_failed)
+            page.on("pageerror", _on_page_error)
+            page.on("console", _on_console)
+
             try:
                 page.set_extra_http_headers({
                     "Accept-Language": "ru-RU,ru;q=0.9,en-US;q=0.8,en;q=0.7",
                     "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,*/*;q=0.8",
-                    "Upgrade-Insecure-Requests": "1",
                 })
             except Exception as e:
                 logger.warning("CIAN_HEADERS_ERROR err=%r", e)
 
-            response = page.goto(
-                url,
-                wait_until="domcontentloaded",
-                timeout=timeout_seconds * 1000,
-                referer="https://www.cian.ru/",
-            )
+            # Do not wait for DOMContentLoaded here: Cian may keep navigation
+            # pending while a manual challenge is displayed. Commit is enough to
+            # start polling the live page without blocking the challenge workflow.
+            navigation_timeout_ms = min(15_000, max(1, int(timeout_seconds * 1000)))
+            response = None
+            try:
+                response = page.goto(
+                    url,
+                    wait_until="commit",
+                    timeout=navigation_timeout_ms,
+                    referer="https://www.cian.ru/",
+                )
+            except PlaywrightTimeoutError as navigation_error:
+                logger.warning(
+                    "CIAN_NAVIGATION_COMMIT_TIMEOUT timeout_ms=%s err=%r url=%s",
+                    navigation_timeout_ms,
+                    navigation_error,
+                    _safe_url(url),
+                )
 
-            # --- Цикл ожидания готовности объявления / ручного прохождения проверки ---
-            deadline = time.monotonic() + timeout_seconds
+            # --- Poll listing readiness and any manual challenge resolution ---
             poll_interval_ms = 500
+            poll_count = 0
             html = ""
             final_title = ""
             final_url = ""
             markers = []
             last_debug = {}
             ready = False
+            challenged_other_tabs = set()
+            reloaded_after_other_tab_challenge = False
 
             while time.monotonic() < deadline:
                 page.wait_for_timeout(poll_interval_ms)
+                poll_count += 1
 
                 try:
                     html = page.content()
@@ -587,6 +894,74 @@ def fetch_cian_page(url, timeout_seconds=300):
                 ready, markers, last_debug = _cian_page_ready(
                     page, html, final_title, final_url
                 )
+                # A manual challenge may be solved in another Cian tab within
+                # this same browser context. Reload the original listing once
+                # after that tab becomes ready so it can reuse the new session.
+                if not ready and not reloaded_after_other_tab_challenge:
+                    try:
+                        other_pages = tuple(context.pages)
+                    except Exception:
+                        other_pages = ()
+
+                    for other_page in other_pages:
+                        if other_page is page:
+                            continue
+                        try:
+                            other_url = other_page.url or ""
+                            other_host = (urlsplit(other_url).hostname or "").lower()
+                            if not (
+                                other_host == "cian.ru"
+                                or other_host.endswith(".cian.ru")
+                            ):
+                                continue
+                            other_html = other_page.content()
+                            other_title = other_page.title() or ""
+                            other_ready, other_markers, _other_debug = _cian_page_ready(
+                                other_page, other_html, other_title, other_url
+                            )
+                            other_page_id = id(other_page)
+                            if other_markers:
+                                challenged_other_tabs.add(other_page_id)
+                            elif other_ready and other_page_id in challenged_other_tabs:
+                                logger.info(
+                                    "CIAN_EXTERNAL_TAB_CHALLENGE_RESOLVED "
+                                    "action=reload_original_listing"
+                                )
+                                remaining_ms = max(
+                                    1, int((deadline - time.monotonic()) * 1000)
+                                )
+                                try:
+                                    page.reload(
+                                        wait_until="commit",
+                                        timeout=min(15_000, remaining_ms),
+                                    )
+                                except PlaywrightTimeoutError as reload_error:
+                                    logger.warning(
+                                        "CIAN_RELOAD_COMMIT_TIMEOUT error_type=%s; "
+                                        "continuing readiness polling",
+                                        type(reload_error).__name__,
+                                    )
+                                reloaded_after_other_tab_challenge = True
+                                break
+                        except Exception as other_page_error:
+                            logger.debug(
+                                "CIAN_OTHER_TAB_CHECK_ERROR error_type=%s",
+                                type(other_page_error).__name__,
+                            )
+
+                if poll_count == 1 or poll_count % 20 == 0:
+                    snapshot = _cian_page_diagnostic_snapshot(
+                        page, html, final_title, final_url
+                    )
+                    logger.info(
+                        "CIAN_POLL_SNAPSHOT poll=%s elapsed_sec=%.1f "
+                        "ready=%s markers=%s snapshot=%s",
+                        poll_count,
+                        time.time() - started_at,
+                        ready,
+                        markers,
+                        snapshot,
+                    )
                 if ready:
                     break
 
@@ -596,7 +971,19 @@ def fetch_cian_page(url, timeout_seconds=300):
                 print("CIAN DEBUG TITLE:", final_title)
                 print("CIAN DEBUG MARKERS:", repr(markers))
                 print("CIAN DEBUG INFO:", repr(last_debug))
-                print("CIAN DEBUG SERVICEPIPE:", servicepipe_log)
+                print("CIAN DEBUG SERVICEPIPE:", servicepipe_log[-20:])
+                print("CIAN DEBUG NETWORK ERRORS:", network_errors[-20:])
+                print("CIAN DEBUG JS ERRORS:", js_errors[-10:])
+                print("CIAN DEBUG CONSOLE ERRORS:", console_errors[-10:])
+                final_snapshot = _cian_page_diagnostic_snapshot(
+                    page, html, final_title, final_url
+                )
+                print("CIAN DEBUG DOCUMENT SNAPSHOT:", repr(final_snapshot))
+                logger.warning(
+                    "CIAN_FINAL_DOCUMENT_SNAPSHOT elapsed_sec=%.1f snapshot=%s",
+                    time.time() - started_at,
+                    final_snapshot,
+                )
                 try:
                     print(
                         "CIAN DEBUG BODY:",
@@ -604,6 +991,19 @@ def fetch_cian_page(url, timeout_seconds=300):
                     )
                 except Exception as debug_error:
                     print("CIAN DEBUG BODY ERROR:", repr(debug_error))
+                servicepipe_failures = [
+                    item
+                    for item in network_errors
+                    if "servicepipe.tech" in item.get("url", "").lower()
+                    and item.get("failure")
+                ]
+                if "active:js-challenge-loader" in markers and servicepipe_failures:
+                    logger.warning(
+                        "CIAN_CHALLENGE_SERVICEPIPE_LOAD_FAILURE markers=%s failures=%s",
+                        ["active:js-challenge-loader"],
+                        servicepipe_failures[-20:],
+                    )
+
                 challenge_detected = any(
                     marker.startswith(("active:", "visible:", "iframe_captcha", "text:"))
                     for marker in markers
@@ -621,7 +1021,11 @@ def fetch_cian_page(url, timeout_seconds=300):
                     title=final_title,
                 )
 
-            status_code = response.status if response else 200
+            # A timed-out navigation may still yield a ready page after manual refresh.
+            # Do not invent HTTP 200 when Playwright never returned a main-document response.
+            captured_document_response = main_document_response.get("response")
+            effective_response = captured_document_response or response
+            status_code = effective_response.status if effective_response is not None else 0
 
             if len(html) < 1000:
                 keep_page = True
@@ -647,10 +1051,6 @@ def fetch_cian_page(url, timeout_seconds=300):
 
         finally:
             if page is not None and not keep_page:
-                try:
-                    page.wait_for_timeout(random.randint(500, 1500))
-                except Exception:
-                    pass
                 try:
                     page.close()
                 except Exception:
