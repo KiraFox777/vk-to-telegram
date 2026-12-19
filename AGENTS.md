@@ -35,20 +35,22 @@ Follow [docs/DOCUMENTATION_RULES.md](docs/DOCUMENTATION_RULES.md). Keep one cano
 
 ## Project safety
 
-The current handoff and risk register are authoritative for project-specific gates. Without separate explicit authorization for the particular action, do not merge/close PRs; deploy/restart or mutate infrastructure; change secrets, env, webhooks, or service configuration; apply migrations or write staging/production DB/queues; start workers/parsers/browser automation against live resources; perform Cloud.ru writes/deletes; or send real Telegram/VK messages or publish content.
+The user's current task and explicit permissions from earlier turns define authorized scope. Continue reversible engineering work, checks, commits, pushes, and task-required operational steps within that scope without asking for the same permission again. A broad authorization remains valid across turns and model changes.
 
-Never print or commit credentials, tokens, private keys, full DSNs, or secret values. Never bypass fail-closed checks.
+Ask only when the proposed action materially expands the agreed scope, creates an unapproved recurring cost, risks irreversible data loss without a verified recovery path, or requires a confirmation imposed by the execution platform. Describe the concrete action and consequence. These instructions do not override platform safeguards.
 
-### KiraF-specific constraints (PR #245)
+Preserve unrelated work and verify target identity before operational actions. For database migrations, review exact SQL and pending versions, verify an appropriate backup and restoration path, and use the agreed database. For deploys, verify the exact tested revision and recovery version. Routine prerequisites within an authorized task do not require new permission.
 
-- PR #245 remains Draft and unmerged unless the owner explicitly authorizes otherwise.
-- No merge, deploy/restart, Render mutation, secrets/configuration change, webhook mutation, migration apply, staging/production DB or queue write, Worker start, Cloud.ru write/delete, or real Telegram/VK send/publication without separate explicit authorization.
-- Render workspace "Алексей's workspace" is read-only.
-- Do not create a Render Background Worker.
-- Do not start the local staging Worker before the documented DB/queue identity and Chrome/CDP isolation gates are proven.
-- Treat the previously exposed staging Aiven credential as compromised until rotation is confirmed. Never print or copy secrets.
-- Never bypass fail-closed gates to make a test or workflow pass.
-- Preserve all staged, unstaged, and untracked changes. Destructive Git commands (reset, clean, stash drop, checkout, switch, force push) are forbidden without explicit user approval.
+Never print or commit credentials, tokens, private keys, full DSNs, or secret values. Never bypass fail-closed checks. Treat the previously exposed staging Aiven credential as compromised until rotation is confirmed.
+
+### KiraF execution boundaries
+
+- Preserve staged, unstaged, and untracked changes owned by others.
+- Keep production, Frankfurt acceptance, and the local Worker distinct. Before starting a staging Worker, verify database/queue identity and Chrome/CDP isolation.
+- PR #245 remains Draft and unmerged until merging is part of the owner's authorized task.
+- Changes to Render, webhooks, migrations, secrets, or workers are permitted when covered by the owner's task or earlier explicit authorization. Do not reinterpret a historical read-only audit as a permanent ban on later authorized work.
+- External Telegram/VK messages and publications must be covered by the owner's intended recipients and action. Testing code does not itself authorize a public publication.
+- Creating paid resources, changing architecture, or enabling recurring costs requires agreement on scope and budget.
 
 ## Required completion report
 

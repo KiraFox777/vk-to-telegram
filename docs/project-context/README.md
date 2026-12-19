@@ -1,3 +1,11 @@
+## Разрешение на staging 010/011 и правила автономности — 2026-12-19
+
+Владелец разрешил backup с проверкой восстановления и применение только миграций 010/011. Отдельно поручил убрать повторные подтверждения уже согласованных действий из AGENTS.md. Разрешения сохраняются между ходами, ограничения защиты секретов/чужих изменений и проверки изоляции остаются.
+
+Migration workflow допускает integration #245 и выполняет backup public schema с согласованным PostgreSQL snapshot, восстановление во временный PostgreSQL 18 и сверку таблиц, row counts и migration ledger. Только после проверки архив шифруется OpenSSL CMS AES-256-GCM публичным recipient certificate и сохраняется в Actions artifact на 30 дней. Закрытый ключ находится только на Fomin в C:\Users\Sephi\Documents\Codex\2026-12-18\new-chat\work\task002\backup-key\private-key.pem. Его содержимое не выводить и не коммитить. Зашифрованный artifact необходимо скачать локально для долговременного хранения.
+
+После сохранения backup повторяется read-only preflight, затем выполняются миграции с lock_timeout=5s/statement_timeout=60s, проверка идемпотентности и schema audit. Отдельные миграции транзакционны, но 010 может сохраниться при ошибке 011. Никаких автоматических DROP для отката.
+
 ## Проверка готовности staging schema — задание №002, 2026-12-19
 
 Read-only workflow staging-aiven-readonly-check.yml теперь допускает ветку #245 fix/telegram-legacy-callback-idempotency и проверяет точный github.sha. На этой ветке запускается существующий preflight --mode apply-readiness, допускающий только 010/011 как неприменённые миграции и проверяющий checksum ledger, FK prerequisites и конфликты таблиц/индексов. На прежних разрешённых ветках сохранён строгий schema audit. Подтверждение запуска CHECK_STAGING_AIVEN_READONLY прежнее. Workflow не применяет миграции и не выдаёт разрешение на их применение.

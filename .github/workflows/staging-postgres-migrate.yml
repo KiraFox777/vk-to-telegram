@@ -17,7 +17,7 @@ concurrency:
 
 jobs:
   migrate:
-    if: (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/feature/postgres-foundation') && inputs.confirmation == 'APPLY_STAGING_MIGRATION'
+    if: (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/feature/postgres-foundation' || github.ref == 'refs/heads/fix/telegram-legacy-callback-idempotency') && inputs.confirmation == 'APPLY_STAGING_MIGRATION'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     env:
@@ -80,16 +80,42 @@ jobs:
           WORKER_ENVIRONMENT: staging
         run: python scripts/preflight_staging_migrations_readonly.py --mode apply-readiness
 
+      - name: Back up and verify restoration before migration
+        env:
+          DATABASE_URL: ${{ secrets.STAGING_DATABASE_URL }}
+          STAGING_BACKUP_DIR: ${{ runner.temp }}/kiraf-staging-backup
+        run: python scripts/backup_staging_verified.py
+
+      - name: Preserve encrypted verified backup
+        uses: actions/upload-artifact@v4
+        with:
+          name: staging-backup-${{ github.run_id }}
+          path: |
+            ${{ runner.temp }}/kiraf-staging-backup/staging.dump.cms
+            ${{ runner.temp }}/kiraf-staging-backup/manifest.json
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Recheck readiness after backup
+        env:
+          DATABASE_URL: ${{ secrets.STAGING_DATABASE_URL }}
+          DATABASE_CONNECT_TIMEOUT: "10"
+          GITHUB_ACTIONS: "true"
+          WORKER_ENVIRONMENT: staging
+        run: python scripts/preflight_staging_migrations_readonly.py --mode apply-readiness
+
       - name: Apply pending migrations
         env:
           DATABASE_URL: ${{ secrets.STAGING_DATABASE_URL }}
           DATABASE_CONNECT_TIMEOUT: "10"
+          PGOPTIONS: "-c lock_timeout=5000 -c statement_timeout=60000"
         run: python database.py migrate
 
       - name: Verify migration runner is idempotent
         env:
           DATABASE_URL: ${{ secrets.STAGING_DATABASE_URL }}
           DATABASE_CONNECT_TIMEOUT: "10"
+          PGOPTIONS: "-c lock_timeout=5000 -c statement_timeout=60000"
         run: python database.py migrate
 
       - name: Run strict read-only schema audit after migrations
