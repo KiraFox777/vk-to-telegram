@@ -1,0 +1,195 @@
+diff --git a/avito_parser_playwright.py b/avito_parser_playwright.py
+index 8048cb2..81e45b9 100644
+--- a/avito_parser_playwright.py
++++ b/avito_parser_playwright.py
+@@ -670,6 +670,73 @@ def _wait_for_cian_gallery(page, html, title, url, deadline):
+     return best
+ 
+ 
++# Track only a tab created by this Worker, never an arbitrary user tab.
++# The identifier is kept in process memory; a Worker restart allocates its own tab.
++_cian_worker_target_id = None
++
++
++def _cian_target_id(context, page):
++    """Read Chrome's tab identity, not page data or authentication state."""
++    session = None
++    try:
++        session = context.new_cdp_session(page)
++        target = session.send("Target.getTargetInfo")["targetInfo"]["targetId"]
++        return target if isinstance(target, str) and target else None
++    except Exception:
++        return None
++    finally:
++        if session is not None:
++            try:
++                session.detach()
++            except Exception:
++                pass
++
++
++def _is_cian_worker_tab_url(url):
++    from urllib.parse import urlsplit
++    try:
++        host = (urlsplit(url).hostname or "").casefold()
++        return url == "about:blank" or host == "cian.ru" or host.endswith(".cian.ru")
++    except (ValueError, TypeError):
++        return False
++
++
++def _get_cian_worker_page(context):
++    """Reuse the specific Worker-owned tab on the same Chrome profile."""
++    global _cian_worker_target_id
++    if _cian_worker_target_id:
++        for page in context.pages:
++            if _cian_target_id(context, page) != _cian_worker_target_id:
++                continue
++            if _is_cian_worker_tab_url(page.url):
++                return page, True, True
++            # The user navigated that tab elsewhere; leave it untouched.
++            break
++    page = context.new_page()
++    _cian_worker_target_id = _cian_target_id(context, page)
++    return page, bool(_cian_worker_target_id), False
++
++
++def _check_previous_cian_page(page):
++    """Do not replace an outstanding manual verification with another request."""
++    url = page.url
++    if url == "about:blank":
++        return
++    html = page.content()
++    title = page.title() or ""
++    ready, markers, _ = _cian_page_ready(page, html, title, url)
++    if not ready and (
++        "cian-captcha" in url.casefold()
++        or any(m.startswith(("active:", "visible:", "iframe_captcha", "text:")) for m in markers)
++    ):
++        raise CianPageNotReadyError(
++            access="challenge",
++            reason="В рабочей вкладке ЦИАН уже открыта проверка. Завершите её, затем повторите ссылку.",
++            url=url,
++            title=title,
++        )
++
++
+ def fetch_cian_page(url, timeout_seconds=300):
+     """Open and read a Cian listing in the shared Chrome CDP session."""
+     print("=" * 60)
+@@ -680,6 +747,7 @@ def fetch_cian_page(url, timeout_seconds=300):
+     started_at = time.time()
+     page = None
+     keep_page = False
++    owned_page = False
+ 
+     with sync_playwright() as p:
+         try:
+@@ -698,7 +766,12 @@ def fetch_cian_page(url, timeout_seconds=300):
+             except Exception:
+                 pass
+ 
+-            page = context.new_page()
++            page, owned_page, reused = _get_cian_worker_page(context)
++            if reused:
++                _check_previous_cian_page(page)
++                logger.info("CIAN_WORKER_TAB reused")
++            elif owned_page:
++                logger.info("CIAN_WORKER_TAB created")
+ 
+             # Диагностика: записывать ответы servicepipe.tech
+             servicepipe_log = []
+@@ -844,7 +917,9 @@ def fetch_cian_page(url, timeout_seconds=300):
+             raise
+ 
+         finally:
+-            if page is not None and not keep_page:
++            # A successfully identified Worker-owned tab remains open. If
++            # identity could not be read, use the old safe cleanup behavior.
++            if page is not None and not keep_page and not owned_page:
+                 try:
+                     page.wait_for_timeout(random.randint(500, 1500))
+                 except Exception:
+diff --git a/tests/test_cian_page_ready.py b/tests/test_cian_page_ready.py
+index e771e12..41a6025 100644
+--- a/tests/test_cian_page_ready.py
++++ b/tests/test_cian_page_ready.py
+@@ -422,3 +422,79 @@ def test_gallery_navigation_counter_respects_delivery_limit():
+     urls, expected = cian_loader._cian_gallery_progress(html, "https://www.cian.ru/rent/flat/123456/")
+     assert len(urls) == expected == 10
+ 
++def _fake_worker_context(*pages):
++    context = MagicMock()
++    context.pages = list(pages)
++    def session_for(page):
++        session = MagicMock()
++        session.send.return_value = {"targetInfo": {"targetId": page.target_id}}
++        return session
++    context.new_cdp_session.side_effect = session_for
++    return context
++
++
++def test_cian_worker_reuses_exact_tab_across_reconnect():
++    first = MagicMock(target_id="worker-tab", url="about:blank")
++    other = MagicMock(target_id="user-tab", url="https://penza.cian.ru/rent/flat/123/")
++    context = _fake_worker_context(other)
++    context.new_page.return_value = first
++    with patch.object(cian_loader, "_cian_worker_target_id", None):
++        assert cian_loader._get_cian_worker_page(context) == (first, True, False)
++        reconnected = MagicMock(target_id="worker-tab", url="https://penza.cian.ru/rent/flat/456/")
++        new_context = _fake_worker_context(other, reconnected)
++        assert cian_loader._get_cian_worker_page(new_context) == (reconnected, True, True)
++        new_context.new_page.assert_not_called()
++
++
++def test_cian_worker_never_takes_over_unrelated_tab():
++    old = MagicMock(target_id="worker-tab", url="https://example.com/")
++    elsewhere = MagicMock(target_id="user-tab", url="https://penza.cian.ru/rent/flat/123/")
++    new = MagicMock(target_id="new-worker-tab", url="about:blank")
++    context = _fake_worker_context(old, elsewhere)
++    context.new_page.return_value = new
++    with patch.object(cian_loader, "_cian_worker_target_id", "worker-tab"):
++        assert cian_loader._get_cian_worker_page(context) == (new, True, False)
++        old.goto.assert_not_called()
++        old.close.assert_not_called()
++        elsewhere.goto.assert_not_called()
++
++
++def test_cian_worker_closed_tab_is_replaced():
++    new = MagicMock(target_id="new-worker-tab", url="about:blank")
++    context = _fake_worker_context()
++    context.new_page.return_value = new
++    with patch.object(cian_loader, "_cian_worker_target_id", "closed-tab"):
++        assert cian_loader._get_cian_worker_page(context) == (new, True, False)
++
++
++def test_cian_worker_unknown_identity_uses_legacy_fallback():
++    context = MagicMock()
++    new = MagicMock(url="about:blank")
++    context.new_page.return_value = new
++    context.new_cdp_session.side_effect = RuntimeError("unavailable")
++    with patch.object(cian_loader, "_cian_worker_target_id", None):
++        assert cian_loader._get_cian_worker_page(context) == (new, False, False)
++
++
++def test_pending_cian_verification_is_never_replaced():
++    previous = FakePage(
++        body_text="Подтвердите, что вы не робот",
++        captcha_visible=True,
++        page_url="https://penza.cian.ru/cian-captcha/?redirect_url=/rent/flat/123/",
++        page_title="Captcha",
++    )
++    previous.goto = MagicMock()
++    with pytest.raises(cian_loader.CianPageNotReadyError) as error:
++        cian_loader._check_previous_cian_page(previous)
++    assert error.value.access == "challenge"
++    previous.goto.assert_not_called()
++
++
++def test_ready_cian_tab_allows_new_normal_navigation():
++    previous = FakePage(
++        body_text="1-комнатная квартира",
++        page_title="Объявление",
++        html='<html><head><meta property="og:title" content="Квартира"></head><body><h1>Квартира</h1></body></html>',
++    )
++    assert cian_loader._check_previous_cian_page(previous) is None
++
