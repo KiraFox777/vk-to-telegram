@@ -2,6 +2,7 @@ import logging
 import os
 import re
 import uuid
+from threading import Lock
 import requests
 from telegram_control import show_control, return_to_main, complete_destination
 from listing_format import extract_rooms
@@ -13,6 +14,7 @@ VK_CONTACT = "Ася Новикова"
 VK_PHONE = "89631004508"
 
 _DRAFTS = {}
+_PUBLISH_LOCK = Lock()
 _PENDING_EDITS = {}
 
 _FIELDS = {
@@ -174,7 +176,10 @@ def prepare_combined_wall_action(chat_id, result, database_draft_id=None):
     draft_id = create_draft(chat_id, result)
     if database_draft_id:
         _DRAFTS[draft_id]["database_source_id"] = database_draft_id
-    return _button("📤 Опубликовать", f"vk|preview|{draft_id}")
+    return [
+        _button("✏️ Изменить пост", f"vk|open|{draft_id}"),
+        _button("🚀 На стену VK", f"vk|publish_now|{draft_id}"),
+    ]
 
 
 def bind_wall_control(draft_id, chat_id, control):
@@ -194,10 +199,9 @@ def _with_main_back(draft_id, draft, keyboard):
 
 
 def _sync_wall_source(draft):
-    # The first explicit wall preview reflects edits made in the main editor.
-    # After that the wall-specific editor remains independent, as in legacy v1.
+    # Refresh shared listing values, preserving explicit wall edits.
     source_id = draft.get("database_source_id")
-    if not source_id or draft.get("database_source_loaded"):
+    if not source_id:
         return
     from vk_database import snapshot_database_draft
     current = snapshot_database_draft(source_id, draft["chat_id"])
@@ -205,8 +209,9 @@ def _sync_wall_source(draft):
         if not current.get("source"):
             current["source"] = draft.get("source") or ""
         updated = _make_wall_draft(draft["chat_id"], current)
-        draft.update(updated)
-    draft["database_source_loaded"] = True
+        for key in updated:
+            if key not in ("status", "post_id", "chat_id") and key not in draft.get("_wall_edits", ()):
+                draft[key] = updated[key]
 
 
 def is_vk_callback(callback_query):
@@ -233,7 +238,7 @@ def _editor_keyboard(draft_id):
             _button("📍 Улица", f"vk|edit|{draft_id}|street"),
         ],
         [_button("📝 Дополнительный текст", f"vk|edit|{draft_id}|extra")],
-        [_button("👁 Предпросмотр поста", f"vk|preview|{draft_id}")],
+        [_button("🚀 Опубликовать на стене VK", f"vk|publish_now|{draft_id}")],
         [_button("✖️ Отменить черновик", f"vk|cancel|{draft_id}")],
     ]
 
@@ -242,8 +247,7 @@ def _editor_text(draft):
     lines = ["✏️ Стена VK · редактор поста", ""]
     for key in ("price", "rooms", "district", "street", "extra"):
         lines.append(f"{_FIELDS[key]}: {_wall_ui_value(draft.get(key)) or '—'}")
-    lines.extend(["", f"📷 Фотографий: {len(draft.get('photos') or [])} из 10",
-                  "Выбери поле или открой предпросмотр перед публикацией."])
+    lines.append(f"📷 Фотографий: {len(draft.get('photos') or [])} из 10")
     return "\n".join(lines)
 
 
@@ -314,9 +318,9 @@ def render_vk_post(draft):
     return "\n".join(lines)
 
 
-def _preview_keyboard(draft_id):
+def _retry_keyboard(draft_id):
     return [
-        [_button("🚀 Подтвердить публикацию", f"vk|publish|{draft_id}")],
+        [_button("🚀 Повторить публикацию", f"vk|publish|{draft_id}")],
         [_button("⬅️ Назад к редактированию", f"vk|open|{draft_id}")],
         [_button("✖️ Отменить черновик", f"vk|cancel|{draft_id}")],
     ]
@@ -520,8 +524,6 @@ def _publish_to_vk(draft):
 
 
 def _publish_draft(tg_token, chat_id, draft_id, draft):
-    draft["status"] = "publishing"
-
     try:
         result = _publish_to_vk(draft)
     except requests.RequestException as exc:
@@ -547,7 +549,7 @@ def _publish_draft(tg_token, chat_id, draft_id, draft):
                 tg_token, chat_id,
                 f"VK не опубликовал пост.\n{error}\n\n"
                 "Исправь настройки доступа или попробуй ещё раз.",
-                _preview_keyboard(draft_id),
+                _retry_keyboard(draft_id),
             )
 
     post_url, _, post_id, uploaded, failed = result
@@ -603,9 +605,11 @@ def handle_vk_callback(callback_query, tg_token):
             draft["status"] = "editing"
         return return_to_main(tg_token, chat_id, draft, _send_message)
 
-    if action == "open":
+    # Old preview buttons must never publish a post.
+    if action in ("open", "preview"):
         if draft["status"] not in ("editing", "preview_ready"):
             return _send_message(tg_token, chat_id, "Этот черновик уже нельзя редактировать.")
+        _sync_wall_source(draft)
         draft["status"] = "editing"
         _PENDING_EDITS.pop(chat_id, None)
         return _show_wall_editor(
@@ -634,38 +638,24 @@ def handle_vk_callback(callback_query, tg_token):
             return _send_message(tg_token, chat_id, "Этот выбор устарел. Открой актуальный черновик.")
         return handle_vk_message(chat_id, value, tg_token)
 
-    if action == "preview":
-        if draft["status"] not in ("editing", "preview_ready"):
-            return _send_message(tg_token, chat_id, "Этот черновик уже обработан.")
-        _sync_wall_source(draft)
-        draft["status"] = "preview_ready"
-        _PENDING_EDITS.pop(chat_id, None)
-        return _show_wall_editor(
-            tg_token, chat_id, draft,
-            "Публикация на стене VK\n\n" + render_vk_post(draft),
-            _with_main_back(draft_id, draft, _preview_keyboard(draft_id)),
-        )
-
     if action in ("publish", "publish_now"):
         if action == "publish" and draft["status"] != "preview_ready":
             return _send_message(
                 tg_token, chat_id,
-                "Публикация доступна только после предпросмотра. Открой черновик и проверь текст.",
+                "Эта кнопка устарела. Открой редактор поста.",
             )
 
-        if action == "publish_now" and draft["status"] not in ("editing", "preview_ready"):
+        with _PUBLISH_LOCK:
+            can_publish = draft["status"] in ("editing", "preview_ready")
+            if can_publish:
+                _sync_wall_source(draft)
+                _PENDING_EDITS.pop(chat_id, None)
+                draft["status"] = "publishing"
+        if not can_publish:
             return _send_message(
                 tg_token, chat_id,
                 "Этот черновик уже обрабатывается или опубликован.",
             )
-
-        if draft["status"] not in ("editing", "preview_ready"):
-            return _send_message(
-                tg_token, chat_id,
-                "Этот черновик уже обрабатывается или опубликован.",
-            )
-
-        _PENDING_EDITS.pop(chat_id, None)
         return _publish_draft(tg_token, chat_id, draft_id, draft)
 
     if action == "cancel":
@@ -703,6 +693,7 @@ def handle_vk_message(chat_id, text, tg_token):
     if field == "price" and not re.search(r"\d", value):
         return _send_message(tg_token, chat_id, "В цене должны быть цифры.")
 
+    draft.setdefault("_wall_edits", set()).add(field)
     draft[field] = _normalize_street(value[:1000]) if field == "street" else value[:1000]
     draft["status"] = "editing"
     _PENDING_EDITS.pop(chat_id, None)

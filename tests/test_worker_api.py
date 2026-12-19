@@ -28,14 +28,14 @@ class WorkerApiTests(unittest.TestCase):
             payload = send.call_args.kwargs["json"]
             self.assertEqual(payload["text"], "✅ Объявление готово")
             keyboard = payload["reply_markup"]["inline_keyboard"]
-            self.assertEqual([len(row) for row in keyboard], [1, 2])
-            self.assertEqual(keyboard[0][0]["text"], "📤 Опубликовать")
+            self.assertEqual([len(row) for row in keyboard], [2, 2])
+            self.assertEqual([b["text"] for b in keyboard[0]], ["✏️ Изменить пост", "🚀 На стену VK"])
             self.assertEqual(keyboard[1][1]["text"], "💾 Добавить в БД")
             dbid = next(iter(database._DB_DRAFTS))
             wallid = next(iter(wall._DRAFTS))
             self.assertEqual(
                 [button["callback_data"] for row in keyboard for button in row],
-                [f"vk|preview|{wallid}", f"vkdb|open|{dbid}", f"vkdb|send|{dbid}"],
+                [f"vk|open|{wallid}", f"vk|publish_now|{wallid}", f"vkdb|open|{dbid}", f"vkdb|send|{dbid}"],
             )
 
     def test_combined_menu_keeps_wall_available_when_db_send_unknown(self):
@@ -95,6 +95,8 @@ class WorkerApiTests(unittest.TestCase):
             self.assertEqual(wall._DRAFTS[wallid]["price"], "18000")
             self.assertEqual(wall._DRAFTS[wallid]["photos"], ["new"])
             publish.assert_not_called()
+            wall.handle_vk_callback({"data": f"vk|publish_now|{wallid}", "message": message}, "test")
+            publish.assert_called_once()
             self.assertTrue(send.call_args_list[0].args[0].endswith("/sendMessage"))
             self.assertTrue(all(call.args[0].endswith("/editMessageText")
                                 for call in send.call_args_list[1:]))
@@ -118,6 +120,25 @@ class WorkerApiTests(unittest.TestCase):
             fresh_id = db_button["callback_data"].split("|")[2]
             self.assertNotEqual(fresh_id, old_id)
             self.assertEqual(database._DB_DRAFTS[fresh_id]["repeat_of"], old_id)
+
+    def test_wall_direct_publish_uses_edits_and_rejects_double_tap(self):
+        with (
+            patch.object(database, "_DB_DRAFTS", {}),
+            patch.object(wall, "_DRAFTS", {}),
+            patch.object(server.requests, "post") as send,
+            patch.object(wall, "_publish_draft") as publish,
+            patch.object(wall, "_send_message"),
+        ):
+            server.send_listing_actions("test", "42", {"price": "12000", "photos": ["old"]})
+            rows = send.call_args.kwargs["json"]["reply_markup"]["inline_keyboard"]
+            draft = next(iter(database._DB_DRAFTS.values()))
+            draft.update(price="15000", photos=["new"])
+            click = {"data": rows[0][1]["callback_data"], "message": {"chat": {"id": "42"}}}
+            wall.handle_vk_callback(click, "test")
+            wall.handle_vk_callback(click, "test")
+            publish.assert_called_once()
+            self.assertEqual(publish.call_args.args[-1]["price"], "15000")
+            self.assertEqual(publish.call_args.args[-1]["photos"], ["new"])
 
     def test_all_worker_routes_reject_invalid_secret(self):
         routes = [

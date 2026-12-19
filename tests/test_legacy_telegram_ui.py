@@ -43,7 +43,7 @@ class LegacyTelegramUITests(unittest.TestCase):
         self.assertEqual(dbfields, set(db._DB_FIELDS))
         self.assertEqual(wallfields, set(wall._FIELDS))
         self.assertIn(f"vkdb|send|{self.dbid}", [b["callback_data"] for b in dbbuttons])
-        self.assertIn(f"vk|preview|{self.wid}", [b["callback_data"] for b in wallbuttons])
+        self.assertIn(f"vk|publish_now|{self.wid}", [b["callback_data"] for b in wallbuttons])
 
     def test_separate_destination_messages(self):
         db._DB_DRAFTS.clear()
@@ -118,7 +118,7 @@ class LegacyTelegramUITests(unittest.TestCase):
         with patch.object(wall, "_publish_draft") as publish:
             self.cb(wall, f"vk|preview|{self.wid}")
             publish.assert_not_called()
-            self.cb(wall, f"vk|publish|{self.wid}")
+            self.cb(wall, f"vk|publish_now|{self.wid}")
             publish.assert_called_once()
 
     def test_long_description_ui_shortens_only_display_and_preserves_delivery(self):

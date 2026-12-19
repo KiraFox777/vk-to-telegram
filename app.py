@@ -26,7 +26,7 @@ def send_listing_actions(token, chat_id, result):
     db_buttons = []
     notices = {}
     database_draft_id = None
-    wall_button = None
+    wall_buttons = []
     try:
         db_text, keyboard, database_draft_id = prepare_database_actions(chat_id, result)
         if db_text != "📥 Домики 3.0 · база VK":
@@ -34,20 +34,20 @@ def send_listing_actions(token, chat_id, result):
             lines.append(notices["vkdb|"])
         if keyboard:
             # Show only the existing edit and database actions on the main menu.
-            db_buttons = [keyboard[1][0], keyboard[0][0]]
+            db_buttons = [dict(keyboard[1][0], text="📝 Открыть черновик"), keyboard[0][0]]
     except Exception as exc:
         app.logger.error("VK database draft preparation failed: %s", type(exc).__name__)
         notices["vkdb|"] = "⚠️ Не удалось подготовить черновик для базы."
         lines.append(notices["vkdb|"])
     try:
-        wall_button = prepare_combined_wall_action(chat_id, result, database_draft_id)
+        wall_buttons = prepare_combined_wall_action(chat_id, result, database_draft_id)
     except Exception as exc:
         app.logger.error("VK wall draft preparation failed: %s", type(exc).__name__)
         notices["vk|"] = "⚠️ Не удалось подготовить пост на стену VK."
         lines.append(notices["vk|"])
     keyboard = []
-    if wall_button:
-        keyboard.append([wall_button])
+    if wall_buttons:
+        keyboard.append(wall_buttons)
     if db_buttons:
         keyboard.append(db_buttons)
     payload = {"chat_id": chat_id, "text": "\n".join(lines)}
@@ -64,8 +64,8 @@ def send_listing_actions(token, chat_id, result):
                    "notices": notices}
         if database_draft_id:
             bind_database_control(database_draft_id, chat_id, control)
-        if wall_button:
-            bind_wall_control(wall_button["callback_data"].split("|")[2], chat_id, control)
+        if wall_buttons:
+            bind_wall_control(wall_buttons[0]["callback_data"].split("|")[2], chat_id, control)
     return response
 
 

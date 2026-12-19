@@ -279,26 +279,27 @@ def _ui_value(value, limit=180):
 
 def _editor_keyboard(draft_id, draft):
     field_rows = [
-        ("title", "utilities"), ("price", "address"), ("deposit", "rooms"),
-        ("area", "floor"), ("total_floors", "prepayment"),
+        ("title", "description"),
+        ("address", "district"),
+        ("rooms", "area"),
+        ("floor", "total_floors"),
+        ("price", "utilities"),
+        ("deposit", "prepayment"),
+        ("owner_phone", "url"),
     ]
     keyboard = [
         [_button(_DB_UI_LABELS[key], f"vkdb|edit|{draft_id}|{key}") for key in row]
         for row in field_rows
     ]
-    keyboard.extend([
-        [_button("🗑 Очистить фото", f"vkdb|photo_clear|{draft_id}")],
-        [
-            _button("📷 Добавить фото", f"vkdb|photo_add|{draft_id}"),
-            _button("➖ Удалить фото", f"vkdb|photo_remove|{draft_id}"),
-        ],
-        [_button(_DB_UI_LABELS["district"], f"vkdb|edit|{draft_id}|district")],
-        [
-            _button(_DB_UI_LABELS["description"], f"vkdb|edit|{draft_id}|description"),
-            _button(_DB_UI_LABELS["owner_phone"], f"vkdb|edit|{draft_id}|owner_phone"),
-        ],
-        [_button(_DB_UI_LABELS["url"], f"vkdb|edit|{draft_id}|url")],
-    ])
+    photos = draft.get("photos") or []
+    photo_buttons = []
+    if len(photos) < 10:
+        photo_buttons.append(_button("📷 Добавить фото", f"vkdb|photo_add|{draft_id}"))
+    if photos:
+        photo_buttons.append(_button("➖ Удалить фото", f"vkdb|photo_remove|{draft_id}"))
+    keyboard.append(photo_buttons)
+    if photos:
+        keyboard.append([_button("🗑 Удалить все фото", f"vkdb|photo_clear|{draft_id}")])
     characteristics = filter_characteristics(draft.get("characteristics"))
     draft["characteristics"] = characteristics
     for index, item in enumerate(characteristics):
