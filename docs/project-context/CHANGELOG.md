@@ -1208,3 +1208,5 @@
 ## 2026-12-19 — read-only preflight integration
 
 Существующий Aiven read-only workflow допускает ветку #245, фиксирует checkout github.sha и запускает apply-readiness только на этой ветке. Сохранены target guard и поведение исторических веток. Миграции и внешние отправки не запускаются.
+
+Read-only integration preflight 50477467007 успешно подтвердил готовность 010/011 на 89a33f1. Python и Media migration CI того же SHA прошли. Применение миграций ожидает отдельного разрешения и проверенной копии БД.

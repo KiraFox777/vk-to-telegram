@@ -2,6 +2,15 @@
 
 Read-only workflow staging-aiven-readonly-check.yml теперь допускает ветку #245 fix/telegram-legacy-callback-idempotency и проверяет точный github.sha. На этой ветке запускается существующий preflight --mode apply-readiness, допускающий только 010/011 как неприменённые миграции и проверяющий checksum ledger, FK prerequisites и конфликты таблиц/индексов. На прежних разрешённых ветках сохранён строгий schema audit. Подтверждение запуска CHECK_STAGING_AIVEN_READONLY прежнее. Workflow не применяет миграции и не выдаёт разрешение на их применение.
 
+### Подтверждённая готовность 010/011 — 2026-12-19
+
+- Read-only запуск [50477467007](https://github.com/KiraFox777/vk-to-telegram/actions/runs/50477467007) на точном коде 89a33f13294d82f191512b0721aa3c66541885b8 завершился success. Подтверждены defaultdb/public/READ_ONLY=on и PREFLIGHT_READY для 010_catalog_vk_notification_outbox.sql и 011_media_ingestion.sql. Успех preflight означает совпадение ledger/checksums и прохождение проверок FK prerequisites/conflicts. Миграции не применялись.
+- На том же SHA прошли GitHub Actions Python tests (50477386463) и Media migration PostgreSQL integration (50477386339). Локально на Windows/Python 3.14.6 прошли 50 тестов preflight и проверка YAML/read-only состава workflow.
+- Изучены полные SQL 010/011. 010 создаёт catalog_vk_notification_outbox с индексами, 011 создаёт media_assets и media_sync_jobs с индексами. Прямых DROP/UPDATE/DELETE или backfill существующих объектов эти файлы не содержат. Ограничения FK и DDL могут брать блокировки, поэтому нужен ограниченный timeout и согласованное окно.
+- План следующего этапа — проверить сохранённую резервную копию staging, повторить preflight на точном SHA, применить только согласованные 010/011, проверить повторный запуск и строгий schema audit. Миграции выполняются по отдельным транзакциям, поэтому при ошибке 011 миграция 010 может уже остаться применённой. После ошибки сверить ledger, не удалять новые таблицы автоматически.
+- Резервная копия исходников из №001 не является копией Aiven. До записи нужна отдельная проверенная копия БД. Владельцу направлен отдельный запрос разрешения на backup + 010/011 согласно AGENTS.md.
+- Staging-секреты по-прежнему находятся в защищённом GitHub/Render хранении. Локальная .env.staging не создана. Сквозная обработка и восстановление после рестарта остаются незавершёнными.
+
 Причина изменения — run 50476673704 на main подключился к Aiven в READ ONLY, но отклонил уже существующий каталог и версии 003–009, неизвестные старому контракту main. Свежую готовность 010/011 нужно проверять именно относительно integration, без переноса DATABASE_URL на компьютер.
 
 # KiraF — текущий handoff
