@@ -12,6 +12,10 @@
 | Telegram/VK webhooks | Приём входящих событий | Durable `incoming_events` claims; retryable до необратимой отправки, ambiguous outcome -> `unknown` |
 | Youla | Отдельный server-side путь | Синхронный parser/delivery path; pre-delivery failures должны оставаться retryable |
 
+## Кнопки карточки в Telegram
+
+При первой выдаче и при возврате к карточке используется `listing_main_keyboard` из `team_worker_api.py`. В верхнем ряду «Опубликовать» открывает предпросмотр перед публикацией на стене ВК. В нижнем ряду «Редактировать» открывает черновик, а «Добавить объект» запускает добавление в каталог с обработкой ВК. Отдельная команда «Добавить в БД» в редакторе сохраняет объект без отправки в ВК.
+
 ## Слои надёжности
 
 1. **Ingress/idempotency:** уникальный event key, stable provider identity, claim token и статусы `processing/sending/done/error/unknown`. Active processing duplicate может вернуть retryable response; terminal/sending/unknown duplicate не инициирует повторную внешнюю отправку.

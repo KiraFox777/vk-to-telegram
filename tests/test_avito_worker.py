@@ -27,6 +27,18 @@ def isolate_worker_io(monkeypatch):
     monkeypatch.setattr(worker, "post", blocked_network)
 
 
+def test_cian_placeholder_with_non_generic_title_is_diagnostic():
+    page = (
+        '<title>Почти готово</title><meta property="og:image" content="https://www.cian.ru/logo.jpg">',
+        "Почти готово", CIAN_URL, 200, "text/html",
+    )
+    with patch.object(worker, "fetch_cian_page", return_value=page):
+        result = worker.parse_cian_listing(CIAN_URL)
+    assert result["access"] == "invalid_page"
+    assert result["diagnostic_only"] is True
+    assert not result.get("photos")
+
+
 def test_cian_listing_success():
     listing = {
         "access": "ok",

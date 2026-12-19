@@ -21,6 +21,7 @@
 ### 3. Staging migrations 010 и 011
 - Последняя документированная информация говорит, что migration 010 не применена; актуальное состояние БД в этом проходе не проверялось.
 - Migration 011 (media) также не подтверждена применённой.
+- Если журнал уже содержит 010 или 011, режим `apply-readiness` проверяет наличие соответствующих таблиц в public, имена и типы столбцов и допустимость NULL по правилам `scripts/check_staging_schema_readonly.py`. Отсутствие видимости таблиц блокирует продолжение. Отдельная итоговая проверка индексов и ограничений остаётся обязательной. Локальные тесты используют имитацию PostgreSQL.
 - Не применять миграции без отдельного согласования и подтверждения целевой БД.
 - **Added:** `apply-readiness` mode in `scripts/preflight_staging_migrations_readonly.py` validates prerequisites for 010/011 (ledger exists, no unknown/checksum mismatches, required tables/columns present, FK targets have single-column PK/UK, no conflicting tables). Workflow `.github/workflows/staging-postgres-migrate.yml` now runs this preflight before `database.py migrate`. All tests are mock-only. Migration application still requires separate explicit authorization.
 

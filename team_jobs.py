@@ -72,8 +72,9 @@ def enqueue_job(
     original_message_id: str | int | None = None,
     external_event_key: str | None = None,
     connection=None,
-) -> str:
-    """Create one job per platform event; duplicate webhook events return same ID."""
+    return_created: bool = False,
+) -> str | tuple[str, bool]:
+    """Return the stable job ID, optionally paired with whether this insert won."""
     source_platform = str(source_platform or "").strip().lower()
     destination_platform = str(destination_platform or "").strip().lower()
     if source_platform not in PLATFORMS or destination_platform not in PLATFORMS:
@@ -114,7 +115,7 @@ def enqueue_job(
                 )
                 inserted = cursor.fetchone()
                 if inserted:
-                    return str(inserted[0])
+                    return str(inserted[0]), True
                 if event_key is None:
                     raise JobRepositoryError("Job insert did not return an ID")
                 cursor.execute(
@@ -127,9 +128,10 @@ def enqueue_job(
                 existing = cursor.fetchone()
                 if not existing:
                     raise JobRepositoryError("Duplicate event was detected but its job is missing")
-                return str(existing[0])
+                return str(existing[0]), False
 
-    return _with_connection(connection, operation)
+    result = _with_connection(connection, operation)
+    return result if return_created else result[0]
 
 
 def claim_next_job(

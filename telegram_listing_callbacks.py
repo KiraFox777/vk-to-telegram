@@ -31,7 +31,7 @@ from listing_drafts import (
     set_pending_listing_edit, update_listing_draft,
 )
 from vk_database import send_catalog_listing_to_vk
-from team_worker_api import _format_listing
+from team_worker_api import _format_listing, listing_main_keyboard
 from vk_action_policy import vk_actions_enabled
 from media_repository import enqueue_media_assets, link_draft_media_to_property
 from vk_workflow import _publish_to_vk, render_vk_post
@@ -306,16 +306,6 @@ def _edit_control_message(token: str, control: dict, text: str, keyboard: list) 
             round((started - ack_at) * 1000) if ack_at is not None and ack_at <= started else "pending",
         )
     _logger.info("TELEGRAM_CONTROL_EDIT duration_ms=%d", round((time.perf_counter() - started) * 1000))
-
-
-def _main_keyboard(draft_id: str) -> list:
-    # Telegram inline-keyboard buttons have no configurable background color.
-    # Give the database action a dedicated row and a blue visual marker instead.
-    return [
-        [{"text": "📤 Опубликовать", "callback_data": f"listing|publish|{draft_id}"}],
-        [{"text": "✏️ Редактировать", "callback_data": f"listing|edit|{draft_id}"}],
-        [{"text": "🔷 ➕ Добавить объект", "callback_data": f"listing|add|{draft_id}"}],
-    ]
 
 
 def _editor_keyboard(draft_id: str) -> list:
@@ -943,7 +933,7 @@ def _prepare_property_catalog_add(
         f"{status_text}\n\n"
         f"{vk_result.get('text') or ''}"
     ).strip()
-    _edit_control_message(token, payload.get("telegram_control") or {}, text, _main_keyboard(draft_id))
+    _edit_control_message(token, payload.get("telegram_control") or {}, text, listing_main_keyboard(draft_id))
     return vk_result
 
 
@@ -1066,7 +1056,7 @@ def _confirm_persistent_publish(
         _edit_control_message(
             token, control,
             "Публикация в VK отключена настройкой безопасности. Пост не отправлялся.",
-            _main_keyboard(draft_id),
+            listing_main_keyboard(draft_id),
         )
         return True
 
@@ -1078,7 +1068,7 @@ def _confirm_persistent_publish(
         )
         _edit_control_message(
             token, control, photo_error + " Исправьте фотографии и создайте новый предпросмотр.",
-            _main_keyboard(draft_id),
+            listing_main_keyboard(draft_id),
         )
         return True
 
@@ -1142,7 +1132,7 @@ def _confirm_persistent_publish(
                 token, control,
                 f"VK не опубликовал пост.\n{str(error)[:1000]}\n\n"
                 "Исправьте проблему и создайте новый предпросмотр.",
-                _main_keyboard(draft_id),
+                listing_main_keyboard(draft_id),
             )
             return True
         finish_listing_draft_action(
@@ -1704,7 +1694,7 @@ def handle_listing_callback(
     if action == "back":
         _edit_control_message(
             token, control, "✅ Объявление обработано. Выберите действие:",
-            _main_keyboard(draft_id),
+            listing_main_keyboard(draft_id),
         )
         return True
 

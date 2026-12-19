@@ -284,6 +284,17 @@ def _enqueue_telegram_draft_media(draft_id: str, file_ids: list[str]) -> None:
         )
 
 
+def listing_main_keyboard(draft_id: str) -> list:
+    """Use the same two action rows for first delivery and editor return."""
+    return [
+        [{"text": "📤 Опубликовать", "callback_data": f"listing|publish|{draft_id}"}],
+        [
+            {"text": "✏️ Редактировать", "callback_data": f"listing|edit|{draft_id}"},
+            {"text": "➕ Добавить объект", "callback_data": f"listing|add|{draft_id}"},
+        ],
+    ]
+
+
 def send_listing_control_card(job: dict, result: dict, delivery_response):
     """Attach the persistent unified control panel after a source-specific delivery."""
     token = os.getenv("TG_BOT_TOKEN", "").strip()
@@ -342,15 +353,7 @@ def send_listing_control_card(job: dict, result: dict, delivery_response):
         _log_telegram_delivery_stage("album_metadata_persist", metadata_started)
         draft_payload["telegram_photo_file_ids"] = photo_file_ids[:10]
 
-    keyboard = {
-        "inline_keyboard": [
-            [{"text": "📤 Опубликовать", "callback_data": f"listing|publish|{draft_id}"}],
-            [
-                {"text": "✏️ Редактировать", "callback_data": f"listing|edit|{draft_id}"},
-                {"text": "➕ Добавить объект", "callback_data": f"listing|add|{draft_id}"},
-            ],
-        ]
-    }
+    keyboard = {"inline_keyboard": listing_main_keyboard(draft_id)}
     if not photos_count:
         if not messages:
             raise _DeliveryOutcomeUnknown(
@@ -545,15 +548,7 @@ def _deliver(job: dict, result: dict):
                     str(job.get("id") or "")[:64], type(exc).__name__,
                 )
 
-        keyboard = {
-            "inline_keyboard": [
-                [{"text": "📤 Опубликовать", "callback_data": f"listing|publish|{draft_id}"}],
-                [
-                    {"text": "✏️ Редактировать", "callback_data": f"listing|edit|{draft_id}"},
-                    {"text": "➕ Добавить объект", "callback_data": f"listing|add|{draft_id}"},
-                ],
-            ]
-        }
+        keyboard = {"inline_keyboard": listing_main_keyboard(draft_id)}
 
         if len(photos) == 1:
             endpoint = f"{api}/sendPhoto"
@@ -1273,7 +1268,8 @@ def team_worker_fail(job_id):
 def enqueue_for_user(
     *, user: dict, platform: str, sender_id: str | int, peer_id: str | int,
     source_url: str, event_key: str, message_id: str | int | None = None,
-) -> str:
+    return_created: bool = False,
+) -> str | tuple[str, bool]:
     """Queue an authorized user's listing and route its result to that same DM."""
     from team_jobs import enqueue_job
 
@@ -1286,6 +1282,7 @@ def enqueue_for_user(
         sender_platform_user_id=sender_id, destination_platform=platform,
         destination_peer_id=peer_id, source_url=source_url,
         external_event_key=event_key, original_message_id=message_id,
+        return_created=return_created,
     )
 
 

@@ -102,6 +102,34 @@ def test_generic_jsonld_description_is_not_used_for_listing():
     assert result["description"] == ""
 
 
+@pytest.mark.parametrize("html", [
+    "",
+    "<html><head><title>CIAN</title></head><body>Welcome</body></html>",
+    "<title>Почти готово</title><body>Подождите немного</body>",
+    '<meta property="og:image" content="https://www.cian.ru/logo.jpg"><title>Welcome</title>',
+])
+def test_http_200_without_listing_details_is_invalid(html):
+    result = parse_cian_html(html, URL)
+    assert result["access"] == "invalid_page"
+    assert result["reason"]
+
+
+@pytest.mark.parametrize("html", [
+    '<meta property="og:title" content="2-комнатная квартира">'
+    '<div>Общая площадь 54,5 м²</div><div>Этаж 5 из 9</div>',
+    '<meta property="og:title" content="Комната, 18000 руб.">',
+    '<title>Лофт у реки</title><div data-name="Description">Сдаётся на месяц</div>',
+    '<title>Студия у метро</title><div>Общая площадь 28 м²</div>',
+])
+def test_partial_listing_does_not_require_all_fields(html):
+    assert parse_cian_html(html, URL)["access"] == "ok"
+
+
+@pytest.mark.parametrize("code", [403, 429])
+def test_blocked_response_keeps_its_classification(code):
+    assert parse_cian_html("<title>Welcome</title>", URL, status_code=code)["access"] == "blocked"
+
+
 def test_detect_captcha_challenge():
     html = "<html><body>Подтвердите, что вы не робот</body></html>"
     result = parse_cian_html(html, URL)
