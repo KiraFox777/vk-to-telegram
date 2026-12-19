@@ -1,3 +1,17 @@
+## Проверка приёмки №002 — 2026-12-19
+
+- Приёмка kiraf-add-object-acceptance-fra / srv-dcc5cr6q1p3s738efk3g имеет статус Live, развёрнут b4d2f5c5aadee5f848afcc584c5b94575b6b26aa. GET /health после холодного старта вернул HTTP 200 и status=ok.
+- Render startup logs 19 декабря 01:39:32 подтверждают postgres=ok, migrations up_to_date=true относительно развёрнутой версии, Telegram identity api_ok=true для @KiraF_StagingBot и webhook на kiraf-add-object-acceptance-fra.onrender.com.
+- Второй Frankfurt vk-to-telegram-test-fra / srv-dc7loojm8hqs738499bg находится в Suspended by you.
+- Свежий [read-only аудит Aiven #50476673704](https://github.com/KiraFox777/vk-to-telegram/actions/runs/50476673704) подключился к разрешённой staging defaultdb в READ ONLY. Проверка обязательных колонок, индексов и ограничений старого main-контракта прошла. Общий результат failure, поскольку checker main распознаёт только 001/002 и отклоняет уже существующие таблицы каталога и миграции 003–009. Это расхождение контракта, а не доказательство недоступности БД.
+- В БД записано 9 миграций, 010/011 отсутствуют в ledger. В integration #245 (faf1f5dcaa15085cfdfd8dc238d29565e680ba39) уже есть 010_catalog_vk_notification_outbox.sql и 011_media_ingestion.sql. Контрольные суммы 003–009 относительно integration в этом запуске не проверены.
+- На точном integration SHA офлайн прошли 33 конфигурационных теста и 19 подтестов, 73 теста черновиков и read-only migration preflight. Они не подтверждают реальное восстановление после перезапуска.
+- Локально слушают production-порты 5050 и 9223, staging CDP 9224 не запущен. В проверенных staging-каталогах реального .env.staging нет. В work/task002/prepared/.env.staging.example подготовлен шаблон с подтверждённым owner service ID и URL. Секреты остаются placeholders, этот файл не предназначен для запуска.
+- Актуальные настройки Frankfurt привязаны к integration #245. main worker_config всё ещё содержит прежний test URL. Не использовать main launcher для этой приёмки без проверки.
+- Подготовленная отдельная копия integration находится в C:\Users\Sephi\Documents\Codex\2026-12-18\new-chat\work\task002\repo. Факты проверки записаны в соседнем evidence.json.
+- Следующие зависимости для сквозной приёмки — отдельный LOCAL_SERVER_SECRET и staging DATABASE_URL в игнорируемом .env.staging, свежий read-only preflight integration, затем отдельное решение о применении 010/011 и deploy точной проверенной версии. После согласованного запуска провести тестовое объявление и восстановление черновика после рестарта.
+- Изменений Render, миграций, перезапусков и тестовых отправок в этом этапе не было. Единственное внешнее действие — запуск существующего read-only schema audit в GitHub Actions. №002 остаётся незавершённым до сквозной приёмки.
+
 ## Проверенная контрольная точка задания №001 — 2026-12-19
 
 - GitHub production v1 — `production-hotfix-base-20261205`, код `b2200ee68fcd15cb8d98f44afbdfc2958b32fcbc`. Render показал Live 19 декабря в 12:58, владелец подтвердил работу меню после выпуска. Повторный live-аудит Render в задании №001 не проводился. Автодеплой ранее был отключён.
