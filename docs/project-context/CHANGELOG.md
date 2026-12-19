@@ -218,3 +218,8 @@ Production deployment: PR #194 влит в `production-hotfix-base-20261205`; co
 - Добавлен handoff `SESSION_HANDOFF_2026-11-12_LOCAL_DESKTOP_MIGRATION.md`; обновлены README, GIT_STATE, LOCAL_SETUP и RISKS_AND_TODO.
 
 Следующая задача: последовательная end-to-end проверка Avito, Cian и Youla в новой инфраструктуре, включая Telegram, фотографии и обе VK-панели. Для реального Avito теста обязательно предупредить об отключении VPN и дождаться подтверждения.
+
+
+## 2026-12-19 — задание №001
+
+Зафиксированы production b2200ee, локальные изменения, проверенная копия исходников и EXE, результаты тестов и порядок восстановления. В Project Context README добавлено задание №002. Новых изменений runtime в этом этапе нет.
