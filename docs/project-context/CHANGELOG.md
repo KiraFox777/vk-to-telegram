@@ -913,3 +913,8 @@
 - CI code-validation: 745 passed, 10 skipped, 38 subtests passed, py_compile success (run 48773740855); последующие push/PR checks на HEAD 0185001 также success. Opt-in PostgreSQL acceptance tests не запускались против staging DB.
 - Никаких merge/deploy/restart, env/webhook mutation, migration apply, real DB/queue writes, Worker start или реальных Telegram/VK отправок в этом цикле не выполнялось.
 
+
+
+## 2026-12-19 — persistent owner authorization
+
+At the owner’s request, AGENTS.md now honors task scope and permissions from previous turns. Repeated approval is required only for material scope changes, unapproved costs, irreversible loss without a recovery path, or execution-platform confirmations. Secret protection, isolation checks and preservation of other work remain in force.
