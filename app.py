@@ -58,6 +58,23 @@ app.register_blueprint(team_worker_api)
 # dispatches requests. This imports libraries only; it does not open a DB connection.
 warm_database_drivers()
 
+
+def _warm_staging_http_imports():
+    """Warm the requests netrc import before staging starts its probes."""
+    from worker_config import resolve_database_environment
+
+    try:
+        environment = resolve_database_environment()
+    except ValueError:
+        return
+    if environment == "staging":
+        # requests.utils.get_netrc_auth imports this lazily. Import the stdlib
+        # module only; preserve normal netrc, proxies and TLS behavior.
+        import netrc  # noqa: F401
+
+
+_warm_staging_http_imports()
+
 def _telegram_queue_event_key(update: dict, message: dict) -> str:
     """Return a stable Telegram event key, scoped safely when update_id is absent."""
     update_id = update.get("update_id")
