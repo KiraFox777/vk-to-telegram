@@ -1,6 +1,6 @@
 from flask import Flask, request, jsonify
 
-from avito_queue import enqueue, claim, complete, fail, get_job, begin_send, release_send
+from avito_queue import enqueue, enqueue_cian_once, claim, complete, fail, get_job, begin_send, release_send
 
 import requests
 import time
@@ -1005,12 +1005,17 @@ def telegram_webhook():
                 print("CIAN URL:", resolved_url)
 
                 try:
-                    job_id = enqueue(resolved_url, chat_id)
+                    job_id, created = enqueue_cian_once(resolved_url, chat_id)
                     ack = requests.post(
                         f"https://api.telegram.org/bot{TG_BOT_TOKEN}/sendMessage",
                         json={
                             "chat_id": chat_id,
-                            "text": "Объявление Циан принято в обработку."
+                            "text": (
+                                "Объявление Циан принято в обработку."
+                                if created else
+                                "⏳ Это объявление уже обрабатывается. "
+                                "Дождись результата; повторять ссылку пока не нужно."
+                            )
                         },
                         timeout=30
                     )
@@ -1024,7 +1029,7 @@ def telegram_webhook():
                             ack.status_code,
                             ack.text[:500],
                         )
-                    print("CIAN QUEUED:", job_id)
+                    print("CIAN QUEUED:" if created else "CIAN ALREADY ACTIVE:", job_id)
 
                 except Exception:
                     app.logger.exception("CIAN QUEUE ERROR")

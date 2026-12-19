@@ -1,6 +1,8 @@
 import unittest
+from unittest.mock import patch
+from concurrent.futures import ThreadPoolExecutor
 
-from avito_queue import claim, complete, enqueue, fail, get_job, begin_send, release_send
+from avito_queue import claim, complete, enqueue, fail, get_job, begin_send, release_send, enqueue_cian_once
 
 
 class AvitoQueueTests(unittest.TestCase):
@@ -150,6 +152,66 @@ class AvitoQueueTests(unittest.TestCase):
         job = get_job(job_id)
         self.assertEqual(job["status"], "error")
         self.assertEqual(job["error"], "Telegram rejected message")
+
+
+    def test_cian_duplicate_still_pending_or_processing_or_sending(self):
+        url = "https://penza.cian.ru/rent/flat/7654321/"
+        alias = "https://www.cian.ru/rent/flat/7654321?foo=bar"
+        job, created = enqueue_cian_once(url, 9871)
+        self.assertTrue(created)
+        self.assertEqual(enqueue_cian_once(alias, 9871), (job, False))
+        self.assertEqual(claim()["id"], job)
+        self.assertEqual(enqueue_cian_once(alias, 9871), (job, False))
+        self.assertTrue(begin_send(job))
+        self.assertEqual(enqueue_cian_once(alias, 9871), (job, False))
+        self.assertTrue(complete(job, {"sent": True}))
+        repeat, created = enqueue_cian_once(alias, 9871)
+        self.assertTrue(created)
+        self.assertNotEqual(job, repeat)
+
+    def test_cian_failure_allows_immediate_retry(self):
+        url = "https://penza.cian.ru/rent/flat/7654322/"
+        job, _ = enqueue_cian_once(url, 9872)
+        claim()
+        self.assertTrue(fail(job, "access unavailable"))
+        repeat, created = enqueue_cian_once(url, 9872)
+        self.assertTrue(created)
+        self.assertNotEqual(job, repeat)
+
+    def test_cian_distinct_chats_and_properties_are_independent(self):
+        url = "https://penza.cian.ru/rent/flat/7654323/"
+        first, _ = enqueue_cian_once(url, 9873)
+        second, created = enqueue_cian_once(url, 9874)
+        self.assertTrue(created)
+        self.assertNotEqual(first, second)
+        third, created = enqueue_cian_once(url.replace("rent", "sale"), 9873)
+        self.assertTrue(created)
+        self.assertNotEqual(first, third)
+
+    def test_cian_join_is_atomic(self):
+        url = "https://penza.cian.ru/rent/flat/7654324/"
+        with ThreadPoolExecutor(max_workers=8) as pool:
+            outcomes = list(pool.map(lambda _: enqueue_cian_once(url, 9875), range(8)))
+        self.assertEqual(len({job for job, _ in outcomes}), 1)
+        self.assertEqual(sum(created for _, created in outcomes), 1)
+
+    def test_cian_stale_processing_can_be_retried_but_sending_cannot(self):
+        url = "https://penza.cian.ru/rent/flat/7654325/"
+        with patch("avito_queue.time", return_value=1000):
+            job, _ = enqueue_cian_once(url, 9876)
+            claim()
+        with patch("avito_queue.time", return_value=1899):
+            self.assertEqual(enqueue_cian_once(url, 9876), (job, False))
+        with patch("avito_queue.time", return_value=1900):
+            retry, created = enqueue_cian_once(url, 9876)
+            self.assertTrue(created)
+            self.assertNotEqual(job, retry)
+            self.assertEqual(get_job(job)["status"], "error")
+            self.assertFalse(begin_send(job))
+            self.assertEqual(claim()["id"], retry)
+            self.assertTrue(begin_send(retry))
+        with patch("avito_queue.time", return_value=5000):
+            self.assertEqual(enqueue_cian_once(url, 9876), (retry, False))
 
 
 if __name__ == "__main__":
