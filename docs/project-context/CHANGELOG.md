@@ -1203,3 +1203,8 @@
 - Reviewed all three workflow definitions: they use standard `ubuntu-latest` jobs and ordinary checkout/setup/pip/test steps. No self-hosted runner or special gate is configured.
 - Current conclusion: failure occurs before any workflow step executes, consistent with GitHub Actions scheduling/hosted-runner provisioning or job initialization. Exact GitHub-side cause is not established. This is not a test failure and not evidence of a defect in the new code.
 - No workflow YAML changes, application changes, deployment, migration, Cloud.ru, local Worker, or external API writes were performed during this investigation. Retry did not touch application environments.
+
+
+## 2026-12-19 — read-only preflight integration
+
+Существующий Aiven read-only workflow допускает ветку #245, фиксирует checkout github.sha и запускает apply-readiness только на этой ветке. Сохранены target guard и поведение исторических веток. Миграции и внешние отправки не запускаются.

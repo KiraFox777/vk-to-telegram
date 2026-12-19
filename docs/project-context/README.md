@@ -1,3 +1,9 @@
+## Проверка готовности staging schema — задание №002, 2026-12-19
+
+Read-only workflow staging-aiven-readonly-check.yml теперь допускает ветку #245 fix/telegram-legacy-callback-idempotency и проверяет точный github.sha. На этой ветке запускается существующий preflight --mode apply-readiness, допускающий только 010/011 как неприменённые миграции и проверяющий checksum ledger, FK prerequisites и конфликты таблиц/индексов. На прежних разрешённых ветках сохранён строгий schema audit. Подтверждение запуска CHECK_STAGING_AIVEN_READONLY прежнее. Workflow не применяет миграции и не выдаёт разрешение на их применение.
+
+Причина изменения — run 50476673704 на main подключился к Aiven в READ ONLY, но отклонил уже существующий каталог и версии 003–009, неизвестные старому контракту main. Свежую готовность 010/011 нужно проверять именно относительно integration, без переноса DATABASE_URL на компьютер.
+
 # KiraF — текущий handoff
 
 > **Перед началом любой инженерной сессии:** прочитать корневой [AGENTS.md](../../AGENTS.md), затем этот handoff и [регламент документации](../DOCUMENTATION_RULES.md). Выполнить bootstrap и preflight из AGENTS.md до любых действий.

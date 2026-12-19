@@ -17,14 +17,14 @@ concurrency:
 
 jobs:
   check:
-    if: (github.ref == 'refs/heads/feature/postgres-foundation' || github.ref == 'refs/heads/fix/staging-readonly-catalog-schema-audit') && inputs.confirmation == 'CHECK_STAGING_AIVEN_READONLY'
+    if: (github.ref == 'refs/heads/feature/postgres-foundation' || github.ref == 'refs/heads/fix/staging-readonly-catalog-schema-audit' || github.ref == 'refs/heads/fix/telegram-legacy-callback-idempotency') && inputs.confirmation == 'CHECK_STAGING_AIVEN_READONLY'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - name: Checkout feature integration branch
+      - name: Checkout exact requested revision
         uses: actions/checkout@v4
         with:
-          ref: ${{ github.ref }}
+          ref: ${{ github.sha }}
 
       - name: Set up Python
         uses: actions/setup-python@v5
@@ -59,7 +59,17 @@ jobs:
           print("Target verified: staging Aiven defaultdb (credentials hidden)")
           PY
 
+      - name: Check migration readiness on integration (read-only)
+        if: github.ref == 'refs/heads/fix/telegram-legacy-callback-idempotency'
+        env:
+          DATABASE_URL: ${{ secrets.STAGING_DATABASE_URL }}
+          DATABASE_CONNECT_TIMEOUT: "10"
+          GITHUB_ACTIONS: "true"
+          WORKER_ENVIRONMENT: staging
+        run: python scripts/preflight_staging_migrations_readonly.py --mode apply-readiness
+
       - name: Run strict PostgreSQL schema contract audit (read-only)
+        if: github.ref != 'refs/heads/fix/telegram-legacy-callback-idempotency'
         env:
           DATABASE_URL: ${{ secrets.STAGING_DATABASE_URL }}
           DATABASE_CONNECT_TIMEOUT: "10"
