@@ -39,7 +39,7 @@ def test_listing_queue_ack_unknown_does_not_claim_enqueue_failed(
     queued = []
     monkeypatch.setattr(
         app_module, "enqueue_for_user",
-        lambda **kwargs: queued.append(kwargs) or f"job-{source}-123",
+        lambda **kwargs: queued.append(kwargs) or (f"job-{source}-123", True),
     )
     monkeypatch.setattr(app_module, "_telegram_post_state", lambda *a, **k: (None, None))
     monkeypatch.setattr(
@@ -195,7 +195,7 @@ def test_telegram_listing_uses_persistent_queue_when_enabled(monkeypatch):
     queued = {}
     monkeypatch.setattr(
         app_module, "enqueue_for_user",
-        lambda **kwargs: queued.update(kwargs) or "job-telegram-1",
+        lambda **kwargs: queued.update(kwargs) or ("job-telegram-1", True),
     )
 
     class Response:
@@ -1551,3 +1551,74 @@ def test_legacy_telegram_vk_callback_uncertain_handler_is_quarantined(monkeypatc
     })
     assert response.status_code == 200
     assert outcomes == ["unknown"]
+
+@pytest.mark.parametrize("url", [
+    "https://www.avito.ru/item/123",
+    "https://www.cian.ru/rent/flat/123/",
+])
+def test_telegram_acceptance_ack_only_for_fresh_database_insert(monkeypatch, url):
+    from contextlib import nullcontext
+    import team_jobs
+    import team_worker_api
+
+    jobs = {}
+    outage = [False]
+
+    class Database:
+        def transaction(self):
+            return nullcontext()
+        def cursor(self):
+            return nullcontext(self)
+        def execute(self, query, parameters):
+            if outage[0]:
+                raise RuntimeError("test database unavailable")
+            if "INSERT INTO jobs" in query:
+                key = (parameters[2], parameters[7])
+                self.row = None
+                if key not in jobs:
+                    self.row = jobs[key] = (parameters[0],)
+            else:
+                assert "SELECT id FROM jobs" in query
+                self.row = jobs.get(tuple(parameters))
+        def fetchone(self):
+            return self.row
+        def close(self):
+            pass
+
+    monkeypatch.setattr(team_jobs, "connect", Database)
+    monkeypatch.setattr(app_module, "queue_enabled", lambda: True)
+    monkeypatch.setattr(team_worker_api, "queue_enabled", lambda: True)
+    monkeypatch.setattr(app_module, "team_auth_enabled", lambda: True)
+    monkeypatch.setattr(app_module, "authorize_telegram_update",
+                        lambda update: {"id": 8, "role": "user", "is_active": True})
+    monkeypatch.setattr(app_module, "handle_vkdb_message", lambda *args: None)
+    monkeypatch.setattr(app_module, "handle_vk_message", lambda *args: None)
+    monkeypatch.setattr(app_module, "resolve_url", lambda value: value)
+    monkeypatch.setattr(app_module, "get_previous_success", lambda value: None)
+    monkeypatch.setattr(app_module, "format_previous_notice", lambda value: "previous")
+    ack, notices = [], []
+    monkeypatch.setattr(app_module, "_telegram_post_state",
+                        lambda *a, **k: (ack.append(k["json"]) or True, None))
+    monkeypatch.setattr(app_module.requests, "post",
+                        lambda *a, **k: notices.append(k["json"]))
+
+    client = app_module.app.test_client()
+    def send(update_id, message_id):
+        return client.post("/telegram", json={
+            "update_id": update_id,
+            "message": {"message_id": message_id, "text": url,
+                        "from": {"id": 42}, "chat": {"id": 42, "type": "private"}},
+        })
+
+    for _ in range(4):
+        assert send(7001, 88).status_code == 200
+    assert len(jobs) == len(ack) == len(notices) == 1
+    assert send(7002, 89).status_code == 200
+    assert len(jobs) == len(ack) == len(notices) == 2
+
+    outage[0] = True
+    assert send(7003, 90).status_code == 503
+    assert len(jobs) == len(ack) == len(notices) == 2
+    outage[0] = False
+    assert send(7003, 90).status_code == 200
+    assert len(jobs) == len(ack) == len(notices) == 3
