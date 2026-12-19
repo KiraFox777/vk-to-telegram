@@ -345,7 +345,7 @@ def canonical_constraint_rows(rows):
         for row in rows
     )
     if not modern_media_names:
-        return rows
+        return [row[:8] for row in rows]
     result = []
     aliases = {
         "media_assets_checksum_sha256_check": "media_assets_check",
@@ -354,7 +354,7 @@ def canonical_constraint_rows(rows):
     for row in rows:
         if row[1] == "c" and row[8] == "media_assets" and row[0] in aliases:
             row = (aliases[row[0]], *row[1:])
-        result.append(row)
+        result.append(row[:8])
     return result
 
 def fail(message: str) -> None:
